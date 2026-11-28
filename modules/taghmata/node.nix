@@ -19,7 +19,31 @@
     inherit (host.egress) interface;
     snatAddresses = builtins.filter (address: address != null) [slot.egressAddress slot.egressTrustedAddress];
     ip = lib.getExe' pkgs.iproute2 "ip";
+    # The slots' duplicate-address probe (forgejo-runner-ephemeral.nix):
+    # luna's enp2s0 answering for the dummy's /32s is not a conflict.
+    probe = lib.getExe (import ../rites/_address-probe.nix {inherit lib pkgs;});
     arping = lib.getExe' pkgs.iputils "arping";
+    nft = lib.getExe pkgs.nftables;
+    # ARP for the CI /32s only on the uplink. With arp_ignore = 0 (Calico
+    # and Longhorn need the node as it is) luna's enp2s0 answers ARP for
+    # them too; the router then sends the slots' return traffic to enp2s0,
+    # where the slot's inbound chain (-i ${uplink} only) drops it. Its own
+    # table in the arp family: replies and requests whose sender is a CI /32
+    # leave only by the uplink. iptables-nft, Calico and firewall.service
+    # never touch it. Adding then deleting the table first makes a load
+    # idempotent and atomic.
+    arpTable = "ci-snat";
+    dropArpTable = "add table arp ${arpTable}; delete table arp ${arpTable}";
+    arpRules = ''
+      add table arp ${arpTable}
+      delete table arp ${arpTable}
+      table arp ${arpTable} {
+        chain output {
+          type filter hook output priority filter; policy accept;
+          arp saddr ip { ${lib.concatStringsSep ", " snatAddresses} } oifname != "${uplink}" counter drop
+        }
+      }
+    '';
     uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";
     cleanup = "rke2-clean-dangling-store-links";
   in {
@@ -85,18 +109,32 @@
           done
         done
         for address in ${lib.escapeShellArgs snatAddresses}; do
-          if ! ${arping} -q -D -c 2 -w 3 -I ${uplink} "$address"; then
+          if ! ${probe} ${uplink} "$address"; then
             echo "CI SNAT refused: ARP duplicate-address probe for $address on ${uplink} failed" >&2
             exit 1
           fi
         done
         # Only this unit creates the dummy; drop a leftover of an unclean stop.
         ${ip} link delete ${interface} 2>/dev/null || true
+        # From here a failure removes whatever got in: the dummy, then the table.
+        unclaim() {
+          ${ip} link delete ${interface} 2>/dev/null || true
+          ${nft} ${lib.escapeShellArg dropArpTable}
+        }
+        trap unclaim EXIT
+        # The ARP table goes in before the /32s exist and out after them.
+        ${nft} -f - <<'NFT'
+        ${arpRules}NFT
         ${ip} link add ${interface} type dummy
-        trap '${ip} link delete ${interface}' EXIT
         ${ip} link set ${interface} up
         for address in ${lib.escapeShellArgs snatAddresses}; do
           ${ip} -4 address add "$address/32" dev ${interface}
+        done
+        # Neighbours that cached another NIC's MAC for a /32 take the
+        # uplink's now: a gratuitous ARP overrides an existing entry.
+        for address in ${lib.escapeShellArgs snatAddresses}; do
+          ${arping} -q -U -c 2 -I ${uplink} "$address"
+          echo "CI SNAT: announced $address on ${uplink} (gratuitous ARP)"
         done
         trap - EXIT
       '';
@@ -104,6 +142,7 @@
         if ${ip} link show dev ${interface} >/dev/null 2>&1; then
           ${ip} link delete ${interface}
         fi
+        ${nft} ${lib.escapeShellArg dropArpTable}
       '';
     };
 
