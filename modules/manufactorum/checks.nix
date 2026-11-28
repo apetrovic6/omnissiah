@@ -91,8 +91,10 @@
         );
         forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {inherit self pkgs lib;};
         # The shared duplicate-address probe against scripted arping output
-        # (iputils' format): this host's own MACs (luna's enp2s0, any state)
-        # don't count, anything else or anything unreadable is a conflict.
+        # (iputils' format): only this host's physical NICs (luna's enp2s0,
+        # any state) are excused, and only while the address is configured
+        # here; a blind second probe is inconclusive; anything else or
+        # anything unreadable is a conflict.
         forgejo-ephemeral-address-probe = let
           address = self.lib.lan.luna-eph;
           fakeArping = pkgs.writeShellScript "fake-arping" ''
@@ -103,17 +105,68 @@
             [[ -z "''${!out:-}" ]] || printf '%s\n' "''${!out}"
             exit "''${!status:-0}"
           '';
+          # Luna's shape: two physical NICs (one down, one a bridge port),
+          # the dummy, a Calico veth and a slot tap.
+          links = builtins.toJSON [
+            {
+              ifname = "lo";
+              link_type = "loopback";
+              address = "00:00:00:00:00:00";
+            }
+            {
+              ifname = "enp1s0";
+              link_type = "ether";
+              address = "78:55:36:05:35:86";
+            }
+            {
+              ifname = "enp2s0";
+              link_type = "ether";
+              address = "78:55:36:05:35:8a";
+            }
+            {
+              ifname = "enp3s0";
+              link_type = "ether";
+              address = "78:55:36:05:35:8b";
+              operstate = "DOWN";
+            }
+            {
+              ifname = "enp4s0";
+              link_type = "ether";
+              address = "78:55:36:05:35:8c";
+              linkinfo.info_slave_kind = "bridge";
+            }
+            {
+              ifname = "dummy-ci-snat";
+              link_type = "ether";
+              address = "9a:3c:5e:11:22:33";
+              linkinfo.info_kind = "dummy";
+            }
+            {
+              ifname = "cali0";
+              link_type = "ether";
+              address = "ee:ee:ee:ee:ee:ee";
+              linkinfo.info_kind = "veth";
+            }
+            {
+              ifname = "vm-eph-1";
+              link_type = "ether";
+              address = "02:00:00:c1:00:02";
+              linkinfo.info_kind = "tun";
+            }
+          ];
           fakeIp = pkgs.writeShellScript "fake-ip" ''
             printf 'ip %s\n' "$*" >> "$PROBE_LOG"
-            [[ -z "''${PROBE_IP_FAILS:-}" ]] || exit 1
-            cat <<'EOF'
-            1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
-            2: enp1s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:86 brd ff:ff:ff:ff:ff:ff
-            3: enp2s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:8a brd ff:ff:ff:ff:ff:ff
-            4: enp3s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:8b brd ff:ff:ff:ff:ff:ff
-            5: dummy-ci-snat: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/ether 9a:3c:5e:11:22:33 brd ff:ff:ff:ff:ff:ff
-            6: cali0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1450 qdisc noqueue state UP mode DEFAULT group default qlen 1000\    link/ether ee:ee:ee:ee:ee:ee brd ff:ff:ff:ff:ff:ff link-netnsid 0
-            EOF
+            case "$*" in
+              "-d -j link show")
+                [[ -z "''${PROBE_LINKS_FAIL:-}" ]] || exit 1
+                printf '%s\n' ${lib.escapeShellArg links}
+                ;;
+              "-4 -o address show to ${address}/32")
+                [[ -z "''${PROBE_ADDRESS_FAILS:-}" ]] || exit 1
+                [[ -n "''${PROBE_NOT_CONFIGURED:-}" ]] || echo "5: dummy-ci-snat    inet ${address}/32 scope global dummy-ci-snat"
+                ;;
+              *) exit 2 ;;
+            esac
           '';
           probe = lib.getExe (import ../rites/_address-probe.nix {
             inherit lib pkgs;
@@ -127,17 +180,24 @@
             set -euo pipefail
             export PROBE_LOG="$TMPDIR/probe.log"
             stage1="arping -D -c 2 -w 3 -I enp1s0 ${address}"
+            lookup=$'ip -d -j link show\nip -4 -o address show to ${address}/32'
             stage2="arping -b -w 3 -s 0.0.0.0 -I enp1s0 ${address}"
             reply() { printf 'Unicast reply from ${address} [%s]  0.612ms\n' "$@"; }
+            # output [-s SENT] MAC...: arping's report of these replies.
             output() {
-              local count=$#
+              local sent=3
+              if [[ "''${1:-}" == -s ]]; then
+                sent=$2
+                shift 2
+              fi
               printf 'ARPING ${address} from 0.0.0.0 enp1s0\n'
-              (( count == 0 )) || reply "$@"
-              printf 'Sent 3 probes (3 broadcast(s))\nReceived %d response(s)\n' "$count"
+              (( $# == 0 )) || reply "$@"
+              printf 'Sent %d probes (%d broadcast(s))\nReceived %d response(s)\n' "$sent" "$sent" "$#"
             }
             flux=78:55:36:05:35:8A
             foreign=11:22:33:44:55:66
-            # expect STATUS LOG-LINES...: run the probe with the PROBE_* env set.
+            # expect STATUS LOG-LINES...: run the probe with the PROBE_* env set;
+            # the tool calls must be exactly these.
             expect() {
               local want=$1 status=0
               shift
@@ -148,7 +208,14 @@
                 cat err >&2
                 exit 1
               fi
-              printf '%s\n' "ip -o link show" "$@" | diff - "$PROBE_LOG"
+              printf '%s\n' "$@" | diff - "$PROBE_LOG"
+            }
+            # local_first MAC STATUS [OUTPUT...]: stage 1 answered by MAC, stage 2 by OUTPUT.
+            local_first() {
+              local first=$1 want=$2
+              shift 2
+              PROBE_STATUS1=1 PROBE_OUT1=$(output "$first") PROBE_STATUS2=''${PROBE_STATUS2:-0} PROBE_OUT2=$(output "$@") \
+                expect "$want" "$stage1" "$lookup" "$stage2"
             }
             unset PROBE_OUT1 PROBE_OUT2 PROBE_STATUS1 PROBE_STATUS2
 
@@ -156,43 +223,54 @@
             PROBE_STATUS1=0 expect 0 "$stage1"
             [[ ! -s err ]]
             # A foreign reply: conflict at once.
-            PROBE_STATUS1=1 PROBE_OUT1=$(output $foreign) expect 1 "$stage1"
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $foreign) expect 1 "$stage1" "$lookup"
             grep -F "duplicate-address probe for ${address} on enp1s0: reply from foreign $foreign; conflict" err
             # The incident: enp2s0 answers (upper-case hex, as arping prints),
             # then only it answers the exhaustive probe. Free, and logged.
-            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $flux $flux) \
-              expect 0 "$stage1" "$stage2"
+            local_first $flux 0 $flux $flux $flux
             grep -F "reply from this host's own enp2s0 (78:55:36:05:35:8a), ARP flux; probing for other replies" err
             grep -F "only this host's own interfaces answer enp2s0 (78:55:36:05:35:8a); address free" err
+            # A down NIC and a bridge port are physical too.
+            local_first 78:55:36:05:35:8b 0 78:55:36:05:35:8b 78:55:36:05:35:8c
+            grep -F "only this host's own interfaces answer enp3s0 (78:55:36:05:35:8b) enp4s0 (78:55:36:05:35:8c); address free" err
             # enp2s0 answers first, a foreign holder answers the second probe: conflict.
-            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $foreign $flux) \
-              expect 1 "$stage1" "$stage2"
+            local_first $flux 1 $flux $foreign $flux
             grep -F "reply from foreign $foreign; conflict" err
             if grep -F "address free" err; then exit 1; fi
-            # A down interface is still this host's; no second reply at all is free.
-            PROBE_STATUS1=1 PROBE_OUT1=$(output 78:55:36:05:35:8b) PROBE_STATUS2=1 PROBE_OUT2=$(output) \
-              expect 0 "$stage1" "$stage2"
-            grep -F "reply from this host's own enp3s0 (78:55:36:05:35:8b)" err
-            grep -F "only this host's own interfaces answer: none; address free" err
+            # Virtual interfaces are not excused: the dummy, Calico's shared
+            # MAC, a slot tap. Nor is a physical NIC for an address not here.
+            for mac in 9a:3c:5e:11:22:33 ee:ee:ee:ee:ee:ee 02:00:00:c1:00:02; do
+              PROBE_STATUS1=1 PROBE_OUT1=$(output $mac) expect 1 "$stage1" "$lookup"
+              grep -F "reply from $mac on this host's virtual" err
+            done
+            PROBE_NOT_CONFIGURED=1 PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) expect 1 "$stage1" "$lookup"
+            grep -F "reply from this host's own enp2s0 (78:55:36:05:35:8a), but ${address} is not configured here; conflict" err
+            # A blind second probe is inconclusive (2), never free: nothing
+            # sent, no reply at all, or not the stage-1 NIC again.
+            local_first $flux 2 -s 0 $flux
+            grep -F "the second probe sent nothing; inconclusive" err
+            PROBE_STATUS2=1 local_first $flux 2
+            grep -F "this host's 78:55:36:05:35:8a answered the first probe but not the second; inconclusive" err
+            local_first $flux 2 78:55:36:05:35:8b
+            grep -F "answered the first probe but not the second; inconclusive" err
             # Unreadable: a reply without a MAC, one for another address, or more
             # responses counted than printed. Each is a conflict.
-            PROBE_STATUS1=1 PROBE_OUT1=$(output "?" | sed 's/\[?\]/[incomplete]/') expect 1 "$stage1"
+            PROBE_STATUS1=1 PROBE_OUT1=$(output "?" | sed 's/\[?\]/[incomplete]/') expect 1 "$stage1" "$lookup"
             grep -F "unreadable reply (received 1, 1 reply line(s), 0 MAC(s)); conflict" err
-            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux | sed 's/from ${lib.escapeRegex address} /from 192.168.1.9 /') expect 1 "$stage1"
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux | sed 's/from ${lib.escapeRegex address} /from 192.168.1.9 /') expect 1 "$stage1" "$lookup"
             grep -F "unreadable reply" err
             PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $flux | sed 's/Received 2/Received 3/') \
-              expect 1 "$stage1" "$stage2"
+              expect 1 "$stage1" "$lookup" "$stage2"
             grep -F "unreadable reply (received 3, 2 reply line(s), 2 MAC(s)); conflict" err
-            # A failing probe is an error (2), never "free" or "conflict".
+            # A failing probe or lookup is an error (2), never "free" or "conflict".
             PROBE_STATUS1=2 expect 2 "$stage1"
             grep -F "arping failed (exit 2)" err
-            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=2 expect 2 "$stage1" "$stage2"
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=2 expect 2 "$stage1" "$lookup" "$stage2"
             grep -F "arping failed (exit 2)" err
-            : > "$PROBE_LOG"
-            status=0
-            PROBE_IP_FAILS=1 ${probe} enp1s0 ${address} 2> err || status=$?
-            [[ $status == 2 ]] && diff <(echo "ip -o link show") "$PROBE_LOG"
+            PROBE_LINKS_FAIL=1 PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) expect 2 "$stage1" "ip -d -j link show"
             grep -F "cannot list this host's interfaces" err
+            PROBE_ADDRESS_FAILS=1 PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) expect 2 "$stage1" "$lookup"
+            grep -F "cannot list this host's addresses" err
             status=0
             ${probe} enp1s0 2> err || status=$?
             [[ $status == 2 ]] && grep -F usage err
@@ -1117,6 +1195,8 @@
               inherit (self.nixosConfigurations.${node}) pkgs;
             }));
             dummy = enabled.services.imperium.forgejoEphemeral.inventory.${node}.egress.interface;
+            # `first` occurs in `text`, before the first `second`.
+            before = first: second: text: lib.hasInfix second text && lib.hasInfix first (builtins.head (lib.splitString second text));
             # Every per-slot unit the host runs, the slot module's and microvm.nix's.
             slotUnits = [
               "microvm@${slot}"
@@ -1174,6 +1254,14 @@
             assert lib.all (kind: lib.hasInfix (addr kind) snat.script) ["" "-trusted"];
             assert lib.all (part: lib.hasInfix part snat.script) ["${probe} enp1s0 \"$address\"" "link add ${dummy} type dummy" "/32\" dev ${dummy}" "arp_ignore arp_filter"];
             assert lib.hasInfix "link delete ${dummy}" snat.preStop;
+            # H1: ARP for both /32s leaves only by enp1s0. The table goes in
+            # before the addresses and out after the dummy, and gratuitous
+            # ARP on enp1s0 follows the addresses.
+            assert lib.hasInfix "arp saddr ip { ${addr ""}, ${addr "-trusted"} } oifname != \"enp1s0\" counter drop" snat.script;
+            assert before "nft -f -" "/32\" dev ${dummy}" snat.script;
+            assert before "/32\" dev ${dummy}" "arping -q -U -c 2 -I enp1s0 \"$address\"" snat.script;
+            assert before "arping -q -U" "trap - EXIT" snat.script;
+            assert before "link delete ${dummy}" "delete table arp ci-snat" snat.preStop;
             # N3: tied to the uplink device, waits for its IPv4, retries.
             assert lib.all (unit: builtins.elem "sys-subsystem-net-devices-enp1s0.device" snat.${unit}) ["bindsTo" "after"];
             assert snat.serviceConfig.Restart == "on-failure" && snat.serviceConfig.RestartSec == 10;

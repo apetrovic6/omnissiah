@@ -2878,6 +2878,47 @@ after the dummy is set up: a device that later takes an address is
 found by the next slot start's probe (and, for the trusted source, the
 probe before every use), not at once. Do not bypass a refusal.
 
+**ARP flux on a node's second NIC.** With `arp_ignore=0` every NIC
+answers ARP for every local address. On Luna, `enp2s0` (Longhorn, same
+L2) therefore answered for the dummy's /32s too. Two things broke. The
+probes refused the addresses as duplicates of luna's own MAC. And the
+router could learn a /32 on `enp2s0`'s MAC and send the slot's return
+traffic there, where the slot's inbound chain (`-i enp1s0` only) drops
+it. Node networking stays as it is (no sysctl or link change).
+`forgejo-ephemeral-snat.service` now also owns an nftables `arp`-family
+table, `ci-snat`: ARP whose sender is one of the node's two CI /32s
+(replies and requests) is dropped on every interface except `enp1s0`.
+It is loaded before the /32s are added and removed after the dummy is
+deleted, and no other unit (iptables-nft, Calico, `firewall.service`)
+touches it. After adding the addresses the unit sends a gratuitous ARP
+for each on `enp1s0` (`CI SNAT: announced … (gratuitous ARP)` in its
+journal), so a neighbour that cached `enp2s0`'s MAC moves to the
+uplink. Check it with `sudo nft list table arp ci-snat`; the `counter`
+counts the answers it suppressed. Ryza does not get the table: its
+/32s are on its only LAN NIC (`ens18`), so it has no second NIC to
+answer for them.
+
+The duplicate-address probe (`ci-address-probe`, shared by the SNAT
+unit, slot start and the trusted egress) stays as defence in depth.
+`arping -D` stops at the first reply. When that reply came from one of
+this host's physical NICs (no link kind, so never a veth, tap, bridge,
+dummy or Calico's `ee:ee:ee:ee:ee:ee`) and the address is configured
+here, a second probe collects every reply for 3 s. It must send, hear
+that NIC again and hear nothing else; a foreign or unreadable reply is a
+conflict and a blind probe is a failure. The journal names the NIC that
+answered (`… reply from this host's own enp2s0 (…), ARP flux`).
+
+**Deploying a change to the SNAT, probe or trusted-egress units on a
+host with live slots** (Luna, Ryza) restarts `forgejo-ephemeral-snat`
+and the trusted-egress units, and with them the slot's guard and any
+running job. Globally pause the dispatcher first (`sudo install -d -m
+0700 /run/forgejo-ephemeral` then `sudo touch
+/run/forgejo-ephemeral/pause`). Wait until the pinned SSH `observe`
+check shows each affected slot idle with no staged run, then deploy
+Luna and Ryza one at a time. Unpause only after the SNAT unit is active,
+`nft list table arp ci-snat` lists both /32s (Luna), and the slot's next
+preflight passes.
+
 **Pin and check every switch.** Use separate reviewed, committed
 revisions for stage, enable and, if needed, rollback. Keep all earlier
 nodes' live settings in each revision; do not deploy a moving branch,
