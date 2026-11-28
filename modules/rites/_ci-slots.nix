@@ -79,11 +79,11 @@
   untrustedTakeover ? false,
   ryzaSlots ? 2,
   # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
-  # deploy: luna staged, its host runner off and its slot not yet started.
+  # deploy: luna enabled (its large slot runs CI).
   nodes ? {
     luna = {
       hostRunnerEnabled = false;
-      slotsEnabled = false;
+      slotsEnabled = true;
       trustedEgress = true;
     };
   },
