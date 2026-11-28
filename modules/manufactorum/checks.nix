@@ -90,6 +90,114 @@
             }))
         );
         forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {inherit self pkgs lib;};
+        # The shared duplicate-address probe against scripted arping output
+        # (iputils' format): this host's own MACs (luna's enp2s0, any state)
+        # don't count, anything else or anything unreadable is a conflict.
+        forgejo-ephemeral-address-probe = let
+          address = self.lib.lan.luna-eph;
+          fakeArping = pkgs.writeShellScript "fake-arping" ''
+            printf 'arping %s\n' "$*" >> "$PROBE_LOG"
+            if [[ "$1" == -D ]]; then stage=1; else stage=2; fi
+            out=PROBE_OUT$stage
+            status=PROBE_STATUS$stage
+            [[ -z "''${!out:-}" ]] || printf '%s\n' "''${!out}"
+            exit "''${!status:-0}"
+          '';
+          fakeIp = pkgs.writeShellScript "fake-ip" ''
+            printf 'ip %s\n' "$*" >> "$PROBE_LOG"
+            [[ -z "''${PROBE_IP_FAILS:-}" ]] || exit 1
+            cat <<'EOF'
+            1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+            2: enp1s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:86 brd ff:ff:ff:ff:ff:ff
+            3: enp2s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:8a brd ff:ff:ff:ff:ff:ff
+            4: enp3s0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\    link/ether 78:55:36:05:35:8b brd ff:ff:ff:ff:ff:ff
+            5: dummy-ci-snat: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/ether 9a:3c:5e:11:22:33 brd ff:ff:ff:ff:ff:ff
+            6: cali0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1450 qdisc noqueue state UP mode DEFAULT group default qlen 1000\    link/ether ee:ee:ee:ee:ee:ee brd ff:ff:ff:ff:ff:ff link-netnsid 0
+            EOF
+          '';
+          probe = lib.getExe (import ../rites/_address-probe.nix {
+            inherit lib pkgs;
+            tools = {
+              arping = "${fakeArping}";
+              ip = "${fakeIp}";
+            };
+          });
+        in
+          pkgs.runCommand "forgejo-ephemeral-address-probe" {} ''
+            set -euo pipefail
+            export PROBE_LOG="$TMPDIR/probe.log"
+            stage1="arping -D -c 2 -w 3 -I enp1s0 ${address}"
+            stage2="arping -b -w 3 -s 0.0.0.0 -I enp1s0 ${address}"
+            reply() { printf 'Unicast reply from ${address} [%s]  0.612ms\n' "$@"; }
+            output() {
+              local count=$#
+              printf 'ARPING ${address} from 0.0.0.0 enp1s0\n'
+              (( count == 0 )) || reply "$@"
+              printf 'Sent 3 probes (3 broadcast(s))\nReceived %d response(s)\n' "$count"
+            }
+            flux=78:55:36:05:35:8A
+            foreign=11:22:33:44:55:66
+            # expect STATUS LOG-LINES...: run the probe with the PROBE_* env set.
+            expect() {
+              local want=$1 status=0
+              shift
+              : > "$PROBE_LOG"
+              ${probe} enp1s0 ${address} 2> err || status=$?
+              if [[ $status != "$want" ]]; then
+                echo "expected exit $want, got $status" >&2
+                cat err >&2
+                exit 1
+              fi
+              printf '%s\n' "ip -o link show" "$@" | diff - "$PROBE_LOG"
+            }
+            unset PROBE_OUT1 PROBE_OUT2 PROBE_STATUS1 PROBE_STATUS2
+
+            # No reply: free after the single RFC 5227 probe, silently.
+            PROBE_STATUS1=0 expect 0 "$stage1"
+            [[ ! -s err ]]
+            # A foreign reply: conflict at once.
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $foreign) expect 1 "$stage1"
+            grep -F "duplicate-address probe for ${address} on enp1s0: reply from foreign $foreign; conflict" err
+            # The incident: enp2s0 answers (upper-case hex, as arping prints),
+            # then only it answers the exhaustive probe. Free, and logged.
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $flux $flux) \
+              expect 0 "$stage1" "$stage2"
+            grep -F "reply from this host's own enp2s0 (78:55:36:05:35:8a), ARP flux; probing for other replies" err
+            grep -F "only this host's own interfaces answer enp2s0 (78:55:36:05:35:8a); address free" err
+            # enp2s0 answers first, a foreign holder answers the second probe: conflict.
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $foreign $flux) \
+              expect 1 "$stage1" "$stage2"
+            grep -F "reply from foreign $foreign; conflict" err
+            if grep -F "address free" err; then exit 1; fi
+            # A down interface is still this host's; no second reply at all is free.
+            PROBE_STATUS1=1 PROBE_OUT1=$(output 78:55:36:05:35:8b) PROBE_STATUS2=1 PROBE_OUT2=$(output) \
+              expect 0 "$stage1" "$stage2"
+            grep -F "reply from this host's own enp3s0 (78:55:36:05:35:8b)" err
+            grep -F "only this host's own interfaces answer: none; address free" err
+            # Unreadable: a reply without a MAC, one for another address, or more
+            # responses counted than printed. Each is a conflict.
+            PROBE_STATUS1=1 PROBE_OUT1=$(output "?" | sed 's/\[?\]/[incomplete]/') expect 1 "$stage1"
+            grep -F "unreadable reply (received 1, 1 reply line(s), 0 MAC(s)); conflict" err
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux | sed 's/from ${lib.escapeRegex address} /from 192.168.1.9 /') expect 1 "$stage1"
+            grep -F "unreadable reply" err
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=0 PROBE_OUT2=$(output $flux $flux | sed 's/Received 2/Received 3/') \
+              expect 1 "$stage1" "$stage2"
+            grep -F "unreadable reply (received 3, 2 reply line(s), 2 MAC(s)); conflict" err
+            # A failing probe is an error (2), never "free" or "conflict".
+            PROBE_STATUS1=2 expect 2 "$stage1"
+            grep -F "arping failed (exit 2)" err
+            PROBE_STATUS1=1 PROBE_OUT1=$(output $flux) PROBE_STATUS2=2 expect 2 "$stage1" "$stage2"
+            grep -F "arping failed (exit 2)" err
+            : > "$PROBE_LOG"
+            status=0
+            PROBE_IP_FAILS=1 ${probe} enp1s0 ${address} 2> err || status=$?
+            [[ $status == 2 ]] && diff <(echo "ip -o link show") "$PROBE_LOG"
+            grep -F "cannot list this host's interfaces" err
+            status=0
+            ${probe} enp1s0 2> err || status=$?
+            [[ $status == 2 ]] && grep -F usage err
+            touch "$out"
+          '';
         forgejo-ephemeral-ssh = let
           inherit (self.nixosConfigurations) ryza cerberus;
           inherit (self.lib) ciDispatcher;
@@ -318,7 +426,10 @@
                 iptables = lib.getExe' sc.networking.firewall.package "iptables";
                 conntrack = lib.getExe' server.pkgs.conntrack-tools "conntrack";
                 ip = lib.getExe' server.pkgs.iproute2 "ip";
-                arping = lib.getExe' server.pkgs.iputils "arping";
+                probe = lib.getExe (import ../rites/_address-probe.nix {
+                  inherit (server) pkgs;
+                  inherit lib;
+                });
                 systemctl = lib.getExe' server.pkgs.systemd "systemctl";
                 notify = lib.getExe' server.pkgs.systemd "systemd-notify";
                 grep = lib.getExe' server.pkgs.gnugrep "grep";
@@ -389,10 +500,10 @@
             printf 'ip %s\n' "$*" >> "$EGRESS_LOG"
             [[ -n "''${EGRESS_NO_ADDRESS:-}" ]] || echo "2: ens18    inet ${self.lib.lan.ryza-eph-trusted}/32 scope global ens18"
             EOF
-            cat > "$out/bin/arping" <<'EOF'
+            cat > "$out/bin/ci-address-probe" <<'EOF'
             #!${pkgs.runtimeShell}
-            printf 'arping %s\n' "$*" >> "$EGRESS_LOG"
-            exit "''${EGRESS_ARPING:-0}"
+            printf 'probe %s\n' "$*" >> "$EGRESS_LOG"
+            exit "''${EGRESS_PROBE:-0}"
             EOF
             cat > "$out/bin/conntrack" <<'EOF'
             #!${pkgs.runtimeShell}
@@ -528,13 +639,14 @@
               '') [default egress]}
 
               # The egress unit's real scripts, their tools replaced by logging
-              # stand-ins: the exact DAD probe, NAT rule, deletes and flushes.
+              # stand-ins: the shared DAD probe's call (its arping use is
+              # forgejo-ephemeral-address-probe's), NAT rule, deletes and flushes.
               tool() {
                 substitute "$1" "$2" \
                   --replace-fail ${egress.tools.iptables} ${fakeTools}/bin/iptables \
                   --replace-fail ${egress.tools.conntrack} ${fakeTools}/bin/conntrack \
                   --replace-fail ${egress.tools.ip} ${fakeTools}/bin/ip \
-                  --replace-fail ${egress.tools.arping} ${fakeTools}/bin/arping \
+                  --replace-fail ${egress.tools.probe} ${fakeTools}/bin/ci-address-probe \
                   --replace-fail ${egress.tools.systemctl} ${fakeTools}/bin/systemctl \
                   --replace-fail ${egress.tools.notify} ${fakeTools}/bin/notify
                 chmod +x "$2"
@@ -564,7 +676,7 @@
               ./egress-stop
               cat > expected <<EOF
               ip -4 -o address show dev ens18 to ${self.lib.lan.ryza-eph-trusted}/32
-              arping -q -D -c 2 -w 3 -I ens18 ${self.lib.lan.ryza-eph-trusted}
+              probe ens18 ${self.lib.lan.ryza-eph-trusted}
               iptables -w 5 -t nat -C $rule
               iptables -w 5 -t nat -S POSTROUTING
               iptables -w 5 -t nat -I POSTROUTING 1 $tail
@@ -593,19 +705,19 @@
               # A duplicate address is a fixed refusal (exit 10), and nothing is inserted.
               fresh
               status=0
-              EGRESS_ARPING=1 ./egress-start 2> conflict.err || status=$?
+              EGRESS_PROBE=1 ./egress-start 2> conflict.err || status=$?
               [[ $status == 10 ]]
               grep -F 'another host answers ARP for ${self.lib.lan.ryza-eph-trusted} on ens18' conflict.err
               if grep -q -e '^iptables' -e '^notify' "$EGRESS_LOG"; then exit 1; fi
               status=0
-              EGRESS_ARPING=2 ./egress-start 2> /dev/null || status=$?
+              EGRESS_PROBE=2 ./egress-start 2> /dev/null || status=$?
               [[ $status == 1 && ! -s "$EGRESS_RULES" ]]
               # So is an address networkd dropped (exit 11), before any probe.
               fresh
               status=0
               EGRESS_NO_ADDRESS=1 ./egress-start 2> /dev/null || status=$?
               [[ $status == 11 ]]
-              if grep -q -e '^arping' -e '^iptables' "$EGRESS_LOG"; then exit 1; fi
+              if grep -q -e '^probe' -e '^iptables' "$EGRESS_LOG"; then exit 1; fi
 
               # Fail closed. A clean table and an inactive unit boot; a failed,
               # active or queued unit doesn't, whatever its state.
@@ -999,6 +1111,11 @@
             uplinkFile = cfg: toString cfg.environment.etc."systemd/network/40-enp1s0.network".source;
             addr = kind: self.lib.lan."${node}-eph${kind}";
             snat = enabled.systemd.services.forgejo-ephemeral-snat;
+            # The slots' shared probe, built from the node's own pkgs (a path, not a build).
+            probe = builtins.unsafeDiscardStringContext (lib.getExe (import ../rites/_address-probe.nix {
+              inherit lib;
+              inherit (self.nixosConfigurations.${node}) pkgs;
+            }));
             dummy = enabled.services.imperium.forgejoEphemeral.inventory.${node}.egress.interface;
             # Every per-slot unit the host runs, the slot module's and microvm.nix's.
             slotUnits = [
@@ -1055,7 +1172,7 @@
             assert enabled.systemd.network.networks."10-${dummy}".linkConfig.Unmanaged;
             assert !(staged.systemd.services ? forgejo-ephemeral-snat) && !(staged.systemd.network.networks ? "10-${dummy}");
             assert lib.all (kind: lib.hasInfix (addr kind) snat.script) ["" "-trusted"];
-            assert lib.all (part: lib.hasInfix part snat.script) ["arping -q -D -c 2 -w 3 -I enp1s0" "link add ${dummy} type dummy" "/32\" dev ${dummy}" "arp_ignore arp_filter"];
+            assert lib.all (part: lib.hasInfix part snat.script) ["${probe} enp1s0 \"$address\"" "link add ${dummy} type dummy" "/32\" dev ${dummy}" "arp_ignore arp_filter"];
             assert lib.hasInfix "link delete ${dummy}" snat.preStop;
             # N3: tied to the uplink device, waits for its IPv4, retries.
             assert lib.all (unit: builtins.elem "sys-subsystem-net-devices-enp1s0.device" snat.${unit}) ["bindsTo" "after"];

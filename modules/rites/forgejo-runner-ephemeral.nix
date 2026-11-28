@@ -498,6 +498,9 @@ in {
         util-linux
       ];
     ciToolset = import ./_ci-toolset.nix;
+    # Shared with the node SNAT unit (taghmata/node.nix): this host's own
+    # interfaces answering ARP don't make an address taken.
+    addressProbe = lib.getExe (import ./_address-probe.nix {inherit lib pkgs;});
     slotClasses = {
       std = {
         overlayGiB = 50;
@@ -665,7 +668,7 @@ in {
       egressAddressPreflight = pkgs.writeShellScript "${slot}-egress-address-preflight" ''
         set -eu
         address=$(${lib.getExe' pkgs.iproute2 "ip"} -4 -o address show dev ${addressInterface} to ${egress}/32)
-        if [[ -z "$address" ]] || ! ${lib.getExe' pkgs.iputils "arping"} -q -D -c 2 -w 3 -I ${uplink} ${egress}; then
+        if [[ -z "$address" ]] || ! ${addressProbe} ${uplink} ${egress}; then
           echo "slot ${slot}: untrusted SNAT address ${egress} missing from ${addressInterface} or failed duplicate-address probe on ${uplink}" >&2
           exit 1
         fi
@@ -684,7 +687,7 @@ in {
         iptables=${lib.getExe' config.networking.firewall.package "iptables"}
         conntrack=${lib.getExe' pkgs.conntrack-tools "conntrack"}
         ip=${lib.getExe' pkgs.iproute2 "ip"}
-        arping=${lib.getExe' pkgs.iputils "arping"}
+        probe=${addressProbe}
         systemctl=${lib.getExe' pkgs.systemd "systemctl"}
         notify=${lib.getExe' pkgs.systemd "systemd-notify"}
         grep=${lib.getExe' pkgs.gnugrep "grep"}
@@ -761,7 +764,7 @@ in {
         fi
         # Probe again before every use: never take an address another host answers for.
         status=0
-        "$arping" -q -D -c 2 -w 3 -I ${uplink} ${trustedEgress} || status=$?
+        "$probe" ${uplink} ${trustedEgress} || status=$?
         if (( status == 1 )); then
           echo "trusted egress refused for ${slot}: another host answers ARP for ${trustedEgress} on ${uplink}; not taking the address" >&2
           exit 10

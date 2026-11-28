@@ -21,6 +21,10 @@
   };
   guard = luna.config.systemd.services.forgejo-ephemeral-firewall;
   snat = luna.config.systemd.services.forgejo-ephemeral-snat;
+  # The slot's own check of its untrusted SNAT address, run before each VM.
+  slotPreflight = lib.removePrefix "+" (lib.findFirst (lib.hasInfix "egress-address-preflight")
+    (throw "microvm@luna-eph-1 has no egress address preflight")
+    luna.config.systemd.services."microvm@luna-eph-1".serviceConfig.ExecStartPre);
   # Take only the script options, not ExecStart or the production system closure.
   serviceCommands = [
     (pkgs.writeShellScriptBin "guard-start" guard.script)
@@ -28,6 +32,12 @@
     (pkgs.writeShellScriptBin "guard-stop" guard.preStop)
     (pkgs.writeShellScriptBin "snat-start" snat.script)
     (pkgs.writeShellScriptBin "snat-stop" snat.preStop)
+    (pkgs.writeShellScriptBin "slot-preflight" "exec ${slotPreflight}")
+    # The probe all three use (the trusted egress start included).
+    (import ./_address-probe.nix {
+      inherit lib;
+      inherit (luna) pkgs;
+    })
   ];
   socketFixture = pkgs.writeText "firewall-fixture.py" ''
     import selectors
@@ -151,11 +161,13 @@ in
           f"ip -6 route add default via {host6}",
       )
       run("lan",
-          "ip link set lan0 up",
-          f"ip addr add {guard}/24 dev lan0",
-          f"ip addr add {public}/24 dev lan0",
+          "ip link add br-lan type bridge",
+          "ip link set lan0 master br-lan up",
+          "ip link set br-lan up",
+          f"ip addr add {guard}/24 dev br-lan",
+          f"ip addr add {public}/24 dev br-lan",
           f"ip route add 10.99.2.0/24 via {node}",
-          f"ip -6 addr add {uplink6}/64 dev lan0 nodad",
+          f"ip -6 addr add {uplink6}/64 dev br-lan nodad",
           "ip -6 route add fd00:1::/64 via fd00:2::1",
       )
       run("pod",
@@ -240,13 +252,71 @@ in
       with subtest("Without the guard, listeners and translated paths work"):
           exercise(active=False)
       with subtest("LAN duplicate prevents SNAT address setup"):
-          run("lan", f"ip addr add {snat}/32 dev lan0")
+          run("lan", f"ip addr add {snat}/32 dev br-lan")
           try:
               status, output = firewall.execute(f"{ip} netns exec host snat-start 2>&1")
               assert status != 0 and f"duplicate-address probe for {snat} on {uplink} failed" in output, output
               check_no_snat_device()
           finally:
-              run("lan", f"ip addr del {snat}/32 dev lan0")
+              run("lan", f"ip addr del {snat}/32 dev br-lan")
+
+      def mac(ns, device):
+          (link,) = json.loads(run(ns, f"ip -j link show dev {device}"))
+          return link["address"]
+
+      # Luna's enp2s0 (Longhorn) shares enp1s0's L2 and, with the default
+      # arp_ignore = 0, answers ARP for every local address, the dummy's
+      # /32s included. Neither address may be refused for that.
+      storage = "enp2s0"
+      connect("host", storage, "lan", "lan1")
+      run("lan", "ip link set lan1 master br-lan up")
+      run("host", f"ip link set {storage} up", f"ip addr add 10.77.0.1/24 dev {storage}")
+      storage_mac = mac("host", storage)
+      lan_mac = mac("lan", "br-lan")
+      with subtest("The node's own second NIC answering ARP does not block SNAT"):
+          # The dummy and its /32s are there, as for the slot preflight, the
+          # trusted egress start, and a snat-start after an unclean stop.
+          run("host",
+              f"ip link add {snat_device} type dummy",
+              f"ip link set {snat_device} up",
+              f"ip addr add {snat}/32 dev {snat_device}",
+              f"ip addr add {trusted_snat}/32 dev {snat_device}",
+          )
+          # The incident: plain DAD sees enp2s0 and calls it a conflict.
+          status, output = firewall.execute(f"{ip} netns exec host {arping} -D -c 2 -w 3 -I {uplink} {snat}")
+          assert status == 1 and f"[{storage_mac.upper()}]" in output, output
+          output = run("host", "snat-start 2>&1")
+          assert f"reply from this host's own {storage} ({storage_mac}), ARP flux" in output, output
+          assert "address free" in output, output
+          run("host", "slot-preflight", f"ci-address-probe {uplink} {trusted_snat}")
+      with subtest("A LAN holder still wins over the node's own answers"):
+          # Delay only the holder's replies (frames the lan stack sends, not
+          # bridged ones), so enp2s0's reply ends the RFC 5227 probe first
+          # and only the second, exhaustive probe can see the holder.
+          run("lan",
+              "tc qdisc add dev br-lan root netem delay 500ms",
+              f"ip addr add {snat}/32 dev br-lan",
+          )
+          try:
+              status, output = firewall.execute(f"{ip} netns exec host snat-start 2>&1")
+              assert status != 0 and f"duplicate-address probe for {snat} on {uplink} failed" in output, output
+              assert f"reply from this host's own {storage} ({storage_mac}), ARP flux; probing for other replies" in output, output
+              assert f"reply from foreign {lan_mac}; conflict" in output, output
+              status, output = firewall.execute(f"{ip} netns exec host slot-preflight 2>&1")
+              assert status != 0 and f"untrusted SNAT address {snat} missing from {snat_device} or failed duplicate-address probe on {uplink}" in output, output
+              status, output = firewall.execute(f"{ip} netns exec host ci-address-probe {uplink} {snat} 2>&1")
+              assert status == 1, output
+              # The other address stays free: only the held one is refused.
+              run("host", f"ci-address-probe {uplink} {trusted_snat}")
+          finally:
+              run("lan",
+                  f"ip addr del {snat}/32 dev br-lan",
+                  "tc qdisc del dev br-lan root",
+              )
+      run("host", "snat-stop", f"ip link delete {storage}")
+      # The LAN side may have learned the node's address on enp2s0's MAC.
+      run("lan", "ip neigh flush all")
+      check_no_snat_device()
       with subtest("SNAT setup binds both /32s to the dummy and answers ARP on enp1s0"):
           run("host", "snat-start")
           assert uplink_addresses() == original_uplink_addresses
@@ -255,7 +325,7 @@ in
           assert {(addr["local"], addr["prefixlen"]) for addr in device["addr_info"]} == {
               (snat, 32), (trusted_snat, 32),
           }
-          run("lan", f"{arping} -c 1 -w 3 -I lan0 -s {guard} {snat}")
+          run("lan", f"{arping} -c 1 -w 3 -I br-lan -s {guard} {snat}")
       with subtest("Start isolates the slot even after competing filter verdicts move ahead"):
           run("host", "guard-start")
           check_egress(snat)

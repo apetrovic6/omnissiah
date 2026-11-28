@@ -19,7 +19,9 @@
     inherit (host.egress) interface;
     snatAddresses = builtins.filter (address: address != null) [slot.egressAddress slot.egressTrustedAddress];
     ip = lib.getExe' pkgs.iproute2 "ip";
-    arping = lib.getExe' pkgs.iputils "arping";
+    # The slots' duplicate-address probe (forgejo-runner-ephemeral.nix):
+    # luna's enp2s0 answering for the dummy's /32s is not a conflict.
+    probe = lib.getExe (import ../rites/_address-probe.nix {inherit lib pkgs;});
     uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";
     cleanup = "rke2-clean-dangling-store-links";
   in {
@@ -85,7 +87,7 @@
           done
         done
         for address in ${lib.escapeShellArgs snatAddresses}; do
-          if ! ${arping} -q -D -c 2 -w 3 -I ${uplink} "$address"; then
+          if ! ${probe} ${uplink} "$address"; then
             echo "CI SNAT refused: ARP duplicate-address probe for $address on ${uplink} failed" >&2
             exit 1
           fi
