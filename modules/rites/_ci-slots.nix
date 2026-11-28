@@ -78,7 +78,15 @@
   takeoverLabels ? ["nix" "nix-vm" "nix-eph"],
   untrustedTakeover ? false,
   ryzaSlots ? 2,
-  nodes ? {},
+  # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
+  # deploy: luna staged, its host runner off and its slot not yet started.
+  nodes ? {
+    luna = {
+      hostRunnerEnabled = false;
+      slotsEnabled = false;
+      trustedEgress = true;
+    };
+  },
 }: let
   std = index: {
     inherit index;
