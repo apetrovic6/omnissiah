@@ -116,15 +116,16 @@
         done
         # Only this unit creates the dummy; drop a leftover of an unclean stop.
         ${ip} link delete ${interface} 2>/dev/null || true
+        # From here a failure removes whatever got in: the dummy, then the table.
+        unclaim() {
+          ${ip} link delete ${interface} 2>/dev/null || true
+          ${nft} ${lib.escapeShellArg dropArpTable}
+        }
+        trap unclaim EXIT
         # The ARP table goes in before the /32s exist and out after them.
         ${nft} -f - <<'NFT'
         ${arpRules}NFT
         ${ip} link add ${interface} type dummy
-        unclaim() {
-          ${ip} link delete ${interface}
-          ${nft} ${lib.escapeShellArg dropArpTable}
-        }
-        trap unclaim EXIT
         ${ip} link set ${interface} up
         for address in ${lib.escapeShellArgs snatAddresses}; do
           ${ip} -4 address add "$address/32" dev ${interface}

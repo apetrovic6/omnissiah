@@ -375,6 +375,13 @@ in
           for address in (snat, trusted_snat):
               assert f"CI SNAT: announced {address} on {uplink} (gratuitous ARP)" in output, output
           assert arp_table()[0] == 0
+          # L-a: the slot preflight passes only while the ARP table is there.
+          run("host", "slot-preflight")
+          run("host", "nft delete table arp ci-snat")
+          status, output = firewall.execute(f"{ip} netns exec host slot-preflight 2>&1")
+          assert status != 0 and f"ARP table 'arp ci-snat' for {snat} is missing" in output, output
+          # snat-start puts it back (the dummy is still there, enp2s0 is down).
+          run("host", "snat-start", "slot-preflight")
           run("lan", f"{arping} -c 1 -w 3 -I br-lan -s {guard} {snat}")
       with subtest("Start isolates the slot even after competing filter verdicts move ahead"):
           run("host", "guard-start")

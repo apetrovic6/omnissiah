@@ -1258,6 +1258,7 @@
             # before the addresses and out after the dummy, and gratuitous
             # ARP on enp1s0 follows the addresses.
             assert lib.hasInfix "arp saddr ip { ${addr ""}, ${addr "-trusted"} } oifname != \"enp1s0\" counter drop" snat.script;
+            assert before "trap unclaim EXIT" "nft -f -" snat.script;
             assert before "nft -f -" "/32\" dev ${dummy}" snat.script;
             assert before "/32\" dev ${dummy}" "arping -q -U -c 2 -I enp1s0 \"$address\"" snat.script;
             assert before "arping -q -U" "trap - EXIT" snat.script;

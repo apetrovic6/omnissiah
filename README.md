@@ -2894,7 +2894,9 @@ touches it. After adding the addresses the unit sends a gratuitous ARP
 for each on `enp1s0` (`CI SNAT: announced … (gratuitous ARP)` in its
 journal), so a neighbour that cached `enp2s0`'s MAC moves to the
 uplink. Check it with `sudo nft list table arp ci-snat`; the `counter`
-counts the answers it suppressed. Ryza does not get the table: its
+counts the answers it suppressed. A node slot's start refuses
+(`ARP table 'arp ci-snat' for … is missing`) while the table or its
+untrusted /32 is gone; restart `forgejo-ephemeral-snat` to restore it. Ryza does not get the table: its
 /32s are on its only LAN NIC (`ens18`), so it has no second NIC to
 answer for them.
 
