@@ -214,6 +214,10 @@
     ...
   }:
     flake-parts.lib.mkFlake {inherit inputs;} {
+      # Exposes the flake-parts options as the `debug` output, for nixd
+      # (modules/manufactorum/_nixd.nix). Only evaluated when read.
+      debug = true;
+
       systems = [
         "x86_64-linux"
         "aarch64-linux"
