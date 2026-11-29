@@ -19,7 +19,8 @@
 # src/auth.rs), so the unit logs out first, otherwise a rotated token would
 # never take effect. fj keeps the token in ~/.local/share/forgejo-cli/keys.json
 # (mode 0600), the same place a manual login puts it.
-{...}: let
+{ ... }:
+let
   inherit (import ../cartographa/_cartographa.nix) lab noosphere;
 
   # Generator suffix -> forge host.
@@ -28,71 +29,80 @@
     noosphere = "forge.${noosphere.domain}";
   };
   generatorName = name: "fj-token-${name}";
-in {
-  flake.nixosModules.fj-login = {
-    config,
-    lib,
-    pkgs,
-    ...
-  }: let
-    tokenFile = name: config.clan.core.vars.generators.${generatorName name}.files.token.path;
-    fj = lib.getExe' pkgs.forgejo-cli "fj";
-  in {
-    environment.systemPackages = [pkgs.forgejo-cli];
+in
+{
+  flake.nixosModules.fj-login =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      tokenFile = name: config.clan.core.vars.generators.${generatorName name}.files.token.path;
+      fj = lib.getExe' pkgs.forgejo-cli "fj";
+    in
+    {
+      environment.systemPackages = [ pkgs.forgejo-cli ];
 
-    clan.core.vars.generators = lib.mapAttrs' (name: host:
-      lib.nameValuePair (generatorName name) {
-        share = true;
+      clan.core.vars.generators = lib.mapAttrs' (
+        name: host:
+        lib.nameValuePair (generatorName name) {
+          share = true;
 
-        prompts.token = {
-          description = "Forgejo token for apetrovic on ${host} (repository + issue read/write, user read); empty = none yet";
-          type = "hidden";
+          prompts.token = {
+            description = "Forgejo token for apetrovic on ${host} (repository + issue read/write, user read); empty = none yet";
+            type = "hidden";
+          };
+
+          files.token = {
+            secret = true;
+            owner = "apetrovic";
+            mode = "0400";
+          };
+
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.gnugrep
+          ];
+
+          script = ''
+            token="$(tr -d '[:space:]' < "$prompts/token")"
+            # Forgejo access tokens are 40 hex characters. A mis-paste would
+            # leave fj logged in with a token every API call rejects. Empty is
+            # allowed: no token for this forge yet.
+            if [ -n "$token" ] && ! printf '%s' "$token" | grep -Eqx '[0-9a-f]{40}'; then
+              echo "${generatorName name}: expected a 40-character hex Forgejo token for ${host} (or nothing)" >&2
+              exit 1
+            fi
+            printf '%s' "$token" > "$out/token"
+          '';
+        }
+      ) forges;
+
+      systemd.services.fj-login = {
+        description = "Log fj in to the Forgejo forges as apetrovic";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = "apetrovic";
+          WorkingDirectory = "~";
         };
-
-        files.token = {
-          secret = true;
-          owner = "apetrovic";
-          mode = "0400";
-        };
-
-        runtimeInputs = [pkgs.coreutils pkgs.gnugrep];
-
-        script = ''
-          token="$(tr -d '[:space:]' < "$prompts/token")"
-          # Forgejo access tokens are 40 hex characters. A mis-paste would
-          # leave fj logged in with a token every API call rejects. Empty is
-          # allowed: no token for this forge yet.
-          if [ -n "$token" ] && ! printf '%s' "$token" | grep -Eqx '[0-9a-f]{40}'; then
-            echo "${generatorName name}: expected a 40-character hex Forgejo token for ${host} (or nothing)" >&2
-            exit 1
-          fi
-          printf '%s' "$token" > "$out/token"
-        '';
-      })
-    forges;
-
-    systemd.services.fj-login = {
-      description = "Log fj in to the Forgejo forges as apetrovic";
-      wantedBy = ["multi-user.target"];
-      after = ["network-online.target"];
-      wants = ["network-online.target"];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = "apetrovic";
-        WorkingDirectory = "~";
+        # A forge without a token (var not deployed yet, or left empty) is
+        # skipped, and an existing manual login there is left alone.
+        script = lib.concatStrings (
+          lib.mapAttrsToList (name: host: ''
+            if [ -s ${tokenFile name} ]; then
+              ${fj} auth logout ${host}  # exits 0 when not logged in
+              ${fj} -H ${host} auth add-token < ${tokenFile name}
+            else
+              echo "fj-login: no token for ${host}, skipping"
+            fi
+          '') forges
+        );
       };
-      # A forge without a token (var not deployed yet, or left empty) is
-      # skipped, and an existing manual login there is left alone.
-      script = lib.concatStrings (lib.mapAttrsToList (name: host: ''
-          if [ -s ${tokenFile name} ]; then
-            ${fj} auth logout ${host}  # exits 0 when not logged in
-            ${fj} -H ${host} auth add-token < ${tokenFile name}
-          else
-            echo "fj-login: no token for ${host}, skipping"
-          fi
-        '')
-        forges);
     };
-  };
 }

@@ -5,9 +5,11 @@
 # ---
 # This file was automatically generated!
 # CHANGING this configuration requires wiping and reinstalling the machine
-{lib, ...}: let
+{ lib, ... }:
+let
   diskId = "/dev/disk/by-id/nvme-WD_PC_SN560_SDDPNQE-1T00-1102_23461C801092";
-in {
+in
+{
   boot.loader.grub.efiSupport = true;
   boot.loader.grub.efiInstallAsRemovable = true;
   boot.loader.grub.enable = false;
@@ -52,14 +54,26 @@ in {
                 name = "cryptroot";
                 content = {
                   type = "btrfs";
-                  extraArgs = ["-L" "nixos" "-f"];
+                  extraArgs = [
+                    "-L"
+                    "nixos"
+                    "-f"
+                  ];
                   subvolumes = {
                     "/root" = {
                       mountpoint = "/";
-                      mountOptions = ["subvol=root" "compress=zstd" "noatime"];
+                      mountOptions = [
+                        "subvol=root"
+                        "compress=zstd"
+                        "noatime"
+                      ];
                     };
                     "/root-blank" = {
-                      mountOptions = ["subvol=root-blank" "nodatacow" "noatime"];
+                      mountOptions = [
+                        "subvol=root-blank"
+                        "nodatacow"
+                        "noatime"
+                      ];
                     };
                     # "/home" = {
                     #   mountpoint = "/home";
@@ -67,23 +81,44 @@ in {
                     # };
                     "/nix" = {
                       mountpoint = "/nix";
-                      mountOptions = ["subvol=nix" "compress=zstd" "noatime"];
+                      mountOptions = [
+                        "subvol=nix"
+                        "compress=zstd"
+                        "noatime"
+                      ];
                     };
                     "/persist" = {
                       mountpoint = "/persist";
-                      mountOptions = ["subvol=persist" "compress=zstd" "noatime"];
+                      mountOptions = [
+                        "subvol=persist"
+                        "compress=zstd"
+                        "noatime"
+                      ];
                     };
                     "/log" = {
                       mountpoint = "/var/log";
-                      mountOptions = ["subvol=log" "compress=zstd" "noatime"];
+                      mountOptions = [
+                        "subvol=log"
+                        "compress=zstd"
+                        "noatime"
+                      ];
                     };
                     "/lib" = {
                       mountpoint = "/var/lib";
-                      mountOptions = ["subvol=lib" "compress=zstd" "noatime"];
+                      mountOptions = [
+                        "subvol=lib"
+                        "compress=zstd"
+                        "noatime"
+                      ];
                     };
                     "/persist/swap" = {
                       mountpoint = "/persist/swap";
-                      mountOptions = ["subvol=swap" "noatime" "nodatacow" "compress=no"];
+                      mountOptions = [
+                        "subvol=swap"
+                        "noatime"
+                        "nodatacow"
+                        "compress=no"
+                      ];
                       swap.swapfile.size = "64G";
                     };
                   };

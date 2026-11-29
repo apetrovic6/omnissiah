@@ -23,19 +23,24 @@
   writeShellApplication,
   zstd,
   src,
-}: let
+}:
+let
   # setup.py wants CUDA 13.0 (MIN_DRIVER 580, and the ready-made engine is
   # built with 13.0; 13.2.0/13.2.1 miscompile K-quant MMQ for sm_120).
   cudaPackages = cudaPackages_13_0;
 
   # project(strata VERSION x.y.z) -- the engine's own version, which is not the
   # release tag (v0.2.22 ships engine 0.1.69).
-  engineVersion = let
-    m = builtins.match ''.*project\(strata VERSION ([0-9.]+).*'' (builtins.readFile "${src}/engine/CMakeLists.txt");
-  in
-    if m == null
-    then throw "strata: no project(strata VERSION ...) in engine/CMakeLists.txt -- has the source layout moved again?"
-    else builtins.head m;
+  engineVersion =
+    let
+      m = builtins.match ''.*project\(strata VERSION ([0-9.]+).*'' (
+        builtins.readFile "${src}/engine/CMakeLists.txt"
+      );
+    in
+    if m == null then
+      throw "strata: no project(strata VERSION ...) in engine/CMakeLists.txt -- has the source layout moved again?"
+    else
+      builtins.head m;
 
   engine = cudaPackages.backendStdenv.mkDerivation {
     pname = "strata-engine";
@@ -119,7 +124,7 @@
       description = "Strata inference engine (CUDA)";
       homepage = "https://github.com/Niko1221/Strata";
       license = lib.licenses.asl20;
-      platforms = ["x86_64-linux"];
+      platforms = [ "x86_64-linux" ];
       mainProgram = "strata";
     };
   };
@@ -128,8 +133,8 @@
   # exact pins there are upstream's reproducibility for pip; nixpkgs is ours.
   # jsonschema (+ referencing) is an optional import of serve/structured.py,
   # used to validate structured-output schemas; without it that path degrades.
-  python = python3.withPackages (ps:
-    with ps; [
+  python = python3.withPackages (
+    ps: with ps; [
       numpy
       jinja2
       regex
@@ -142,8 +147,10 @@
       textual
       jsonschema
       referencing
-    ]);
-in {
+    ]
+  );
+in
+{
   inherit engine src;
 
   # The server needs nothing built: it runs from the source tree, which it only
@@ -152,7 +159,7 @@ in {
   # at a state dir.
   server = writeShellApplication {
     name = "strata-server";
-    runtimeInputs = [python];
+    runtimeInputs = [ python ];
     text = ''
       # The store is read-only; without this every import tries to write a .pyc.
       export PYTHONDONTWRITEBYTECODE=1

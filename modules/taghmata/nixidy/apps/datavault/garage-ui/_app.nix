@@ -7,22 +7,25 @@
   cluster,
   # Service of the cluster's S3 API.
   s3Service,
-}: {
+}:
+{
   charts,
   config,
   lib,
   ...
-}: let
+}:
+let
   name = "garage-${cluster}-ui";
   title = lib.toSentenceCase cluster;
   namespace = "garage-operator";
   domain = config.noosphere.domain;
   sso = config.noosphere.sso;
-in {
+in
+{
   applications.${name} = {
     inherit namespace;
 
-    sopsSecrets = ["${name}-jwt-token-secret"];
+    sopsSecrets = [ "${name}-jwt-token-secret" ];
 
     ingresses.${name} = {
       inherit namespace;
@@ -70,14 +73,16 @@ in {
 
           cors = {
             enabled = true;
-            allowed_origins = ["https://ui.${cluster}.garage.${domain}"];
+            allowed_origins = [ "https://ui.${cluster}.garage.${domain}" ];
           };
 
           serviceMonitor = {
             enabled = true;
             interval = "30s";
             path = "/api/v1/monitoring/metrics";
-            labels = {prometheus = "kube-prometheus";};
+            labels = {
+              prometheus = "kube-prometheus";
+            };
           };
 
           server = {
@@ -95,35 +100,42 @@ in {
               key = "jwt-key.pem";
             };
 
-            oidc = let
-              provider = lib.toLower sso.provider;
-            in {
-              enabled = true;
-              provider_name = sso.provider;
-              issuer_url = "https://${provider}.${domain}";
-              auth_url = "https://${provider}.${domain}/authorize";
-              token_url = "https://${provider}.${domain}/api/oidc/token";
-              userinfo_url = "https://${provider}.${domain}/api/oidc/userinfo";
-              client_id = "${name}";
-              existingSecret = {
-                name = "${name}-oidc-secret";
-                key = "client-secret";
+            oidc =
+              let
+                provider = lib.toLower sso.provider;
+              in
+              {
+                enabled = true;
+                provider_name = sso.provider;
+                issuer_url = "https://${provider}.${domain}";
+                auth_url = "https://${provider}.${domain}/authorize";
+                token_url = "https://${provider}.${domain}/api/oidc/token";
+                userinfo_url = "https://${provider}.${domain}/api/oidc/userinfo";
+                client_id = "${name}";
+                existingSecret = {
+                  name = "${name}-oidc-secret";
+                  key = "client-secret";
+                };
+                scopes = [
+                  "openid"
+                  "email"
+                  "profile"
+                  "groups"
+                ];
+                username_attribute = "preferred_username";
+                email_attribute = "email";
+                name_attribute = "name";
+                admin_role = "Admin";
+                role_attribute_path = "groups";
+                cookie_secure = true;
+                cookie_http_only = true;
+                cookie_same_site = "lax";
+                cookie_name = "garage_${cluster}_session";
+                session_max_age = 86400;
+                tls_skip_verify = false;
+                skip_issuer_check = false;
+                skip_expiry_check = false;
               };
-              scopes = ["openid" "email" "profile" "groups"];
-              username_attribute = "preferred_username";
-              email_attribute = "email";
-              name_attribute = "name";
-              admin_role = "Admin";
-              role_attribute_path = "groups";
-              cookie_secure = true;
-              cookie_http_only = true;
-              cookie_same_site = "lax";
-              cookie_name = "garage_${cluster}_session";
-              session_max_age = 86400;
-              tls_skip_verify = false;
-              skip_issuer_check = false;
-              skip_expiry_check = false;
-            };
           };
         };
       };

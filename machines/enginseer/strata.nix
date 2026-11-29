@@ -8,8 +8,8 @@
 # SPEED ON THIS LAPTOP IS NOT MEASURED YET. For scale only, phalanx runs SQ-15
 # on a 10 GB 3080: prefill 657-730 tok/s, decode 16-17 tok/s (see
 # ../phalanx/strata.nix). Do not read those as predictions for this machine.
-{self, ...}: {
-  imports = [self.nixosModules.strata];
+{ self, ... }: {
+  imports = [ self.nixosModules.strata ];
 
   # dataDir is the service's view of ~/models (BindReadOnlyPaths in
   # ./llama-swap.nix).

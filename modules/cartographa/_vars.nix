@@ -13,6 +13,7 @@
   shared = generator: file: ../../vars/shared + "/${generator}/${file}/value";
 
   # vars/per-machine/<machine>/<generator>/<file>/value
-  machine = machine: generator: file:
+  machine =
+    machine: generator: file:
     ../../vars/per-machine + "/${machine}/${generator}/${file}/value";
 }

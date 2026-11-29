@@ -32,7 +32,8 @@
 # (nix develop -c nixidy switch .#prod), because the token the cluster holds must be
 # the same value the server accepts. The phone's credentials change too, so they have
 # to be pasted into the app again.
-{config, ...}: let
+{ config, ... }:
+let
   ageKey = config.noosphere.agePublicKey;
   generatorName = "ntfy-access";
   envFile = "ntfy.env";
@@ -43,8 +44,9 @@
   topic = "homelab-alerts";
   publisherUser = "alertmanager";
   readerUser = "apetrovic";
-in {
-  flake.nixosModules.reliquary-ntfy = {pkgs, ...}: {
+in
+{
+  flake.nixosModules.reliquary-ntfy = { pkgs, ... }: {
     clan.core.vars.generators.${generatorName} = {
       share = true;
 
@@ -55,7 +57,7 @@ in {
         # that only rotates the var leaves the server on the old credentials
         # (seen 2026-11-06: the phone got "not authorized" with the new
         # password until ntfy-sh was restarted by hand).
-        restartUnits = ["ntfy-sh.service"];
+        restartUnits = [ "ntfy-sh.service" ];
       };
 
       files.${secretName}.secret = false;
@@ -74,7 +76,7 @@ in {
         pkgs.openssl
         pkgs.sops
         pkgs.ntfy-sh
-        (pkgs.python3.withPackages (ps: [ps.bcrypt]))
+        (pkgs.python3.withPackages (ps: [ ps.bcrypt ]))
       ];
 
       script = ''

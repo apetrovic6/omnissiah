@@ -25,7 +25,8 @@
 #                                         read-only while it is present.
 #                                         cerberus imports this module from
 #                                         machines/cerberus/memos.nix
-{config, ...}: let
+{ config, ... }:
+let
   ageKey = config.noosphere.agePublicKey;
   domain = config.noosphere.domain;
   fileName = "memos-s3-key";
@@ -41,8 +42,9 @@
   s3Bucket = "memos";
   # garage-main's s3Api.region (nixidy/apps/datavault/garage-operator/_cluster-main).
   s3Region = "main";
-in {
-  flake.nixosModules.reliquary-memos = {pkgs, ...}: {
+in
+{
+  flake.nixosModules.reliquary-memos = { pkgs, ... }: {
     clan.core.vars.generators.${fileName} = {
       share = true;
 
@@ -56,7 +58,11 @@ in {
         mode = "0400";
       };
 
-      runtimeInputs = [pkgs.coreutils pkgs.openssl pkgs.sops];
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.openssl
+        pkgs.sops
+      ];
 
       script = ''
         set -euo pipefail

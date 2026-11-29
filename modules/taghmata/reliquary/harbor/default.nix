@@ -1,5 +1,5 @@
-{self, ...}: {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+{ self, ... }: {
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       harbor-admin-password-secret = {
         namespace = "harbor";
@@ -44,7 +44,10 @@
           REGISTRY_HTPASSWD = "$htpwd";
         };
         # htpasswd comes from apache httpd utils
-        runtimeInputs = [pkgs.openssl pkgs.apacheHttpd];
+        runtimeInputs = [
+          pkgs.openssl
+          pkgs.apacheHttpd
+        ];
       };
 
       pg-harbor-postgres-secret = {

@@ -4,7 +4,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   pangolinSrc = pkgs.fetchFromGitHub {
     owner = "fosrl";
     repo = "pangolin";
@@ -22,7 +23,7 @@
       hash = "sha256-DyPfylne9Ku7sEUNN0LLlN0EOnCjcklsh+F6YP+rXv4=";
     };
 
-    npmFlags = ["--legacy-peer-deps"];
+    npmFlags = [ "--legacy-peer-deps" ];
 
     postPatch = ''
       substituteInPlace src/app/layout.tsx --replace-fail \
@@ -78,7 +79,8 @@
   });
 
   domain = self.lib.lab.domain;
-in {
+in
+{
   imports = [
     self.nixosModules.postgresql
     self.nixosModules.pharos
@@ -87,16 +89,16 @@ in {
   ];
 
   # Hermes on ryza (machines/ryza/hermes.nix).
-  services.imperium.matrixBots.bots = ["hermes"];
+  services.imperium.matrixBots.bots = [ "hermes" ];
 
   disko.devices.disk.main.imageSize = "3500M"; # adjust as needed
   disko.imageBuilder.imageFormat = "qcow2"; # or "raw" (default)
 
   boot.growPartition = true;
 
-  networking.nameservers = ["1.1.1.1"];
+  networking.nameservers = [ "1.1.1.1" ];
 
-  services.traefik.staticConfigOptions.accesslog.filepath = {};
+  services.traefik.staticConfigOptions.accesslog.filepath = { };
 
   services.imperium.postgresql = {
     enable = true;
@@ -115,13 +117,13 @@ in {
     };
 
     users.pangolin = {
-      databases = ["pangolin"];
+      databases = [ "pangolin" ];
       ensureDBOwnership = true;
       passwordDependency = "pangolin";
     };
 
     users.matrix-synapse = {
-      databases = ["matrix-synapse"];
+      databases = [ "matrix-synapse" ];
       ensureDBOwnership = true;
     };
   };
@@ -173,24 +175,27 @@ in {
       routers = {
         matrix = {
           rule = "Host(`${self.lib.lab.matrix.host}`)";
-          entryPoints = ["websecure"];
+          entryPoints = [ "websecure" ];
           service = "matrix-synapse";
           tls.certResolver = "letsencrypt";
-          middlewares = ["matrix-headers" "matrix-body-limit"];
+          middlewares = [
+            "matrix-headers"
+            "matrix-body-limit"
+          ];
         };
         # .well-known on the base domain — route to synapse (serve_server_wellknown = true in matrix.nix)
         matrix-well-known = {
           rule = "Host(`${domain}`) && PathPrefix(`/.well-known/matrix`)";
-          entryPoints = ["websecure"];
+          entryPoints = [ "websecure" ];
           service = "matrix-synapse";
           tls.certResolver = "letsencrypt";
-          middlewares = ["matrix-cors"];
+          middlewares = [ "matrix-cors" ];
           priority = 100; # higher than Pangolin's catch-all
         };
       };
 
       services.matrix-synapse = {
-        loadBalancer.servers = [{url = "http://127.0.0.1:8008";}];
+        loadBalancer.servers = [ { url = "http://127.0.0.1:8008"; } ];
       };
 
       middlewares = {
@@ -203,7 +208,7 @@ in {
           maxRequestBodyBytes = 104857600; # 100M
         };
         matrix-cors.headers = {
-          accessControlAllowOriginList = ["*"];
+          accessControlAllowOriginList = [ "*" ];
         };
       };
     };
@@ -229,8 +234,16 @@ in {
 
   networking.firewall = {
     enable = true;
-    allowedTCPPorts = [22 80 443];
-    allowedUDPPorts = [80 443 21820];
+    allowedTCPPorts = [
+      22
+      80
+      443
+    ];
+    allowedUDPPorts = [
+      80
+      443
+      21820
+    ];
   };
 
   # The provider's firewall is stateless and matches only on destination port,
@@ -249,7 +262,7 @@ in {
 
   services.openssh = {
     enable = true;
-    ports = [22];
+    ports = [ 22 ];
     settings = {
       PasswordAuthentication = false;
     };
@@ -267,7 +280,7 @@ in {
       options = "--delete-older-than 10d";
     };
     settings = {
-      trusted-users = ["apetrovic"];
+      trusted-users = [ "apetrovic" ];
       auto-optimise-store = true;
     };
   };

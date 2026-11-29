@@ -5,194 +5,198 @@
   config,
   ...
 }:
-with lib; let
+with lib;
+let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
-  attrsToList = values:
-    if values != null
-    then
+  attrsToList =
+    values:
+    if values != null then
       sort (
         a: b:
-          if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b)
-          then a._priority < b._priority
-          else false
+        if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b) then
+          a._priority < b._priority
+        else
+          false
       ) (mapAttrsToList (n: v: v) values)
-    else values;
+    else
+      values;
 
-  getDefaults = resource: group: version: kind:
+  getDefaults =
+    resource: group: version: kind:
     catAttrs "default" (
       filter (
         default:
-          (default.resource == null || default.resource == resource)
-          && (default.group == null || default.group == group)
-          && (default.version == null || default.version == version)
-          && (default.kind == null || default.kind == kind)
-      )
-      config.defaults
+        (default.resource == null || default.resource == resource)
+        && (default.group == null || default.group == group)
+        && (default.version == null || default.version == version)
+        && (default.kind == null || default.kind == kind)
+      ) config.defaults
     );
 
-  types =
-    lib.types
-    // rec {
-      str = mkOptionType {
-        name = "str";
-        description = "string";
-        check = isString;
-        merge = mergeEqualOption;
+  types = lib.types // rec {
+    str = mkOptionType {
+      name = "str";
+      description = "string";
+      check = isString;
+      merge = mergeEqualOption;
+    };
+
+    # Either value of type `finalType` or `coercedType`, the latter is
+    # converted to `finalType` using `coerceFunc`.
+    coercedTo =
+      coercedType: coerceFunc: finalType:
+      mkOptionType rec {
+        inherit (finalType) getSubOptions getSubModules;
+
+        name = "coercedTo";
+        description = "${finalType.description} or ${coercedType.description}";
+        check = x: finalType.check x || coercedType.check x;
+        merge =
+          loc: defs:
+          let
+            coerceVal =
+              val:
+              if finalType.check val then
+                val
+              else
+                let
+                  coerced = coerceFunc val;
+                in
+                assert finalType.check coerced;
+                coerced;
+          in
+          finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
+        substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
+        typeMerge = t1: t2: null;
+        functor = (defaultFunctor name) // {
+          wrapped = finalType;
+        };
       };
 
-      # Either value of type `finalType` or `coercedType`, the latter is
-      # converted to `finalType` using `coerceFunc`.
-      coercedTo = coercedType: coerceFunc: finalType:
-        mkOptionType rec {
-          inherit (finalType) getSubOptions getSubModules;
+    # Numeric bounds.
+    withMinimum =
+      min: base:
+      lib.types.addCheck base (x: x >= min)
+      // {
+        description = "${base.description} (minimum ${toString min})";
+      };
+    withMaximum =
+      max: base:
+      lib.types.addCheck base (x: x <= max)
+      // {
+        description = "${base.description} (maximum ${toString max})";
+      };
+    withExclusiveMinimum =
+      min: base:
+      lib.types.addCheck base (x: x > min)
+      // {
+        description = "${base.description} (exclusive minimum ${toString min})";
+      };
+    withExclusiveMaximum =
+      max: base:
+      lib.types.addCheck base (x: x < max)
+      // {
+        description = "${base.description} (exclusive maximum ${toString max})";
+      };
+    withMultipleOf =
+      m: base:
+      lib.types.addCheck base (x: mod x m == 0)
+      // {
+        description = "${base.description} (multiple of ${toString m})";
+      };
 
-          name = "coercedTo";
-          description = "${finalType.description} or ${coercedType.description}";
-          check = x: finalType.check x || coercedType.check x;
-          merge = loc: defs: let
-            coerceVal = val:
-              if finalType.check val
-              then val
-              else let
-                coerced = coerceFunc val;
-              in
-                assert finalType.check coerced; coerced;
-          in
-            finalType.merge loc (map (def: def // {value = coerceVal def.value;}) defs);
-          substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
-          typeMerge = t1: t2: null;
-          functor =
-            (defaultFunctor name)
-            // {
-              wrapped = finalType;
-            };
-        };
-
-      # Numeric bounds.
-      withMinimum = min: base:
-        lib.types.addCheck base (x: x >= min)
-        // {
-          description = "${base.description} (minimum ${toString min})";
-        };
-      withMaximum = max: base:
-        lib.types.addCheck base (x: x <= max)
-        // {
-          description = "${base.description} (maximum ${toString max})";
-        };
-      withExclusiveMinimum = min: base:
-        lib.types.addCheck base (x: x > min)
-        // {
-          description = "${base.description} (exclusive minimum ${toString min})";
-        };
-      withExclusiveMaximum = max: base:
-        lib.types.addCheck base (x: x < max)
-        // {
-          description = "${base.description} (exclusive maximum ${toString max})";
-        };
-      withMultipleOf = m: base:
-        lib.types.addCheck base (x: mod x m == 0)
-        // {
-          description = "${base.description} (multiple of ${toString m})";
-        };
-
-      # String constraints.
-      withMinLength = n: base:
-        lib.types.addCheck base (x: stringLength x >= n)
-        // {
-          description = "${base.description} (min length ${toString n})";
-        };
-      withMaxLength = n: base:
-        lib.types.addCheck base (x: stringLength x <= n)
-        // {
-          description = "${base.description} (max length ${toString n})";
-        };
-    };
+    # String constraints.
+    withMinLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x >= n)
+      // {
+        description = "${base.description} (min length ${toString n})";
+      };
+    withMaxLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x <= n)
+      // {
+        description = "${base.description} (max length ${toString n})";
+      };
+  };
 
   mkOptionDefault = mkOverride 1001;
 
-  mergeValuesByKey = attrMergeKey: listMergeKeys: values:
+  mergeValuesByKey =
+    attrMergeKey: listMergeKeys: values:
     listToAttrs (
       imap0 (
         i: value:
-          nameValuePair (
-            if hasAttr attrMergeKey value
-            then
-              if isAttrs value.${attrMergeKey}
-              then toString value.${attrMergeKey}.content
-              else (toString value.${attrMergeKey})
+        nameValuePair (
+          if hasAttr attrMergeKey value then
+            if isAttrs value.${attrMergeKey} then
+              toString value.${attrMergeKey}.content
             else
-              # generate merge key for list elements if it's not present
-              "__kubenix_list_merge_key_"
-              + (concatStringsSep "" (
-                map (
-                  key:
-                    if isAttrs value.${key}
-                    then toString value.${key}.content
-                    else (toString value.${key})
-                )
-                listMergeKeys
-              ))
-          ) (value // {_priority = i;})
-      )
-      values
+              (toString value.${attrMergeKey})
+          else
+            # generate merge key for list elements if it's not present
+            "__kubenix_list_merge_key_"
+            + (concatStringsSep "" (
+              map (
+                key: if isAttrs value.${key} then toString value.${key}.content else (toString value.${key})
+              ) listMergeKeys
+            ))
+        ) (value // { _priority = i; })
+      ) values
     );
 
-  submoduleOf = ref:
+  submoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = definitions."${ref}".options or {};
-        config = definitions."${ref}".config or {};
+      { name, ... }: {
+        options = definitions."${ref}".options or { };
+        config = definitions."${ref}".config or { };
       }
     );
 
-  globalSubmoduleOf = ref:
+  globalSubmoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = config.definitions."${ref}".options or {};
-        config = config.definitions."${ref}".config or {};
+      { name, ... }: {
+        options = config.definitions."${ref}".options or { };
+        config = config.definitions."${ref}".config or { };
       }
     );
 
-  submoduleWithMergeOf = ref: mergeKey:
+  submoduleWithMergeOf =
+    ref: mergeKey:
     types.submodule (
-      {name, ...}: let
-        convertName = name:
-          if definitions."${ref}".options.${mergeKey}.type == types.int
-          then toInt name
-          else name;
-      in {
-        options =
-          definitions."${ref}".options
-          // {
-            # position in original array
-            _priority = mkOption {
-              type = types.nullOr types.int;
-              default = null;
-              internal = true;
-            };
+      { name, ... }:
+      let
+        convertName =
+          name: if definitions."${ref}".options.${mergeKey}.type == types.int then toInt name else name;
+      in
+      {
+        options = definitions."${ref}".options // {
+          # position in original array
+          _priority = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            internal = true;
           };
-        config =
-          definitions."${ref}".config
-          // {
-            ${mergeKey} = mkOverride 1002 (
-              # use name as mergeKey only if it is not coming from mergeValuesByKey
-              if (!hasPrefix "__kubenix_list_merge_key_" name)
-              then convertName name
-              else null
-            );
-          };
+        };
+        config = definitions."${ref}".config // {
+          ${mergeKey} = mkOverride 1002 (
+            # use name as mergeKey only if it is not coming from mergeValuesByKey
+            if (!hasPrefix "__kubenix_list_merge_key_" name) then convertName name else null
+          );
+        };
       }
     );
 
-  submoduleForDefinition = ref: resource: kind: group: version: let
-    apiVersion =
-      if group == "core"
-      then version
-      else "${group}/${version}";
-  in
+  submoduleForDefinition =
+    ref: resource: kind: group: version:
+    let
+      apiVersion = if group == "core" then version else "${group}/${version}";
+    in
     types.submodule (
-      {name, ...}: {
+      { name, ... }: {
         inherit (definitions."${ref}") options;
 
         imports = getDefaults resource group version kind;
@@ -209,9 +213,11 @@ with lib; let
       }
     );
 
-  coerceAttrsOfSubmodulesToListByKey = ref: attrMergeKey: listMergeKeys: (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
-    types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
-  ));
+  coerceAttrsOfSubmodulesToListByKey =
+    ref: attrMergeKey: listMergeKeys:
+    (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
+      types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
+    ));
 
   definitions = {
     "postgresql.cnpg.io.v1.Backup" = {
@@ -303,7 +309,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupSpecOnlineConfiguration" = {
       options = {
@@ -550,7 +556,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusAzureCredentialsStorageAccount" = {
       options = {
@@ -564,7 +570,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusAzureCredentialsStorageKey" = {
       options = {
@@ -578,7 +584,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusAzureCredentialsStorageSasToken" = {
       options = {
@@ -592,7 +598,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusEndpointCA" = {
       options = {
@@ -606,7 +612,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusGoogleCredentials" = {
       options = {
@@ -641,7 +647,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusInstanceID" = {
       options = {
@@ -716,7 +722,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusS3CredentialsRegion" = {
       options = {
@@ -730,7 +736,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusS3CredentialsSecretAccessKey" = {
       options = {
@@ -744,7 +750,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusS3CredentialsSessionToken" = {
       options = {
@@ -758,7 +764,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusS3CredentialsSseCustomerKey" = {
       options = {
@@ -772,7 +778,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.BackupStatusSnapshotBackupStatus" = {
       options = {
@@ -781,8 +787,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.BackupStatusSnapshotBackupStatusElements"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -900,7 +906,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterImageCatalogSpecImages" = {
       options = {
@@ -909,8 +915,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterImageCatalogSpecImagesExtensions"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -944,9 +950,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterImageCatalogSpecImagesExtensionsEnv"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.ClusterImageCatalogSpecImagesExtensionsEnv"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -992,7 +998,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterImageCatalogSpecImagesExtensionsImage" = {
       options = {
@@ -1044,7 +1050,7 @@ with lib; let
         "env" = mkOption {
           description = "Env follows the Env format to pass environment variables\nto the pods created in the cluster";
           type = (
-            types.nullOr (coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecEnv" "name" [])
+            types.nullOr (coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecEnv" "name" [ ])
           );
           apply = attrsToList;
         };
@@ -1064,7 +1070,7 @@ with lib; let
           description = "The list of external clusters which are used in the configuration";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecExternalClusters" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecExternalClusters" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1089,7 +1095,7 @@ with lib; let
           description = "The list of pull secrets to be used to pull the images";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecImagePullSecrets" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecImagePullSecrets" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1144,7 +1150,7 @@ with lib; let
           description = "The plugins configuration, containing\nany plugin to be loaded with the corresponding configuration";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecPlugins" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecPlugins" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1274,7 +1280,7 @@ with lib; let
           description = "The tablespaces configuration";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecTablespaces" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecTablespaces" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1432,282 +1438,293 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "podAffinityTerm" = mkOption {
-          description = "Required. A pod affinity term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-          );
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "podAffinityTerm" = mkOption {
+            description = "Required. A pod affinity term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
+            );
+          };
+          "weight" = mkOption {
+            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
+        config = { };
       };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
               )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
               )
-            )
-          );
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
         };
       };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
+              )
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
+              )
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
+        };
+
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinity" = {
       options = {
         "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
@@ -1737,282 +1754,293 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "podAffinityTerm" = mkOption {
-          description = "Required. A pod affinity term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-          );
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "podAffinityTerm" = mkOption {
+            description = "Required. A pod affinity term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
+            );
+          };
+          "weight" = mkOption {
+            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
+        config = { };
       };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
               )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
               )
-            )
-          );
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
         };
       };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
+              )
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
+              )
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
+        };
+
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityAdditionalPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinity" = {
       options = {
         "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
@@ -2040,174 +2068,182 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "preference" = mkOption {
-          description = "A node selector term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
-          );
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "preference" = mkOption {
+            description = "A node selector term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
+            );
+          };
+          "weight" = mkOption {
+            description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "A list of node selector requirements by node's labels.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
+        config = { };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "A list of node selector requirements by node's labels.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
+                )
               )
-            )
-          );
-        };
-        "matchFields" = mkOption {
-          description = "A list of node selector requirements by node's fields.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
+            );
+          };
+          "matchFields" = mkOption {
+            description = "A list of node selector requirements by node's fields.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
+                )
               )
-            )
-          );
+            );
+          };
         };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchFields" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchFields" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "nodeSelectorTerms" = mkOption {
-          description = "Required. A list of node selector terms. The terms are ORed.";
-          type = (
-            types.listOf (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
-            )
-          );
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
-
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "A list of node selector requirements by node's labels.";
-          type = (
-            types.nullOr (
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "nodeSelectorTerms" = mkOption {
+            description = "Required. A list of node selector terms. The terms are ORed.";
+            type = (
               types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
               )
-            )
-          );
+            );
+          };
         };
-        "matchFields" = mkOption {
-          description = "A list of node selector requirements by node's fields.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
+
+        config = { };
+      };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "A list of node selector requirements by node's labels.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchFields" = mkOption {
+            description = "A list of node selector requirements by node's fields.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
+                )
+              )
+            );
+          };
         };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchFields" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchFields" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.ClusterSpecAffinityTolerations" = {
       options = {
         "effect" = mkOption {
@@ -2425,7 +2461,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageAccount" = {
       options = {
@@ -2439,7 +2475,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageKey" = {
       options = {
@@ -2453,7 +2489,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageSasToken" = {
       options = {
@@ -2467,7 +2503,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreData" = {
       options = {
@@ -2535,7 +2571,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreGoogleCredentials" = {
       options = {
@@ -2558,20 +2594,21 @@ with lib; let
         "gkeEnvironment" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreGoogleCredentialsApplicationCredentials" = {
-      options = {
-        "key" = mkOption {
-          description = "The key to select";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreGoogleCredentialsApplicationCredentials" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The key to select";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name of the referent.";
+            type = types.str;
+          };
         };
-        "name" = mkOption {
-          description = "Name of the referent.";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreS3Credentials" = {
       options = {
         "accessKeyId" = mkOption {
@@ -2641,7 +2678,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreS3CredentialsRegion" = {
       options = {
@@ -2655,7 +2692,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreS3CredentialsSecretAccessKey" = {
       options = {
@@ -2669,7 +2706,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken" = {
       options = {
@@ -2683,7 +2720,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey" = {
       options = {
@@ -2697,7 +2734,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBackupBarmanObjectStoreWal" = {
       options = {
@@ -3039,7 +3076,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefs" = {
       options = {
@@ -3048,9 +3085,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefsConfigMapRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefsConfigMapRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3060,9 +3097,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefsSecretRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefsSecretRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3086,7 +3123,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitApplicationSQLRefsSecretRefs" = {
       options = {
@@ -3100,7 +3137,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefs" = {
       options = {
@@ -3109,9 +3146,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefsConfigMapRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefsConfigMapRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3121,9 +3158,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefsSecretRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefsSecretRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3147,7 +3184,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitSQLRefsSecretRefs" = {
       options = {
@@ -3161,7 +3198,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefs" = {
       options = {
@@ -3170,9 +3207,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefsConfigMapRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefsConfigMapRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3182,9 +3219,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefsSecretRefs"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefsSecretRefs"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3208,7 +3245,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbPostInitTemplateSQLRefsSecretRefs" = {
       options = {
@@ -3222,7 +3259,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapInitdbSecret" = {
       options = {
@@ -3232,7 +3269,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapPg_basebackup" = {
       options = {
@@ -3268,7 +3305,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapRecovery" = {
       options = {
@@ -3346,7 +3383,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapRecoveryRecoveryTarget" = {
       options = {
@@ -3403,7 +3440,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecBootstrapRecoveryVolumeSnapshots" = {
       options = {
@@ -3901,26 +3938,27 @@ with lib; let
         "matchLabels" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
         };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.ClusterSpecEphemeralVolumesSizeLimit" = {
       options = {
         "shm" = mkOption {
@@ -4133,34 +4171,36 @@ with lib; let
         "useDefaultAzureCredentials" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsConnectionString" = {
-      options = {
-        "key" = mkOption {
-          description = "The key to select";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsConnectionString" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The key to select";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name of the referent.";
+            type = types.str;
+          };
         };
-        "name" = mkOption {
-          description = "Name of the referent.";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageAccount" = {
-      options = {
-        "key" = mkOption {
-          description = "The key to select";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.";
-          type = types.str;
-        };
+        config = { };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageAccount" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The key to select";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name of the referent.";
+            type = types.str;
+          };
+        };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageKey" = {
       options = {
         "key" = mkOption {
@@ -4173,22 +4213,23 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageSasToken" = {
-      options = {
-        "key" = mkOption {
-          description = "The key to select";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageSasToken" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The key to select";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name of the referent.";
+            type = types.str;
+          };
         };
-        "name" = mkOption {
-          description = "Name of the referent.";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreData" = {
       options = {
         "additionalCommandArgs" = mkOption {
@@ -4255,7 +4296,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreGoogleCredentials" = {
       options = {
@@ -4278,20 +4319,21 @@ with lib; let
         "gkeEnvironment" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreGoogleCredentialsApplicationCredentials" = {
-      options = {
-        "key" = mkOption {
-          description = "The key to select";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreGoogleCredentialsApplicationCredentials" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The key to select";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name of the referent.";
+            type = types.str;
+          };
         };
-        "name" = mkOption {
-          description = "Name of the referent.";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreS3Credentials" = {
       options = {
         "accessKeyId" = mkOption {
@@ -4361,7 +4403,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsRegion" = {
       options = {
@@ -4375,7 +4417,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSecretAccessKey" = {
       options = {
@@ -4389,7 +4431,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessionToken" = {
       options = {
@@ -4403,7 +4445,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey" = {
       options = {
@@ -4417,7 +4459,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecExternalClustersBarmanObjectStoreWal" = {
       options = {
@@ -4611,7 +4653,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecInheritedMetadata" = {
       options = {
@@ -4636,7 +4678,7 @@ with lib; let
           description = "Database roles managed by the `Cluster`";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecManagedRoles" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecManagedRoles" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -4748,7 +4790,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecManagedServices" = {
       options = {
@@ -4920,12 +4962,12 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecPorts"
-              "name"
-              [
-                "port"
-                "protocol"
-              ]
+                "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecPorts"
+                "name"
+                [
+                  "port"
+                  "protocol"
+                ]
             )
           );
           apply = attrsToList;
@@ -5019,34 +5061,36 @@ with lib; let
         "targetPort" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfig" = {
-      options = {
-        "clientIP" = mkOption {
-          description = "clientIP contains the configurations of Client IP based session affinity.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfigClientIP"
-            )
-          );
+    "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfig" =
+      {
+        options = {
+          "clientIP" = mkOption {
+            description = "clientIP contains the configurations of Client IP based session affinity.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfigClientIP"
+              )
+            );
+          };
+        };
+
+        config = {
+          "clientIP" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfigClientIP" =
+      {
+        options = {
+          "timeoutSeconds" = mkOption {
+            description = "timeoutSeconds specifies the seconds of ClientIP type session sticky time.\nThe value must be >0 && <=86400(for 1 day) if ServiceAffinity == \"ClientIP\".\nDefault value is 10800(for 3 hours).";
+            type = types.nullOr types.int;
+          };
+        };
 
-      config = {
-        "clientIP" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.ClusterSpecManagedServicesAdditionalServiceTemplateSpecSessionAffinityConfigClientIP" = {
-      options = {
-        "timeoutSeconds" = mkOption {
-          description = "timeoutSeconds specifies the seconds of ClientIP type session sticky time.\nThe value must be >0 && <=86400(for 1 day) if ServiceAffinity == \"ClientIP\".\nDefault value is 10800(for 3 hours).";
-          type = types.nullOr types.int;
+        config = {
+          "timeoutSeconds" = mkOverride 1002 null;
         };
       };
-
-      config = {
-        "timeoutSeconds" = mkOverride 1002 null;
-      };
-    };
     "postgresql.cnpg.io.v1.ClusterSpecMonitoring" = {
       options = {
         "customQueriesConfigMap" = mkOption {
@@ -5054,9 +5098,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterSpecMonitoringCustomQueriesConfigMap"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterSpecMonitoringCustomQueriesConfigMap"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5066,8 +5110,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecMonitoringCustomQueriesSecret"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5129,7 +5173,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecMonitoringCustomQueriesSecret" = {
       options = {
@@ -5143,7 +5187,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecMonitoringPodMonitorMetricRelabelings" = {
       options = {
@@ -5395,8 +5439,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecPodSecurityContextSysctls"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5496,7 +5540,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecPodSecurityContextWindowsOptions" = {
       options = {
@@ -5537,7 +5581,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecPodSelectorRefsSelector" = {
       options = {
@@ -5665,7 +5709,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterSpecPostgresqlExtensionsEnv" "name"
-              ["name"]
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -5709,7 +5753,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecPostgresqlExtensionsImage" = {
       options = {
@@ -6285,26 +6329,27 @@ with lib; let
         "matchLabels" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBundleLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBundleLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
         };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesConfigMap" = {
       options = {
         "items" = mkOption {
@@ -6431,27 +6476,28 @@ with lib; let
         "apiVersion" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesDownwardAPIItemsResourceFieldRef" = {
-      options = {
-        "containerName" = mkOption {
-          description = "Container name: required for volumes, optional for env vars";
-          type = types.nullOr types.str;
+    "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesDownwardAPIItemsResourceFieldRef" =
+      {
+        options = {
+          "containerName" = mkOption {
+            description = "Container name: required for volumes, optional for env vars";
+            type = types.nullOr types.str;
+          };
+          "divisor" = mkOption {
+            description = "Specifies the output format of the exposed resources, defaults to \"1\"";
+            type = types.nullOr (types.either types.int types.str);
+          };
+          "resource" = mkOption {
+            description = "Required: resource to select";
+            type = types.str;
+          };
         };
-        "divisor" = mkOption {
-          description = "Specifies the output format of the exposed resources, defaults to \"1\"";
-          type = types.nullOr (types.either types.int types.str);
-        };
-        "resource" = mkOption {
-          description = "Required: resource to select";
-          type = types.str;
-        };
-      };
 
-      config = {
-        "containerName" = mkOverride 1002 null;
-        "divisor" = mkOverride 1002 null;
+        config = {
+          "containerName" = mkOverride 1002 null;
+          "divisor" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.ClusterSpecProjectedVolumeTemplateSourcesPodCertificate" = {
       options = {
         "certificateChainPath" = mkOption {
@@ -6923,7 +6969,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecServiceAccountTemplateMetadata" = {
       options = {
@@ -7141,7 +7187,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterSpecTablespaces" = {
       options = {
@@ -7797,7 +7843,7 @@ with lib; let
           description = "PluginStatus is the status of the loaded plugins";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusPluginStatus" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusPluginStatus" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -7853,7 +7899,7 @@ with lib; let
           description = "TablespacesStatus reports the state of the declarative tablespaces in the cluster";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusTablespacesStatus" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusTablespacesStatus" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -7954,7 +8000,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterStatusCertificates" = {
       options = {
@@ -8072,8 +8118,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusPgDataImageInfoExtensions"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -8107,8 +8153,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ClusterStatusPgDataImageInfoExtensionsEnv"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -8154,7 +8200,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterStatusPgDataImageInfoExtensionsImage" = {
       options = {
@@ -8373,9 +8419,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterStatusTargetPgDataImageInfoExtensions"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.ClusterStatusTargetPgDataImageInfoExtensions"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -8409,9 +8455,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.ClusterStatusTargetPgDataImageInfoExtensionsEnv"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.ClusterStatusTargetPgDataImageInfoExtensionsEnv"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -8457,7 +8503,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ClusterStatusTargetPgDataImageInfoExtensionsImage" = {
       options = {
@@ -8699,7 +8745,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.DatabaseRoleStatus" = {
       options = {
@@ -8847,7 +8893,7 @@ with lib; let
           description = "The list of extensions to be managed in the database";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecExtensions" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecExtensions" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -8856,7 +8902,7 @@ with lib; let
           description = "The list of foreign data wrappers to be managed in the database";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdws" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdws" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -8901,7 +8947,7 @@ with lib; let
           description = "The list of schemas to be managed in the database";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecSchemas" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecSchemas" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -8910,7 +8956,7 @@ with lib; let
           description = "The list of foreign servers to be managed in the database";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServers" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServers" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9018,7 +9064,7 @@ with lib; let
           description = "Options specifies the configuration options for the FDW.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdwsOptions" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdwsOptions" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9031,7 +9077,7 @@ with lib; let
           description = "List of roles for which `USAGE` privileges on the FDW are granted or revoked.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdwsUsage" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecFdwsUsage" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9154,7 +9200,7 @@ with lib; let
           description = "Options specifies the configuration options for the server\n(key is the option name, value is the option value).";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServersOptions" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServersOptions" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9163,7 +9209,7 @@ with lib; let
           description = "List of roles for which `USAGE` privileges on the server are granted or revoked.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServersUsage" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseSpecServersUsage" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9236,7 +9282,7 @@ with lib; let
           description = "Extensions is the status of the managed extensions";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusExtensions" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusExtensions" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9245,7 +9291,7 @@ with lib; let
           description = "FDWs is the status of the managed FDWs";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusFdws" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusFdws" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9262,7 +9308,7 @@ with lib; let
           description = "Schemas is the status of the managed schemas";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusSchemas" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusSchemas" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9271,7 +9317,7 @@ with lib; let
           description = "Servers is the status of the managed servers";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusServers" "name" []
+              coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.DatabaseStatusServers" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -9476,7 +9522,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ImageCatalogSpecImages" = {
       options = {
@@ -9520,8 +9566,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.ImageCatalogSpecImagesExtensionsEnv"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -9565,7 +9611,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ImageCatalogSpecImagesExtensionsImage" = {
       options = {
@@ -9680,7 +9726,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecDeploymentStrategy" = {
       options = {
@@ -9985,7 +10031,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecPgbouncerClientCASecret" = {
       options = {
@@ -9995,7 +10041,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecPgbouncerClientTLSSecret" = {
       options = {
@@ -10005,7 +10051,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecPgbouncerImageCatalogRef" = {
       options = {
@@ -10039,7 +10085,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecPgbouncerServerTLSSecret" = {
       options = {
@@ -10049,7 +10095,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecServiceTemplate" = {
       options = {
@@ -10149,10 +10195,10 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecServiceTemplateSpecPorts" "name"
-              [
-                "port"
-                "protocol"
-              ]
+                [
+                  "port"
+                  "protocol"
+                ]
             )
           );
           apply = attrsToList;
@@ -10353,8 +10399,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainers"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10364,8 +10410,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEvictionResponders"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10405,8 +10451,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecImagePullSecrets"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10416,8 +10462,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainers"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10463,8 +10509,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecResourceClaims"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10490,8 +10536,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecSchedulingGates"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -10655,174 +10701,182 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "preference" = mkOption {
-          description = "A node selector term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
-          );
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "preference" = mkOption {
+            description = "A node selector term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
+            );
+          };
+          "weight" = mkOption {
+            description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "A list of node selector requirements by node's labels.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
+        config = { };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "A list of node selector requirements by node's labels.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
+                )
               )
-            )
-          );
-        };
-        "matchFields" = mkOption {
-          description = "A list of node selector requirements by node's fields.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
+            );
+          };
+          "matchFields" = mkOption {
+            description = "A list of node selector requirements by node's fields.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
+                )
               )
-            )
-          );
+            );
+          };
         };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchFields" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchFields" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "nodeSelectorTerms" = mkOption {
-          description = "Required. A list of node selector terms. The terms are ORed.";
-          type = (
-            types.listOf (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
-            )
-          );
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
-
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "A list of node selector requirements by node's labels.";
-          type = (
-            types.nullOr (
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "nodeSelectorTerms" = mkOption {
+            description = "Required. A list of node selector terms. The terms are ORed.";
+            type = (
               types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
               )
-            )
-          );
+            );
+          };
         };
-        "matchFields" = mkOption {
-          description = "A list of node selector requirements by node's fields.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
+
+        config = { };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "A list of node selector requirements by node's labels.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchFields" = mkOption {
+            description = "A list of node selector requirements by node's fields.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
+                )
+              )
+            );
+          };
         };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchFields" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchFields" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" = {
-      options = {
-        "key" = mkOption {
-          description = "The label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "values" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "The label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinity" = {
       options = {
         "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
@@ -10852,282 +10906,293 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "podAffinityTerm" = mkOption {
-          description = "Required. A pod affinity term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-          );
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "podAffinityTerm" = mkOption {
+            description = "Required. A pod affinity term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
+            );
+          };
+          "weight" = mkOption {
+            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
+        config = { };
       };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
               )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
               )
-            )
-          );
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
         };
       };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
+              )
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
+              )
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
+        };
+
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinity" = {
       options = {
         "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
@@ -11157,282 +11222,293 @@ with lib; let
         "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "podAffinityTerm" = mkOption {
-          description = "Required. A pod affinity term, associated with the corresponding weight.";
-          type = (
-            submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-          );
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "podAffinityTerm" = mkOption {
+            description = "Required. A pod affinity term, associated with the corresponding weight.";
+            type = (
+              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
+            );
+          };
+          "weight" = mkOption {
+            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
+            type = types.int;
+          };
         };
-        "weight" = mkOption {
-          description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-          type = types.int;
-        };
-      };
 
-      config = {};
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
+        config = { };
       };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
               )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
               )
-            )
-          );
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
         };
       };
-
-      config = {
-        "values" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" = {
-      options = {
-        "labelSelector" = mkOption {
-          description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "mismatchLabelKeys" = mkOption {
-          description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "namespaceSelector" = mkOption {
-          description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-          type = (
-            types.nullOr (
-              submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-            )
-          );
-        };
-        "namespaces" = mkOption {
-          description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-          type = types.nullOr (types.listOf types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "mismatchLabelKeys" = mkOverride 1002 null;
-        "namespaceSelector" = mkOverride 1002 null;
-        "namespaces" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
+      {
+        options = {
+          "labelSelector" = mkOption {
+            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
+              )
+            );
+          };
+          "matchLabelKeys" = mkOption {
+            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "mismatchLabelKeys" = mkOption {
+            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "namespaceSelector" = mkOption {
+            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
+            type = (
+              types.nullOr (
+                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
+              )
+            );
+          };
+          "namespaces" = mkOption {
+            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
+            type = types.nullOr (types.listOf types.str);
+          };
+          "topologyKey" = mkOption {
+            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
+            type = types.str;
+          };
+        };
+
+        config = {
+          "labelSelector" = mkOverride 1002 null;
+          "matchLabelKeys" = mkOverride 1002 null;
+          "mismatchLabelKeys" = mkOverride 1002 null;
+          "namespaceSelector" = mkOverride 1002 null;
+          "namespaces" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
+                )
+              )
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
+        };
+
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
+        };
+      };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
+
+        config = {
+          "values" = mkOverride 1002 null;
+        };
+      };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainers" = {
       options = {
         "args" = mkOption {
@@ -11448,8 +11524,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersEnv"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -11491,11 +11567,11 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersPorts"
-              "name"
-              [
-                "containerPort"
-                "protocol"
-              ]
+                "name"
+                [
+                  "containerPort"
+                  "protocol"
+                ]
             )
           );
           apply = attrsToList;
@@ -11571,9 +11647,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersVolumeDevices"
-              "name"
-              ["devicePath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersVolumeDevices"
+                "name"
+                [ "devicePath" ]
             )
           );
           apply = attrsToList;
@@ -11583,9 +11659,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersVolumeMounts"
-              "name"
-              ["mountPath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersVolumeMounts"
+                "name"
+                [ "mountPath" ]
             )
           );
           apply = attrsToList;
@@ -11957,9 +12033,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -12002,7 +12078,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePostStartSleep" = {
       options = {
@@ -12012,7 +12088,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePostStartTcpSocket" = {
       options = {
@@ -12096,9 +12172,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -12141,7 +12217,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePreStopSleep" = {
       options = {
@@ -12151,7 +12227,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLifecyclePreStopTcpSocket" = {
       options = {
@@ -12282,9 +12358,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLivenessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLivenessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -12327,7 +12403,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersLivenessProbeTcpSocket" = {
       options = {
@@ -12493,9 +12569,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersReadinessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersReadinessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -12538,7 +12614,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersReadinessProbeTcpSocket" = {
       options = {
@@ -12568,7 +12644,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersResources" = {
       options = {
@@ -12577,9 +12653,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersResourcesClaims"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersResourcesClaims"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -12955,9 +13031,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersStartupProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersStartupProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -13000,7 +13076,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersStartupProbeTcpSocket" = {
       options = {
@@ -13030,7 +13106,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecContainersVolumeMounts" = {
       options = {
@@ -13088,8 +13164,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecDnsConfigOptions"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -13138,9 +13214,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersEnv"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersEnv"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -13186,12 +13262,12 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersPorts"
-              "name"
-              [
-                "containerPort"
-                "protocol"
-              ]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersPorts"
+                "name"
+                [
+                  "containerPort"
+                  "protocol"
+                ]
             )
           );
           apply = attrsToList;
@@ -13281,9 +13357,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersVolumeDevices"
-              "name"
-              ["devicePath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersVolumeDevices"
+                "name"
+                [ "devicePath" ]
             )
           );
           apply = attrsToList;
@@ -13293,9 +13369,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersVolumeMounts"
-              "name"
-              ["mountPath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersVolumeMounts"
+                "name"
+                [ "mountPath" ]
             )
           );
           apply = attrsToList;
@@ -13674,9 +13750,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -13707,20 +13783,21 @@ with lib; let
         "scheme" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetHttpHeaders" = {
-      options = {
-        "name" = mkOption {
-          description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetHttpHeaders" =
+      {
+        options = {
+          "name" = mkOption {
+            description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
+            type = types.str;
+          };
+          "value" = mkOption {
+            description = "The header field value";
+            type = types.str;
+          };
         };
-        "value" = mkOption {
-          description = "The header field value";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartSleep" = {
       options = {
         "seconds" = mkOption {
@@ -13729,7 +13806,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartTcpSocket" = {
       options = {
@@ -13813,9 +13890,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -13846,20 +13923,21 @@ with lib; let
         "scheme" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetHttpHeaders" = {
-      options = {
-        "name" = mkOption {
-          description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetHttpHeaders" =
+      {
+        options = {
+          "name" = mkOption {
+            description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
+            type = types.str;
+          };
+          "value" = mkOption {
+            description = "The header field value";
+            type = types.str;
+          };
         };
-        "value" = mkOption {
-          description = "The header field value";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopSleep" = {
       options = {
         "seconds" = mkOption {
@@ -13868,7 +13946,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopTcpSocket" = {
       options = {
@@ -14003,9 +14081,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -14048,7 +14126,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersLivenessProbeTcpSocket" = {
       options = {
@@ -14214,9 +14292,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -14247,20 +14325,21 @@ with lib; let
         "scheme" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetHttpHeaders" = {
-      options = {
-        "name" = mkOption {
-          description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetHttpHeaders" =
+      {
+        options = {
+          "name" = mkOption {
+            description = "The header field name.\nThis will be canonicalized upon output, so case-variant names will be understood as the same header.";
+            type = types.str;
+          };
+          "value" = mkOption {
+            description = "The header field value";
+            type = types.str;
+          };
         };
-        "value" = mkOption {
-          description = "The header field value";
-          type = types.str;
-        };
-      };
 
-      config = {};
-    };
+        config = { };
+      };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersReadinessProbeTcpSocket" = {
       options = {
         "host" = mkOption {
@@ -14289,7 +14368,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersResources" = {
       options = {
@@ -14298,9 +14377,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersResourcesClaims"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersResourcesClaims"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -14680,9 +14759,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -14725,7 +14804,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersStartupProbeTcpSocket" = {
       options = {
@@ -14755,7 +14834,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecEphemeralContainersVolumeMounts" = {
       options = {
@@ -14814,7 +14893,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecHostAliases" = {
       options = {
@@ -14859,8 +14938,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersEnv"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -14902,11 +14981,11 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersPorts"
-              "name"
-              [
-                "containerPort"
-                "protocol"
-              ]
+                "name"
+                [
+                  "containerPort"
+                  "protocol"
+                ]
             )
           );
           apply = attrsToList;
@@ -14986,9 +15065,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersVolumeDevices"
-              "name"
-              ["devicePath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersVolumeDevices"
+                "name"
+                [ "devicePath" ]
             )
           );
           apply = attrsToList;
@@ -14998,9 +15077,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersVolumeMounts"
-              "name"
-              ["mountPath"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersVolumeMounts"
+                "name"
+                [ "mountPath" ]
             )
           );
           apply = attrsToList;
@@ -15376,9 +15455,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -15421,7 +15500,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePostStartSleep" = {
       options = {
@@ -15431,7 +15510,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePostStartTcpSocket" = {
       options = {
@@ -15515,9 +15594,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -15560,7 +15639,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePreStopSleep" = {
       options = {
@@ -15570,7 +15649,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLifecyclePreStopTcpSocket" = {
       options = {
@@ -15705,9 +15784,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -15750,7 +15829,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersLivenessProbeTcpSocket" = {
       options = {
@@ -15916,9 +15995,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -15961,7 +16040,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersReadinessProbeTcpSocket" = {
       options = {
@@ -15991,7 +16070,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersResources" = {
       options = {
@@ -16000,9 +16079,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersResourcesClaims"
-              "name"
-              ["name"]
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersResourcesClaims"
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -16382,9 +16461,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersStartupProbeHttpGetHttpHeaders"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersStartupProbeHttpGetHttpHeaders"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -16427,7 +16506,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersStartupProbeTcpSocket" = {
       options = {
@@ -16457,7 +16536,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecInitContainersVolumeMounts" = {
       options = {
@@ -16512,7 +16591,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecReadinessGates" = {
       options = {
@@ -16522,7 +16601,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecResourceClaims" = {
       options = {
@@ -16552,8 +16631,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecResourcesClaims"
-              "name"
-              ["name"]
+                "name"
+                [ "name" ]
             )
           );
           apply = attrsToList;
@@ -16598,7 +16677,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecSchedulingGroup" = {
       options = {
@@ -16675,9 +16754,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecSecurityContextSysctls"
-              "name"
-              []
+                "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecSecurityContextSysctls"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -16779,7 +16858,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecSecurityContextWindowsOptions" = {
       options = {
@@ -16911,26 +16990,27 @@ with lib; let
         "matchLabels" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecTopologySpreadConstraintsLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecTopologySpreadConstraintsLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
         };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumes" = {
       options = {
         "awsElasticBlockStore" = mkOption {
@@ -17633,31 +17713,32 @@ with lib; let
         "apiGroup" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecDataSourceRef" = {
-      options = {
-        "apiGroup" = mkOption {
-          description = "APIGroup is the group for the resource being referenced.\nIf APIGroup is not specified, the specified Kind must be in the core API group.\nFor any other third-party types, APIGroup is required.";
-          type = types.nullOr types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecDataSourceRef" =
+      {
+        options = {
+          "apiGroup" = mkOption {
+            description = "APIGroup is the group for the resource being referenced.\nIf APIGroup is not specified, the specified Kind must be in the core API group.\nFor any other third-party types, APIGroup is required.";
+            type = types.nullOr types.str;
+          };
+          "kind" = mkOption {
+            description = "Kind is the type of resource being referenced";
+            type = types.str;
+          };
+          "name" = mkOption {
+            description = "Name is the name of resource being referenced";
+            type = types.str;
+          };
+          "namespace" = mkOption {
+            description = "Namespace is the namespace of resource being referenced\nNote that when a namespace is specified, a gateway.networking.k8s.io/ReferenceGrant object is required in the referent namespace to allow that namespace's owner to accept the reference. See the ReferenceGrant documentation for details.\n(Alpha) This field requires the CrossNamespaceVolumeDataSource feature gate to be enabled.";
+            type = types.nullOr types.str;
+          };
         };
-        "kind" = mkOption {
-          description = "Kind is the type of resource being referenced";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name is the name of resource being referenced";
-          type = types.str;
-        };
-        "namespace" = mkOption {
-          description = "Namespace is the namespace of resource being referenced\nNote that when a namespace is specified, a gateway.networking.k8s.io/ReferenceGrant object is required in the referent namespace to allow that namespace's owner to accept the reference. See the ReferenceGrant documentation for details.\n(Alpha) This field requires the CrossNamespaceVolumeDataSource feature gate to be enabled.";
-          type = types.nullOr types.str;
-        };
-      };
 
-      config = {
-        "apiGroup" = mkOverride 1002 null;
-        "namespace" = mkOverride 1002 null;
+        config = {
+          "apiGroup" = mkOverride 1002 null;
+          "namespace" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecResources" = {
       options = {
         "limits" = mkOption {
@@ -17698,26 +17779,27 @@ with lib; let
         "matchLabels" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
         };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
-        };
-      };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesFc" = {
       options = {
         "fsType" = mkOption {
@@ -18185,49 +18267,51 @@ with lib; let
         "user" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelector" = {
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelectorMatchExpressions"
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelector" =
+      {
+        options = {
+          "matchExpressions" = mkOption {
+            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+            type = (
+              types.nullOr (
+                types.listOf (
+                  submoduleOf "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelectorMatchExpressions"
+                )
               )
-            )
-          );
+            );
+          };
+          "matchLabels" = mkOption {
+            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+            type = types.nullOr (types.attrsOf types.str);
+          };
         };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
-        };
-      };
 
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-    };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelectorMatchExpressions" = {
-      options = {
-        "key" = mkOption {
-          description = "key is the label key that the selector applies to.";
-          type = types.str;
-        };
-        "operator" = mkOption {
-          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-          type = types.str;
-        };
-        "values" = mkOption {
-          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+        config = {
+          "matchExpressions" = mkOverride 1002 null;
+          "matchLabels" = mkOverride 1002 null;
         };
       };
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundleLabelSelectorMatchExpressions" =
+      {
+        options = {
+          "key" = mkOption {
+            description = "key is the label key that the selector applies to.";
+            type = types.str;
+          };
+          "operator" = mkOption {
+            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+            type = types.str;
+          };
+          "values" = mkOption {
+            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+            type = types.nullOr (types.listOf types.str);
+          };
+        };
 
-      config = {
-        "values" = mkOverride 1002 null;
+        config = {
+          "values" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesConfigMap" = {
       options = {
         "items" = mkOption {
@@ -18354,27 +18438,28 @@ with lib; let
         "apiVersion" = mkOverride 1002 null;
       };
     };
-    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardAPIItemsResourceFieldRef" = {
-      options = {
-        "containerName" = mkOption {
-          description = "Container name: required for volumes, optional for env vars";
-          type = types.nullOr types.str;
+    "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardAPIItemsResourceFieldRef" =
+      {
+        options = {
+          "containerName" = mkOption {
+            description = "Container name: required for volumes, optional for env vars";
+            type = types.nullOr types.str;
+          };
+          "divisor" = mkOption {
+            description = "Specifies the output format of the exposed resources, defaults to \"1\"";
+            type = types.nullOr (types.either types.int types.str);
+          };
+          "resource" = mkOption {
+            description = "Required: resource to select";
+            type = types.str;
+          };
         };
-        "divisor" = mkOption {
-          description = "Specifies the output format of the exposed resources, defaults to \"1\"";
-          type = types.nullOr (types.either types.int types.str);
-        };
-        "resource" = mkOption {
-          description = "Required: resource to select";
-          type = types.str;
-        };
-      };
 
-      config = {
-        "containerName" = mkOverride 1002 null;
-        "divisor" = mkOverride 1002 null;
+        config = {
+          "containerName" = mkOverride 1002 null;
+          "divisor" = mkOverride 1002 null;
+        };
       };
-    };
     "postgresql.cnpg.io.v1.PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertificate" = {
       options = {
         "certificateChainPath" = mkOption {
@@ -19251,7 +19336,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "postgresql.cnpg.io.v1.ScheduledBackupSpecOnlineConfiguration" = {
       options = {
@@ -19427,246 +19512,246 @@ with lib; let
       };
     };
   };
-in {
+in
+{
   # all resource versions
   options = {
-    resources =
-      {
-        "postgresql.cnpg.io"."v1"."Backup" = mkOption {
-          description = "A Backup resource is a request for a PostgreSQL backup by the user.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Backup" "backups" "Backup" "postgresql.cnpg.io" "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."Cluster" = mkOption {
-          description = "Cluster defines the API schema for a highly available PostgreSQL database cluster\nmanaged by CloudNativePG.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Cluster" "clusters" "Cluster" "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."ClusterImageCatalog" = mkOption {
-          description = "ClusterImageCatalog is the Schema for the clusterimagecatalogs API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ClusterImageCatalog" "clusterimagecatalogs"
-              "ClusterImageCatalog"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."Database" = mkOption {
-          description = "Database is the Schema for the databases API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Database" "databases" "Database" "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."DatabaseRole" = mkOption {
-          description = "DatabaseRole is the Schema for the databaseroles API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.DatabaseRole" "databaseroles" "DatabaseRole"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."FailoverQuorum" = mkOption {
-          description = "FailoverQuorum contains the information about the current failover\nquorum status of a PG cluster. It is updated by the instance manager\nof the primary node and reset to zero by the operator to trigger\nan update.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.FailoverQuorum" "failoverquorums" "FailoverQuorum"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."ImageCatalog" = mkOption {
-          description = "ImageCatalog is the Schema for the imagecatalogs API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ImageCatalog" "imagecatalogs" "ImageCatalog"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."Pooler" = mkOption {
-          description = "Pooler is the Schema for the poolers API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Pooler" "poolers" "Pooler" "postgresql.cnpg.io" "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."Publication" = mkOption {
-          description = "Publication is the Schema for the publications API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Publication" "publications" "Publication"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."ScheduledBackup" = mkOption {
-          description = "ScheduledBackup is the Schema for the scheduledbackups API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ScheduledBackup" "scheduledbackups" "ScheduledBackup"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "postgresql.cnpg.io"."v1"."Subscription" = mkOption {
-          description = "Subscription is the Schema for the subscriptions API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Subscription" "subscriptions" "Subscription"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-      }
-      // {
-        "backups" = mkOption {
-          description = "A Backup resource is a request for a PostgreSQL backup by the user.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Backup" "backups" "Backup" "postgresql.cnpg.io" "v1"
-            )
-          );
-          default = {};
-        };
-        "clusters" = mkOption {
-          description = "Cluster defines the API schema for a highly available PostgreSQL database cluster\nmanaged by CloudNativePG.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Cluster" "clusters" "Cluster" "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "clusterImageCatalogs" = mkOption {
-          description = "ClusterImageCatalog is the Schema for the clusterimagecatalogs API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ClusterImageCatalog" "clusterimagecatalogs"
-              "ClusterImageCatalog"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "databases" = mkOption {
-          description = "Database is the Schema for the databases API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Database" "databases" "Database" "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "databaseRoles" = mkOption {
-          description = "DatabaseRole is the Schema for the databaseroles API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.DatabaseRole" "databaseroles" "DatabaseRole"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "failoverQuorums" = mkOption {
-          description = "FailoverQuorum contains the information about the current failover\nquorum status of a PG cluster. It is updated by the instance manager\nof the primary node and reset to zero by the operator to trigger\nan update.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.FailoverQuorum" "failoverquorums" "FailoverQuorum"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "imageCatalogs" = mkOption {
-          description = "ImageCatalog is the Schema for the imagecatalogs API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ImageCatalog" "imagecatalogs" "ImageCatalog"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "poolers" = mkOption {
-          description = "Pooler is the Schema for the poolers API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Pooler" "poolers" "Pooler" "postgresql.cnpg.io" "v1"
-            )
-          );
-          default = {};
-        };
-        "publications" = mkOption {
-          description = "Publication is the Schema for the publications API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Publication" "publications" "Publication"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "scheduledBackups" = mkOption {
-          description = "ScheduledBackup is the Schema for the scheduledbackups API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.ScheduledBackup" "scheduledbackups" "ScheduledBackup"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
-        "subscriptions" = mkOption {
-          description = "Subscription is the Schema for the subscriptions API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "postgresql.cnpg.io.v1.Subscription" "subscriptions" "Subscription"
-              "postgresql.cnpg.io"
-              "v1"
-            )
-          );
-          default = {};
-        };
+    resources = {
+      "postgresql.cnpg.io"."v1"."Backup" = mkOption {
+        description = "A Backup resource is a request for a PostgreSQL backup by the user.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Backup" "backups" "Backup" "postgresql.cnpg.io" "v1"
+          )
+        );
+        default = { };
       };
+      "postgresql.cnpg.io"."v1"."Cluster" = mkOption {
+        description = "Cluster defines the API schema for a highly available PostgreSQL database cluster\nmanaged by CloudNativePG.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Cluster" "clusters" "Cluster" "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."ClusterImageCatalog" = mkOption {
+        description = "ClusterImageCatalog is the Schema for the clusterimagecatalogs API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ClusterImageCatalog" "clusterimagecatalogs"
+              "ClusterImageCatalog"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."Database" = mkOption {
+        description = "Database is the Schema for the databases API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Database" "databases" "Database" "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."DatabaseRole" = mkOption {
+        description = "DatabaseRole is the Schema for the databaseroles API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.DatabaseRole" "databaseroles" "DatabaseRole"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."FailoverQuorum" = mkOption {
+        description = "FailoverQuorum contains the information about the current failover\nquorum status of a PG cluster. It is updated by the instance manager\nof the primary node and reset to zero by the operator to trigger\nan update.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.FailoverQuorum" "failoverquorums" "FailoverQuorum"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."ImageCatalog" = mkOption {
+        description = "ImageCatalog is the Schema for the imagecatalogs API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ImageCatalog" "imagecatalogs" "ImageCatalog"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."Pooler" = mkOption {
+        description = "Pooler is the Schema for the poolers API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Pooler" "poolers" "Pooler" "postgresql.cnpg.io" "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."Publication" = mkOption {
+        description = "Publication is the Schema for the publications API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Publication" "publications" "Publication"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."ScheduledBackup" = mkOption {
+        description = "ScheduledBackup is the Schema for the scheduledbackups API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ScheduledBackup" "scheduledbackups" "ScheduledBackup"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "postgresql.cnpg.io"."v1"."Subscription" = mkOption {
+        description = "Subscription is the Schema for the subscriptions API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Subscription" "subscriptions" "Subscription"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+    }
+    // {
+      "backups" = mkOption {
+        description = "A Backup resource is a request for a PostgreSQL backup by the user.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Backup" "backups" "Backup" "postgresql.cnpg.io" "v1"
+          )
+        );
+        default = { };
+      };
+      "clusters" = mkOption {
+        description = "Cluster defines the API schema for a highly available PostgreSQL database cluster\nmanaged by CloudNativePG.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Cluster" "clusters" "Cluster" "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "clusterImageCatalogs" = mkOption {
+        description = "ClusterImageCatalog is the Schema for the clusterimagecatalogs API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ClusterImageCatalog" "clusterimagecatalogs"
+              "ClusterImageCatalog"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "databases" = mkOption {
+        description = "Database is the Schema for the databases API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Database" "databases" "Database" "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "databaseRoles" = mkOption {
+        description = "DatabaseRole is the Schema for the databaseroles API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.DatabaseRole" "databaseroles" "DatabaseRole"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "failoverQuorums" = mkOption {
+        description = "FailoverQuorum contains the information about the current failover\nquorum status of a PG cluster. It is updated by the instance manager\nof the primary node and reset to zero by the operator to trigger\nan update.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.FailoverQuorum" "failoverquorums" "FailoverQuorum"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "imageCatalogs" = mkOption {
+        description = "ImageCatalog is the Schema for the imagecatalogs API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ImageCatalog" "imagecatalogs" "ImageCatalog"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "poolers" = mkOption {
+        description = "Pooler is the Schema for the poolers API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Pooler" "poolers" "Pooler" "postgresql.cnpg.io" "v1"
+          )
+        );
+        default = { };
+      };
+      "publications" = mkOption {
+        description = "Publication is the Schema for the publications API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Publication" "publications" "Publication"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "scheduledBackups" = mkOption {
+        description = "ScheduledBackup is the Schema for the scheduledbackups API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.ScheduledBackup" "scheduledbackups" "ScheduledBackup"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+      "subscriptions" = mkOption {
+        description = "Subscription is the Schema for the subscriptions API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "postgresql.cnpg.io.v1.Subscription" "subscriptions" "Subscription"
+              "postgresql.cnpg.io"
+              "v1"
+          )
+        );
+        default = { };
+      };
+    };
   };
 
   config = {
@@ -19759,7 +19844,7 @@ in {
       "postgresql.cnpg.io"."v1"."Cluster" = mkAliasDefinitions options.resources."clusters";
       "postgresql.cnpg.io"."v1"."ClusterImageCatalog" =
         mkAliasDefinitions
-        options.resources."clusterImageCatalogs";
+          options.resources."clusterImageCatalogs";
       "postgresql.cnpg.io"."v1"."Database" = mkAliasDefinitions options.resources."databases";
       "postgresql.cnpg.io"."v1"."DatabaseRole" = mkAliasDefinitions options.resources."databaseRoles";
       "postgresql.cnpg.io"."v1"."FailoverQuorum" = mkAliasDefinitions options.resources."failoverQuorums";
@@ -19768,7 +19853,7 @@ in {
       "postgresql.cnpg.io"."v1"."Publication" = mkAliasDefinitions options.resources."publications";
       "postgresql.cnpg.io"."v1"."ScheduledBackup" =
         mkAliasDefinitions
-        options.resources."scheduledBackups";
+          options.resources."scheduledBackups";
       "postgresql.cnpg.io"."v1"."Subscription" = mkAliasDefinitions options.resources."subscriptions";
     };
 

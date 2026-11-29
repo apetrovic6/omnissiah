@@ -10,14 +10,16 @@
 #
 # Registering (after the first deploy's `clan vars generate ryza`):
 #   nix run .#forgejo-runner-register -- ryza
-args @ {
+args@{
   self,
   lib,
   ...
-}: let
+}:
+let
   # The shared fleet data, as the ephemeral fleet module reads it.
   takeover = (args.ciDispatcher or self.lib.ciDispatcher).takeover or false;
-in {
+in
+{
   imports = lib.optionals (!takeover) [
     self.nixosModules.forgejo-runner-microvm
     self.nixosModules.sccache
@@ -27,7 +29,7 @@ in {
     services.imperium.forgejoRunner = {
       enable = true;
       isolation = "microvm";
-      labels = ["nix-vm:host"];
+      labels = [ "nix-vm:host" ];
       # Combined guest budget. Ryza has 24 GiB; the rest is for the agent and
       # host, including the hypervisor overhead.
       resources = {

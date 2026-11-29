@@ -5,7 +5,8 @@
   ageKey,
   generatorName,
   importSecret,
-}: {
+}:
+{
   share = true;
 
   files.${generatorName}.secret = false;
@@ -16,7 +17,11 @@
     owner = lib.mkDefault "root";
   };
 
-  runtimeInputs = [pkgs.coreutils pkgs.openssl pkgs.sops];
+  runtimeInputs = [
+    pkgs.coreutils
+    pkgs.openssl
+    pkgs.sops
+  ];
 
   script = ''
     set -euo pipefail

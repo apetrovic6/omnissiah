@@ -16,7 +16,8 @@
 #
 # Everything is read-only: these pods sit on top of the live data of every
 # Garage node, and they exist because something once deleted files there.
-{cartographa, ...}: let
+{ cartographa, ... }:
+let
   namespace = "garage-operator";
   script = "block-census";
 
@@ -30,136 +31,145 @@
   # (apps/datavault/local-path-provisioner); entries are <pv>_<namespace>_<pvc>.
   localPath = "/mnt/storage/garage";
 
-  podSpec = {
-    cluster,
-    glob,
-    volume,
-  }: {
-    automountServiceAccountToken = false;
-    securityContext = {
-      # Block files are 0644 and their directories 0755 or wider on both the
-      # NAS and the nodes, so nobody can read them.
-      runAsNonRoot = true;
-      runAsUser = 65534;
-      runAsGroup = 65534;
-      seccompProfile.type = "RuntimeDefault";
-    };
-    containers = [
-      {
-        name = "census";
-        image = "docker.io/library/busybox:1.37.0";
-        command = ["sh" "/scripts/block-census.sh"];
-        env = [
-          {
-            name = "ROOT";
-            value = "/census";
-          }
-          {
-            name = "GLOB";
-            value = glob;
-          }
-          {
-            name = "OUT";
-            value = "/www";
-          }
-          {
-            # A garage-backup pass over NFS takes a few minutes, a garage-main
-            # pass over local disk about 12 seconds; the alerts' `for` windows
-            # assume 15 minutes for both.
-            name = "INTERVAL";
-            value = "900";
-          }
-        ];
-        ports = [
-          {
-            name = "metrics";
-            containerPort = 9101;
-          }
-        ];
-        securityContext = {
-          allowPrivilegeEscalation = false;
-          readOnlyRootFilesystem = true;
-          capabilities.drop = ["ALL"];
-        };
-        resources = {
-          requests = {
-            cpu = "10m";
-            memory = "32Mi";
-          };
-          limits.memory = "128Mi";
-        };
-        volumeMounts = [
-          {
-            name = "census";
-            mountPath = "/census";
-            readOnly = true;
-          }
-          {
-            name = "scripts";
-            mountPath = "/scripts";
-            readOnly = true;
-          }
-          {
-            name = "www";
-            mountPath = "/www";
-          }
-        ];
-      }
-    ];
-    volumes = [
-      ({name = "census";} // volume)
-      {
-        name = "scripts";
-        configMap.name = script;
-      }
-      {
-        name = "www";
-        emptyDir.sizeLimit = "16Mi";
-      }
-    ];
-  };
-
-  # The observability Prometheus selects PodMonitors by
-  # {release: kube-prometheus-stack}, in any namespace.
-  podMonitor = {
-    cluster,
-    labels,
-  }: {
-    metadata = {
-      inherit namespace;
-      labels = {release = "kube-prometheus-stack";};
-    };
-    spec = {
-      selector.matchLabels = labels;
-      namespaceSelector.matchNames = [namespace];
-      podMetricsEndpoints = [
+  podSpec =
+    {
+      cluster,
+      glob,
+      volume,
+    }:
+    {
+      automountServiceAccountToken = false;
+      securityContext = {
+        # Block files are 0644 and their directories 0755 or wider on both the
+        # NAS and the nodes, so nobody can read them.
+        runAsNonRoot = true;
+        runAsUser = 65534;
+        runAsGroup = 65534;
+        seccompProfile.type = "RuntimeDefault";
+      };
+      containers = [
         {
-          port = "metrics";
-          # .txt so busybox httpd answers Content-Type: text/plain, which
-          # Prometheus 3 requires.
-          path = "/metrics.txt";
-          interval = "60s";
-          relabelings = [
-            # Same constant label the admin ServiceMonitors stamp: the census
-            # alerts group on it, and Alertmanager's ntfy-warning route only
-            # pages Garage warnings that carry it.
+          name = "census";
+          image = "docker.io/library/busybox:1.37.0";
+          command = [
+            "sh"
+            "/scripts/block-census.sh"
+          ];
+          env = [
             {
-              action = "replace";
-              sourceLabels = ["__address__"];
-              regex = ".*";
-              replacement = cluster;
-              targetLabel = "garage_cluster";
+              name = "ROOT";
+              value = "/census";
             }
             {
-              action = "replace";
-              sourceLabels = ["__meta_kubernetes_pod_node_name"];
-              targetLabel = "node";
+              name = "GLOB";
+              value = glob;
+            }
+            {
+              name = "OUT";
+              value = "/www";
+            }
+            {
+              # A garage-backup pass over NFS takes a few minutes, a garage-main
+              # pass over local disk about 12 seconds; the alerts' `for` windows
+              # assume 15 minutes for both.
+              name = "INTERVAL";
+              value = "900";
+            }
+          ];
+          ports = [
+            {
+              name = "metrics";
+              containerPort = 9101;
+            }
+          ];
+          securityContext = {
+            allowPrivilegeEscalation = false;
+            readOnlyRootFilesystem = true;
+            capabilities.drop = [ "ALL" ];
+          };
+          resources = {
+            requests = {
+              cpu = "10m";
+              memory = "32Mi";
+            };
+            limits.memory = "128Mi";
+          };
+          volumeMounts = [
+            {
+              name = "census";
+              mountPath = "/census";
+              readOnly = true;
+            }
+            {
+              name = "scripts";
+              mountPath = "/scripts";
+              readOnly = true;
+            }
+            {
+              name = "www";
+              mountPath = "/www";
             }
           ];
         }
       ];
+      volumes = [
+        ({ name = "census"; } // volume)
+        {
+          name = "scripts";
+          configMap.name = script;
+        }
+        {
+          name = "www";
+          emptyDir.sizeLimit = "16Mi";
+        }
+      ];
     };
-  };
+
+  # The observability Prometheus selects PodMonitors by
+  # {release: kube-prometheus-stack}, in any namespace.
+  podMonitor =
+    {
+      cluster,
+      labels,
+    }:
+    {
+      metadata = {
+        inherit namespace;
+        labels = {
+          release = "kube-prometheus-stack";
+        };
+      };
+      spec = {
+        selector.matchLabels = labels;
+        namespaceSelector.matchNames = [ namespace ];
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+            # .txt so busybox httpd answers Content-Type: text/plain, which
+            # Prometheus 3 requires.
+            path = "/metrics.txt";
+            interval = "60s";
+            relabelings = [
+              # Same constant label the admin ServiceMonitors stamp: the census
+              # alerts group on it, and Alertmanager's ntfy-warning route only
+              # pages Garage warnings that carry it.
+              {
+                action = "replace";
+                sourceLabels = [ "__address__" ];
+                regex = ".*";
+                replacement = cluster;
+                targetLabel = "garage_cluster";
+              }
+              {
+                action = "replace";
+                sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+                targetLabel = "node";
+              }
+            ];
+          }
+        ];
+      };
+    };
 
   backupName = "garage-backup-block-census";
   backupLabels = {
@@ -172,10 +182,11 @@
     "app.kubernetes.io/name" = "garage-block-census";
     "garage-monitoring/cluster" = "garage-main";
   };
-in {
+in
+{
   applications.garage-operator.resources = {
     configMaps.${script} = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       data."block-census.sh" = builtins.readFile ./block-census.sh;
     };
 
@@ -191,10 +202,14 @@ in {
       metadata.labels = backupLabels;
       spec = {
         capacity.storage = "1Gi";
-        accessModes = ["ReadOnlyMany"];
+        accessModes = [ "ReadOnlyMany" ];
         persistentVolumeReclaimPolicy = "Retain";
         storageClassName = "";
-        mountOptions = ["proto=tcp" "noresvport" "nfsvers=4"];
+        mountOptions = [
+          "proto=tcp"
+          "noresvport"
+          "nfsvers=4"
+        ];
         csi = {
           driver = "nfs.csi.k8s.io";
           readOnly = true;
@@ -219,7 +234,7 @@ in {
         labels = backupLabels;
       };
       spec = {
-        accessModes = ["ReadOnlyMany"];
+        accessModes = [ "ReadOnlyMany" ];
         storageClassName = "";
         volumeName = backupName;
         resources.requests.storage = "1Gi";

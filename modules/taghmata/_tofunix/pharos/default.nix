@@ -4,8 +4,9 @@
   ref,
   relic,
   ...
-}: {
-  imports = [./clients.nix];
+}:
+{
+  imports = [ ./clients.nix ];
 
   # A second file of the same generator: one person's details.
   reliquary.pocket_lu_user = {
@@ -37,6 +38,9 @@
     email = relic "pocket_lu_user" "email";
     first_name = relic "pocket_lu_user" "first_name";
     last_name = relic "pocket_lu_user" "last_name";
-    groups = [ref.pocketid_group.users.id ref.pocketid_group.developers.id];
+    groups = [
+      ref.pocketid_group.users.id
+      ref.pocketid_group.developers.id
+    ];
   };
 }

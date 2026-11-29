@@ -13,9 +13,11 @@
   lib,
   config,
   ...
-}: let
+}:
+let
   inherit (config.services.imperium.forgejoEphemeral) egressAddress egressTrustedAddress enable;
-in {
+in
+{
   networking.networkmanager.enable = lib.mkForce false;
   networking.useDHCP = lib.mkForce false;
   networking.useNetworkd = true;
@@ -24,10 +26,11 @@ in {
   # networkd applies the first file that matches.
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:5a:6e:01";
-    address =
-      ["${self.lib.hosts.ryza}/24"]
-      # The slots' dedicated SNAT source (modules/rites/_ci-slots.nix).
-      ++ lib.optional (enable && egressAddress != null) "${egressAddress}/32";
+    address = [
+      "${self.lib.hosts.ryza}/24"
+    ]
+    # The slots' dedicated SNAT source (modules/rites/_ci-slots.nix).
+    ++ lib.optional (enable && egressAddress != null) "${egressAddress}/32";
     # The trusted runs' second source. networkd probes it (RFC 5227, like
     # `arping -D`) before it adds or re-adds it and drops it on a conflict,
     # so it never takes an address another device holds. The egress unit
@@ -45,12 +48,12 @@ in {
     networkConfig = lib.optionalAttrs (enable && egressTrustedAddress != null) {
       IPv4DuplicateAddressDetectionTimeoutSec = "3s";
     };
-    gateway = [self.lib.lan.gateway];
+    gateway = [ self.lib.lan.gateway ];
     # The LAN's Blocky resolvers, the only ones that know the split-horizon
     # names (ncps.noosphere.uk must resolve to the LAN for substitution).
     dns = self.lib.lan.resolvers;
     linkConfig.RequiredForOnline = "routable";
   };
 
-  services.resolved.settings.Resolve.FallbackDNS = [];
+  services.resolved.settings.Resolve.FallbackDNS = [ ];
 }

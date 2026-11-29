@@ -31,8 +31,8 @@
 # within the noise", not a regression. The two-GPU notes below were re-run on
 # 0.2.17 with a layer split; single-GPU still wins.
 #
-{self, ...}: {
-  imports = [self.nixosModules.strata];
+{ self, ... }: {
+  imports = [ self.nixosModules.strata ];
 
   # Served through llama-swap (./llama-swap.nix) since 2026-11-27: one entry per
   # Strata model, so llama-swap decides what holds GPU1 and asking for one

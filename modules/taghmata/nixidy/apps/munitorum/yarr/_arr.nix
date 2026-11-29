@@ -22,12 +22,14 @@
   # Container resources (requests/limits), or null to leave them unset.
   resources ? null,
   lib,
-}: {
+}:
+{
   yarr,
   config,
   cartographa,
   ...
-}: let
+}:
+let
   domain = config.noosphere.domain;
 
   secretEnv = envName: key: {
@@ -85,7 +87,8 @@
       (secretEnv "POSTGRES_PASSWORD" "password")
     ];
   };
-in {
+in
+{
   applications.${name} = {
     resources.persistentVolumeClaims."${name}-pvc" = {
       metadata = {
@@ -98,7 +101,7 @@ in {
       };
 
       spec = {
-        accessModes = ["ReadWriteMany"];
+        accessModes = [ "ReadWriteMany" ];
         storageClassName = "longhorn";
         resources.requests.storage = "2Gi";
       };
@@ -120,41 +123,40 @@ in {
 
       spec.template = {
         metadata.labels.app = "${name}";
-        spec.volumes =
-          [
-            {
-              name = "config";
-              persistentVolumeClaim.claimName = "${name}-pvc";
-            }
-          ]
-          ++ lib.optionals mediaLibrary [
-            {
-              name = "data";
-              nfs = {
-                server = cartographa.hosts.manjaca;
-                path = "/volume1/data/";
-              };
-            }
-          ];
+        spec.volumes = [
+          {
+            name = "config";
+            persistentVolumeClaim.claimName = "${name}-pvc";
+          }
+        ]
+        ++ lib.optionals mediaLibrary [
+          {
+            name = "data";
+            nfs = {
+              server = cartographa.hosts.manjaca;
+              path = "/volume1/data/";
+            };
+          }
+        ];
 
         spec.containers = [
-          ({
+          (
+            {
               name = "${name}";
 
               image = "lscr.io/linuxserver/${name}:latest";
-              volumeMounts =
-                [
-                  {
-                    name = "config";
-                    mountPath = "/config";
-                  }
-                ]
-                ++ lib.optionals mediaLibrary [
-                  {
-                    name = "data";
-                    mountPath = "/data";
-                  }
-                ];
+              volumeMounts = [
+                {
+                  name = "config";
+                  mountPath = "/config";
+                }
+              ]
+              ++ lib.optionals mediaLibrary [
+                {
+                  name = "data";
+                  mountPath = "/data";
+                }
+              ];
 
               env =
                 lib.optionals mediaLibrary [
@@ -169,11 +171,12 @@ in {
                 ]
                 ++ dbEnvs.${dbEnv};
 
-              ports = [{containerPort = port;}];
+              ports = [ { containerPort = port; } ];
             }
             // lib.optionalAttrs (resources != null) {
               inherit resources;
-            })
+            }
+          )
         ];
       };
     };
@@ -185,7 +188,9 @@ in {
 
       spec = {
         type = "ClusterIP";
-        selector = {app = "${name}";};
+        selector = {
+          app = "${name}";
+        };
 
         ports = [
           {
@@ -214,6 +219,6 @@ in {
       };
     };
 
-    sopsSecrets = ["pg-${name}-sopssecret"];
+    sopsSecrets = [ "pg-${name}-sopssecret" ];
   };
 }

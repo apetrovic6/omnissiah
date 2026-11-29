@@ -13,7 +13,8 @@
 #   - kaneo-s3.env  (secret)     env file for the container + CORS unit on
 #                                cerberus, which imports this module from
 #                                machines/cerberus/kaneo.nix
-{config, ...}: let
+{ config, ... }:
+let
   ageKey = config.noosphere.agePublicKey;
   fileName = "kaneo-s3-key";
   envFile = "kaneo-s3.env";
@@ -21,8 +22,9 @@
   # not "kaneo": that is the GarageKey's own name, and the operator writes its
   # own Secret under that name.
   importSecret = "kaneo-s3-import";
-in {
-  flake.nixosModules.reliquary-kaneo = {pkgs, ...}: {
+in
+{
+  flake.nixosModules.reliquary-kaneo = { pkgs, ... }: {
     clan.core.vars.generators.${fileName} = {
       share = true;
 
@@ -32,7 +34,11 @@ in {
         mode = "0400";
       };
 
-      runtimeInputs = [pkgs.coreutils pkgs.openssl pkgs.sops];
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.openssl
+        pkgs.sops
+      ];
 
       script = ''
         set -euo pipefail

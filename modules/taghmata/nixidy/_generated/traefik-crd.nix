@@ -5,194 +5,198 @@
   config,
   ...
 }:
-with lib; let
+with lib;
+let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
-  attrsToList = values:
-    if values != null
-    then
+  attrsToList =
+    values:
+    if values != null then
       sort (
         a: b:
-          if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b)
-          then a._priority < b._priority
-          else false
+        if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b) then
+          a._priority < b._priority
+        else
+          false
       ) (mapAttrsToList (n: v: v) values)
-    else values;
+    else
+      values;
 
-  getDefaults = resource: group: version: kind:
+  getDefaults =
+    resource: group: version: kind:
     catAttrs "default" (
       filter (
         default:
-          (default.resource == null || default.resource == resource)
-          && (default.group == null || default.group == group)
-          && (default.version == null || default.version == version)
-          && (default.kind == null || default.kind == kind)
-      )
-      config.defaults
+        (default.resource == null || default.resource == resource)
+        && (default.group == null || default.group == group)
+        && (default.version == null || default.version == version)
+        && (default.kind == null || default.kind == kind)
+      ) config.defaults
     );
 
-  types =
-    lib.types
-    // rec {
-      str = mkOptionType {
-        name = "str";
-        description = "string";
-        check = isString;
-        merge = mergeEqualOption;
+  types = lib.types // rec {
+    str = mkOptionType {
+      name = "str";
+      description = "string";
+      check = isString;
+      merge = mergeEqualOption;
+    };
+
+    # Either value of type `finalType` or `coercedType`, the latter is
+    # converted to `finalType` using `coerceFunc`.
+    coercedTo =
+      coercedType: coerceFunc: finalType:
+      mkOptionType rec {
+        inherit (finalType) getSubOptions getSubModules;
+
+        name = "coercedTo";
+        description = "${finalType.description} or ${coercedType.description}";
+        check = x: finalType.check x || coercedType.check x;
+        merge =
+          loc: defs:
+          let
+            coerceVal =
+              val:
+              if finalType.check val then
+                val
+              else
+                let
+                  coerced = coerceFunc val;
+                in
+                assert finalType.check coerced;
+                coerced;
+          in
+          finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
+        substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
+        typeMerge = t1: t2: null;
+        functor = (defaultFunctor name) // {
+          wrapped = finalType;
+        };
       };
 
-      # Either value of type `finalType` or `coercedType`, the latter is
-      # converted to `finalType` using `coerceFunc`.
-      coercedTo = coercedType: coerceFunc: finalType:
-        mkOptionType rec {
-          inherit (finalType) getSubOptions getSubModules;
+    # Numeric bounds.
+    withMinimum =
+      min: base:
+      lib.types.addCheck base (x: x >= min)
+      // {
+        description = "${base.description} (minimum ${toString min})";
+      };
+    withMaximum =
+      max: base:
+      lib.types.addCheck base (x: x <= max)
+      // {
+        description = "${base.description} (maximum ${toString max})";
+      };
+    withExclusiveMinimum =
+      min: base:
+      lib.types.addCheck base (x: x > min)
+      // {
+        description = "${base.description} (exclusive minimum ${toString min})";
+      };
+    withExclusiveMaximum =
+      max: base:
+      lib.types.addCheck base (x: x < max)
+      // {
+        description = "${base.description} (exclusive maximum ${toString max})";
+      };
+    withMultipleOf =
+      m: base:
+      lib.types.addCheck base (x: mod x m == 0)
+      // {
+        description = "${base.description} (multiple of ${toString m})";
+      };
 
-          name = "coercedTo";
-          description = "${finalType.description} or ${coercedType.description}";
-          check = x: finalType.check x || coercedType.check x;
-          merge = loc: defs: let
-            coerceVal = val:
-              if finalType.check val
-              then val
-              else let
-                coerced = coerceFunc val;
-              in
-                assert finalType.check coerced; coerced;
-          in
-            finalType.merge loc (map (def: def // {value = coerceVal def.value;}) defs);
-          substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
-          typeMerge = t1: t2: null;
-          functor =
-            (defaultFunctor name)
-            // {
-              wrapped = finalType;
-            };
-        };
-
-      # Numeric bounds.
-      withMinimum = min: base:
-        lib.types.addCheck base (x: x >= min)
-        // {
-          description = "${base.description} (minimum ${toString min})";
-        };
-      withMaximum = max: base:
-        lib.types.addCheck base (x: x <= max)
-        // {
-          description = "${base.description} (maximum ${toString max})";
-        };
-      withExclusiveMinimum = min: base:
-        lib.types.addCheck base (x: x > min)
-        // {
-          description = "${base.description} (exclusive minimum ${toString min})";
-        };
-      withExclusiveMaximum = max: base:
-        lib.types.addCheck base (x: x < max)
-        // {
-          description = "${base.description} (exclusive maximum ${toString max})";
-        };
-      withMultipleOf = m: base:
-        lib.types.addCheck base (x: mod x m == 0)
-        // {
-          description = "${base.description} (multiple of ${toString m})";
-        };
-
-      # String constraints.
-      withMinLength = n: base:
-        lib.types.addCheck base (x: stringLength x >= n)
-        // {
-          description = "${base.description} (min length ${toString n})";
-        };
-      withMaxLength = n: base:
-        lib.types.addCheck base (x: stringLength x <= n)
-        // {
-          description = "${base.description} (max length ${toString n})";
-        };
-    };
+    # String constraints.
+    withMinLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x >= n)
+      // {
+        description = "${base.description} (min length ${toString n})";
+      };
+    withMaxLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x <= n)
+      // {
+        description = "${base.description} (max length ${toString n})";
+      };
+  };
 
   mkOptionDefault = mkOverride 1001;
 
-  mergeValuesByKey = attrMergeKey: listMergeKeys: values:
+  mergeValuesByKey =
+    attrMergeKey: listMergeKeys: values:
     listToAttrs (
       imap0 (
         i: value:
-          nameValuePair (
-            if hasAttr attrMergeKey value
-            then
-              if isAttrs value.${attrMergeKey}
-              then toString value.${attrMergeKey}.content
-              else (toString value.${attrMergeKey})
+        nameValuePair (
+          if hasAttr attrMergeKey value then
+            if isAttrs value.${attrMergeKey} then
+              toString value.${attrMergeKey}.content
             else
-              # generate merge key for list elements if it's not present
-              "__kubenix_list_merge_key_"
-              + (concatStringsSep "" (
-                map (
-                  key:
-                    if isAttrs value.${key}
-                    then toString value.${key}.content
-                    else (toString value.${key})
-                )
-                listMergeKeys
-              ))
-          ) (value // {_priority = i;})
-      )
-      values
+              (toString value.${attrMergeKey})
+          else
+            # generate merge key for list elements if it's not present
+            "__kubenix_list_merge_key_"
+            + (concatStringsSep "" (
+              map (
+                key: if isAttrs value.${key} then toString value.${key}.content else (toString value.${key})
+              ) listMergeKeys
+            ))
+        ) (value // { _priority = i; })
+      ) values
     );
 
-  submoduleOf = ref:
+  submoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = definitions."${ref}".options or {};
-        config = definitions."${ref}".config or {};
+      { name, ... }: {
+        options = definitions."${ref}".options or { };
+        config = definitions."${ref}".config or { };
       }
     );
 
-  globalSubmoduleOf = ref:
+  globalSubmoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = config.definitions."${ref}".options or {};
-        config = config.definitions."${ref}".config or {};
+      { name, ... }: {
+        options = config.definitions."${ref}".options or { };
+        config = config.definitions."${ref}".config or { };
       }
     );
 
-  submoduleWithMergeOf = ref: mergeKey:
+  submoduleWithMergeOf =
+    ref: mergeKey:
     types.submodule (
-      {name, ...}: let
-        convertName = name:
-          if definitions."${ref}".options.${mergeKey}.type == types.int
-          then toInt name
-          else name;
-      in {
-        options =
-          definitions."${ref}".options
-          // {
-            # position in original array
-            _priority = mkOption {
-              type = types.nullOr types.int;
-              default = null;
-              internal = true;
-            };
+      { name, ... }:
+      let
+        convertName =
+          name: if definitions."${ref}".options.${mergeKey}.type == types.int then toInt name else name;
+      in
+      {
+        options = definitions."${ref}".options // {
+          # position in original array
+          _priority = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            internal = true;
           };
-        config =
-          definitions."${ref}".config
-          // {
-            ${mergeKey} = mkOverride 1002 (
-              # use name as mergeKey only if it is not coming from mergeValuesByKey
-              if (!hasPrefix "__kubenix_list_merge_key_" name)
-              then convertName name
-              else null
-            );
-          };
+        };
+        config = definitions."${ref}".config // {
+          ${mergeKey} = mkOverride 1002 (
+            # use name as mergeKey only if it is not coming from mergeValuesByKey
+            if (!hasPrefix "__kubenix_list_merge_key_" name) then convertName name else null
+          );
+        };
       }
     );
 
-  submoduleForDefinition = ref: resource: kind: group: version: let
-    apiVersion =
-      if group == "core"
-      then version
-      else "${group}/${version}";
-  in
+  submoduleForDefinition =
+    ref: resource: kind: group: version:
+    let
+      apiVersion = if group == "core" then version else "${group}/${version}";
+    in
     types.submodule (
-      {name, ...}: {
+      { name, ... }: {
         inherit (definitions."${ref}") options;
 
         imports = getDefaults resource group version kind;
@@ -209,9 +213,11 @@ with lib; let
       }
     );
 
-  coerceAttrsOfSubmodulesToListByKey = ref: attrMergeKey: listMergeKeys: (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
-    types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
-  ));
+  coerceAttrsOfSubmodulesToListByKey =
+    ref: attrMergeKey: listMergeKeys:
+    (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
+      types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
+    ));
 
   definitions = {
     "hub.traefik.io.v1alpha1.AIService" = {
@@ -360,7 +366,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecAzureOpenai" = {
       options = {
@@ -400,7 +406,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecAzureOpenaiParams" = {
       options = {
@@ -555,7 +561,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecDeepSeek" = {
       options = {
@@ -624,7 +630,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecGemini" = {
       options = {
@@ -656,7 +662,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecGeminiParams" = {
       options = {
@@ -720,7 +726,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecMistralParams" = {
       options = {
@@ -874,7 +880,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.AIServiceSpecQWen" = {
       options = {
@@ -943,7 +949,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.API" = {
       options = {
@@ -1356,7 +1362,7 @@ with lib; let
           description = "APIs defines a set of APIs that will be accessible to the configured audience.\nMultiple APIBundles can select the same APIs.\nWhen combined with APISelector, this set of APIs is appended to the matching APIs.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIBundleSpecApis" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIBundleSpecApis" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1422,7 +1428,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIBundleStatus" = {
       options = {
@@ -1440,7 +1446,7 @@ with lib; let
           description = "ResolvedAPIs is the list of APIs that were successfully resolved.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIBundleStatusResolvedApis" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIBundleStatusResolvedApis" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1454,7 +1460,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIBundleStatusUnresolvedApis" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -1520,7 +1526,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIBundleStatusUnresolvedApis" = {
       options = {
@@ -1530,7 +1536,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APICatalogItem" = {
       options = {
@@ -1570,7 +1576,7 @@ with lib; let
           description = "APIBundles defines a set of APIBundle that will be visible to the configured audience.\nMultiple APICatalogItem can select the same APIBundles.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemSpecApiBundles" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemSpecApiBundles" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1587,7 +1593,7 @@ with lib; let
           description = "APIs defines a set of APIs that will be visible to the configured audience.\nMultiple APICatalogItem can select the same APIs.\nWhen combined with APISelector, this set of APIs is appended to the matching APIs.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemSpecApis" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemSpecApis" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1624,7 +1630,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APICatalogItemSpecApiPlan" = {
       options = {
@@ -1634,7 +1640,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APICatalogItemSpecApiSelector" = {
       options = {
@@ -1685,7 +1691,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APICatalogItemSpecOperationFilter" = {
       options = {
@@ -1716,7 +1722,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemStatusResolvedApis" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -1730,8 +1736,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedApis"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -1797,7 +1803,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedApis" = {
       options = {
@@ -1807,7 +1813,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIPlan" = {
       options = {
@@ -2438,7 +2444,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIPortalSpecUi" = {
       options = {
@@ -2633,7 +2639,7 @@ with lib; let
           description = "APIs defines a set of APIs that will be rate limited.\nMultiple APIRateLimits can select the same APIs.\nWhen combined with APISelector, this set of APIs is appended to the matching APIs.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIRateLimitSpecApis" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIRateLimitSpecApis" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -2725,7 +2731,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIRateLimitStatus" = {
       options = {
@@ -2755,7 +2761,7 @@ with lib; let
           description = "APIAuths defines the API authentication configuration.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APISpecApiAuths" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APISpecApiAuths" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -2780,7 +2786,7 @@ with lib; let
           description = "Versions are the different APIVersions available.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APISpecVersions" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APISpecVersions" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -2878,7 +2884,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APISpecOpenApiSpecOperationSets" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -2933,7 +2939,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APISpecOpenApiSpecOperationSetsMatchers" = {
       options = {
@@ -2970,7 +2976,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APISpecOpenApiSpecOverrideServers" = {
       options = {
@@ -2980,7 +2986,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APISpecVersions" = {
       options = {
@@ -2990,7 +2996,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIStatus" = {
       options = {
@@ -3095,7 +3101,7 @@ with lib; let
           description = "APIAuths defines the API authentication configuration.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIVersionSpecApiAuths" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIVersionSpecApiAuths" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -3212,8 +3218,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIVersionSpecOpenApiSpecOperationSets"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -3268,7 +3274,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIVersionSpecOpenApiSpecOperationSetsMatchers" = {
       options = {
@@ -3307,7 +3313,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIVersionSpecOpenApiSpecOverrideServers" = {
       options = {
@@ -3317,7 +3323,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.APIVersionStatus" = {
       options = {
@@ -4085,7 +4091,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ContentItemSpecParentRef" = {
       options = {
@@ -4105,7 +4111,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ContentItemStatus" = {
       options = {
@@ -4373,8 +4379,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApiBundles"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4391,7 +4397,7 @@ with lib; let
           description = "APIs defines a set of APIs that will be accessible.\nMultiple ManagedSubscriptions can select the same APIs.\nWhen combined with APISelector, this set of APIs is appended to the matching APIs.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApis" "name" []
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApis" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -4421,9 +4427,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecManagedApplications"
-              "name"
-              []
+                "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecManagedApplications"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4460,7 +4466,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApiPlan" = {
       options = {
@@ -4470,7 +4476,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApiSelector" = {
       options = {
@@ -4523,7 +4529,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecApplications" = {
       options = {
@@ -4533,7 +4539,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecManagedApplicationSelector" = {
       options = {
@@ -4586,7 +4592,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionSpecOperationFilter" = {
       options = {
@@ -4619,8 +4625,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusResolvedApis"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4630,9 +4636,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusResolvedManagedApplications"
-              "name"
-              []
+                "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusResolvedManagedApplications"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4646,8 +4652,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusUnresolvedApis"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4657,9 +4663,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusUnresolvedManagedApplications"
-              "name"
-              []
+                "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusUnresolvedManagedApplications"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -4727,7 +4733,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusResolvedManagedApplications" = {
       options = {
@@ -4737,7 +4743,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusUnresolvedApis" = {
       options = {
@@ -4747,7 +4753,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.ManagedSubscriptionStatusUnresolvedManagedApplications" = {
       options = {
@@ -4757,7 +4763,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "hub.traefik.io.v1alpha1.Uplink" = {
       options = {
@@ -4996,7 +5002,7 @@ with lib; let
           description = "ParentRefs defines references to parent IngressRoute resources for multi-layer routing.\nWhen set, this IngressRoute's routers will be children of the referenced parent IngressRoute's routers.\nMore info: https://doc.traefik.io/traefik/v3.8/routing/routers/#parentrefs";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecParentRefs" "name" []
+              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecParentRefs" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -5038,7 +5044,7 @@ with lib; let
       options = {
         "kind" = mkOption {
           description = "Kind defines the kind of the route.\nRule is the only supported kind.\nIf not defined, defaults to Rule.";
-          type = types.nullOr (types.enum ["Rule"]);
+          type = types.nullOr (types.enum [ "Rule" ]);
         };
         "match" = mkOption {
           description = "Match defines the router's rule.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/rules-and-priority/";
@@ -5049,7 +5055,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecRoutesMiddlewares" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5070,7 +5076,7 @@ with lib; let
           description = "Services defines the list of Service.\nIt can contain any combination of TraefikService and/or reference to a Kubernetes Service.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecRoutesServices" "name" []
+              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecRoutesServices" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -5180,8 +5186,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteSpecRoutesServicesMiddlewares"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5594,7 +5600,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteTCPSpecRoutesMiddlewares" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5608,7 +5614,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteTCPSpecRoutesServices" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -5859,7 +5865,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.IngressRouteUDPSpecRoutesServices" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -6159,7 +6165,7 @@ with lib; let
           description = "Middlewares is the list of MiddlewareRef which composes the chain.";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.MiddlewareSpecChainMiddlewares" "name" []
+              coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.MiddlewareSpecChainMiddlewares" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -6385,8 +6391,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.MiddlewareSpecErrorsServiceMiddlewares"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -7612,8 +7618,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.MiddlewareSpecTapRequestServiceMiddlewares"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -7949,8 +7955,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.MiddlewareSpecTapResponseServiceMiddlewares"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -8834,7 +8840,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "traefik.io.v1alpha1.TLSStoreSpecDefaultCertificate" = {
       options = {
@@ -8844,7 +8850,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "traefik.io.v1alpha1.TLSStoreSpecDefaultGeneratedCert" = {
       options = {
@@ -8948,7 +8954,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "traefik.io.v1alpha1.TraefikServiceSpecFailoverErrors" = {
       options = {
@@ -8991,9 +8997,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecFailoverFallbackMiddlewares"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecFailoverFallbackMiddlewares"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -9291,9 +9297,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecFailoverServiceMiddlewares"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecFailoverServiceMiddlewares"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -9570,9 +9576,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecHighestRandomWeightServices"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecHighestRandomWeightServices"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -9609,9 +9615,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecHighestRandomWeightServicesMiddlewares"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecHighestRandomWeightServicesMiddlewares"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -9915,8 +9921,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.TraefikServiceSpecMirroringMiddlewares"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -9930,7 +9936,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.TraefikServiceSpecMirroringMirrors" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -10136,9 +10142,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecMirroringMirrorsMiddlewares"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecMirroringMirrorsMiddlewares"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -10518,7 +10524,7 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "traefik.io.v1alpha1.TraefikServiceSpecWeightedServices" "name"
-              []
+                [ ]
             )
           );
           apply = attrsToList;
@@ -10558,9 +10564,9 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
-              "traefik.io.v1alpha1.TraefikServiceSpecWeightedServicesMiddlewares"
-              "name"
-              []
+                "traefik.io.v1alpha1.TraefikServiceSpecWeightedServicesMiddlewares"
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -10900,548 +10906,548 @@ with lib; let
       };
     };
   };
-in {
+in
+{
   # all resource versions
   options = {
-    resources =
-      {
-        "hub.traefik.io"."v1alpha1"."AIService" = mkOption {
-          description = "AIService is a Kubernetes-like Service to interact with a text-based LLM provider. It defines the parameters and credentials required to interact with various LLM providers.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.AIService" "aiservices" "AIService" "hub.traefik.io"
+    resources = {
+      "hub.traefik.io"."v1alpha1"."AIService" = mkOption {
+        description = "AIService is a Kubernetes-like Service to interact with a text-based LLM provider. It defines the parameters and credentials required to interact with various LLM providers.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.AIService" "aiservices" "AIService" "hub.traefik.io"
               "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."API" = mkOption {
-          description = "API defines an HTTP interface that is exposed to external clients. It specifies the supported versions\nand provides instructions for accessing its documentation. Once instantiated, an API object is associated\nwith an Ingress, IngressRoute, or HTTPRoute resource, enabling the exposure of the described API to the outside world.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.API" "apis" "API" "hub.traefik.io" "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIAuth" = mkOption {
-          description = "APIAuth defines the authentication configuration for APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIAuth" "apiauths" "APIAuth" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIBundle" = mkOption {
-          description = "APIBundle defines a set of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIBundle" "apibundles" "APIBundle" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APICatalogItem" = mkOption {
-          description = "APICatalogItem defines APIs that will be part of the API catalog on the portal.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APICatalogItem" "apicatalogitems" "APICatalogItem"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIPlan" = mkOption {
-          description = "APIPlan defines API Plan policy.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPlan" "apiplans" "APIPlan" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIPortal" = mkOption {
-          description = "APIPortal defines a developer portal for accessing the documentation of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortal" "apiportals" "APIPortal" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIPortalAuth" = mkOption {
-          description = "APIPortalAuth defines the authentication configuration for an APIPortal.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortalAuth" "apiportalauths" "APIPortalAuth"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIRateLimit" = mkOption {
-          description = "APIRateLimit defines how group of consumers are rate limited on a set of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIRateLimit" "apiratelimits" "APIRateLimit"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."APIVersion" = mkOption {
-          description = "APIVersion defines a version of an API.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIVersion" "apiversions" "APIVersion"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."AccessControlPolicy" = mkOption {
-          description = "AccessControlPolicy defines an access control policy.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.AccessControlPolicy" "accesscontrolpolicies"
-              "AccessControlPolicy"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."ContentItem" = mkOption {
-          description = "ContentItem defines additional documentation for given resource.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ContentItem" "contentitems" "ContentItem"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."ManagedApplication" = mkOption {
-          description = "ManagedApplication represents a managed application.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedApplication" "managedapplications"
-              "ManagedApplication"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."ManagedSubscription" = mkOption {
-          description = "ManagedSubscription defines a Subscription managed by the API manager as the result of a pre-negotiation with its\nAPI consumers. This subscription grant consuming access to a set of APIs to a set of Applications.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedSubscription" "managedsubscriptions"
-              "ManagedSubscription"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "hub.traefik.io"."v1alpha1"."Uplink" = mkOption {
-          description = "Uplink is an inter-cluster service advertisement: a child cluster declares an Uplink to advertise\nto a parent cluster that it can handle a particular workload.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.Uplink" "uplinks" "Uplink" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."IngressRoute" = mkOption {
-          description = "IngressRoute is the CRD implementation of a Traefik HTTP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRoute" "ingressroutes" "IngressRoute"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."IngressRouteTCP" = mkOption {
-          description = "IngressRouteTCP is the CRD implementation of a Traefik TCP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRouteTCP" "ingressroutetcps" "IngressRouteTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."IngressRouteUDP" = mkOption {
-          description = "IngressRouteUDP is a CRD implementation of a Traefik UDP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRouteUDP" "ingressrouteudps" "IngressRouteUDP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."Middleware" = mkOption {
-          description = "Middleware is the CRD implementation of a Traefik Middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/overview/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.Middleware" "middlewares" "Middleware" "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."MiddlewareTCP" = mkOption {
-          description = "MiddlewareTCP is the CRD implementation of a Traefik TCP middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/middlewares/overview/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.MiddlewareTCP" "middlewaretcps" "MiddlewareTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."ServersTransport" = mkOption {
-          description = "ServersTransport is the CRD implementation of a ServersTransport.\nIf no serversTransport is specified, the default@internal will be used.\nThe default@internal serversTransport is created from the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.ServersTransport" "serverstransports" "ServersTransport"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."ServersTransportTCP" = mkOption {
-          description = "ServersTransportTCP is the CRD implementation of a TCPServersTransport.\nIf no tcpServersTransport is specified, a default one named default@internal will be used.\nThe default@internal tcpServersTransport can be configured in the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/serverstransport/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.ServersTransportTCP" "serverstransporttcps"
-              "ServersTransportTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."TLSOption" = mkOption {
-          description = "TLSOption is the CRD implementation of a Traefik TLS Option, allowing to configure some parameters of the TLS connection.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#tls-options";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TLSOption" "tlsoptions" "TLSOption" "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."TLSStore" = mkOption {
-          description = "TLSStore is the CRD implementation of a Traefik TLS Store.\nFor the time being, only the TLSStore named default is supported.\nThis means that you cannot have two stores that are named default in different Kubernetes namespaces.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#certificates-stores";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TLSStore" "tlsstores" "TLSStore" "traefik.io" "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefik.io"."v1alpha1"."TraefikService" = mkOption {
-          description = "TraefikService is the CRD implementation of a Traefik Service.\nTraefikService object allows to:\n- Apply weight to Services on load-balancing\n- Mirror traffic on services\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/traefikservice/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TraefikService" "traefikservices" "TraefikService"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-      }
-      // {
-        "aiServices" = mkOption {
-          description = "AIService is a Kubernetes-like Service to interact with a text-based LLM provider. It defines the parameters and credentials required to interact with various LLM providers.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.AIService" "aiservices" "AIService" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apis" = mkOption {
-          description = "API defines an HTTP interface that is exposed to external clients. It specifies the supported versions\nand provides instructions for accessing its documentation. Once instantiated, an API object is associated\nwith an Ingress, IngressRoute, or HTTPRoute resource, enabling the exposure of the described API to the outside world.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.API" "apis" "API" "hub.traefik.io" "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiAuths" = mkOption {
-          description = "APIAuth defines the authentication configuration for APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIAuth" "apiauths" "APIAuth" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiBundles" = mkOption {
-          description = "APIBundle defines a set of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIBundle" "apibundles" "APIBundle" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiCatalogItems" = mkOption {
-          description = "APICatalogItem defines APIs that will be part of the API catalog on the portal.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APICatalogItem" "apicatalogitems" "APICatalogItem"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiPlans" = mkOption {
-          description = "APIPlan defines API Plan policy.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPlan" "apiplans" "APIPlan" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiPortals" = mkOption {
-          description = "APIPortal defines a developer portal for accessing the documentation of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortal" "apiportals" "APIPortal" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiPortalAuths" = mkOption {
-          description = "APIPortalAuth defines the authentication configuration for an APIPortal.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortalAuth" "apiportalauths" "APIPortalAuth"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiRateLimits" = mkOption {
-          description = "APIRateLimit defines how group of consumers are rate limited on a set of APIs.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIRateLimit" "apiratelimits" "APIRateLimit"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "apiVersions" = mkOption {
-          description = "APIVersion defines a version of an API.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.APIVersion" "apiversions" "APIVersion"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "accessControlPolicies" = mkOption {
-          description = "AccessControlPolicy defines an access control policy.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.AccessControlPolicy" "accesscontrolpolicies"
-              "AccessControlPolicy"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "contentItems" = mkOption {
-          description = "ContentItem defines additional documentation for given resource.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ContentItem" "contentitems" "ContentItem"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "ingressRoutes" = mkOption {
-          description = "IngressRoute is the CRD implementation of a Traefik HTTP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRoute" "ingressroutes" "IngressRoute"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "ingressRouteTCPs" = mkOption {
-          description = "IngressRouteTCP is the CRD implementation of a Traefik TCP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRouteTCP" "ingressroutetcps" "IngressRouteTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "ingressRouteUDPs" = mkOption {
-          description = "IngressRouteUDP is a CRD implementation of a Traefik UDP Router.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.IngressRouteUDP" "ingressrouteudps" "IngressRouteUDP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "managedApplications" = mkOption {
-          description = "ManagedApplication represents a managed application.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedApplication" "managedapplications"
-              "ManagedApplication"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "managedSubscriptions" = mkOption {
-          description = "ManagedSubscription defines a Subscription managed by the API manager as the result of a pre-negotiation with its\nAPI consumers. This subscription grant consuming access to a set of APIs to a set of Applications.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedSubscription" "managedsubscriptions"
-              "ManagedSubscription"
-              "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "middlewares" = mkOption {
-          description = "Middleware is the CRD implementation of a Traefik Middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/overview/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.Middleware" "middlewares" "Middleware" "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "middlewareTCPs" = mkOption {
-          description = "MiddlewareTCP is the CRD implementation of a Traefik TCP middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/middlewares/overview/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.MiddlewareTCP" "middlewaretcps" "MiddlewareTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "serversTransports" = mkOption {
-          description = "ServersTransport is the CRD implementation of a ServersTransport.\nIf no serversTransport is specified, the default@internal will be used.\nThe default@internal serversTransport is created from the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.ServersTransport" "serverstransports" "ServersTransport"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "serversTransportTCPs" = mkOption {
-          description = "ServersTransportTCP is the CRD implementation of a TCPServersTransport.\nIf no tcpServersTransport is specified, a default one named default@internal will be used.\nThe default@internal tcpServersTransport can be configured in the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/serverstransport/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.ServersTransportTCP" "serverstransporttcps"
-              "ServersTransportTCP"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "tlsOptions" = mkOption {
-          description = "TLSOption is the CRD implementation of a Traefik TLS Option, allowing to configure some parameters of the TLS connection.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#tls-options";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TLSOption" "tlsoptions" "TLSOption" "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "tlsStores" = mkOption {
-          description = "TLSStore is the CRD implementation of a Traefik TLS Store.\nFor the time being, only the TLSStore named default is supported.\nThis means that you cannot have two stores that are named default in different Kubernetes namespaces.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#certificates-stores";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TLSStore" "tlsstores" "TLSStore" "traefik.io" "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "traefikServices" = mkOption {
-          description = "TraefikService is the CRD implementation of a Traefik Service.\nTraefikService object allows to:\n- Apply weight to Services on load-balancing\n- Mirror traffic on services\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/traefikservice/";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "traefik.io.v1alpha1.TraefikService" "traefikservices" "TraefikService"
-              "traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
-        "uplinks" = mkOption {
-          description = "Uplink is an inter-cluster service advertisement: a child cluster declares an Uplink to advertise\nto a parent cluster that it can handle a particular workload.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "hub.traefik.io.v1alpha1.Uplink" "uplinks" "Uplink" "hub.traefik.io"
-              "v1alpha1"
-            )
-          );
-          default = {};
-        };
+          )
+        );
+        default = { };
       };
+      "hub.traefik.io"."v1alpha1"."API" = mkOption {
+        description = "API defines an HTTP interface that is exposed to external clients. It specifies the supported versions\nand provides instructions for accessing its documentation. Once instantiated, an API object is associated\nwith an Ingress, IngressRoute, or HTTPRoute resource, enabling the exposure of the described API to the outside world.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.API" "apis" "API" "hub.traefik.io" "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIAuth" = mkOption {
+        description = "APIAuth defines the authentication configuration for APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIAuth" "apiauths" "APIAuth" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIBundle" = mkOption {
+        description = "APIBundle defines a set of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIBundle" "apibundles" "APIBundle" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APICatalogItem" = mkOption {
+        description = "APICatalogItem defines APIs that will be part of the API catalog on the portal.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APICatalogItem" "apicatalogitems" "APICatalogItem"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIPlan" = mkOption {
+        description = "APIPlan defines API Plan policy.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPlan" "apiplans" "APIPlan" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIPortal" = mkOption {
+        description = "APIPortal defines a developer portal for accessing the documentation of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortal" "apiportals" "APIPortal" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIPortalAuth" = mkOption {
+        description = "APIPortalAuth defines the authentication configuration for an APIPortal.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortalAuth" "apiportalauths" "APIPortalAuth"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIRateLimit" = mkOption {
+        description = "APIRateLimit defines how group of consumers are rate limited on a set of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIRateLimit" "apiratelimits" "APIRateLimit"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."APIVersion" = mkOption {
+        description = "APIVersion defines a version of an API.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIVersion" "apiversions" "APIVersion"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."AccessControlPolicy" = mkOption {
+        description = "AccessControlPolicy defines an access control policy.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.AccessControlPolicy" "accesscontrolpolicies"
+              "AccessControlPolicy"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."ContentItem" = mkOption {
+        description = "ContentItem defines additional documentation for given resource.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ContentItem" "contentitems" "ContentItem"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."ManagedApplication" = mkOption {
+        description = "ManagedApplication represents a managed application.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedApplication" "managedapplications"
+              "ManagedApplication"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."ManagedSubscription" = mkOption {
+        description = "ManagedSubscription defines a Subscription managed by the API manager as the result of a pre-negotiation with its\nAPI consumers. This subscription grant consuming access to a set of APIs to a set of Applications.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedSubscription" "managedsubscriptions"
+              "ManagedSubscription"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "hub.traefik.io"."v1alpha1"."Uplink" = mkOption {
+        description = "Uplink is an inter-cluster service advertisement: a child cluster declares an Uplink to advertise\nto a parent cluster that it can handle a particular workload.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.Uplink" "uplinks" "Uplink" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."IngressRoute" = mkOption {
+        description = "IngressRoute is the CRD implementation of a Traefik HTTP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRoute" "ingressroutes" "IngressRoute"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."IngressRouteTCP" = mkOption {
+        description = "IngressRouteTCP is the CRD implementation of a Traefik TCP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRouteTCP" "ingressroutetcps" "IngressRouteTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."IngressRouteUDP" = mkOption {
+        description = "IngressRouteUDP is a CRD implementation of a Traefik UDP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRouteUDP" "ingressrouteudps" "IngressRouteUDP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."Middleware" = mkOption {
+        description = "Middleware is the CRD implementation of a Traefik Middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/overview/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.Middleware" "middlewares" "Middleware" "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."MiddlewareTCP" = mkOption {
+        description = "MiddlewareTCP is the CRD implementation of a Traefik TCP middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/middlewares/overview/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.MiddlewareTCP" "middlewaretcps" "MiddlewareTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."ServersTransport" = mkOption {
+        description = "ServersTransport is the CRD implementation of a ServersTransport.\nIf no serversTransport is specified, the default@internal will be used.\nThe default@internal serversTransport is created from the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.ServersTransport" "serverstransports" "ServersTransport"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."ServersTransportTCP" = mkOption {
+        description = "ServersTransportTCP is the CRD implementation of a TCPServersTransport.\nIf no tcpServersTransport is specified, a default one named default@internal will be used.\nThe default@internal tcpServersTransport can be configured in the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/serverstransport/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.ServersTransportTCP" "serverstransporttcps"
+              "ServersTransportTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."TLSOption" = mkOption {
+        description = "TLSOption is the CRD implementation of a Traefik TLS Option, allowing to configure some parameters of the TLS connection.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#tls-options";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TLSOption" "tlsoptions" "TLSOption" "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."TLSStore" = mkOption {
+        description = "TLSStore is the CRD implementation of a Traefik TLS Store.\nFor the time being, only the TLSStore named default is supported.\nThis means that you cannot have two stores that are named default in different Kubernetes namespaces.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#certificates-stores";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TLSStore" "tlsstores" "TLSStore" "traefik.io" "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefik.io"."v1alpha1"."TraefikService" = mkOption {
+        description = "TraefikService is the CRD implementation of a Traefik Service.\nTraefikService object allows to:\n- Apply weight to Services on load-balancing\n- Mirror traffic on services\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/traefikservice/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TraefikService" "traefikservices" "TraefikService"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+    }
+    // {
+      "aiServices" = mkOption {
+        description = "AIService is a Kubernetes-like Service to interact with a text-based LLM provider. It defines the parameters and credentials required to interact with various LLM providers.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.AIService" "aiservices" "AIService" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apis" = mkOption {
+        description = "API defines an HTTP interface that is exposed to external clients. It specifies the supported versions\nand provides instructions for accessing its documentation. Once instantiated, an API object is associated\nwith an Ingress, IngressRoute, or HTTPRoute resource, enabling the exposure of the described API to the outside world.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.API" "apis" "API" "hub.traefik.io" "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiAuths" = mkOption {
+        description = "APIAuth defines the authentication configuration for APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIAuth" "apiauths" "APIAuth" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiBundles" = mkOption {
+        description = "APIBundle defines a set of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIBundle" "apibundles" "APIBundle" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiCatalogItems" = mkOption {
+        description = "APICatalogItem defines APIs that will be part of the API catalog on the portal.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APICatalogItem" "apicatalogitems" "APICatalogItem"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiPlans" = mkOption {
+        description = "APIPlan defines API Plan policy.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPlan" "apiplans" "APIPlan" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiPortals" = mkOption {
+        description = "APIPortal defines a developer portal for accessing the documentation of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortal" "apiportals" "APIPortal" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiPortalAuths" = mkOption {
+        description = "APIPortalAuth defines the authentication configuration for an APIPortal.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIPortalAuth" "apiportalauths" "APIPortalAuth"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiRateLimits" = mkOption {
+        description = "APIRateLimit defines how group of consumers are rate limited on a set of APIs.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIRateLimit" "apiratelimits" "APIRateLimit"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "apiVersions" = mkOption {
+        description = "APIVersion defines a version of an API.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.APIVersion" "apiversions" "APIVersion"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "accessControlPolicies" = mkOption {
+        description = "AccessControlPolicy defines an access control policy.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.AccessControlPolicy" "accesscontrolpolicies"
+              "AccessControlPolicy"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "contentItems" = mkOption {
+        description = "ContentItem defines additional documentation for given resource.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ContentItem" "contentitems" "ContentItem"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "ingressRoutes" = mkOption {
+        description = "IngressRoute is the CRD implementation of a Traefik HTTP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRoute" "ingressroutes" "IngressRoute"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "ingressRouteTCPs" = mkOption {
+        description = "IngressRouteTCP is the CRD implementation of a Traefik TCP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRouteTCP" "ingressroutetcps" "IngressRouteTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "ingressRouteUDPs" = mkOption {
+        description = "IngressRouteUDP is a CRD implementation of a Traefik UDP Router.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.IngressRouteUDP" "ingressrouteudps" "IngressRouteUDP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "managedApplications" = mkOption {
+        description = "ManagedApplication represents a managed application.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedApplication" "managedapplications"
+              "ManagedApplication"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "managedSubscriptions" = mkOption {
+        description = "ManagedSubscription defines a Subscription managed by the API manager as the result of a pre-negotiation with its\nAPI consumers. This subscription grant consuming access to a set of APIs to a set of Applications.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.ManagedSubscription" "managedsubscriptions"
+              "ManagedSubscription"
+              "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "middlewares" = mkOption {
+        description = "Middleware is the CRD implementation of a Traefik Middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/overview/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.Middleware" "middlewares" "Middleware" "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "middlewareTCPs" = mkOption {
+        description = "MiddlewareTCP is the CRD implementation of a Traefik TCP middleware.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/middlewares/overview/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.MiddlewareTCP" "middlewaretcps" "MiddlewareTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "serversTransports" = mkOption {
+        description = "ServersTransport is the CRD implementation of a ServersTransport.\nIf no serversTransport is specified, the default@internal will be used.\nThe default@internal serversTransport is created from the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.ServersTransport" "serverstransports" "ServersTransport"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "serversTransportTCPs" = mkOption {
+        description = "ServersTransportTCP is the CRD implementation of a TCPServersTransport.\nIf no tcpServersTransport is specified, a default one named default@internal will be used.\nThe default@internal tcpServersTransport can be configured in the static configuration.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/tcp/serverstransport/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.ServersTransportTCP" "serverstransporttcps"
+              "ServersTransportTCP"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "tlsOptions" = mkOption {
+        description = "TLSOption is the CRD implementation of a Traefik TLS Option, allowing to configure some parameters of the TLS connection.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#tls-options";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TLSOption" "tlsoptions" "TLSOption" "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "tlsStores" = mkOption {
+        description = "TLSStore is the CRD implementation of a Traefik TLS Store.\nFor the time being, only the TLSStore named default is supported.\nThis means that you cannot have two stores that are named default in different Kubernetes namespaces.\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/#certificates-stores#certificates-stores";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TLSStore" "tlsstores" "TLSStore" "traefik.io" "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "traefikServices" = mkOption {
+        description = "TraefikService is the CRD implementation of a Traefik Service.\nTraefikService object allows to:\n- Apply weight to Services on load-balancing\n- Mirror traffic on services\nMore info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/traefikservice/";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "traefik.io.v1alpha1.TraefikService" "traefikservices" "TraefikService"
+              "traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+      "uplinks" = mkOption {
+        description = "Uplink is an inter-cluster service advertisement: a child cluster declares an Uplink to advertise\nto a parent cluster that it can handle a particular workload.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "hub.traefik.io.v1alpha1.Uplink" "uplinks" "Uplink" "hub.traefik.io"
+              "v1alpha1"
+          )
+        );
+        default = { };
+      };
+    };
   };
 
   config = {
@@ -11634,7 +11640,7 @@ in {
       "hub.traefik.io"."v1alpha1"."APIBundle" = mkAliasDefinitions options.resources."apiBundles";
       "hub.traefik.io"."v1alpha1"."APICatalogItem" =
         mkAliasDefinitions
-        options.resources."apiCatalogItems";
+          options.resources."apiCatalogItems";
       "hub.traefik.io"."v1alpha1"."APIPlan" = mkAliasDefinitions options.resources."apiPlans";
       "hub.traefik.io"."v1alpha1"."APIPortal" = mkAliasDefinitions options.resources."apiPortals";
       "hub.traefik.io"."v1alpha1"."APIPortalAuth" = mkAliasDefinitions options.resources."apiPortalAuths";
@@ -11642,25 +11648,25 @@ in {
       "hub.traefik.io"."v1alpha1"."APIVersion" = mkAliasDefinitions options.resources."apiVersions";
       "hub.traefik.io"."v1alpha1"."AccessControlPolicy" =
         mkAliasDefinitions
-        options.resources."accessControlPolicies";
+          options.resources."accessControlPolicies";
       "hub.traefik.io"."v1alpha1"."ContentItem" = mkAliasDefinitions options.resources."contentItems";
       "traefik.io"."v1alpha1"."IngressRoute" = mkAliasDefinitions options.resources."ingressRoutes";
       "traefik.io"."v1alpha1"."IngressRouteTCP" = mkAliasDefinitions options.resources."ingressRouteTCPs";
       "traefik.io"."v1alpha1"."IngressRouteUDP" = mkAliasDefinitions options.resources."ingressRouteUDPs";
       "hub.traefik.io"."v1alpha1"."ManagedApplication" =
         mkAliasDefinitions
-        options.resources."managedApplications";
+          options.resources."managedApplications";
       "hub.traefik.io"."v1alpha1"."ManagedSubscription" =
         mkAliasDefinitions
-        options.resources."managedSubscriptions";
+          options.resources."managedSubscriptions";
       "traefik.io"."v1alpha1"."Middleware" = mkAliasDefinitions options.resources."middlewares";
       "traefik.io"."v1alpha1"."MiddlewareTCP" = mkAliasDefinitions options.resources."middlewareTCPs";
       "traefik.io"."v1alpha1"."ServersTransport" =
         mkAliasDefinitions
-        options.resources."serversTransports";
+          options.resources."serversTransports";
       "traefik.io"."v1alpha1"."ServersTransportTCP" =
         mkAliasDefinitions
-        options.resources."serversTransportTCPs";
+          options.resources."serversTransportTCPs";
       "traefik.io"."v1alpha1"."TLSOption" = mkAliasDefinitions options.resources."tlsOptions";
       "traefik.io"."v1alpha1"."TLSStore" = mkAliasDefinitions options.resources."tlsStores";
       "traefik.io"."v1alpha1"."TraefikService" = mkAliasDefinitions options.resources."traefikServices";

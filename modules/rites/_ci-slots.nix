@@ -75,7 +75,11 @@
   # PR 13 prep (README "Large slots on Luna, Sol and Terra"): ryza's std slots
   # also take general `nix`, beside the node host runners, before any node
   # retires its runner. Trusted, with trusted egress (asserted).
-  takeoverLabels ? ["nix" "nix-vm" "nix-eph"],
+  takeoverLabels ? [
+    "nix"
+    "nix-vm"
+    "nix-eph"
+  ],
   untrustedTakeover ? false,
   ryzaSlots ? 2,
   # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
@@ -87,7 +91,8 @@
       trustedEgress = true;
     };
   },
-}: let
+}:
+let
   std = index: {
     inherit index;
     vcpu = 2;
@@ -95,36 +100,56 @@
     class = "std";
     var = 20;
   };
-  nodeNames = ["luna" "sol" "terra"];
-  nodeState = {
-    hostRunnerEnabled ? true,
-    slotsEnabled ? false,
-    trustedEgress ? false,
-    untrustedTakeover ? false,
-  }: {inherit hostRunnerEnabled slotsEnabled trustedEgress untrustedTakeover;};
-  nodeStates = assert builtins.all (name: builtins.elem name nodeNames) (builtins.attrNames nodes);
-    builtins.listToAttrs (map (name: {
-        inherit name;
-        value = nodeState (nodes.${name} or {});
-      })
-      nodeNames);
-  nodeHosts = builtins.mapAttrs (name: state: {
-    uplink = "enp1s0";
-    egress.interface = "dummy-ci-snat";
-    egress.untrusted = "${name}-eph";
-    egress.trusted =
-      if state.trustedEgress
-      then "${name}-eph-trusted"
-      else null;
-    slots."${name}-eph-1" = {
-      index = 1;
-      vcpu = 2;
-      class = "large";
-      var = 20;
-      # memory: the CI share kubelet already reserves (system-reserved).
+  nodeNames = [
+    "luna"
+    "sol"
+    "terra"
+  ];
+  nodeState =
+    {
+      hostRunnerEnabled ? true,
+      slotsEnabled ? false,
+      trustedEgress ? false,
+      untrustedTakeover ? false,
+    }:
+    {
+      inherit
+        hostRunnerEnabled
+        slotsEnabled
+        trustedEgress
+        untrustedTakeover
+        ;
     };
-  }) (builtins.removeAttrs nodeStates (builtins.filter (name: !nodeStates.${name}.slotsEnabled) (builtins.attrNames nodeStates)));
-in {
+  nodeStates =
+    assert builtins.all (name: builtins.elem name nodeNames) (builtins.attrNames nodes);
+    builtins.listToAttrs (
+      map (name: {
+        inherit name;
+        value = nodeState (nodes.${name} or { });
+      }) nodeNames
+    );
+  nodeHosts =
+    builtins.mapAttrs
+      (name: state: {
+        uplink = "enp1s0";
+        egress.interface = "dummy-ci-snat";
+        egress.untrusted = "${name}-eph";
+        egress.trusted = if state.trustedEgress then "${name}-eph-trusted" else null;
+        slots."${name}-eph-1" = {
+          index = 1;
+          vcpu = 2;
+          class = "large";
+          var = 20;
+          # memory: the CI share kubelet already reserves (system-reserved).
+        };
+      })
+      (
+        builtins.removeAttrs nodeStates (
+          builtins.filter (name: !nodeStates.${name}.slotsEnabled) (builtins.attrNames nodeStates)
+        )
+      );
+in
+{
   nodes = nodeStates;
   dispatcher = {
     # Prepare new PATs and a slotctl key before deploying this as true.
@@ -141,8 +166,14 @@ in {
     # Std uses takeoverLabels (or the pilot's labels); large slots replace
     # the user pool labels without changing scope, claim or credential IDs.
     largeLabels = {
-      ugalabugala = ["nix" "nix-machines"];
-      noosphere-user = ["nix" "nix-machines"];
+      ugalabugala = [
+        "nix"
+        "nix-machines"
+      ];
+      noosphere-user = [
+        "nix"
+        "nix-machines"
+      ];
     };
   };
   sccacheCiKey = rec {
@@ -153,43 +184,48 @@ in {
     endpointPrefix = "s3.${region}.garage";
   };
   guard = "cerberus";
-  hosts =
-    nodeHosts
-    // {
-      ryza = {
-        uplink = "ens18";
-        egress.untrusted = "ryza-eph";
-        # Trusted runs SNAT to .240 (README "Trusted slot egress").
-        egress.trusted = "ryza-eph-trusted";
-        # The pre-HOM-29 single guest; its images may still be on disk. After
-        # the takeover also the two retired `nix-vm` guests, until their state
-        # is removed by hand (README "Ryza takeover").
-        legacyVMs =
-          ["ryza-ci"]
-          ++ (
-            if takeover
-            then ["ryza-ci-ugalabugala" "ryza-ci-noosphere"]
-            else []
-          );
-        # The slots take the nix-vm guests' 6 vCPU / 14 GiB. Today ryza
-        # commits 14 + 5 (ryza-eph-1) + 8 (Hermes) = 27 GiB of caps on 24 GiB;
-        # after the takeover 2 slots make it 18 (6 GiB left at peak for the
-        # kernel, Blocky, tor, nix-daemon and sshd) and 3 make it 23 (about 1).
-        # Caps, not reservations: the guests balloon.
-        slots =
-          {ryza-eph-1 = std 1;}
-          // (
-            if !takeover
-            then {}
-            else if ryzaSlots == 2
-            then {ryza-eph-2 = std 2;}
-            else if ryzaSlots == 3
-            then {
-              ryza-eph-2 = std 2;
-              ryza-eph-3 = std 3;
-            }
-            else throw "_ci-slots.nix: ryzaSlots must be 2 or 3."
-          );
-      };
+  hosts = nodeHosts // {
+    ryza = {
+      uplink = "ens18";
+      egress.untrusted = "ryza-eph";
+      # Trusted runs SNAT to .240 (README "Trusted slot egress").
+      egress.trusted = "ryza-eph-trusted";
+      # The pre-HOM-29 single guest; its images may still be on disk. After
+      # the takeover also the two retired `nix-vm` guests, until their state
+      # is removed by hand (README "Ryza takeover").
+      legacyVMs = [
+        "ryza-ci"
+      ]
+      ++ (
+        if takeover then
+          [
+            "ryza-ci-ugalabugala"
+            "ryza-ci-noosphere"
+          ]
+        else
+          [ ]
+      );
+      # The slots take the nix-vm guests' 6 vCPU / 14 GiB. Today ryza
+      # commits 14 + 5 (ryza-eph-1) + 8 (Hermes) = 27 GiB of caps on 24 GiB;
+      # after the takeover 2 slots make it 18 (6 GiB left at peak for the
+      # kernel, Blocky, tor, nix-daemon and sshd) and 3 make it 23 (about 1).
+      # Caps, not reservations: the guests balloon.
+      slots = {
+        ryza-eph-1 = std 1;
+      }
+      // (
+        if !takeover then
+          { }
+        else if ryzaSlots == 2 then
+          { ryza-eph-2 = std 2; }
+        else if ryzaSlots == 3 then
+          {
+            ryza-eph-2 = std 2;
+            ryza-eph-3 = std 3;
+          }
+        else
+          throw "_ci-slots.nix: ryzaSlots must be 2 or 3."
+      );
     };
+  };
 }

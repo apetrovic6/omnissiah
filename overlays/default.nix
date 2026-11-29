@@ -2,7 +2,8 @@
   self,
   lib,
   ...
-}: {
+}:
+{
   flake.overlays.helix = final: _prev: {
     # Replace nixpkgs' helix outright with the magos-wrapped one (config, theme,
     # keybinds, language servers baked in). `overrideAttrs` can't do this — it only
@@ -28,16 +29,16 @@
       # Only apply when upstream actually sets GOEXPERIMENT=boringcrypto; newer nixpkgs
       # versions use GOFIPS140 instead and setting both causes a build error.
       ldflags =
-        if (old.env or {}) ? GOEXPERIMENT && (old.env or {}).GOEXPERIMENT == "boringcrypto"
-        then
+        if (old.env or { }) ? GOEXPERIMENT && (old.env or { }).GOEXPERIMENT == "boringcrypto" then
           map (
             flag:
-              if final.lib.hasPrefix "-X github.com/k3s-io/k3s/pkg/version.UpstreamGolang=" flag
-              then flag + "-X:boringcrypto"
-              else flag
-          )
-          old.ldflags
-        else old.ldflags;
+            if final.lib.hasPrefix "-X github.com/k3s-io/k3s/pkg/version.UpstreamGolang=" flag then
+              flag + "-X:boringcrypto"
+            else
+              flag
+          ) old.ldflags
+        else
+          old.ldflags;
     });
   };
 

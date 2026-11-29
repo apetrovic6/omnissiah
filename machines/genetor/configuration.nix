@@ -4,7 +4,8 @@
   lib,
   config,
   ...
-}: {
+}:
+{
   imports = [
     self.inputs.nix-homebrew.darwinModules.nix-homebrew
     ../../users/apetrovic/home-darwin.nix
@@ -21,7 +22,9 @@
     };
   };
 
-  nixpkgs.config = {allowUnfree = true;};
+  nixpkgs.config = {
+    allowUnfree = true;
+  };
 
   nixpkgs.overlays = [
     self.overlays.helix
@@ -122,7 +125,13 @@
   # Pro; changing it here does not resize an existing VM -- use
   # `podman machine set` (stop the machine first).
   launchd.user.agents.podman-machine = {
-    path = [pkgs.podman "/usr/bin" "/bin" "/usr/sbin" "/sbin"];
+    path = [
+      pkgs.podman
+      "/usr/bin"
+      "/bin"
+      "/usr/sbin"
+      "/sbin"
+    ];
     script = ''
       if ! podman machine inspect podman-machine-default >/dev/null 2>&1; then
         podman machine init --cpus 4 --memory 6144 --disk-size 60 --rootful
@@ -167,7 +176,7 @@
   environment.etc."nix/nix.custom.conf" = {
     # The installer's original file (a comment header only), so the first
     # activation may replace it.
-    knownSha256Hashes = ["a6dee4985bf207d3bec6a3cee28aefb33e60f5d0a91d8c20bbd71b9dadb2e601"];
+    knownSha256Hashes = [ "a6dee4985bf207d3bec6a3cee28aefb33e60f5d0a91d8c20bbd71b9dadb2e601" ];
     text = ''
       extra-substituters = https://ncps.noosphere.uk
       extra-trusted-public-keys = ${lib.removeSuffix "\n" (builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))}

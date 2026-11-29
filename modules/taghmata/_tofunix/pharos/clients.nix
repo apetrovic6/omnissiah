@@ -1,9 +1,11 @@
 # Every app that logs in through Pocket ID (../patterns/clients.nix). The
 # public clients of the products are declared by ../fabricata.nix.
-{noosphere, ...}: let
+{ noosphere, ... }:
+let
   inherit (noosphere) domain;
   inherit (import ../../../cartographa/_cartographa.nix) lab;
-in {
+in
+{
   pharos.clients = {
     # The Hermes dashboard on ryza (modules/rites/hermes.nix), outside the
     # cluster: public, so no secret has to reach the machine, and admins only,
@@ -11,8 +13,8 @@ in {
     hermes = {
       name = "Hermes";
       url = "https://hermes.${domain}";
-      callbacks = ["/auth/callback"];
-      groups = ["admin"];
+      callbacks = [ "/auth/callback" ];
+      groups = [ "admin" ];
       public = true;
       clientId = "hermes";
     };
@@ -20,8 +22,8 @@ in {
     argocd = {
       name = "ArgoCD";
       url = "https://argocd.${domain}";
-      callbacks = ["/auth/callback"];
-      groups = ["argocd_admins"];
+      callbacks = [ "/auth/callback" ];
+      groups = [ "argocd_admins" ];
       secret = {
         name = "argo-oidc";
         namespace = "argocd";
@@ -32,14 +34,14 @@ in {
     vikunja = {
       name = "Vikunja";
       url = "https://vikunja.${domain}";
-      callbacks = ["/auth/openid/pocketid"];
+      callbacks = [ "/auth/openid/pocketid" ];
       secret.namespace = "vikunja";
     };
 
     karakeep = {
       name = "karakeep";
       url = "https://karakeep.${domain}";
-      callbacks = ["/api/auth/callback/custom"];
+      callbacks = [ "/api/auth/callback/custom" ];
       secret = {
         namespace = "karakeep";
         idKey = "OAUTH_CLIENT_ID";
@@ -51,7 +53,7 @@ in {
     forgejo = {
       name = "forgejo";
       url = "https://forge.${domain}";
-      callbacks = ["/user/oauth2/Pocket%20ID/callback"];
+      callbacks = [ "/user/oauth2/Pocket%20ID/callback" ];
       secret = {
         namespace = "forgejo";
         idKey = "key";
@@ -63,13 +65,13 @@ in {
     forgejo_nix = {
       name = "Forgejo";
       url = "https://forge.${lab.domain}";
-      callbacks = ["/user/oauth2/Pocket%20ID/callback"];
+      callbacks = [ "/user/oauth2/Pocket%20ID/callback" ];
     };
 
     garage_main_ui = {
       name = "garage-main-ui";
       url = "https://ui.main.garage.${domain}";
-      callbacks = ["/auth/oidc/callback"];
+      callbacks = [ "/auth/oidc/callback" ];
       secret = {
         name = "garage-main-ui-oidc-secret";
         namespace = "garage-operator";
@@ -79,7 +81,7 @@ in {
     garage_backup_ui = {
       name = "garage-backup-ui";
       url = "https://ui.backup.garage.${domain}";
-      callbacks = ["/auth/oidc/callback"];
+      callbacks = [ "/auth/oidc/callback" ];
       secret = {
         name = "garage-backup-ui-oidc-secret";
         namespace = "garage-operator";
@@ -89,14 +91,17 @@ in {
     pangolin = {
       name = "pangolin";
       url = "https://${lab.domain}";
-      callbacks = ["/auth/idp/1/oidc/callback"];
+      callbacks = [ "/auth/idp/1/oidc/callback" ];
     };
 
     audiobookshelf = {
       name = "Audiobookshelf";
       url = "https://audiobookshelf.${lab.domain}";
-      callbacks = ["/auth/openid/callback" "/auth/openid/mobile-redirect"];
-      groups = ["users"];
+      callbacks = [
+        "/auth/openid/callback"
+        "/auth/openid/mobile-redirect"
+      ];
+      groups = [ "users" ];
     };
 
     # Aurral (yarr namespace) reads the keys as OIDC_CLIENT_ID/SECRET through
@@ -105,8 +110,8 @@ in {
     aurral = {
       name = "Aurral";
       url = "https://aurral.${domain}";
-      callbacks = ["/sso/callback"];
-      groups = ["users"];
+      callbacks = [ "/sso/callback" ];
+      groups = [ "users" ];
       secret = {
         namespace = "yarr";
         idKey = "OIDC_CLIENT_ID";
@@ -118,8 +123,8 @@ in {
     harbor = {
       name = "Harbor";
       url = "https://harbor.${domain}";
-      callbacks = ["/c/oidc/callback"];
-      groups = ["users"];
+      callbacks = [ "/c/oidc/callback" ];
+      groups = [ "users" ];
     };
   };
 

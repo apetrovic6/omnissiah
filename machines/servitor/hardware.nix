@@ -5,7 +5,8 @@
   pkgs,
   modulesPath,
   ...
-}: {
+}:
+{
   imports = [
     # sd-image.nix rather than sd-image-aarch64.nix: the aarch64 variant bakes
     # Raspberry Pi firmware and a Pi config.txt into the FIRMWARE partition and
@@ -20,7 +21,7 @@
   ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
-  nixpkgs.overlays = [self.overlays.uboot-bananapi-m5];
+  nixpkgs.overlays = [ self.overlays.uboot-bananapi-m5 ];
 
   # U-Boot's Generic Distro Configuration Concept: it scans the partitions for
   # /boot/extlinux/extlinux.conf and takes the kernel, initrd and ${fdtfile}

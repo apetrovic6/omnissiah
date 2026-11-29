@@ -26,9 +26,11 @@
   self,
   config,
   ...
-}: let
+}:
+let
   access = config.clan.core.vars.generators."ntfy-access";
-in {
+in
+{
   imports = [
     self.nixosModules.vox
     self.nixosModules.reliquary-ntfy

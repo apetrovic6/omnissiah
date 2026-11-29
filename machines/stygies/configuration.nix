@@ -4,39 +4,51 @@
   pkgs,
   self,
   ...
-}: let
+}:
+let
   # Ryza alone declares the generator, so Clan never encrypts the private key for Stygies.
   hermesPublicKey = self.lib.vars.shared "hermes-stygies-ssh" "id_ed25519.pub";
   hermesUid = toString config.users.users.hermes.uid;
   # The workspace migration as hermes, from activation (as root) or by hand
   # (`sudo hermes-workspace-migrate`, or as hermes). Companies: every one in the
   # registry, enabled or not, since their directories may exist either way.
-  hermesWorkspaceMigrate = pkgs.writeShellScriptBin "hermes-workspace-migrate" (let
-    command = lib.escapeShellArgs ([
-        (lib.getExe pkgs.python3)
-        "-I"
-        "${../../modules/rites/_hermes-workspace-migrate.py}"
-        config.users.users.hermes.home
-      ]
-      ++ lib.attrNames (import ../ryza/_work-projects.nix).companies);
-  in ''
-    case "$(${lib.getExe' pkgs.coreutils "id"} -un)" in
-      root) exec ${lib.getExe' pkgs.util-linux "runuser"} -u hermes -- ${command} ;;
-      hermes) exec ${command} ;;
-      *) printf '%s\n' 'run as root (sudo) or as hermes' >&2; exit 1 ;;
-    esac
-  '');
-in {
+  hermesWorkspaceMigrate = pkgs.writeShellScriptBin "hermes-workspace-migrate" (
+    let
+      command = lib.escapeShellArgs (
+        [
+          (lib.getExe pkgs.python3)
+          "-I"
+          "${../../modules/rites/_hermes-workspace-migrate.py}"
+          config.users.users.hermes.home
+        ]
+        ++ lib.attrNames (import ../ryza/_work-projects.nix).companies
+      );
+    in
+    ''
+      case "$(${lib.getExe' pkgs.coreutils "id"} -un)" in
+        root) exec ${lib.getExe' pkgs.util-linux "runuser"} -u hermes -- ${command} ;;
+        hermes) exec ${command} ;;
+        *) printf '%s\n' 'run as root (sudo) or as hermes' >&2; exit 1 ;;
+      esac
+    ''
+  );
+in
+{
   # The Forgejo bot credentials (HOM-17) and the work coder's company forges
   # (HOM-36); the hermes user and group are below.
-  imports = [./disko.nix ./network.nix self.nixosModules.hermes-forgejo-bot self.nixosModules.hermes-work-coder];
+  imports = [
+    ./disko.nix
+    ./network.nix
+    self.nixosModules.hermes-forgejo-bot
+    self.nixosModules.hermes-work-coder
+  ];
   # The VM architecture is known before the installer writes its facter report.
   nixpkgs.hostPlatform = "x86_64-linux";
 
   system.stateVersion = "26.05";
   services.qemuGuest.enable = true;
 
-  users.groups.hermes = {};
+  users.groups.hermes = { };
   users.users.hermes = {
     isNormalUser = true;
     uid = 1100;
@@ -79,9 +91,12 @@ in {
   # codebase-memory-mcp: Hermes (on ryza) starts it over SSH as the hermes user
   # (machines/ryza/hermes.nix), so the index sits next to the repositories, in
   # ~/.cache/codebase-memory-mcp. /home is persistent here (no impermanence).
-  environment.systemPackages = [hermesWorkspaceMigrate self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default];
+  environment.systemPackages = [
+    hermesWorkspaceMigrate
+    self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
   system.activationScripts.hermes-workspace-migrate = {
-    deps = ["users"];
+    deps = [ "users" ];
     text = ''
       if [ -d ${lib.escapeShellArg config.users.users.hermes.home} ]; then
         status=0
@@ -97,7 +112,10 @@ in {
   };
 
   nix.settings = {
-    extra-experimental-features = ["nix-command" "flakes"];
+    extra-experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
     # Give one build all six vCPUs instead of multiplying jobs by cores per job.
     max-jobs = 1;
     cores = 6;
@@ -128,8 +146,14 @@ in {
     };
   };
   # Match processes running as Hermes and login sessions that later change UID.
-  security.audit.rules = lib.concatMap (arch: [
-    "-a always,exit -F arch=${arch} -S execve -S execveat -F uid=${hermesUid} -k hermes-exec"
-    "-a always,exit -F arch=${arch} -S execve -S execveat -F auid=${hermesUid} -k hermes-exec"
-  ]) ["b64" "b32"];
+  security.audit.rules =
+    lib.concatMap
+      (arch: [
+        "-a always,exit -F arch=${arch} -S execve -S execveat -F uid=${hermesUid} -k hermes-exec"
+        "-a always,exit -F arch=${arch} -S execve -S execveat -F auid=${hermesUid} -k hermes-exec"
+      ])
+      [
+        "b64"
+        "b32"
+      ];
 }

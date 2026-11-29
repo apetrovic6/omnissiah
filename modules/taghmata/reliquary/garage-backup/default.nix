@@ -1,5 +1,5 @@
-{self, ...}: {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+{ self, ... }: {
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       garage-backup-rpc-secret = {
         namespace = "garage-operator";

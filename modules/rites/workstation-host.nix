@@ -5,8 +5,8 @@
 #
 # Each machine imports this and sets what is its own: the
 # boot disk, the rest of its hardware, and anything only it runs.
-{self, ...}: {
-  flake.nixosModules.workstation-host = {...}: {
+{ self, ... }: {
+  flake.nixosModules.workstation-host = { ... }: {
     imports = [
       self.inputs.nix-flatpak.nixosModules.nix-flatpak
       self.nixosModules.impermanence
@@ -52,7 +52,7 @@
     services.btrfs.autoScrub = {
       enable = true;
       interval = "weekly";
-      fileSystems = ["/"];
+      fileSystems = [ "/" ];
     };
 
     services.imperium.smb.enable = true;

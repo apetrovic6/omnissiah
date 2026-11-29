@@ -15,7 +15,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (import ../../modules/cartographa/_cartographa.nix) noosphere lab;
   inherit (self.lib.hosts) stygies;
   inherit (config.services.imperium.hermes.stygies) knownHosts;
@@ -214,50 +215,80 @@
     }
   ];
   appProjectRule =
-    if projectNames == []
-    then "No app repos are enabled; do not claim app tasks."
-    else "Manjo must name the exact repo: ${lib.concatMapStringsSep ", " (repo: "`${repo}`") projectNames}. If unclear or unlisted, ask before claiming or planning.";
-  projectRoutes = lib.concatStringsSep "\n" (lib.mapAttrsToList (repo: project: let
-    forge = forges.${project.forge};
-    room =
-      if project.room or null == null
-      then "app only"
-      else "`${project.room}`";
-  in "| `${repo}` | `${project.owner or "manjo"}` | ${room} | `${forge.gitBase}` | `${forge.host}` |")
-  projects);
+    if projectNames == [ ] then
+      "No app repos are enabled; do not claim app tasks."
+    else
+      "Manjo must name the exact repo: ${
+        lib.concatMapStringsSep ", " (repo: "`${repo}`") projectNames
+      }. If unclear or unlisted, ask before claiming or planning.";
+  projectRoutes = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      repo: project:
+      let
+        forge = forges.${project.forge};
+        room = if project.room or null == null then "app only" else "`${project.room}`";
+      in
+      "| `${repo}` | `${project.owner or "manjo"}` | ${room} | `${forge.gitBase}` | `${forge.host}` |"
+    ) projects
+  );
   # Empty unless a project is app-only, so the SOUL is unchanged without one.
-  appOnlyRule = lib.optionalString (appOnlyNames != []) " Repos whose room is \"app only\" can't be claimed from Matrix; if asked for one in a Matrix room, tell manjo to use the Hermes app.";
+  appOnlyRule =
+    lib.optionalString (appOnlyNames != [ ])
+      " Repos whose room is \"app only\" can't be claimed from Matrix; if asked for one in a Matrix room, tell manjo to use the Hermes app.";
   # Work coder (HOM-36): rendered from _work-projects.nix.
   workCoder = config.services.imperium.hermes.workCoder;
   workCompanies = (import ./_work-projects.nix).check workCoder.companies;
-  forgeLabel = company:
-    if company.kind == "github"
-    then "GitHub `${company.host}`"
-    else "GitLab `${company.host}`";
+  forgeLabel =
+    company:
+    if company.kind == "github" then "GitHub `${company.host}`" else "GitLab `${company.host}`";
   code = text: "`${text}`";
-  workCompanyRows = lib.concatStringsSep "\n" (lib.mapAttrsToList (name: company: let
-    cli =
-      if company.kind == "github"
-      then "gh"
-      else "glab";
-    jira =
-      if company.jiraProjects == []
-      then "none configured: ask manjo"
-      else lib.concatMapStringsSep ", " code company.jiraProjects;
-  in
-    if company.enabled
-    then "| ${name} | `${company.room}` | ${forgeLabel company} | `${name}-task-*` | `${name}-${cli}` | ${jira} | `${workCoder.identityFiles.${name}}` |"
-    else "| ${name} | `${company.room}` | ${forgeLabel company} | not enabled | — | — | — |")
-  workCompanies);
-  workRepoRows = let
-    rows = lib.concatLists (lib.mapAttrsToList (name: company:
-      lib.mapAttrsToList (key: repo: "| ${name} | `${key}` | `${repo.path}` | `https://${company.host}/${repo.path}.git` |") company.repos)
-    workCompanies);
-    empty = lib.attrNames (lib.filterAttrs (_: company: company.repos == {}) workCompanies);
-  in
-    lib.concatStringsSep "\n" (lib.optionals (rows != []) (["| Company | Repo key | Path | Clone URL |" "| --- | --- | --- | --- |"] ++ rows)
-      ++ lib.optional (empty != []) "${lib.optionalString (rows != []) "\n"}No repos are enabled for ${lib.concatStringsSep " or " empty}; do not claim tasks there. Manjo adds repos in `_work-projects.nix` (README, \"Hermes work coder\").");
-in {
+  workCompanyRows = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      name: company:
+      let
+        cli = if company.kind == "github" then "gh" else "glab";
+        jira =
+          if company.jiraProjects == [ ] then
+            "none configured: ask manjo"
+          else
+            lib.concatMapStringsSep ", " code company.jiraProjects;
+      in
+      if company.enabled then
+        "| ${name} | `${company.room}` | ${forgeLabel company} | `${name}-task-*` | `${name}-${cli}` | ${jira} | `${
+          workCoder.identityFiles.${name}
+        }` |"
+      else
+        "| ${name} | `${company.room}` | ${forgeLabel company} | not enabled | — | — | — |"
+    ) workCompanies
+  );
+  workRepoRows =
+    let
+      rows = lib.concatLists (
+        lib.mapAttrsToList (
+          name: company:
+          lib.mapAttrsToList (
+            key: repo: "| ${name} | `${key}` | `${repo.path}` | `https://${company.host}/${repo.path}.git` |"
+          ) company.repos
+        ) workCompanies
+      );
+      empty = lib.attrNames (lib.filterAttrs (_: company: company.repos == { }) workCompanies);
+    in
+    lib.concatStringsSep "\n" (
+      lib.optionals (rows != [ ]) (
+        [
+          "| Company | Repo key | Path | Clone URL |"
+          "| --- | --- | --- | --- |"
+        ]
+        ++ rows
+      )
+      ++
+        lib.optional (empty != [ ])
+          "${
+            lib.optionalString (rows != [ ]) "\n"
+          }No repos are enabled for ${lib.concatStringsSep " or " empty}; do not claim tasks there. Manjo adds repos in `_work-projects.nix` (README, \"Hermes work coder\")."
+    );
+in
+{
   imports = [
     self.nixosModules.hermes
     ../../modules/rites/_hermes-stygies-ssh.nix
@@ -279,7 +310,10 @@ in {
       type = lib.types.attrsOf lib.types.str;
       # Stygies's Git identity var paths (only its terminal reads them), for
       # the SOUL's check. Lazy: only enabled companies have the var.
-      default = lib.mapAttrs (_: company: self.nixosConfigurations.stygies.config.clan.core.vars.generators.${company.identityGenerator}.files.gitconfig.path) workCoder.companies;
+      default = lib.mapAttrs (
+        _: company:
+        self.nixosConfigurations.stygies.config.clan.core.vars.generators.${company.identityGenerator}.files.gitconfig.path
+      ) workCoder.companies;
       description = "Per company, the stygies path of its Git identity file.";
     };
   };
@@ -290,12 +324,16 @@ in {
     # stygies's own host key, from the clan var its sshd was deployed with,
     # so the pin follows a reinstall instead of going stale. The value ends in
     # an empty comment; keep only the type and the key. Empty until the var exists.
-    default = let
-      pub = self.lib.vars.machine "stygies" "openssh" "ssh.id_ed25519.pub";
-    in
-      if builtins.pathExists pub
-      then lib.concatStringsSep " " (lib.take 2 (lib.filter (s: s != "") (lib.splitString " " (lib.trim (builtins.readFile pub)))))
-      else "";
+    default =
+      let
+        pub = self.lib.vars.machine "stygies" "openssh" "ssh.id_ed25519.pub";
+      in
+      if builtins.pathExists pub then
+        lib.concatStringsSep " " (
+          lib.take 2 (lib.filter (s: s != "") (lib.splitString " " (lib.trim (builtins.readFile pub))))
+        )
+      else
+        "";
   };
 
   config = {
@@ -306,23 +344,26 @@ in {
       }
       {
         # The guard redirects any ssh cwd under these paths; the remote home must stay outside them.
-        assertion = let
-          remoteHome = self.nixosConfigurations.stygies.config.users.users.hermes.home;
-        in
-          !lib.any (path: remoteHome == path || lib.hasPrefix "${path}/" remoteHome) config.services.imperium.hermes.sshHostOnlyPaths;
+        assertion =
+          let
+            remoteHome = self.nixosConfigurations.stygies.config.users.users.hermes.home;
+          in
+          !lib.any (
+            path: remoteHome == path || lib.hasPrefix "${path}/" remoteHome
+          ) config.services.imperium.hermes.sshHostOnlyPaths;
         message = "services.imperium.hermes.sshHostOnlyPaths must not contain stygies's hermes home, or every coder and work command would leave its workspace.";
       }
       {
         # Work bills only DevZero: its subagents keep the parent's credentials (the work token).
         # Any provider here could resolve to a personal login (the root Codex grant, the shared
         # DeepSeek and Qwen keys in the wrapper's environment).
-        assertion = let
-          work = config.services.imperium.hermes.profiles.work;
-          d = work.delegation;
-        in
-          d.allowedProviders
-          == []
-          && lib.all (tier: tier.provider == null && tier.fallback == []) d.tiers
+        assertion =
+          let
+            work = config.services.imperium.hermes.profiles.work;
+            d = work.delegation;
+          in
+          d.allowedProviders == [ ]
+          && lib.all (tier: tier.provider == null && tier.fallback == [ ]) d.tiers
           && !(work.settings ? delegation);
         message = "services.imperium.hermes.profiles.work: delegation tiers must not name a provider or fallback, allowedProviders must stay empty, and settings.delegation must not be set (work bills only the DevZero token).";
       }
@@ -330,15 +371,14 @@ in {
 
     # Keep the identity unavailable to the default profile's local terminal
     # until stygies is pinned. Clan can still generate the public half.
-    clan.core.vars.generators.hermes-stygies-ssh.files."id_ed25519" = let
-      keyOwner =
-        if hasHostPin
-        then "hermes"
-        else "root";
-    in {
-      owner = lib.mkForce keyOwner;
-      group = lib.mkForce keyOwner;
-    };
+    clan.core.vars.generators.hermes-stygies-ssh.files."id_ed25519" =
+      let
+        keyOwner = if hasHostPin then "hermes" else "root";
+      in
+      {
+        owner = lib.mkForce keyOwner;
+        group = lib.mkForce keyOwner;
+      };
 
     clan.core.vars.generators.hermes-work-claude-token = {
       prompts.token = {
@@ -352,13 +392,13 @@ in {
         mode = "0400";
         neededFor = "services";
       };
-      runtimeInputs = [pkgs.coreutils];
+      runtimeInputs = [ pkgs.coreutils ];
       script = ''cp "$prompts/token" "$out/token"'';
     };
 
     programs.ssh = lib.mkIf hasHostPin {
       knownHosts.stygies = {
-        hostNames = [stygies];
+        hostNames = [ stygies ];
         publicKey = knownHosts;
       };
       # A key accepted before the pin was deployed must not override it.
@@ -377,20 +417,33 @@ in {
         # Hermes uses accept-new. Without a system pin, don't expose a profile
         # that could trust an unknown host or run its terminal locally on ryza.
         enable = hasHostPin;
-        soul = builtins.replaceStrings ["@appProjectRule@" "@appOnlyRule@" "@projectRoutes@"] [appProjectRule appOnlyRule projectRoutes] (builtins.readFile ./hermes-coder-soul.md);
+        soul =
+          builtins.replaceStrings
+            [ "@appProjectRule@" "@appOnlyRule@" "@projectRoutes@" ]
+            [ appProjectRule appOnlyRule projectRoutes ]
+            (builtins.readFile ./hermes-coder-soul.md);
         # One Matrix room per project. Add the room's Internal room ID to
         # _coder-projects.nix after inviting @hermes. App-only projects
         # (no room) get no route.
-        rooms = lib.mapAttrs (_: project: project.room) (lib.filterAttrs (name: _: !(lib.elem name appOnlyNames)) projects);
+        rooms = lib.mapAttrs (_: project: project.room) (
+          lib.filterAttrs (name: _: !(lib.elem name appOnlyNames)) projects
+        );
         # The SOUL's "Delegation" section says when to use which tier.
         delegation = {
           tiers = coderTiers;
           default = "implement";
-          allowedProviders = ["anthropic" "openai-codex" "deepseek" qwenTokenPlanProvider];
+          allowedProviders = [
+            "anthropic"
+            "openai-codex"
+            "deepseek"
+            qwenTokenPlanProvider
+          ];
           # Per call and per background pool, not overall (see the option); the SOUL also says two.
           maxConcurrentChildren = 2;
         };
-        settings.terminal = sshTerminal // {cwd = "~/personal";};
+        settings.terminal = sshTerminal // {
+          cwd = "~/personal";
+        };
         # Core /review runs through the delegation backend unless this slot is set, which would
         # put it on the `implement` tier (Sonnet). Keep it on Opus, like the coder itself.
         settings.auxiliary.review = {
@@ -413,7 +466,9 @@ in {
         # login. Without the pin only the terminal goes away (see settings).
         enable = true;
         claudeOAuthTokenFile = config.clan.core.vars.generators.hermes-work-claude-token.files.token.path;
-        soul = builtins.replaceStrings ["@companies@" "@repos@"] [workCompanyRows workRepoRows] (builtins.readFile ./hermes-work-soul.md);
+        soul = builtins.replaceStrings [ "@companies@" "@repos@" ] [ workCompanyRows workRepoRows ] (
+          builtins.readFile ./hermes-work-soul.md
+        );
         # One room per company, from _work-projects.nix, routed whether or not
         # its coding is enabled.
         rooms = lib.mapAttrs (_: company: company.room) workCompanies;
@@ -421,7 +476,7 @@ in {
           tiers = lib.optionals workTiersEnabled workTiers;
           default = lib.mkIf workTiersEnabled "implement";
           # Parent credentials only; asserted below.
-          allowedProviders = [];
+          allowedProviders = [ ];
           maxConcurrentChildren = 2;
         };
         settings = {
@@ -430,7 +485,7 @@ in {
             inherit (workModel) provider;
             default = workModel.model;
           };
-          fallback_providers = [];
+          fallback_providers = [ ];
           auxiliary = lib.genAttrs workAuxiliarySlots (_: workModel);
           # Hermes' ssh backend uses StrictHostKeyChecking=accept-new
           # (tools/environments/ssh.py), so without the pin the terminal must not
@@ -441,34 +496,40 @@ in {
           # so the shorter list is what lifts the block once the pin exists.
           # cronjob (toolsets.py: cronjob_manage) is always off: a cron `script:`
           # job runs locally on ryza with the work token in its environment.
-          agent.disabled_toolsets =
-            ["cronjob"]
-            ++ lib.optionals (!hasHostPin) ["terminal" "file" "code_execution"];
-          terminal = sshTerminal // {cwd = "~/work";};
+          agent.disabled_toolsets = [
+            "cronjob"
+          ]
+          ++ lib.optionals (!hasHostPin) [
+            "terminal"
+            "file"
+            "code_execution"
+          ];
+          terminal = sshTerminal // {
+            cwd = "~/work";
+          };
           # Remote MCP servers with browser OAuth (dynamic client
           # registration), like coder's Kaneo: nothing secret in Nix, tokens
           # land in the work profile's mcp-tokens/. Fixed redirect ports, next
           # to Kaneo's 28431, for the phalanx-to-ryza SSH tunnel used by
           # `hermes -p work mcp login <name> --flow browser` (README).
-          mcp_servers =
-            {
-              # Jira and Confluence: every Atlassian site the signed-in work
-              # account can see. The same endpoint nautili uses on the PC.
-              atlassian = {
-                url = "https://mcp.atlassian.com/v1/mcp";
-                auth = "oauth";
-                oauth.redirect_port = 28432;
-              };
-              opsee = {
-                url = "https://mcp.api.opsee.ai/mcp";
-                auth = "oauth";
-                oauth.redirect_port = 28433;
-              };
-            }
-            // lib.optionalAttrs hasHostPin {
-              # Follows the terminal: no pin, no ssh (see codebaseMemoryMcp).
-              codebase-memory = codebaseMemoryMcp;
+          mcp_servers = {
+            # Jira and Confluence: every Atlassian site the signed-in work
+            # account can see. The same endpoint nautili uses on the PC.
+            atlassian = {
+              url = "https://mcp.atlassian.com/v1/mcp";
+              auth = "oauth";
+              oauth.redirect_port = 28432;
             };
+            opsee = {
+              url = "https://mcp.api.opsee.ai/mcp";
+              auth = "oauth";
+              oauth.redirect_port = 28433;
+            };
+          }
+          // lib.optionalAttrs hasHostPin {
+            # Follows the terminal: no pin, no ssh (see codebaseMemoryMcp).
+            codebase-memory = codebaseMemoryMcp;
+          };
         };
       };
       dashboard = {
@@ -477,14 +538,19 @@ in {
         oidc.issuer = "https://id.${noosphere.domain}";
         # The cluster nodes: Traefik's traffic arrives from whichever one its
         # pod runs on.
-        allowedSources = with self.lib.hosts; [terra luna sol mars];
+        allowedSources = with self.lib.hosts; [
+          terra
+          luna
+          sol
+          mars
+        ];
       };
       # @hermes on the lab homeserver, registered on cypramundi
       # (services.imperium.matrixBots there). DM it from Element.
       matrix = {
         enable = true;
         inherit (lab.matrix) homeserver serverName;
-        allowedUsers = ["@kumamte:${lab.matrix.serverName}"];
+        allowedUsers = [ "@kumamte:${lab.matrix.serverName}" ];
       };
     };
   };

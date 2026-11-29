@@ -11,38 +11,44 @@
 #
 # did by hand. For a generator whose file is named differently, give both:
 # `{ generator = "ntfy-access"; file = "alertmanager-ntfy"; }`.
-{vars}: {
+{ vars }:
+{
   lib,
   config,
   ...
-}: let
+}:
+let
   inherit (lib) mkOption types;
-in {
+in
+{
   options.sopsSecrets = mkOption {
-    type = types.listOf (types.either types.str (types.submodule {
-      options = {
-        generator = mkOption {
-          type = types.str;
-          description = "Name of the clan vars generator.";
-        };
-        file = mkOption {
-          type = types.str;
-          description = "Name of the generator's output file.";
-        };
-      };
-    }));
-    default = [];
+    type = types.listOf (
+      types.either types.str (
+        types.submodule {
+          options = {
+            generator = mkOption {
+              type = types.str;
+              description = "Name of the clan vars generator.";
+            };
+            file = mkOption {
+              type = types.str;
+              description = "Name of the generator's output file.";
+            };
+          };
+        }
+      )
+    );
+    default = [ ];
     description = "Sops-encrypted SopsSecret manifests from the clan vars store to include in this application.";
   };
 
-  config.yamls =
-    map (
-      secret:
-        builtins.readFile (
-          if builtins.isString secret
-          then vars.shared secret secret
-          else vars.shared secret.generator secret.file
-        )
+  config.yamls = map (
+    secret:
+    builtins.readFile (
+      if builtins.isString secret then
+        vars.shared secret secret
+      else
+        vars.shared secret.generator secret.file
     )
-    config.sopsSecrets;
+  ) config.sopsSecrets;
 }

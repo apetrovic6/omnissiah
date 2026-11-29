@@ -8,27 +8,35 @@
   self,
   lib,
   ...
-}: let
+}:
+let
   products = import ../../_products.nix;
-in {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
-    clan.core.vars.generators = self.lib.mkSopsGenerators pkgs (lib.mapAttrs' (name: _:
-      lib.nameValuePair "tofunix-harbor-robot-${name}" {
-        # Harbor refuses a robot secret without an upper-case letter, a lower-case letter and
-        # a digit, so draw until one has all three.
-        setup = ''
-          while :; do
-            password="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)"
-            if printf '%s' "$password" | grep -q '[A-Z]' \
-              && printf '%s' "$password" | grep -q '[a-z]' \
-              && printf '%s' "$password" | grep -q '[0-9]'; then
-              break
-            fi
-          done
-        '';
-        data.robot_secret = "$password";
-        runtimeInputs = [pkgs.openssl pkgs.gnugrep];
-      })
-    products);
+in
+{
+  flake.nixosModules.reliquary = { pkgs, ... }: {
+    clan.core.vars.generators = self.lib.mkSopsGenerators pkgs (
+      lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "tofunix-harbor-robot-${name}" {
+          # Harbor refuses a robot secret without an upper-case letter, a lower-case letter and
+          # a digit, so draw until one has all three.
+          setup = ''
+            while :; do
+              password="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)"
+              if printf '%s' "$password" | grep -q '[A-Z]' \
+                && printf '%s' "$password" | grep -q '[a-z]' \
+                && printf '%s' "$password" | grep -q '[0-9]'; then
+                break
+              fi
+            done
+          '';
+          data.robot_secret = "$password";
+          runtimeInputs = [
+            pkgs.openssl
+            pkgs.gnugrep
+          ];
+        }
+      ) products
+    );
   };
 }

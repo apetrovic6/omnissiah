@@ -25,7 +25,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   port = 8000;
 
   # Models live in the user's home so they can be fetched and swapped without
@@ -56,10 +57,11 @@
   # Do NOT use llama-server's own -hf downloader here: it caches into
   # CacheDirectory (/var/cache/llama-cpp), which the boot rollback wipes.
   modelFile = "Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf";
-in {
+in
+{
   services.llama-cpp = {
     enable = true;
-    package = pkgs.llama-cpp.override {cudaSupport = true;};
+    package = pkgs.llama-cpp.override { cudaSupport = true; };
 
     settings = {
       model = "${sandboxModelsDir}/${modelFile}";
@@ -112,13 +114,13 @@ in {
   # also drives a 4K display and games. Start it on demand:
   #   systemctl start llama-cpp
   systemd.services.llama-cpp = {
-    wantedBy = lib.mkForce [];
+    wantedBy = lib.mkForce [ ];
 
     serviceConfig = {
       # Make ~/models visible inside the sandbox, read-only. Without this the
       # server dies with ENOENT on the model path: ProtectHome=true blanks
       # /home, and the 0700 home directory blocks the DynamicUser regardless.
-      BindReadOnlyPaths = ["${hostModelsDir}:${sandboxModelsDir}"];
+      BindReadOnlyPaths = [ "${hostModelsDir}:${sandboxModelsDir}" ];
 
       # PrivateUsers=true puts the service in a user namespace. If the CUDA
       # backend reports no devices, relax this first, before suspecting the

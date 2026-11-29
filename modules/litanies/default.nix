@@ -2,13 +2,21 @@
   lib,
   config,
   ...
-}: let
+}:
+let
   cartographa = import ../cartographa/_cartographa.nix;
-  ci = import ../rites/_ci-slots.nix {};
-in {
+  ci = import ../rites/_ci-slots.nix { };
+in
+{
   flake.lib = {
     # The network chart and the vars store, see modules/cartographa.
-    inherit (cartographa) lan hosts vips vars lab;
+    inherit (cartographa)
+      lan
+      hosts
+      vips
+      vars
+      lab
+      ;
 
     # The nix-eph fleet settings and slot inventory.
     ciDispatcher = ci.dispatcher;
@@ -41,15 +49,17 @@ in {
     # only because systemd-resolved sometimes picked an upstream instead.
     # Pinning public resolvers keeps the propagation check off split-horizon
     # DNS entirely.
-    mkRevProxyVHost = {
-      port,
-      host ? "localhost",
-    }: ''
-      reverse_proxy "http://${host}:${toString port}"
-      tls {
-            dns cloudflare {$CLOUDFLARE_API_TOKEN}
-            resolvers 1.1.1.1 1.0.0.1
-      }
-    '';
+    mkRevProxyVHost =
+      {
+        port,
+        host ? "localhost",
+      }:
+      ''
+        reverse_proxy "http://${host}:${toString port}"
+        tls {
+              dns cloudflare {$CLOUDFLARE_API_TOKEN}
+              resolvers 1.1.1.1 1.0.0.1
+        }
+      '';
   };
 }

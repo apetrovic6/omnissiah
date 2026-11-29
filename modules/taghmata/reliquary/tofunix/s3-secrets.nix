@@ -1,5 +1,5 @@
-{self, ...}: {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+{ self, ... }: {
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       tofunix-s3-secrets = {
         prompts.access-key-id = {

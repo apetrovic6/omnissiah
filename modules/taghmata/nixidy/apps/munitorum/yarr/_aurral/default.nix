@@ -18,13 +18,17 @@
   config,
   cartographa,
   ...
-}: let
+}:
+let
   inherit (yarr) namespace;
   domain = config.noosphere.domain;
   host = "aurral.${domain}";
   port = 3001;
-  labels = {app = "aurral";};
-in {
+  labels = {
+    app = "aurral";
+  };
+in
+{
   applications.aurral = {
     resources.persistentVolumeClaims.aurral-config = {
       metadata = {
@@ -36,7 +40,7 @@ in {
       };
 
       spec = {
-        accessModes = ["ReadWriteOnce"];
+        accessModes = [ "ReadWriteOnce" ];
         storageClassName = "longhorn";
         # Database plus a 256 MB artwork cache and yt-dlp staging.
         resources.requests.storage = "5Gi";
@@ -54,7 +58,7 @@ in {
       };
 
       spec.template = {
-        metadata = {inherit labels;};
+        metadata = { inherit labels; };
 
         spec.volumes = [
           {
@@ -142,9 +146,9 @@ in {
             ];
 
             # OIDC_CLIENT_ID and OIDC_CLIENT_SECRET.
-            envFrom = [{secretRef.name = "aurral-oidc";}];
+            envFrom = [ { secretRef.name = "aurral-oidc"; } ];
 
-            ports = [{containerPort = port;}];
+            ports = [ { containerPort = port; } ];
           }
         ];
       };

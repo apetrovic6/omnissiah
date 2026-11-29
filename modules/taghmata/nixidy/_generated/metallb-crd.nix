@@ -5,194 +5,198 @@
   config,
   ...
 }:
-with lib; let
+with lib;
+let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
-  attrsToList = values:
-    if values != null
-    then
+  attrsToList =
+    values:
+    if values != null then
       sort (
         a: b:
-          if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b)
-          then a._priority < b._priority
-          else false
+        if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b) then
+          a._priority < b._priority
+        else
+          false
       ) (mapAttrsToList (n: v: v) values)
-    else values;
+    else
+      values;
 
-  getDefaults = resource: group: version: kind:
+  getDefaults =
+    resource: group: version: kind:
     catAttrs "default" (
       filter (
         default:
-          (default.resource == null || default.resource == resource)
-          && (default.group == null || default.group == group)
-          && (default.version == null || default.version == version)
-          && (default.kind == null || default.kind == kind)
-      )
-      config.defaults
+        (default.resource == null || default.resource == resource)
+        && (default.group == null || default.group == group)
+        && (default.version == null || default.version == version)
+        && (default.kind == null || default.kind == kind)
+      ) config.defaults
     );
 
-  types =
-    lib.types
-    // rec {
-      str = mkOptionType {
-        name = "str";
-        description = "string";
-        check = isString;
-        merge = mergeEqualOption;
+  types = lib.types // rec {
+    str = mkOptionType {
+      name = "str";
+      description = "string";
+      check = isString;
+      merge = mergeEqualOption;
+    };
+
+    # Either value of type `finalType` or `coercedType`, the latter is
+    # converted to `finalType` using `coerceFunc`.
+    coercedTo =
+      coercedType: coerceFunc: finalType:
+      mkOptionType rec {
+        inherit (finalType) getSubOptions getSubModules;
+
+        name = "coercedTo";
+        description = "${finalType.description} or ${coercedType.description}";
+        check = x: finalType.check x || coercedType.check x;
+        merge =
+          loc: defs:
+          let
+            coerceVal =
+              val:
+              if finalType.check val then
+                val
+              else
+                let
+                  coerced = coerceFunc val;
+                in
+                assert finalType.check coerced;
+                coerced;
+          in
+          finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
+        substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
+        typeMerge = t1: t2: null;
+        functor = (defaultFunctor name) // {
+          wrapped = finalType;
+        };
       };
 
-      # Either value of type `finalType` or `coercedType`, the latter is
-      # converted to `finalType` using `coerceFunc`.
-      coercedTo = coercedType: coerceFunc: finalType:
-        mkOptionType rec {
-          inherit (finalType) getSubOptions getSubModules;
+    # Numeric bounds.
+    withMinimum =
+      min: base:
+      lib.types.addCheck base (x: x >= min)
+      // {
+        description = "${base.description} (minimum ${toString min})";
+      };
+    withMaximum =
+      max: base:
+      lib.types.addCheck base (x: x <= max)
+      // {
+        description = "${base.description} (maximum ${toString max})";
+      };
+    withExclusiveMinimum =
+      min: base:
+      lib.types.addCheck base (x: x > min)
+      // {
+        description = "${base.description} (exclusive minimum ${toString min})";
+      };
+    withExclusiveMaximum =
+      max: base:
+      lib.types.addCheck base (x: x < max)
+      // {
+        description = "${base.description} (exclusive maximum ${toString max})";
+      };
+    withMultipleOf =
+      m: base:
+      lib.types.addCheck base (x: mod x m == 0)
+      // {
+        description = "${base.description} (multiple of ${toString m})";
+      };
 
-          name = "coercedTo";
-          description = "${finalType.description} or ${coercedType.description}";
-          check = x: finalType.check x || coercedType.check x;
-          merge = loc: defs: let
-            coerceVal = val:
-              if finalType.check val
-              then val
-              else let
-                coerced = coerceFunc val;
-              in
-                assert finalType.check coerced; coerced;
-          in
-            finalType.merge loc (map (def: def // {value = coerceVal def.value;}) defs);
-          substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
-          typeMerge = t1: t2: null;
-          functor =
-            (defaultFunctor name)
-            // {
-              wrapped = finalType;
-            };
-        };
-
-      # Numeric bounds.
-      withMinimum = min: base:
-        lib.types.addCheck base (x: x >= min)
-        // {
-          description = "${base.description} (minimum ${toString min})";
-        };
-      withMaximum = max: base:
-        lib.types.addCheck base (x: x <= max)
-        // {
-          description = "${base.description} (maximum ${toString max})";
-        };
-      withExclusiveMinimum = min: base:
-        lib.types.addCheck base (x: x > min)
-        // {
-          description = "${base.description} (exclusive minimum ${toString min})";
-        };
-      withExclusiveMaximum = max: base:
-        lib.types.addCheck base (x: x < max)
-        // {
-          description = "${base.description} (exclusive maximum ${toString max})";
-        };
-      withMultipleOf = m: base:
-        lib.types.addCheck base (x: mod x m == 0)
-        // {
-          description = "${base.description} (multiple of ${toString m})";
-        };
-
-      # String constraints.
-      withMinLength = n: base:
-        lib.types.addCheck base (x: stringLength x >= n)
-        // {
-          description = "${base.description} (min length ${toString n})";
-        };
-      withMaxLength = n: base:
-        lib.types.addCheck base (x: stringLength x <= n)
-        // {
-          description = "${base.description} (max length ${toString n})";
-        };
-    };
+    # String constraints.
+    withMinLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x >= n)
+      // {
+        description = "${base.description} (min length ${toString n})";
+      };
+    withMaxLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x <= n)
+      // {
+        description = "${base.description} (max length ${toString n})";
+      };
+  };
 
   mkOptionDefault = mkOverride 1001;
 
-  mergeValuesByKey = attrMergeKey: listMergeKeys: values:
+  mergeValuesByKey =
+    attrMergeKey: listMergeKeys: values:
     listToAttrs (
       imap0 (
         i: value:
-          nameValuePair (
-            if hasAttr attrMergeKey value
-            then
-              if isAttrs value.${attrMergeKey}
-              then toString value.${attrMergeKey}.content
-              else (toString value.${attrMergeKey})
+        nameValuePair (
+          if hasAttr attrMergeKey value then
+            if isAttrs value.${attrMergeKey} then
+              toString value.${attrMergeKey}.content
             else
-              # generate merge key for list elements if it's not present
-              "__kubenix_list_merge_key_"
-              + (concatStringsSep "" (
-                map (
-                  key:
-                    if isAttrs value.${key}
-                    then toString value.${key}.content
-                    else (toString value.${key})
-                )
-                listMergeKeys
-              ))
-          ) (value // {_priority = i;})
-      )
-      values
+              (toString value.${attrMergeKey})
+          else
+            # generate merge key for list elements if it's not present
+            "__kubenix_list_merge_key_"
+            + (concatStringsSep "" (
+              map (
+                key: if isAttrs value.${key} then toString value.${key}.content else (toString value.${key})
+              ) listMergeKeys
+            ))
+        ) (value // { _priority = i; })
+      ) values
     );
 
-  submoduleOf = ref:
+  submoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = definitions."${ref}".options or {};
-        config = definitions."${ref}".config or {};
+      { name, ... }: {
+        options = definitions."${ref}".options or { };
+        config = definitions."${ref}".config or { };
       }
     );
 
-  globalSubmoduleOf = ref:
+  globalSubmoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = config.definitions."${ref}".options or {};
-        config = config.definitions."${ref}".config or {};
+      { name, ... }: {
+        options = config.definitions."${ref}".options or { };
+        config = config.definitions."${ref}".config or { };
       }
     );
 
-  submoduleWithMergeOf = ref: mergeKey:
+  submoduleWithMergeOf =
+    ref: mergeKey:
     types.submodule (
-      {name, ...}: let
-        convertName = name:
-          if definitions."${ref}".options.${mergeKey}.type == types.int
-          then toInt name
-          else name;
-      in {
-        options =
-          definitions."${ref}".options
-          // {
-            # position in original array
-            _priority = mkOption {
-              type = types.nullOr types.int;
-              default = null;
-              internal = true;
-            };
+      { name, ... }:
+      let
+        convertName =
+          name: if definitions."${ref}".options.${mergeKey}.type == types.int then toInt name else name;
+      in
+      {
+        options = definitions."${ref}".options // {
+          # position in original array
+          _priority = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            internal = true;
           };
-        config =
-          definitions."${ref}".config
-          // {
-            ${mergeKey} = mkOverride 1002 (
-              # use name as mergeKey only if it is not coming from mergeValuesByKey
-              if (!hasPrefix "__kubenix_list_merge_key_" name)
-              then convertName name
-              else null
-            );
-          };
+        };
+        config = definitions."${ref}".config // {
+          ${mergeKey} = mkOverride 1002 (
+            # use name as mergeKey only if it is not coming from mergeValuesByKey
+            if (!hasPrefix "__kubenix_list_merge_key_" name) then convertName name else null
+          );
+        };
       }
     );
 
-  submoduleForDefinition = ref: resource: kind: group: version: let
-    apiVersion =
-      if group == "core"
-      then version
-      else "${group}/${version}";
-  in
+  submoduleForDefinition =
+    ref: resource: kind: group: version:
+    let
+      apiVersion = if group == "core" then version else "${group}/${version}";
+    in
     types.submodule (
-      {name, ...}: {
+      { name, ... }: {
         inherit (definitions."${ref}") options;
 
         imports = getDefaults resource group version kind;
@@ -209,9 +213,11 @@ with lib; let
       }
     );
 
-  coerceAttrsOfSubmodulesToListByKey = ref: attrMergeKey: listMergeKeys: (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
-    types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
-  ));
+  coerceAttrsOfSubmodulesToListByKey =
+    ref: attrMergeKey: listMergeKeys:
+    (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
+      types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
+    ));
 
   definitions = {
     "frrk8s.metallb.io.v1beta1.BGPSessionState" = {
@@ -339,8 +345,8 @@ with lib; let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "frrk8s.metallb.io.v1beta1.FRRConfigurationSpecBgpBfdProfiles"
-              "name"
-              []
+                "name"
+                [ ]
             )
           );
           apply = attrsToList;
@@ -516,7 +522,7 @@ with lib; let
       options = {
         "advertisePrefixes" = mkOption {
           description = "AdvertisePrefixes controls which prefixes to advertise as EVPN type-5 routes.\n- \"unicast\": advertise the unicast prefixes of the router.";
-          type = types.listOf (types.enum ["unicast"]);
+          type = types.listOf (types.enum [ "unicast" ]);
         };
         "exportRTs" = mkOption {
           description = "ExportRTs is the list of route targets to export.\nFormat: A.B.C.D:MN|EF:OPQR|GHJK:MN (e.g., \"65000:100\", \"192.0.2.1:100\")";
@@ -840,7 +846,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "frrk8s.metallb.io.v1beta1.FRRConfigurationSpecBgpRoutersNeighborsToAdvertiseWithCommunity" = {
       options = {
@@ -1447,7 +1453,7 @@ with lib; let
           description = "";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "metallb.io.v1beta1.CommunitySpecCommunities" "name" []
+              coerceAttrsOfSubmodulesToListByKey "metallb.io.v1beta1.CommunitySpecCommunities" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -1770,7 +1776,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "metallb.io.v1beta1.L2Advertisement" = {
       options = {
@@ -1949,7 +1955,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "metallb.io.v1beta1.L2AdvertisementSpecPreferredNodeSelectorsPreference" = {
       options = {
@@ -2132,7 +2138,7 @@ with lib; let
           description = "Interfaces indicates the interfaces that receive the directed traffic";
           type = (
             types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey "metallb.io.v1beta1.ServiceL2StatusStatusInterfaces" "name" []
+              coerceAttrsOfSubmodulesToListByKey "metallb.io.v1beta1.ServiceL2StatusStatusInterfaces" "name" [ ]
             )
           );
           apply = attrsToList;
@@ -2379,300 +2385,300 @@ with lib; let
       };
     };
   };
-in {
+in
+{
   # all resource versions
   options = {
-    resources =
-      {
-        "frrk8s.metallb.io"."v1beta1"."BGPSessionState" = mkOption {
-          description = "BGPSessionState exposes the status of a BGP Session from the FRR instance running on the node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.BGPSessionState" "bgpsessionstates"
+    resources = {
+      "frrk8s.metallb.io"."v1beta1"."BGPSessionState" = mkOption {
+        description = "BGPSessionState exposes the status of a BGP Session from the FRR instance running on the node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.BGPSessionState" "bgpsessionstates"
               "BGPSessionState"
               "frrk8s.metallb.io"
               "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "frrk8s.metallb.io"."v1beta1"."FRRConfiguration" = mkOption {
-          description = "FRRConfiguration is a piece of FRR configuration.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRConfiguration" "frrconfigurations"
-              "FRRConfiguration"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "frrk8s.metallb.io"."v1beta1"."FRRK8sConfiguration" = mkOption {
-          description = "FRRK8sConfiguration holds the FRR Operator configuration with global\nsettings for the K8s and FRR.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRK8sConfiguration" "frrk8sconfigurations"
-              "FRRK8sConfiguration"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "frrk8s.metallb.io"."v1beta1"."FRRNodeState" = mkOption {
-          description = "FRRNodeState exposes the status of the FRR instance running on each node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRNodeState" "frrnodestates" "FRRNodeState"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."BFDProfile" = mkOption {
-          description = "BFDProfile represents the settings of the bfd session that can be\noptionally associated with a BGP session.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.BFDProfile" "bfdprofiles" "BFDProfile" "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."BGPAdvertisement" = mkOption {
-          description = "BGPAdvertisement allows to advertise the IPs coming\nfrom the selected IPAddressPools via BGP, setting the parameters of the\nBGP Advertisement.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.BGPAdvertisement" "bgpadvertisements" "BGPAdvertisement"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."Community" = mkOption {
-          description = "Community is a collection of aliases for communities.\nUsers can define named aliases to be used in the BGPPeer CRD.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.Community" "communities" "Community" "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."ConfigurationState" = mkOption {
-          description = "ConfigurationState is a status-only CRD that reports configuration validation results from MetalLB components.\nLabels:\n  - metallb.io/component-type: \"controller\" or \"speaker\"\n  - metallb.io/node-name: node name (only for speaker)";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ConfigurationState" "configurationstates"
-              "ConfigurationState"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."IPAddressPool" = mkOption {
-          description = "IPAddressPool represents a pool of IP addresses that can be allocated\nto LoadBalancer services.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.IPAddressPool" "ipaddresspools" "IPAddressPool"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."L2Advertisement" = mkOption {
-          description = "L2Advertisement allows to advertise the LoadBalancer IPs provided\nby the selected pools via L2.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.L2Advertisement" "l2advertisements" "L2Advertisement"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."ServiceBGPStatus" = mkOption {
-          description = "ServiceBGPStatus exposes the BGP peers a service is configured to be advertised to, per relevant node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ServiceBGPStatus" "servicebgpstatuses" "ServiceBGPStatus"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta1"."ServiceL2Status" = mkOption {
-          description = "ServiceL2Status reveals the actual traffic status of loadbalancer services in layer2 mode.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ServiceL2Status" "servicel2statuses" "ServiceL2Status"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "metallb.io"."v1beta2"."BGPPeer" = mkOption {
-          description = "BGPPeer is the Schema for the peers API.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta2.BGPPeer" "bgppeers" "BGPPeer" "metallb.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-      }
-      // {
-        "bfdProfiles" = mkOption {
-          description = "BFDProfile represents the settings of the bfd session that can be\noptionally associated with a BGP session.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.BFDProfile" "bfdprofiles" "BFDProfile" "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "bgpAdvertisements" = mkOption {
-          description = "BGPAdvertisement allows to advertise the IPs coming\nfrom the selected IPAddressPools via BGP, setting the parameters of the\nBGP Advertisement.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.BGPAdvertisement" "bgpadvertisements" "BGPAdvertisement"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "bgpPeers" = mkOption {
-          description = "BGPPeer is the Schema for the peers API.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta2.BGPPeer" "bgppeers" "BGPPeer" "metallb.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "bgpSessionStates" = mkOption {
-          description = "BGPSessionState exposes the status of a BGP Session from the FRR instance running on the node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.BGPSessionState" "bgpsessionstates"
-              "BGPSessionState"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "communities" = mkOption {
-          description = "Community is a collection of aliases for communities.\nUsers can define named aliases to be used in the BGPPeer CRD.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.Community" "communities" "Community" "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "configurationStates" = mkOption {
-          description = "ConfigurationState is a status-only CRD that reports configuration validation results from MetalLB components.\nLabels:\n  - metallb.io/component-type: \"controller\" or \"speaker\"\n  - metallb.io/node-name: node name (only for speaker)";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ConfigurationState" "configurationstates"
-              "ConfigurationState"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "frrConfigurations" = mkOption {
-          description = "FRRConfiguration is a piece of FRR configuration.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRConfiguration" "frrconfigurations"
-              "FRRConfiguration"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "fRRK8sConfigurations" = mkOption {
-          description = "FRRK8sConfiguration holds the FRR Operator configuration with global\nsettings for the K8s and FRR.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRK8sConfiguration" "frrk8sconfigurations"
-              "FRRK8sConfiguration"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "frrNodeStates" = mkOption {
-          description = "FRRNodeState exposes the status of the FRR instance running on each node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRNodeState" "frrnodestates" "FRRNodeState"
-              "frrk8s.metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "ipAddressPools" = mkOption {
-          description = "IPAddressPool represents a pool of IP addresses that can be allocated\nto LoadBalancer services.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.IPAddressPool" "ipaddresspools" "IPAddressPool"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "l2Advertisements" = mkOption {
-          description = "L2Advertisement allows to advertise the LoadBalancer IPs provided\nby the selected pools via L2.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.L2Advertisement" "l2advertisements" "L2Advertisement"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "serviceBGPStatuses" = mkOption {
-          description = "ServiceBGPStatus exposes the BGP peers a service is configured to be advertised to, per relevant node.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ServiceBGPStatus" "servicebgpstatuses" "ServiceBGPStatus"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
-        "serviceL2Statuses" = mkOption {
-          description = "ServiceL2Status reveals the actual traffic status of loadbalancer services in layer2 mode.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "metallb.io.v1beta1.ServiceL2Status" "servicel2statuses" "ServiceL2Status"
-              "metallb.io"
-              "v1beta1"
-            )
-          );
-          default = {};
-        };
+          )
+        );
+        default = { };
       };
+      "frrk8s.metallb.io"."v1beta1"."FRRConfiguration" = mkOption {
+        description = "FRRConfiguration is a piece of FRR configuration.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRConfiguration" "frrconfigurations"
+              "FRRConfiguration"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "frrk8s.metallb.io"."v1beta1"."FRRK8sConfiguration" = mkOption {
+        description = "FRRK8sConfiguration holds the FRR Operator configuration with global\nsettings for the K8s and FRR.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRK8sConfiguration" "frrk8sconfigurations"
+              "FRRK8sConfiguration"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "frrk8s.metallb.io"."v1beta1"."FRRNodeState" = mkOption {
+        description = "FRRNodeState exposes the status of the FRR instance running on each node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRNodeState" "frrnodestates" "FRRNodeState"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."BFDProfile" = mkOption {
+        description = "BFDProfile represents the settings of the bfd session that can be\noptionally associated with a BGP session.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.BFDProfile" "bfdprofiles" "BFDProfile" "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."BGPAdvertisement" = mkOption {
+        description = "BGPAdvertisement allows to advertise the IPs coming\nfrom the selected IPAddressPools via BGP, setting the parameters of the\nBGP Advertisement.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.BGPAdvertisement" "bgpadvertisements" "BGPAdvertisement"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."Community" = mkOption {
+        description = "Community is a collection of aliases for communities.\nUsers can define named aliases to be used in the BGPPeer CRD.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.Community" "communities" "Community" "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."ConfigurationState" = mkOption {
+        description = "ConfigurationState is a status-only CRD that reports configuration validation results from MetalLB components.\nLabels:\n  - metallb.io/component-type: \"controller\" or \"speaker\"\n  - metallb.io/node-name: node name (only for speaker)";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ConfigurationState" "configurationstates"
+              "ConfigurationState"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."IPAddressPool" = mkOption {
+        description = "IPAddressPool represents a pool of IP addresses that can be allocated\nto LoadBalancer services.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.IPAddressPool" "ipaddresspools" "IPAddressPool"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."L2Advertisement" = mkOption {
+        description = "L2Advertisement allows to advertise the LoadBalancer IPs provided\nby the selected pools via L2.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.L2Advertisement" "l2advertisements" "L2Advertisement"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."ServiceBGPStatus" = mkOption {
+        description = "ServiceBGPStatus exposes the BGP peers a service is configured to be advertised to, per relevant node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ServiceBGPStatus" "servicebgpstatuses" "ServiceBGPStatus"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta1"."ServiceL2Status" = mkOption {
+        description = "ServiceL2Status reveals the actual traffic status of loadbalancer services in layer2 mode.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ServiceL2Status" "servicel2statuses" "ServiceL2Status"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "metallb.io"."v1beta2"."BGPPeer" = mkOption {
+        description = "BGPPeer is the Schema for the peers API.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta2.BGPPeer" "bgppeers" "BGPPeer" "metallb.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+    }
+    // {
+      "bfdProfiles" = mkOption {
+        description = "BFDProfile represents the settings of the bfd session that can be\noptionally associated with a BGP session.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.BFDProfile" "bfdprofiles" "BFDProfile" "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "bgpAdvertisements" = mkOption {
+        description = "BGPAdvertisement allows to advertise the IPs coming\nfrom the selected IPAddressPools via BGP, setting the parameters of the\nBGP Advertisement.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.BGPAdvertisement" "bgpadvertisements" "BGPAdvertisement"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "bgpPeers" = mkOption {
+        description = "BGPPeer is the Schema for the peers API.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta2.BGPPeer" "bgppeers" "BGPPeer" "metallb.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "bgpSessionStates" = mkOption {
+        description = "BGPSessionState exposes the status of a BGP Session from the FRR instance running on the node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.BGPSessionState" "bgpsessionstates"
+              "BGPSessionState"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "communities" = mkOption {
+        description = "Community is a collection of aliases for communities.\nUsers can define named aliases to be used in the BGPPeer CRD.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.Community" "communities" "Community" "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "configurationStates" = mkOption {
+        description = "ConfigurationState is a status-only CRD that reports configuration validation results from MetalLB components.\nLabels:\n  - metallb.io/component-type: \"controller\" or \"speaker\"\n  - metallb.io/node-name: node name (only for speaker)";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ConfigurationState" "configurationstates"
+              "ConfigurationState"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "frrConfigurations" = mkOption {
+        description = "FRRConfiguration is a piece of FRR configuration.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRConfiguration" "frrconfigurations"
+              "FRRConfiguration"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "fRRK8sConfigurations" = mkOption {
+        description = "FRRK8sConfiguration holds the FRR Operator configuration with global\nsettings for the K8s and FRR.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRK8sConfiguration" "frrk8sconfigurations"
+              "FRRK8sConfiguration"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "frrNodeStates" = mkOption {
+        description = "FRRNodeState exposes the status of the FRR instance running on each node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "frrk8s.metallb.io.v1beta1.FRRNodeState" "frrnodestates" "FRRNodeState"
+              "frrk8s.metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "ipAddressPools" = mkOption {
+        description = "IPAddressPool represents a pool of IP addresses that can be allocated\nto LoadBalancer services.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.IPAddressPool" "ipaddresspools" "IPAddressPool"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "l2Advertisements" = mkOption {
+        description = "L2Advertisement allows to advertise the LoadBalancer IPs provided\nby the selected pools via L2.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.L2Advertisement" "l2advertisements" "L2Advertisement"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "serviceBGPStatuses" = mkOption {
+        description = "ServiceBGPStatus exposes the BGP peers a service is configured to be advertised to, per relevant node.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ServiceBGPStatus" "servicebgpstatuses" "ServiceBGPStatus"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+      "serviceL2Statuses" = mkOption {
+        description = "ServiceL2Status reveals the actual traffic status of loadbalancer services in layer2 mode.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "metallb.io.v1beta1.ServiceL2Status" "servicel2statuses" "ServiceL2Status"
+              "metallb.io"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
+    };
   };
 
   config = {
@@ -2778,27 +2784,27 @@ in {
       "metallb.io"."v1beta1"."BFDProfile" = mkAliasDefinitions options.resources."bfdProfiles";
       "metallb.io"."v1beta1"."BGPAdvertisement" =
         mkAliasDefinitions
-        options.resources."bgpAdvertisements";
+          options.resources."bgpAdvertisements";
       "metallb.io"."v1beta2"."BGPPeer" = mkAliasDefinitions options.resources."bgpPeers";
       "frrk8s.metallb.io"."v1beta1"."BGPSessionState" =
         mkAliasDefinitions
-        options.resources."bgpSessionStates";
+          options.resources."bgpSessionStates";
       "metallb.io"."v1beta1"."Community" = mkAliasDefinitions options.resources."communities";
       "metallb.io"."v1beta1"."ConfigurationState" =
         mkAliasDefinitions
-        options.resources."configurationStates";
+          options.resources."configurationStates";
       "frrk8s.metallb.io"."v1beta1"."FRRConfiguration" =
         mkAliasDefinitions
-        options.resources."frrConfigurations";
+          options.resources."frrConfigurations";
       "frrk8s.metallb.io"."v1beta1"."FRRK8sConfiguration" =
         mkAliasDefinitions
-        options.resources."fRRK8sConfigurations";
+          options.resources."fRRK8sConfigurations";
       "frrk8s.metallb.io"."v1beta1"."FRRNodeState" = mkAliasDefinitions options.resources."frrNodeStates";
       "metallb.io"."v1beta1"."IPAddressPool" = mkAliasDefinitions options.resources."ipAddressPools";
       "metallb.io"."v1beta1"."L2Advertisement" = mkAliasDefinitions options.resources."l2Advertisements";
       "metallb.io"."v1beta1"."ServiceBGPStatus" =
         mkAliasDefinitions
-        options.resources."serviceBGPStatuses";
+          options.resources."serviceBGPStatuses";
       "metallb.io"."v1beta1"."ServiceL2Status" = mkAliasDefinitions options.resources."serviceL2Statuses";
     };
 

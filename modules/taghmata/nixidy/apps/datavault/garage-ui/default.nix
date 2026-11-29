@@ -1,5 +1,5 @@
 # The web UIs of the two Garage clusters, both from ./_app.nix.
-{...}: {
+{ ... }: {
   nixidy.envs.prod.apps = {
     garage-main-ui = import ./_app.nix {
       cluster = "main";

@@ -1,6 +1,7 @@
 # Harbor: the pull-through caches for Docker Hub and ghcr.io. Product projects
 # and their CI robots are declared by ../fabricata.nix.
-{ref, ...}: let
+{ ref, ... }:
+let
   cache = registry: {
     name = "${registry}_cache";
     registry_id = ref.harbor_registry.${registry}.registry_id;
@@ -8,7 +9,8 @@
     vulnerability_scanning = true;
     auto_sbom_generation = true;
   };
-in {
+in
+{
   resource.harbor_registry = {
     docker = {
       provider_name = "docker-hub";

@@ -3,8 +3,8 @@
 # for the user's own repositories, with Administration: read/write (create repos) and
 # Contents: read/write (push). Prompted once; stored sops-encrypted like the other tofunix
 # secrets.
-{self, ...}: {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+{ self, ... }: {
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       tofunix-github-secret = {
         prompts.github-token.description = "GitHub fine-grained token for github.com/apetrovic6 (Administration + Contents: read/write)";

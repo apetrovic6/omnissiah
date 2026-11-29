@@ -4,19 +4,22 @@
   lib,
   config,
   ...
-}: let
+}:
+let
   global = config.noosphere;
-  ingress = import ./_modules/ingress.nix {inherit lib;};
+  ingress = import ./_modules/ingress.nix { inherit lib; };
   vars = import ../../cartographa/_vars.nix;
 
   # The SSO URL, derived from provider and domain unless it is set.
   ssoUrl =
-    if global.sso.url != ""
-    then global.sso.url
-    else if global.sso.provider != "" && global.domain != ""
-    then "${lib.toLower global.sso.provider}.${global.domain}"
-    else "";
-in {
+    if global.sso.url != "" then
+      global.sso.url
+    else if global.sso.provider != "" && global.domain != "" then
+      "${lib.toLower global.sso.provider}.${global.domain}"
+    else
+      "";
+in
+{
   nixidy = {
     repository = "https://github.com/apetrovic6/omnissiah.git";
     branch = "master";
@@ -28,7 +31,7 @@ in {
       # `garage.keys`: S3 keys and buckets, declared by the application that uses them
       ./_modules/garage-keys.nix
 
-      ({lib, ...}: {
+      ({ lib, ... }: {
         noosphere.domain = lib.mkDefault global.domain;
         noosphere.sso.provider = lib.mkDefault global.sso.provider;
         noosphere.sso.wellKnownUrl = lib.mkDefault global.sso.wellKnownUrl;
@@ -38,7 +41,7 @@ in {
 
     # Options this repo adds to every application.
     applicationImports = [
-      (import ./_modules/sops-secrets.nix {inherit vars;})
+      (import ./_modules/sops-secrets.nix { inherit vars; })
       ingress.module
     ];
 
@@ -68,7 +71,7 @@ in {
     };
   };
 
-  perSystem = {...}: {
+  perSystem = { ... }: {
     nixidy.crds = {
       outputPath = "modules/taghmata/nixidy/_generated";
       generatedDir = ./_generated;

@@ -5,7 +5,8 @@
   config,
   osConfig,
   ...
-}: let
+}:
+let
   # sccache on garage-main. The NixOS half (generator, credentials owner,
   # wrapper on the system path) is in modules/rites/sccache.nix and
   # stc/workstation.nix; the values are read through osConfig so the
@@ -18,7 +19,8 @@
   # deployed var file -- scoped to sccache's own process tree, so the aws
   # CLI and other AWS SDK tools in the session keep their own credentials.
   sccacheCfg = osConfig.services.imperium.sccache;
-in {
+in
+{
   imports = [
     # self.inputs.magos.homeManagerModules.default
     self.inputs.magos.homeModules.skills
@@ -30,7 +32,7 @@ in {
     ./ssh.nix
   ];
 
-  nixpkgs.config.permittedInsecurePackages = ["electron-39.8.10"];
+  nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
 
   # PipeASIO (Rocksmith, via nixos-rocksmith overlay applied to HM's own
   # nixpkgs) builds against Wine's MSVC cross-toolchain → xwin-fetch-msvc
@@ -59,7 +61,10 @@ in {
 
     settings = {
       netrc-file = /home/apetrovic/.config/nix/netrc;
-      trusted-users = ["root" "apetrovic"];
+      trusted-users = [
+        "root"
+        "apetrovic"
+      ];
       # No trusted-public-keys here. A user nix.conf replaces the system list
       # instead of extending it, and as a trusted user the daemon honours it,
       # so any list here silently drops ncps's key (stc/base.nix) and every
@@ -112,7 +117,8 @@ in {
 
   nixpkgs.config.allowUnfree = true;
 
-  programs.git.settings.url."git@github.com:devzero-inc/".insteadOf = "https://github.com/devzero-inc/";
+  programs.git.settings.url."git@github.com:devzero-inc/".insteadOf =
+    "https://github.com/devzero-inc/";
 
   programs.btop.enable = true;
 
@@ -141,7 +147,9 @@ in {
       # Named `nixos` deliberately: upstream keeps that as the client key across
       # the rename from mcp-nixos, so tools surface as mcp__nixos__* and stay
       # stable if the package is renamed again.
-      nixos.command = lib.getExe self.inputs.mcp-nixarchy.packages.${pkgs.stdenv.hostPlatform.system}.mcp-nixarchy;
+      nixos.command =
+        lib.getExe
+          self.inputs.mcp-nixarchy.packages.${pkgs.stdenv.hostPlatform.system}.mcp-nixarchy;
     };
   };
 
@@ -179,8 +187,10 @@ in {
       # The analysis profile keeps the tool list short.
       codebase-memory = {
         type = "stdio";
-        command = lib.getExe' self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default "codebase-memory-mcp";
-        args = ["--tool-profile=analysis"];
+        command =
+          lib.getExe' self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default
+            "codebase-memory-mcp";
+        args = [ "--tool-profile=analysis" ];
       };
     };
   };

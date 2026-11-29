@@ -2,17 +2,19 @@
   lib,
   config,
   ...
-}: let
+}:
+let
   flakeCfg = config;
   inherit (lib) mkIf mkMerge mkDefault;
-in {
+in
+{
   # flake-parts options (import shared module)
-  imports = [./_noosphere-options.nix];
+  imports = [ ./_noosphere-options.nix ];
 
   # exported NixOS module
-  config.flake.nixosModules.noosphere = {lib, ...}: {
+  config.flake.nixosModules.noosphere = { lib, ... }: {
     # Import shared noosphere options module
-    imports = [./_noosphere-options.nix];
+    imports = [ ./_noosphere-options.nix ];
 
     # propagate flake values into NixOS config as defaults
     config = mkMerge [

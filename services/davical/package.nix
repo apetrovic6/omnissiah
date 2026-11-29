@@ -35,7 +35,10 @@ buildGoModule rec {
   env.CGO_ENABLED = 0;
 
   # Same as upstream's Dockerfile: -trimpath (added by buildGoModule) + -s -w.
-  ldflags = ["-s" "-w"];
+  ldflags = [
+    "-s"
+    "-w"
+  ];
 
   # Upstream `make test` / `davical-test run` replays the regression suite
   # against a real PostgreSQL DAViCal schema, so there is nothing unit-testable
@@ -54,9 +57,12 @@ buildGoModule rec {
     homepage = "https://gitlab.com/davical-project/davical-go";
     changelog = "https://gitlab.com/davical-project/davical-go/-/blob/v${version}/CHANGES.md";
     # dual-licensed upstream: CC0-1.0 OR Apache-2.0
-    license = [lib.licenses.cc0 lib.licenses.asl20];
+    license = [
+      lib.licenses.cc0
+      lib.licenses.asl20
+    ];
     mainProgram = "davicald";
     platforms = lib.platforms.all;
-    maintainers = [];
+    maintainers = [ ];
   };
 }

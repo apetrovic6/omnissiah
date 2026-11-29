@@ -18,16 +18,18 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   # Tests off: nixpkgs runs them for CUDA builds too, and they time out without
   # a GPU in the sandbox (details in ../phalanx/llama-swap.nix).
-  llamaCpp = (pkgs.llama-cpp.override {cudaSupport = true;}).overrideAttrs {doCheck = false;};
+  llamaCpp = (pkgs.llama-cpp.override { cudaSupport = true; }).overrideAttrs { doCheck = false; };
 
   # In the user's home so models are fetched without sudo; bound read-only into
   # the service's namespace because ProtectHome blanks /home there.
   hostModelsDir = "/home/apetrovic/models";
   sandboxModelsDir = "/models";
-in {
+in
+{
   services.llama-swap = {
     enable = true;
     listenAddress = "127.0.0.1";
@@ -58,8 +60,8 @@ in {
     };
   };
 
-  systemd.services.llama-swap.path = [config.hardware.nvidia.package.bin];
+  systemd.services.llama-swap.path = [ config.hardware.nvidia.package.bin ];
   systemd.services.llama-swap.serviceConfig = {
-    BindReadOnlyPaths = ["${hostModelsDir}:${sandboxModelsDir}"];
+    BindReadOnlyPaths = [ "${hostModelsDir}:${sandboxModelsDir}" ];
   };
 }

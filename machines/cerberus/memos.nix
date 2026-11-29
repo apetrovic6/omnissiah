@@ -26,7 +26,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (self.lib) mkRevProxyVHost mkDomain;
 
   port = 5230;
@@ -34,7 +35,9 @@
   # The stored var keeps a trailing newline (caddy.nix writes it with `echo`),
   # which would corrupt the env file line and the instance URL. Caddy gets the
   # {$LAB_DOMAIN} runtime placeholder via mkDomain; memos needs the literal.
-  baseDomain = lib.removeSuffix "\n" config.clan.core.vars.generators."caddy-env".files."domain".value;
+  baseDomain =
+    lib.removeSuffix "\n"
+      config.clan.core.vars.generators."caddy-env".files."domain".value;
 
   secretEnv = config.clan.core.vars.generators."memos-secrets".files."memos.env".path;
 
@@ -52,32 +55,39 @@
   clientUrl = "https://memos.${baseDomain}";
 
   s3EnvFile = config.clan.core.vars.generators."memos-s3-key".files."memos-s3.env".path;
-  s3SettingJson = config.clan.core.vars.generators."memos-s3-key".files."memos-instance-setting-storage.json".path;
+  s3SettingJson =
+    config.clan.core.vars.generators."memos-s3-key".files."memos-instance-setting-storage.json".path;
 
   # Attachment downloads are presigned GETs fetched by the browser from the
   # Garage origin, so the bucket must allow memos' origin. Uploads go through
   # the memos server (PutObject), so GET/HEAD is all the browser needs. The
   # GarageBucket CRD has no CORS field, so it is applied over the S3 API
   # instead (Garage implements PutBucketCors) — same workaround as kaneo.nix.
-  corsConfig = pkgs.writeText "memos-cors.json" (builtins.toJSON {
-    CORSRules = [
-      {
-        AllowedHeaders = ["*"];
-        AllowedMethods = ["GET" "HEAD"];
-        AllowedOrigins = [clientUrl];
-        ExposeHeaders = ["ETag"];
-        MaxAgeSeconds = 3000;
-      }
-    ];
-  });
-in {
-  imports = [self.nixosModules.reliquary-memos];
+  corsConfig = pkgs.writeText "memos-cors.json" (
+    builtins.toJSON {
+      CORSRules = [
+        {
+          AllowedHeaders = [ "*" ];
+          AllowedMethods = [
+            "GET"
+            "HEAD"
+          ];
+          AllowedOrigins = [ clientUrl ];
+          ExposeHeaders = [ "ETag" ];
+          MaxAgeSeconds = 3000;
+        }
+      ];
+    }
+  );
+in
+{
+  imports = [ self.nixosModules.reliquary-memos ];
 
   # Database — merges into services.imperium.postgresql from database.nix.
   # Also enrols `memos` in the nightly pg_dump (backup.databases defaults to
   # every managed database).
   services.imperium.postgresql.users.memos = {
-    databases = ["memos"];
+    databases = [ "memos" ];
     ensureDBOwnership = true;
     passwordDependency = "memos-secrets";
   };
@@ -91,12 +101,17 @@ in {
   # (`pkgs.formats.keyValue`), which would publish the password to every user
   # on the host.
   clan.core.vars.generators.memos-secrets = {
-    files."password" = {secret = true;};
+    files."password" = {
+      secret = true;
+    };
     files."memos.env" = {
       secret = true;
       mode = "0400";
     };
-    runtimeInputs = with pkgs; [coreutils openssl];
+    runtimeInputs = with pkgs; [
+      coreutils
+      openssl
+    ];
     script = ''
       DB_PASSWORD="$(openssl rand -hex 24)"
       printf '%s' "$DB_PASSWORD" > "$out/password"
@@ -162,9 +177,9 @@ in {
   # `clan vars generate` + rebuild + memos restart.
   systemd.services.memos-s3-config = {
     description = "Install the memos S3 deployment configuration into /etc/secrets";
-    before = ["memos.service"];
-    after = ["local-fs.target"];
-    wantedBy = ["memos.service"];
+    before = [ "memos.service" ];
+    after = [ "local-fs.target" ];
+    wantedBy = [ "memos.service" ];
     unitConfig.ConditionPathExists = s3SettingJson;
     serviceConfig = {
       Type = "oneshot";
@@ -177,11 +192,11 @@ in {
   # idempotent, so re-running on every boot is safe and self-healing.
   systemd.services.memos-s3-cors = {
     description = "Apply CORS policy to the Memos Garage bucket";
-    after = ["network-online.target"];
-    wants = ["network-online.target"];
-    before = ["memos.service"];
-    wantedBy = ["memos.service"];
-    path = [pkgs.awscli2];
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    before = [ "memos.service" ];
+    wantedBy = [ "memos.service" ];
+    path = [ pkgs.awscli2 ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -205,6 +220,5 @@ in {
   };
 
   # https://memos.<lab-domain> -> the service. LAN/VPN only.
-  services.caddy.virtualHosts."${mkDomain "memos"}".extraConfig =
-    mkRevProxyVHost {inherit port;};
+  services.caddy.virtualHosts."${mkDomain "memos"}".extraConfig = mkRevProxyVHost { inherit port; };
 }

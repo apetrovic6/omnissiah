@@ -32,13 +32,15 @@
 # for you) will stop at this prompt. Generate it once, early, and everything after is
 # automatic like the other prompt-based generators in this repo (pharos/caddy,
 # pharos/pangolin, scriptorium/forgejo).
-{config, ...}: let
+{ config, ... }:
+let
   ageKey = config.noosphere.agePublicKey;
   generatorName = "alertmanager-heartbeat";
   secretName = "alertmanager-heartbeat";
   namespace = "observability";
-in {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+in
+{
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators.${generatorName} = {
       share = true;
 
@@ -50,7 +52,10 @@ in {
         persist = true;
       };
 
-      runtimeInputs = [pkgs.coreutils pkgs.sops];
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.sops
+      ];
 
       script = ''
         set -euo pipefail

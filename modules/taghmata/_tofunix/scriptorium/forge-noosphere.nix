@@ -8,7 +8,8 @@
   relic,
   vars,
   ...
-}: let
+}:
+let
   inherit (config.scriptorium) owner;
   bot = "hermes";
   passwordCredential = "tofunix-hermes-noosphere-password";
@@ -24,13 +25,14 @@
   forkCredential = "tofunix-hermes-noosphere-forks";
   manageForks = manageBot && builtins.pathExists (vars.shared forkCredential forkCredential);
   # The upstream owner: the repo's org (scriptorium.repos.<repo>.org) or manjo.
-  upstreamOwner = repo: let
-    org = (config.scriptorium.repos.${repo} or {}).org or null;
-  in
-    if org != null
-    then org
-    else owner;
-in {
+  upstreamOwner =
+    repo:
+    let
+      org = (config.scriptorium.repos.${repo} or { }).org or null;
+    in
+    if org != null then org else owner;
+in
+{
   reliquary.hermes_noosphere_password = lib.mkIf manageBot {
     generator = passwordCredential;
   };
@@ -51,21 +53,26 @@ in {
       allow_import_local = false;
       send_notification = false;
       must_change_password = false;
-      lifecycle.ignore_changes = ["password"];
+      lifecycle.ignore_changes = [ "password" ];
     };
   };
 
-  resource.gitea_repository_collaborator = lib.optionalAttrs manageBot (builtins.listToAttrs (map (repo:
-    lib.nameValuePair "${repo}-hermes-noosphere" {
-      provider = "gitea.noosphere";
-      owner = upstreamOwner repo;
-      inherit repo;
-      # A repo declared here must exist before it can be granted.
-      depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
-      inherit (ref.gitea_user.hermes_noosphere) username;
-      permission = "read";
-    })
-  hermesRepos));
+  resource.gitea_repository_collaborator = lib.optionalAttrs manageBot (
+    builtins.listToAttrs (
+      map (
+        repo:
+        lib.nameValuePair "${repo}-hermes-noosphere" {
+          provider = "gitea.noosphere";
+          owner = upstreamOwner repo;
+          inherit repo;
+          # A repo declared here must exist before it can be granted.
+          depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
+          inherit (ref.gitea_user.hermes_noosphere) username;
+          permission = "read";
+        }
+      ) hermesRepos
+    )
+  );
 
   # Forks are created as hermes, with an operator-only hermes PAT that never
   # reaches Stygies. Omit the alias and the forks together until it exists.
@@ -76,15 +83,20 @@ in {
     inherit (config.provider.gitea.noosphere) base_url;
     token = relic "hermes_noosphere_fork_secrets" "forgejo_token";
   };
-  resource.gitea_fork = lib.optionalAttrs manageForks (builtins.listToAttrs (map (repo:
-    lib.nameValuePair "${repo}-noosphere" {
-      provider = "gitea.hermes-noosphere";
-      depends_on = ["gitea_repository_collaborator.${repo}-hermes-noosphere"];
-      owner = upstreamOwner repo;
-      inherit repo;
-      lifecycle.prevent_destroy = true;
-    })
-  hermesRepos));
+  resource.gitea_fork = lib.optionalAttrs manageForks (
+    builtins.listToAttrs (
+      map (
+        repo:
+        lib.nameValuePair "${repo}-noosphere" {
+          provider = "gitea.hermes-noosphere";
+          depends_on = [ "gitea_repository_collaborator.${repo}-hermes-noosphere" ];
+          owner = upstreamOwner repo;
+          inherit repo;
+          lifecycle.prevent_destroy = true;
+        }
+      ) hermesRepos
+    )
+  );
 
   resource.forgejo_organization.monolith-softworks = {
     name = "monolith-softworks";

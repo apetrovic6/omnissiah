@@ -5,9 +5,11 @@
   config,
   self,
   ...
-}: let
+}:
+let
   remoteDispatch = config.services.imperium.forgejoEphemeral.remoteDispatcher.remote;
-in {
+in
+{
   imports = [
     self.nixosModules.forgejo-runner
     self.nixosModules.sccache

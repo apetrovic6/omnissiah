@@ -22,9 +22,11 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   generatorName = "cerberus-heartbeat";
-in {
+in
+{
   clan.core.vars.generators.${generatorName} = {
     prompts.url = {
       description = "Ping URL of cerberus' own healthchecks.io check (https://hc-ping.com/<uuid>, period 1 minute, grace 5 minutes)";
@@ -36,7 +38,7 @@ in {
     # opens the original.
     files.url.secret = true;
 
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = [ pkgs.coreutils ];
 
     script = ''
       set -euo pipefail
@@ -59,13 +61,13 @@ in {
 
   systemd.services.cerberus-heartbeat = {
     description = "Ping cerberus' external dead man's switch";
-    wants = ["network-online.target"];
-    after = ["network-online.target"];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
 
     serviceConfig = {
       Type = "oneshot";
       DynamicUser = true;
-      LoadCredential = ["url:${config.clan.core.vars.generators.${generatorName}.files.url.path}"];
+      LoadCredential = [ "url:${config.clan.core.vars.generators.${generatorName}.files.url.path}" ];
     };
 
     # The URL goes to curl through a config on stdin rather than argv, so it
@@ -80,7 +82,7 @@ in {
   };
 
   systemd.timers.cerberus-heartbeat = {
-    wantedBy = ["timers.target"];
+    wantedBy = [ "timers.target" ];
     timerConfig = {
       OnBootSec = "1min";
       OnUnitActiveSec = "1min";

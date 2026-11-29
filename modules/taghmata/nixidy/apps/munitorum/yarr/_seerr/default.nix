@@ -2,9 +2,11 @@
   yarr,
   config,
   ...
-}: let
+}:
+let
   domain = config.noosphere.domain;
-in {
+in
+{
   applications.seerr = {
     resources.persistentVolumeClaims.seerr-pvc = {
       metadata = {
@@ -15,7 +17,7 @@ in {
         };
       };
       spec = {
-        accessModes = ["ReadWriteMany"];
+        accessModes = [ "ReadWriteMany" ];
         storageClassName = "longhorn";
         resources.requests.storage = "2Gi";
       };
@@ -140,6 +142,6 @@ in {
       };
     };
 
-    sopsSecrets = ["pg-seerr-sopssecret"];
+    sopsSecrets = [ "pg-seerr-sopssecret" ];
   };
 }

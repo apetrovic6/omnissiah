@@ -32,7 +32,8 @@
   config,
   self,
   ...
-}: let
+}:
+let
   ageKey = config.noosphere.agePublicKey;
   generatorName = "blocky-grafana";
   secretFile = "grafana-datasource";
@@ -41,65 +42,75 @@
   namespace = "observability";
   # Referenced by the dashboard (apps/augur/prometheus-stack/blocky-querylog.nix).
   datasourceUid = "blocky-querylog";
-in {
-  flake.nixosModules.reliquary-blocky-grafana = {
-    pkgs,
-    lib,
-    config,
-    ...
-  }: {
-    clan.core.vars.generators.${generatorName} = {
-      share = true;
+in
+{
+  flake.nixosModules.reliquary-blocky-grafana =
+    {
+      pkgs,
+      lib,
+      config,
+      ...
+    }:
+    {
+      clan.core.vars.generators.${generatorName} = {
+        share = true;
 
-      files.password.secret = true;
-      files.${secretFile}.secret = false;
+        files.password.secret = true;
+        files.${secretFile}.secret = false;
 
-      runtimeInputs = [pkgs.coreutils pkgs.openssl pkgs.sops pkgs.jq];
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.openssl
+          pkgs.sops
+          pkgs.jq
+        ];
 
-      script = ''
-        set -euo pipefail
+        script = ''
+          set -euo pipefail
 
-        # Hex only: the value goes into ALTER USER '...' and a connection setting.
-        openssl rand -hex 32 | tr -d '\n' > "$out/password"
-        password="$(cat "$out/password")"
+          # Hex only: the value goes into ALTER USER '...' and a connection setting.
+          openssl rand -hex 32 | tr -d '\n' > "$out/password"
+          password="$(cat "$out/password")"
 
-        # One line of JSON (a YAML subset), so it can sit in a quoted YAML scalar.
-        # sslmode=disable: cerberus's Postgres has no TLS; the traffic stays on the LAN.
-        datasource="$(jq -cn --arg pw "$password" '{
-          apiVersion: 1,
-          datasources: [{
-            name: "Blocky query log",
-            uid: "${datasourceUid}",
-            type: "grafana-postgresql-datasource",
-            access: "proxy",
-            url: "${self.lib.hosts.cerberus}:${toString config.services.imperium.postgresql.port}",
-            user: "blocky_grafana",
-            editable: false,
-            jsonData: {database: "blocky", sslmode: "disable", postgresVersion: ${toString (lib.toInt (lib.versions.major config.services.postgresql.package.version) * 100)}, maxOpenConns: 5, maxIdleConns: 2},
-            secureJsonData: {password: $pw}
-          }]
-        }')"
+          # One line of JSON (a YAML subset), so it can sit in a quoted YAML scalar.
+          # sslmode=disable: cerberus's Postgres has no TLS; the traffic stays on the LAN.
+          datasource="$(jq -cn --arg pw "$password" '{
+            apiVersion: 1,
+            datasources: [{
+              name: "Blocky query log",
+              uid: "${datasourceUid}",
+              type: "grafana-postgresql-datasource",
+              access: "proxy",
+              url: "${self.lib.hosts.cerberus}:${toString config.services.imperium.postgresql.port}",
+              user: "blocky_grafana",
+              editable: false,
+              jsonData: {database: "blocky", sslmode: "disable", postgresVersion: ${
+                toString (lib.toInt (lib.versions.major config.services.postgresql.package.version) * 100)
+              }, maxOpenConns: 5, maxIdleConns: 2},
+              secureJsonData: {password: $pw}
+            }]
+          }')"
 
-        sops encrypt \
-          --age "${ageKey}" \
-          --encrypted-suffix "Templates" \
-          --input-type yaml --output-type yaml \
-          /dev/stdin > "$out/${secretFile}" <<EOF
-        apiVersion: isindir.github.com/v1alpha3
-        kind: SopsSecret
-        metadata:
-          name: ${secretName}
-          namespace: ${namespace}
-        spec:
-          secretTemplates:
-            - name: ${secretName}
-              type: Opaque
-              labels:
-                grafana_datasource: "1"
-              stringData:
-                blocky-querylog.yaml: '$datasource'
-        EOF
-      '';
+          sops encrypt \
+            --age "${ageKey}" \
+            --encrypted-suffix "Templates" \
+            --input-type yaml --output-type yaml \
+            /dev/stdin > "$out/${secretFile}" <<EOF
+          apiVersion: isindir.github.com/v1alpha3
+          kind: SopsSecret
+          metadata:
+            name: ${secretName}
+            namespace: ${namespace}
+          spec:
+            secretTemplates:
+              - name: ${secretName}
+                type: Opaque
+                labels:
+                  grafana_datasource: "1"
+                stringData:
+                  blocky-querylog.yaml: '$datasource'
+          EOF
+        '';
+      };
     };
-  };
 }

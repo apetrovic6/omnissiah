@@ -17,10 +17,17 @@
 #
 # The CNPG cluster itself comes from database-template.nix, its backups from
 # garage-object-store.nix, and the bucket/key from garage-operator's cluster-backup.
-{lib, ...}: let
-  inherit (lib) mkOption types optional optionalAttrs;
+{ lib, ... }:
+let
+  inherit (lib)
+    mkOption
+    types
+    optional
+    optionalAttrs
+    ;
   uid = 10001;
-in {
+in
+{
   templates.rust-service = {
     options = {
       namespace = mkOption {
@@ -80,7 +87,7 @@ in {
 
       glance = mkOption {
         type = types.attrsOf types.str;
-        default = {};
+        default = { };
         example = {
           name = "Pilot";
           description = "rust-app-template pilot";
@@ -91,25 +98,29 @@ in {
 
       env = mkOption {
         type = types.attrsOf types.str;
-        default = {};
-        example = {APP__REFLECTION__ENABLED = "false";};
+        default = { };
+        example = {
+          APP__REFLECTION__ENABLED = "false";
+        };
         description = "Extra environment variables (configuration overrides, `APP__…`).";
       };
 
       secretFiles = mkOption {
-        type = types.attrsOf (types.submodule {
-          options = {
-            secret = mkOption {
-              type = types.str;
-              description = "The Secret in the service's namespace.";
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              secret = mkOption {
+                type = types.str;
+                description = "The Secret in the service's namespace.";
+              };
+              key = mkOption {
+                type = types.str;
+                description = "The key in that Secret whose value is the setting.";
+              };
             };
-            key = mkOption {
-              type = types.str;
-              description = "The key in that Secret whose value is the setting.";
-            };
-          };
-        });
-        default = {};
+          }
+        );
+        default = { };
         example = {
           APP__AUTH__COOKIE_KEY = {
             secret = "pilot-cookie-key";
@@ -135,40 +146,39 @@ in {
       };
     };
 
-    output = {
-      name,
-      config,
-      ...
-    }: let
-      cfg = config;
-      labels = {
-        "app.kubernetes.io/name" = name;
-        "app.kubernetes.io/component" = "server";
-      };
-      hasDatabase = cfg.database.cluster != null;
-      image = "${cfg.image}:${cfg.tag}";
+    output =
+      {
+        name,
+        config,
+        ...
+      }:
+      let
+        cfg = config;
+        labels = {
+          "app.kubernetes.io/name" = name;
+          "app.kubernetes.io/component" = "server";
+        };
+        hasDatabase = cfg.database.cluster != null;
+        image = "${cfg.image}:${cfg.tag}";
 
-      dbMount = {
-        name = "database";
-        mountPath = "/run/secrets/database";
-        readOnly = true;
-      };
-      tmpMount = {
-        name = "tmp";
-        mountPath = "/tmp";
-      };
+        dbMount = {
+          name = "database";
+          mountPath = "/run/secrets/database";
+          readOnly = true;
+        };
+        tmpMount = {
+          name = "tmp";
+          mountPath = "/tmp";
+        };
 
-      # One read-only volume per secret setting, at /run/secrets/<volume>/<key>.
-      secretVolumeName = var: "secret-${lib.toLower (lib.replaceStrings ["_"] ["-"] var)}";
-      secretMounts =
-        lib.mapAttrsToList (var: _: {
+        # One read-only volume per secret setting, at /run/secrets/<volume>/<key>.
+        secretVolumeName = var: "secret-${lib.toLower (lib.replaceStrings [ "_" ] [ "-" ] var)}";
+        secretMounts = lib.mapAttrsToList (var: _: {
           name = secretVolumeName var;
           mountPath = "/run/secrets/${secretVolumeName var}";
           readOnly = true;
-        })
-        cfg.secretFiles;
-      secretVolumes =
-        lib.mapAttrsToList (var: s: {
+        }) cfg.secretFiles;
+        secretVolumes = lib.mapAttrsToList (var: s: {
           name = secretVolumeName var;
           secret = {
             secretName = s.secret;
@@ -180,179 +190,182 @@ in {
             ];
             defaultMode = 288; # 0440
           };
-        })
-        cfg.secretFiles;
+        }) cfg.secretFiles;
 
-      containerSecurity = {
-        allowPrivilegeEscalation = false;
-        readOnlyRootFilesystem = true;
-        runAsNonRoot = true;
-        runAsUser = uid;
-        runAsGroup = uid;
-        capabilities.drop = ["ALL"];
-      };
-
-      env = lib.mapAttrsToList (name: value: {inherit name value;}) (
-        optionalAttrs hasDatabase {
-          APP__DATABASE__URL_FILE = "${dbMount.mountPath}/uri";
-        }
-        // lib.mapAttrs' (var: s:
-          lib.nameValuePair "${var}_FILE" "/run/secrets/${secretVolumeName var}/${s.key}")
-        cfg.secretFiles
-        // cfg.env
-      );
-
-      probe = path: {
-        httpGet = {
-          inherit path;
-          port = "http";
+        containerSecurity = {
+          allowPrivilegeEscalation = false;
+          readOnlyRootFilesystem = true;
+          runAsNonRoot = true;
+          runAsUser = uid;
+          runAsGroup = uid;
+          capabilities.drop = [ "ALL" ];
         };
-        periodSeconds = 10;
-        timeoutSeconds = 3;
-      };
-    in {
-      deployments.${name} = {
-        metadata = {
-          inherit (cfg) namespace;
-          inherit labels;
+
+        env = lib.mapAttrsToList (name: value: { inherit name value; }) (
+          optionalAttrs hasDatabase {
+            APP__DATABASE__URL_FILE = "${dbMount.mountPath}/uri";
+          }
+          // lib.mapAttrs' (
+            var: s: lib.nameValuePair "${var}_FILE" "/run/secrets/${secretVolumeName var}/${s.key}"
+          ) cfg.secretFiles
+          // cfg.env
+        );
+
+        probe = path: {
+          httpGet = {
+            inherit path;
+            port = "http";
+          };
+          periodSeconds = 10;
+          timeoutSeconds = 3;
         };
-        spec = {
-          inherit (cfg) replicas;
-          selector.matchLabels = labels;
-          template = {
-            metadata.labels = labels;
-            spec = {
-              securityContext = {
-                runAsNonRoot = true;
-                runAsUser = uid;
-                runAsGroup = uid;
-                fsGroup = uid;
-                seccompProfile.type = "RuntimeDefault";
-              };
+      in
+      {
+        deployments.${name} = {
+          metadata = {
+            inherit (cfg) namespace;
+            inherit labels;
+          };
+          spec = {
+            inherit (cfg) replicas;
+            selector.matchLabels = labels;
+            template = {
+              metadata.labels = labels;
+              spec = {
+                securityContext = {
+                  runAsNonRoot = true;
+                  runAsUser = uid;
+                  runAsGroup = uid;
+                  fsGroup = uid;
+                  seccompProfile.type = "RuntimeDefault";
+                };
 
-              initContainers = optional hasDatabase {
-                name = "migrate";
-                inherit image env;
-                # The entrypoint is `/bin/<bin> serve`; migrate is the same binary.
-                command = ["/bin/${cfg.binary}" "migrate"];
-                volumeMounts = [dbMount tmpMount] ++ secretMounts;
-                securityContext = containerSecurity;
-              };
-
-              containers = [
-                {
-                  name = "server";
+                initContainers = optional hasDatabase {
+                  name = "migrate";
                   inherit image env;
-                  ports = [
-                    {
-                      name = "http";
-                      containerPort = cfg.port;
-                    }
+                  # The entrypoint is `/bin/<bin> serve`; migrate is the same binary.
+                  command = [
+                    "/bin/${cfg.binary}"
+                    "migrate"
                   ];
-                  # A slow first start is not a dead process: give it a minute before
-                  # liveness can restart it.
-                  startupProbe = probe "/healthz" // {failureThreshold = 6;};
-                  livenessProbe = probe "/healthz";
-                  readinessProbe = probe "/readyz";
-                  volumeMounts = optional hasDatabase dbMount ++ [tmpMount] ++ secretMounts;
+                  volumeMounts = [
+                    dbMount
+                    tmpMount
+                  ]
+                  ++ secretMounts;
                   securityContext = containerSecurity;
-                  inherit (cfg) resources;
-                }
-              ];
+                };
 
-              volumes =
-                optional hasDatabase {
-                  name = "database";
-                  secret = {
-                    secretName = "${cfg.database.cluster}-app";
-                    items = [
+                containers = [
+                  {
+                    name = "server";
+                    inherit image env;
+                    ports = [
                       {
-                        key = "uri";
-                        path = "uri";
+                        name = "http";
+                        containerPort = cfg.port;
                       }
                     ];
-                    defaultMode = 288; # 0440
-                  };
-                }
-                ++ [
-                  {
-                    name = "tmp";
-                    emptyDir.sizeLimit = "64Mi";
+                    # A slow first start is not a dead process: give it a minute before
+                    # liveness can restart it.
+                    startupProbe = probe "/healthz" // {
+                      failureThreshold = 6;
+                    };
+                    livenessProbe = probe "/healthz";
+                    readinessProbe = probe "/readyz";
+                    volumeMounts = optional hasDatabase dbMount ++ [ tmpMount ] ++ secretMounts;
+                    securityContext = containerSecurity;
+                    inherit (cfg) resources;
                   }
-                ]
-                ++ secretVolumes;
+                ];
+
+                volumes =
+                  optional hasDatabase {
+                    name = "database";
+                    secret = {
+                      secretName = "${cfg.database.cluster}-app";
+                      items = [
+                        {
+                          key = "uri";
+                          path = "uri";
+                        }
+                      ];
+                      defaultMode = 288; # 0440
+                    };
+                  }
+                  ++ [
+                    {
+                      name = "tmp";
+                      emptyDir.sizeLimit = "64Mi";
+                    }
+                  ]
+                  ++ secretVolumes;
+              };
             };
           };
         };
-      };
 
-      services.${name} = {
-        metadata = {
-          inherit (cfg) namespace;
-          inherit labels;
-        };
-        spec = {
-          selector = labels;
-          ports = [
-            {
-              name = "http";
-              port = 80;
-              targetPort = "http";
-            }
-          ];
-        };
-      };
-
-      ingresses = optionalAttrs (cfg.host != null) {
-        ${name} = {
+        services.${name} = {
           metadata = {
             inherit (cfg) namespace;
-            annotations =
+            inherit labels;
+          };
+          spec = {
+            selector = labels;
+            ports = [
               {
+                name = "http";
+                port = 80;
+                targetPort = "http";
+              }
+            ];
+          };
+        };
+
+        ingresses = optionalAttrs (cfg.host != null) {
+          ${name} = {
+            metadata = {
+              inherit (cfg) namespace;
+              annotations = {
                 "traefik.ingress.kubernetes.io/router.entrypoints" = "websecure";
                 "cert-manager.io/cluster-issuer" = "letsencrypt-cloudflare";
               }
-              // optionalAttrs (cfg.glance != {}) (
+              // optionalAttrs (cfg.glance != { }) (
                 {
                   "glance/id" = name;
                   "glance/url" = "https://${cfg.host}";
                 }
-                // lib.mapAttrs' (k: v:
-                  lib.nameValuePair (
-                    if k == "category"
-                    then "category"
-                    else "glance/${k}"
-                  )
-                  v)
-                cfg.glance
+                // lib.mapAttrs' (
+                  k: v: lib.nameValuePair (if k == "category" then "category" else "glance/${k}") v
+                ) cfg.glance
               );
-          };
-          spec = {
-            ingressClassName = "traefik";
-            rules = [
-              {
-                inherit (cfg) host;
-                http.paths = [
-                  {
-                    path = "/";
-                    pathType = "Prefix";
-                    backend.service = {
-                      inherit name;
-                      port.name = "http";
-                    };
-                  }
-                ];
-              }
-            ];
-            tls = [
-              {
-                secretName = "${name}-tls";
-                hosts = [cfg.host];
-              }
-            ];
+            };
+            spec = {
+              ingressClassName = "traefik";
+              rules = [
+                {
+                  inherit (cfg) host;
+                  http.paths = [
+                    {
+                      path = "/";
+                      pathType = "Prefix";
+                      backend.service = {
+                        inherit name;
+                        port.name = "http";
+                      };
+                    }
+                  ];
+                }
+              ];
+              tls = [
+                {
+                  secretName = "${name}-tls";
+                  hosts = [ cfg.host ];
+                }
+              ];
+            };
           };
         };
       };
-    };
   };
 }

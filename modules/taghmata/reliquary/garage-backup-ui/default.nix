@@ -1,5 +1,5 @@
-{self, ...}: {
-  flake.nixosModules.reliquary = {pkgs, ...}: {
+{ self, ... }: {
+  flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       garage-backup-ui-jwt-token-secret = {
         namespace = "garage-operator";
@@ -10,7 +10,7 @@
           openssl genpkey -algorithm ED25519 -out "$tmp/jwt-key.pem"
         '';
         data."jwt-key.pem" = ''$(cat "$tmp/jwt-key.pem")'';
-        runtimeInputs = [pkgs.openssl];
+        runtimeInputs = [ pkgs.openssl ];
       };
 
       garage-backup-ui-oidc-secret = {

@@ -1,4 +1,4 @@
-{...}: {
+{ ... }: {
   services.imperium.vaultwarden = {
     enable = true;
     port = 8222;

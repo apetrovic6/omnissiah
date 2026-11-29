@@ -1,4 +1,5 @@
-{lib, ...}: let
+{ lib, ... }:
+let
   cache = "1m";
 
   mkLink = site: separator: lib.join "" (lib.splitString separator (lib.toLower site));
@@ -22,7 +23,8 @@
       icon = "di:artifacthub";
     }
   ];
-in {
+in
+{
   services = [
     {
       name = "Services";

@@ -32,7 +32,11 @@ rec {
     # are VMs on different Proxmox hosts, servitor is its own board), so one
     # going down or restarting never takes DNS away. Resolvers ask the first
     # and move on to the next when it fails.
-    resolvers = with hosts; [cerberus ryza servitor];
+    resolvers = with hosts; [
+      cerberus
+      ryza
+      servitor
+    ];
   };
 
   hosts = {

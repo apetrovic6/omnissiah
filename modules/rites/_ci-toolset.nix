@@ -6,8 +6,7 @@
 # EVERY RUNNER CARRYING A LABEL MUST BE ABLE TO RUN EVERY JOB ON IT (top of
 # forgejo-runner.nix), so the list lives in one place. The order is the PATH
 # order, which is part of every unit that uses it: append, don't sort.
-pkgs:
-with pkgs; [
+pkgs: with pkgs; [
   bash
   coreutils
   gnutar

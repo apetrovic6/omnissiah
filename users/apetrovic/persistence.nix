@@ -8,7 +8,8 @@
   lib,
   options,
   ...
-}: {
+}:
+{
   config = lib.optionalAttrs (options.services.imperium ? impermanence) {
     services.imperium.impermanence.users.apetrovic = {
       directories = [

@@ -1,35 +1,55 @@
 # Caddy hosts for things that are not services of this machine: the NAS,
 # Proxmox, and the wildcard forwards to the cluster and to keksic.
-args @ {
+args@{
   self,
   lib,
   config,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (self.lib) mkRevProxyVHost mkDomain;
   # The slot inventory (modules/rites/_ci-slots.nix); fixtures pass their own.
   slotHosts = builtins.attrValues (args.ciSlots or self.lib.ciSlots);
-  sources = kind: map (host: self.lib.lan.${host.egress.${kind}}) (builtins.filter (host: (host.egress.${kind} or null) != null) slotHosts);
+  sources =
+    kind:
+    map (host: self.lib.lan.${host.egress.${kind}}) (
+      builtins.filter (host: (host.egress.${kind} or null) != null) slotHosts
+    );
   trustedSources = sources "trusted";
   guard = args.ciGuard or self.lib.ciGuard;
   s3Host = "${self.lib.sccacheCiKey.endpointPrefix}.${config.noosphere.domain}";
   # Trusted runs only (README "Trusted slot egress"): the untrusted names
   # plus Garage S3 (path style), Harbor and ntfy.
   # Empty without trusted sources, so the snippet stays byte-identical.
-  trustedMatcher = lib.optionalString (trustedSources != []) (lib.concatMapStrings (line: "\n" + line) [
-    ""
-    "  @blockedEphemeralTrusted {"
-    "    remote_ip ${lib.concatStringsSep " " trustedSources}"
-    "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} harbor.${config.noosphere.domain} ${mkDomain "ntfy"}"
-    "  }"
-    "  respond @blockedEphemeralTrusted 403"
-  ]);
-in {
+  trustedMatcher = lib.optionalString (trustedSources != [ ]) (
+    lib.concatMapStrings (line: "\n" + line) [
+      ""
+      "  @blockedEphemeralTrusted {"
+      "    remote_ip ${lib.concatStringsSep " " trustedSources}"
+      "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} harbor.${config.noosphere.domain} ${mkDomain "ntfy"}"
+      "  }"
+      "  respond @blockedEphemeralTrusted 403"
+    ]
+  );
+in
+{
   # TODO: Setup services so that they listen on localhost
 
-  networking.firewall.allowedTCPPorts = [80 443 2222 53 22 8123];
-  networking.firewall.allowedUDPPorts = [80 443 53 222];
+  networking.firewall.allowedTCPPorts = [
+    80
+    443
+    2222
+    53
+    22
+    8123
+  ];
+  networking.firewall.allowedUDPPorts = [
+    80
+    443
+    53
+    222
+  ];
   # Or disable the firewall altogether.
   networking.firewall.enable = true;
 
@@ -37,9 +57,11 @@ in {
     {
       # Extend the vhost type so services adding a host inherit the same guard.
       options.services.caddy.virtualHosts = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.submodule {
-          config.extraConfig = lib.mkBefore "invoke stygies-access";
-        });
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            config.extraConfig = lib.mkBefore "invoke stygies-access";
+          }
+        );
       };
     }
   ];
@@ -56,7 +78,7 @@ in {
     enable = true;
     openFirewall = true;
     package = pkgs.caddy.withPlugins {
-      plugins = ["github.com/caddy-dns/cloudflare@v0.2.3"];
+      plugins = [ "github.com/caddy-dns/cloudflare@v0.2.3" ];
       hash = "sha256-OIQoJ+Q7rfJkoy/H01L2lEDysOlYzl63s6pOrSj9LlQ=";
     };
   };
@@ -141,7 +163,7 @@ in {
   # resolve it straight to the VIP. Only the trusted slot sources may use
   # this vhost: everyone else reaching Caddy here (LAN, Pangolin/VPN, the
   # untrusted .249) gets 403, so S3 is not newly exposed through Cerberus.
-  services.caddy.virtualHosts.${s3Host} = lib.mkIf (trustedSources != []) {
+  services.caddy.virtualHosts.${s3Host} = lib.mkIf (trustedSources != [ ]) {
     extraConfig = ''
       @notTrustedCI not remote_ip ${lib.concatStringsSep " " trustedSources}
       respond @notTrustedCI 403
@@ -172,7 +194,7 @@ in {
       type = "hidden";
       persist = true;
     };
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = [ pkgs.coreutils ];
     script = ''
             token="$(cat "$prompts/token")"
             cat > "$out/keksic.env" <<EOF

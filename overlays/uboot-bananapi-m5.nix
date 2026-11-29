@@ -1,4 +1,4 @@
-{self, ...}: {
+{ self, ... }: {
   # Signed U-Boot for the Banana Pi BPI-M5 (Amlogic S905X3, G12A/SM1 family).
   #
   # nixpkgs has no bananapi-m5 target. Its closest relative is
@@ -16,30 +16,31 @@
   # branch and dies. Fixing buildPlatform here also makes the U-Boot compile
   # itself a real cross-compile rather than an emulated one.
   flake.overlays.uboot-bananapi-m5 = _final: _prev: {
-    ubootBananaPim5 = let
-      crossPkgs = import self.inputs.nixpkgs {
-        system = "x86_64-linux";
-        crossSystem.config = "aarch64-unknown-linux-gnu";
+    ubootBananaPim5 =
+      let
+        crossPkgs = import self.inputs.nixpkgs {
+          system = "x86_64-linux";
+          crossSystem.config = "aarch64-unknown-linux-gnu";
 
-        # Standalone nixpkgs instance: it does not inherit the flake's
-        # `pkgsForSystem` config, and both the vendor blobs and the signing
-        # tool are redistributable-but-unfree firmware.
-        config.allowUnfree = true;
-      };
+          # Standalone nixpkgs instance: it does not inherit the flake's
+          # `pkgsForSystem` config, and both the vendor blobs and the signing
+          # tool are redistributable-but-unfree firmware.
+          config.allowUnfree = true;
+        };
 
-      inherit (crossPkgs) lib;
+        inherit (crossPkgs) lib;
 
-      # Amlogic publishes no sources for the boot firmware or for the tool that
-      # assembles a bootable image, so the blobs have to come from the vendor.
-      # LibreELEC's collection is the one upstream U-Boot documents.
-      amlogicBootFip = crossPkgs.fetchFromGitHub {
-        owner = "LibreELEC";
-        repo = "amlogic-boot-fip";
-        rev = "61bd933c03b14ed6d360c1e48f2f7b26bb7484c9";
-        hash = "sha256-bgQeJiyplVrLRJ/TH8ruf7uqZlV8q4Bd9zBttTAa1Gs=";
-        meta.license = lib.licenses.unfreeRedistributableFirmware;
-      };
-    in
+        # Amlogic publishes no sources for the boot firmware or for the tool that
+        # assembles a bootable image, so the blobs have to come from the vendor.
+        # LibreELEC's collection is the one upstream U-Boot documents.
+        amlogicBootFip = crossPkgs.fetchFromGitHub {
+          owner = "LibreELEC";
+          repo = "amlogic-boot-fip";
+          rev = "61bd933c03b14ed6d360c1e48f2f7b26bb7484c9";
+          hash = "sha256-bgQeJiyplVrLRJ/TH8ruf7uqZlV8q4Bd9zBttTAa1Gs=";
+          meta.license = lib.licenses.unfreeRedistributableFirmware;
+        };
+      in
       crossPkgs.buildUBoot {
         defconfig = "bananapi-m5_defconfig";
 
@@ -80,7 +81,7 @@
         '';
 
         extraMeta = {
-          platforms = ["aarch64-linux"];
+          platforms = [ "aarch64-linux" ];
           license = lib.licenses.unfreeRedistributableFirmware;
           longDescription = ''
             Boot loader for the Banana Pi BPI-M5.

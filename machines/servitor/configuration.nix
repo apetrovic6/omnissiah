@@ -3,7 +3,8 @@
   pkgs,
   lib,
   ...
-}: {
+}:
+{
   imports = [
     ./hardware.nix
     self.nixosModules.blocky
@@ -16,7 +17,7 @@
   # board is known to boot -- it pulls in a large closure that would have to
   # cross-build or emulate before you ever see a login prompt. Add "base" to
   # the tags once this works.
-  environment.systemPackages = with pkgs; [];
+  environment.systemPackages = with pkgs; [ ];
 
   networking.interfaces.end0 = {
     useDHCP = false;
@@ -54,13 +55,13 @@
   # ---------------------------------------------------------------------------
   services.printing = {
     enable = true;
-    drivers = [pkgs.hplip];
+    drivers = [ pkgs.hplip ];
 
     # The default is localhost:631, which would make this a print server that
     # only serves itself. openFirewall parses the port back out of
     # listenAddresses, so 631/tcp does not also need listing in
     # allowedTCPPorts below.
-    listenAddresses = ["*:631"];
+    listenAddresses = [ "*:631" ];
     openFirewall = true;
 
     # Must be false, and this is load-bearing rather than a preference.
@@ -83,7 +84,10 @@
 
     # Applied to <Location />, /admin and /admin/conf alike, so this is also
     # what lets you reach the web UI on http://192.168.1.13:631 from the LAN.
-    allowFrom = ["localhost" self.lib.lan.cidr];
+    allowFrom = [
+      "localhost"
+      self.lib.lan.cidr
+    ];
 
     # Both default to false and both are needed: defaultShared marks newly
     # added queues shared, browsing makes cupsd actually advertise them.
@@ -155,7 +159,7 @@
   # ---------------------------------------------------------------------------
   hardware.sane = {
     enable = true;
-    extraBackends = [pkgs.hplip];
+    extraBackends = [ pkgs.hplip ];
   };
 
   services.saned = {

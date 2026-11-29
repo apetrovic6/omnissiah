@@ -4,7 +4,7 @@
 # A VM here is only the hardware. Installing NixOS onto it is still
 # `clan machines install <name> --target-host root@<ip>` from the installer
 # ISO; after that the machine is managed like any other clan machine.
-{config, ...}: {
+{ config, ... }: {
   manufactorum = {
     # As mars (VM 100): disks on the `storage` thin pool, ISOs on the `iso`
     # NFS share.

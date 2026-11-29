@@ -18,46 +18,48 @@
 #
 # The credential file is guarded like the ntfy/heartbeat ones in default.nix: the
 # flake evaluates before `clan vars generate cerberus --generator blocky-grafana`.
-{...}: {
-  nixidy.envs.prod.apps.prometheus-blocky-querylog = {
-    lib,
-    vars,
-    ...
-  }: let
-    datasourceUid = "blocky-querylog";
-    datasourceSecretYaml = vars.shared "blocky-grafana" "grafana-datasource";
-    datasourceReady = builtins.pathExists datasourceSecretYaml;
+{ ... }: {
+  nixidy.envs.prod.apps.prometheus-blocky-querylog =
+    {
+      lib,
+      vars,
+      ...
+    }:
+    let
+      datasourceUid = "blocky-querylog";
+      datasourceSecretYaml = vars.shared "blocky-grafana" "grafana-datasource";
+      datasourceReady = builtins.pathExists datasourceSecretYaml;
 
-    datasourceRef = {
-      type = "grafana-postgresql-datasource";
-      uid = datasourceUid;
-    };
-    # Replace every `"datasource": "${DS_POSTGRES}"` (panels, targets, variables).
-    rewrite = v:
-      if builtins.isAttrs v
-      then
-        lib.mapAttrs (
-          n: x:
-            if n == "datasource" && x == "\${DS_POSTGRES}"
-            then datasourceRef
-            else rewrite x
-        )
-        v
-      else if builtins.isList v
-      then map rewrite v
-      else v;
-    dashboard = removeAttrs (rewrite (builtins.fromJSON (builtins.readFile ./blocky-query-postgres.json))) ["__inputs"];
-  in {
-    applications.prometheus-grafana = {
-      yamls = lib.optionals datasourceReady [(builtins.readFile datasourceSecretYaml)];
+      datasourceRef = {
+        type = "grafana-postgresql-datasource";
+        uid = datasourceUid;
+      };
+      # Replace every `"datasource": "${DS_POSTGRES}"` (panels, targets, variables).
+      rewrite =
+        v:
+        if builtins.isAttrs v then
+          lib.mapAttrs (
+            n: x: if n == "datasource" && x == "\${DS_POSTGRES}" then datasourceRef else rewrite x
+          ) v
+        else if builtins.isList v then
+          map rewrite v
+        else
+          v;
+      dashboard = removeAttrs (rewrite (
+        builtins.fromJSON (builtins.readFile ./blocky-query-postgres.json)
+      )) [ "__inputs" ];
+    in
+    {
+      applications.prometheus-grafana = {
+        yamls = lib.optionals datasourceReady [ (builtins.readFile datasourceSecretYaml) ];
 
-      resources.configMaps.blocky-query-dashboard = {
-        metadata = {
-          namespace = "observability";
-          labels.grafana_dashboard = "1";
+        resources.configMaps.blocky-query-dashboard = {
+          metadata = {
+            namespace = "observability";
+            labels.grafana_dashboard = "1";
+          };
+          data."blocky-query-postgres.json" = builtins.toJSON dashboard;
         };
-        data."blocky-query-postgres.json" = builtins.toJSON dashboard;
       };
     };
-  };
 }

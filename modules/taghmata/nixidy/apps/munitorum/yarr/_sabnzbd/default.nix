@@ -3,11 +3,15 @@
   config,
   cartographa,
   ...
-}: let
+}:
+let
   inherit (yarr) namespace;
   domain = config.noosphere.domain;
-  labels = {app = "sabnzbd";};
-in {
+  labels = {
+    app = "sabnzbd";
+  };
+in
+{
   applications.sabnzbd = {
     resources.persistentVolumeClaims.sabnzbd-config = {
       metadata = {
@@ -19,14 +23,14 @@ in {
       };
 
       spec = {
-        accessModes = ["ReadWriteOnce"];
+        accessModes = [ "ReadWriteOnce" ];
         storageClassName = "longhorn";
         resources.requests.storage = "2Gi";
       };
     };
 
     resources.configMaps.sabnzbd-init = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       data."init-config.sh" = ''
         #!/bin/sh
         INI=/config/sabnzbd.ini
@@ -48,15 +52,20 @@ in {
         inherit namespace labels;
       };
 
-      spec = {selector.matchLabels = labels;};
+      spec = {
+        selector.matchLabels = labels;
+      };
 
       spec.template = {
-        metadata = {inherit labels;};
+        metadata = { inherit labels; };
         spec.initContainers = [
           {
             name = "init-config";
             image = "busybox:latest";
-            command = ["sh" "/scripts/init-config.sh"];
+            command = [
+              "sh"
+              "/scripts/init-config.sh"
+            ];
             volumeMounts = [
               {
                 name = "config";
@@ -118,7 +127,7 @@ in {
               }
             ];
 
-            ports = [{containerPort = 8080;}];
+            ports = [ { containerPort = 8080; } ];
           }
         ];
       };

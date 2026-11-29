@@ -2,7 +2,8 @@
   domain,
   namespace,
   ...
-}: let
+}:
+let
   # One garage-backup storage pod per machine, enforced by the scheduler.
   #
   # The operator wires spec.affinity straight into the pod template
@@ -37,10 +38,11 @@
       ];
     };
   };
-in {
+in
+{
   applications.garage-operator = {
     resources.garageClusters.garage-backup = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         zone = "main";
 
@@ -65,8 +67,12 @@ in {
           metadataAutoSnapshotInterval = "6h";
         };
 
-        database = {engine = "sqlite";};
-        replication = {factor = 3;};
+        database = {
+          engine = "sqlite";
+        };
+        replication = {
+          factor = 3;
+        };
 
         admin = {
           bindPort = 3903;
@@ -95,7 +101,9 @@ in {
         # comes from bootstrap_peers + each node's on-disk peer_list cache + the
         # operator's periodic bootstrapCluster/connectNodes nudge, which runs for
         # storage topologies in Auto and Manual alike.
-        discovery.kubernetes = {enabled = false;};
+        discovery.kubernetes = {
+          enabled = false;
+        };
 
         layoutManagement = {
           autoApply = true;
@@ -138,7 +146,7 @@ in {
     # reserved values from spec.tags and re-adds its own - and reports the result
     # in status.tags, so stripping them from the CR changes nothing in Garage.
     resources.garageNodes."garage-backup-storage-0" = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         clusterRef.name = "garage-backup";
         zone = "main";
@@ -146,7 +154,7 @@ in {
         gateway = false;
         nodeId = "89ecc25cb9e15ebbba8989a48cb0a213f2476c21d9ba87b72de02879cd277714";
         affinity = storageAntiAffinity;
-        tags = ["garage-backup-storage-0-0"];
+        tags = [ "garage-backup-storage-0-0" ];
         storage = {
           metadata.existingClaim = "metadata-garage-backup-0";
           data.existingClaim = "data-garage-backup-0";
@@ -155,7 +163,7 @@ in {
     };
 
     resources.garageNodes."garage-backup-storage-1" = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         clusterRef.name = "garage-backup";
         zone = "main";
@@ -163,7 +171,7 @@ in {
         gateway = false;
         nodeId = "0b856d9cc98c64a3258df6d4e019377fdc3fde302f6f3c875827f0f4a5a82b3b";
         affinity = storageAntiAffinity;
-        tags = ["garage-backup-storage-1-0"];
+        tags = [ "garage-backup-storage-1-0" ];
         storage = {
           metadata.existingClaim = "metadata-garage-backup-1";
           data.existingClaim = "data-garage-backup-1";
@@ -182,18 +190,20 @@ in {
     # (reason Converged) and status.storageRollout null. The GarageNode webhook
     # refuses a create while the parent cluster is mid-rollout.
     resources.garageNodes."garage-backup-storage-3" = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         clusterRef.name = "garage-backup";
         zone = "main";
         capacity = "300Gi";
-        nodeSelector = {"kubernetes.io/hostname" = "sol";};
+        nodeSelector = {
+          "kubernetes.io/hostname" = "sol";
+        };
         affinity = storageAntiAffinity;
         # Pod-name tag only: the operator adds its own ownership/tier tags to the
         # layout role by itself (cluster:<name>/<ns>, cluster-uid, tier:storage,
         # rpc-address), and the webhook rejects user tags carrying those reserved
         # prefixes. This mirrors the debug tag Auto mode put on the other two.
-        tags = ["garage-backup-storage-3-0"];
+        tags = [ "garage-backup-storage-3-0" ];
         storage = {
           metadata = {
             size = "20Gi";
@@ -218,7 +228,7 @@ in {
     };
 
     resources.services.garage-backup-s3-api = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         type = "ClusterIP";
         selector = {
@@ -236,7 +246,7 @@ in {
     };
 
     resources.services.garage-backup-admin = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         type = "ClusterIP";
         selector = {
@@ -293,7 +303,10 @@ in {
         tls = [
           {
             secretName = "garage-operator-s3-tls";
-            hosts = ["s3.backup.garage.${domain}" "*.s3.backup.garage.${domain}"];
+            hosts = [
+              "s3.backup.garage.${domain}"
+              "*.s3.backup.garage.${domain}"
+            ];
           }
         ];
       };

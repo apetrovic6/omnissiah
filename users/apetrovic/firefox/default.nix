@@ -1,4 +1,5 @@
-{lib, ...}: let
+{ lib, ... }:
+let
   extension = shortId: uuid: {
     name = uuid;
     value = {
@@ -21,7 +22,8 @@
       (extension "darkreader" "addon@darkreader.org")
     ]
   );
-in {
+in
+{
   programs.firefox.enable = true;
   programs.firefox.profiles.apetrovic.extensions.force = true;
   programs.firefox.policies.ExtensionSettings = extensions;
@@ -34,23 +36,21 @@ in {
       BackgroundAppUpdate = false;
 
       ExtensionUpdate = true;
-      ExtensionSettings =
-        extensions
-        // {
-          # Disable built-in search engines
-          "amazondotcom@search.mozilla.org" = {
-            installation_mode = "blocked";
-          };
-          "bing@search.mozilla.org" = {
-            installation_mode = "blocked";
-          };
-          "ebay@search.mozilla.org" = {
-            installation_mode = "blocked";
-          };
-          #  "*" = {
-          #  installation_mode = "blocked";
-          #  blocked_install_message = "Install your extensions with Nix";
+      ExtensionSettings = extensions // {
+        # Disable built-in search engines
+        "amazondotcom@search.mozilla.org" = {
+          installation_mode = "blocked";
         };
+        "bing@search.mozilla.org" = {
+          installation_mode = "blocked";
+        };
+        "ebay@search.mozilla.org" = {
+          installation_mode = "blocked";
+        };
+        #  "*" = {
+        #  installation_mode = "blocked";
+        #  blocked_install_message = "Install your extensions with Nix";
+      };
     };
 
     profiles.apetrovic = {

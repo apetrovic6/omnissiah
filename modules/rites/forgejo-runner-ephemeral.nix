@@ -2,229 +2,266 @@
   self,
   config,
   ...
-}: let
+}:
+let
   inherit (config.noosphere) domain;
-in {
+in
+{
   # Shared by the base-tagged NixOS machines. Assign the inventory and pools
   # here so changing the dispatcher host moves the whole role at once.
-  flake.nixosModules.forgejo-ephemeral-fleet = args @ {
-    config,
-    lib,
-    options,
-    pkgs,
-    ...
-  }: let
-    inherit (config.networking) hostName;
-    # Fixtures supply the same replacement fleet data to each evaluation
-    # via specialArgs (also read by the guard's Caddy, proxy.nix). Machine
-    # modules cannot override these settings.
-    fleet = args.ciDispatcher or self.lib.ciDispatcher;
-    nodes = args.ciNodes or self.lib.ciNodes;
-    inherit (self.lib) sccacheCiKey;
-    inventory = lib.mapAttrs (_: entry:
-      if fleet.remote
-      then entry // {dispatcher = fleet.host;}
-      else entry)
-    (args.ciSlots or self.lib.ciSlots);
-    cfg = config.services.imperium.forgejoEphemeral;
-    hostsSlots = builtins.hasAttr hostName inventory;
-    dispatches =
-      if fleet.remote
-      then hostName == fleet.host
-      else hostsSlots;
-    active = hostsSlots || dispatches;
-    # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve these
-    # labels for the owner's whole queue (_ci-slots.nix).
-    takeover = fleet.takeover or false;
-    takeoverLabels = fleet.takeoverLabels or ["nix-vm" "nix-eph"];
-    takesNix = builtins.elem "nix" takeoverLabels;
-    validLabels = lib.any (set: lib.sort builtins.lessThan takeoverLabels == set) [["nix-eph" "nix-vm"] ["nix" "nix-eph" "nix-vm"]];
-    nodeConfigured = name: state: state.slotsEnabled || !state.hostRunnerEnabled || (fleet.remote && fleet.host == name);
-    nodeChecks = lib.concatLists (lib.mapAttrsToList (machine: state: let
-      trusted = fleet.trustedJobs && state.trustedEgress && (!state.slotsEnabled || (inventory.${machine}.egress.trusted or null) != null);
-    in
-      lib.optionals (hostName == machine || (dispatches && nodeConfigured machine state)) [
-        {
-          assertion = !state.slotsEnabled || (!state.hostRunnerEnabled && fleet.remote && takeover && builtins.hasAttr machine inventory);
-          message = "forgejoEphemeral: ${machine} large slots require hostRunnerEnabled = false and the remote Ryza takeover fleet.";
-        }
-        {
-          assertion = state.hostRunnerEnabled || trusted || state.untrustedTakeover;
-          message = "forgejoEphemeral: retiring ${machine}'s host runner requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), jobs stop after 65 min, and trusted endpoints including Harbor and ntfy are denied.";
-        }
-        {
-          assertion = hostName != machine || config.services.imperium.forgejoRunner.enable == state.hostRunnerEnabled;
-          message = "forgejoEphemeral: ${machine}'s host runner gate must match the shared node data in _ci-slots.nix (including on the dispatcher host).";
-        }
-      ])
-    nodes);
-    largeActive = lib.any (state: state.slotsEnabled) (builtins.attrValues nodes);
-    # manjo/omnissiah is in that queue, and machines.yml's 5 h builds,
-    # pushes and ntfy can't run in an untrusted 65-minute slot: it must be
-    # off the served labels (PR 11 moves it to nix-machines). Only this one
-    # file: another omnissiah workflow on a slot label just runs in a slot,
-    # and must not make the dispatcher and slot hosts undeployable.
-    # Fixtures pass their own text (specialArgs.ciMachinesWorkflow, null =
-    # missing).
-    machinesPath = "${self}/.forgejo/workflows/machines.yml";
-    machinesYml =
-      args.ciMachinesWorkflow or (
-        if builtins.pathExists machinesPath
-        then builtins.readFile machinesPath
-        else null
+  flake.nixosModules.forgejo-ephemeral-fleet =
+    args@{
+      config,
+      lib,
+      options,
+      pkgs,
+      ...
+    }:
+    let
+      inherit (config.networking) hostName;
+      # Fixtures supply the same replacement fleet data to each evaluation
+      # via specialArgs (also read by the guard's Caddy, proxy.nix). Machine
+      # modules cannot override these settings.
+      fleet = args.ciDispatcher or self.lib.ciDispatcher;
+      nodes = args.ciNodes or self.lib.ciNodes;
+      inherit (self.lib) sccacheCiKey;
+      inventory = lib.mapAttrs (
+        _: entry: if fleet.remote then entry // { dispatcher = fleet.host; } else entry
+      ) (args.ciSlots or self.lib.ciSlots);
+      cfg = config.services.imperium.forgejoEphemeral;
+      hostsSlots = builtins.hasAttr hostName inventory;
+      dispatches = if fleet.remote then hostName == fleet.host else hostsSlots;
+      active = hostsSlots || dispatches;
+      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve these
+      # labels for the owner's whole queue (_ci-slots.nix).
+      takeover = fleet.takeover or false;
+      takeoverLabels =
+        fleet.takeoverLabels or [
+          "nix-vm"
+          "nix-eph"
+        ];
+      takesNix = builtins.elem "nix" takeoverLabels;
+      validLabels = lib.any (set: lib.sort builtins.lessThan takeoverLabels == set) [
+        [
+          "nix-eph"
+          "nix-vm"
+        ]
+        [
+          "nix"
+          "nix-eph"
+          "nix-vm"
+        ]
+      ];
+      nodeConfigured =
+        name: state: state.slotsEnabled || !state.hostRunnerEnabled || (fleet.remote && fleet.host == name);
+      nodeChecks = lib.concatLists (
+        lib.mapAttrsToList (
+          machine: state:
+          let
+            trusted =
+              fleet.trustedJobs
+              && state.trustedEgress
+              && (!state.slotsEnabled || (inventory.${machine}.egress.trusted or null) != null);
+          in
+          lib.optionals (hostName == machine || (dispatches && nodeConfigured machine state)) [
+            {
+              assertion =
+                !state.slotsEnabled
+                || (!state.hostRunnerEnabled && fleet.remote && takeover && builtins.hasAttr machine inventory);
+              message = "forgejoEphemeral: ${machine} large slots require hostRunnerEnabled = false and the remote Ryza takeover fleet.";
+            }
+            {
+              assertion = state.hostRunnerEnabled || trusted || state.untrustedTakeover;
+              message = "forgejoEphemeral: retiring ${machine}'s host runner requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), jobs stop after 65 min, and trusted endpoints including Harbor and ntfy are denied.";
+            }
+            {
+              assertion =
+                hostName != machine || config.services.imperium.forgejoRunner.enable == state.hostRunnerEnabled;
+              message = "forgejoEphemeral: ${machine}'s host runner gate must match the shared node data in _ci-slots.nix (including on the dispatcher host).";
+            }
+          ]
+        ) nodes
       );
-    machinesLines = lib.splitString "\n" (builtins.replaceStrings ["\r"] [""] (
-      if machinesYml == null
-      then ""
-      else machinesYml
-    ));
-    # Only `runs-on: <label>` (optionally `- ` and a comment) is understood.
-    # Any other line naming runs-on, or a quoted key with an escape (it could
-    # spell runs-on), fails closed, so YAML this can't read (lists, block
-    # scalars, flow mappings, aliases, expressions) is refused. A merge key
-    # copies a mapping whose own runs-on line is checked here too.
-    strictRunsOn = line: builtins.match "[ ]*(- )?runs-on: ([A-Za-z0-9._-]+)[ ]*(#.*)?" line;
-    unreadable = line:
-      strictRunsOn line
-      == null
-      && (lib.hasInfix "runs-on" line
-        || builtins.match "[ ]*(- )?[\"'][^\"']*\\\\.*" line != null);
-    machinesLabels = lib.concatMap (line: let
-      m = strictRunsOn line;
+      largeActive = lib.any (state: state.slotsEnabled) (builtins.attrValues nodes);
+      # manjo/omnissiah is in that queue, and machines.yml's 5 h builds,
+      # pushes and ntfy can't run in an untrusted 65-minute slot: it must be
+      # off the served labels (PR 11 moves it to nix-machines). Only this one
+      # file: another omnissiah workflow on a slot label just runs in a slot,
+      # and must not make the dispatcher and slot hosts undeployable.
+      # Fixtures pass their own text (specialArgs.ciMachinesWorkflow, null =
+      # missing).
+      machinesPath = "${self}/.forgejo/workflows/machines.yml";
+      machinesYml =
+        args.ciMachinesWorkflow
+          or (if builtins.pathExists machinesPath then builtins.readFile machinesPath else null);
+      machinesLines = lib.splitString "\n" (
+        builtins.replaceStrings [ "\r" ] [ "" ] (if machinesYml == null then "" else machinesYml)
+      );
+      # Only `runs-on: <label>` (optionally `- ` and a comment) is understood.
+      # Any other line naming runs-on, or a quoted key with an escape (it could
+      # spell runs-on), fails closed, so YAML this can't read (lists, block
+      # scalars, flow mappings, aliases, expressions) is refused. A merge key
+      # copies a mapping whose own runs-on line is checked here too.
+      strictRunsOn = line: builtins.match "[ ]*(- )?runs-on: ([A-Za-z0-9._-]+)[ ]*(#.*)?" line;
+      unreadable =
+        line:
+        strictRunsOn line == null
+        && (lib.hasInfix "runs-on" line || builtins.match "[ ]*(- )?[\"'][^\"']*\\\\.*" line != null);
+      machinesLabels = lib.concatMap (
+        line:
+        let
+          m = strictRunsOn line;
+        in
+        lib.optional (m != null) (builtins.elemAt m 1)
+      ) machinesLines;
+      machinesUnreadable = lib.concatLists (
+        lib.imap1 (n: line: lib.optional (unreadable line) (toString n)) machinesLines
+      );
+      machinesOnSlots = lib.intersectLists machinesLabels takeoverLabels;
+      takeoverHosts = builtins.attrNames (
+        lib.filterAttrs (machine: _: !(builtins.hasAttr machine nodes)) inventory
+      );
+      repo = owner: name: { inherit owner name; };
     in
-      lib.optional (m != null) (builtins.elemAt m 1))
-    machinesLines;
-    machinesUnreadable = lib.concatLists (lib.imap1 (n: line: lib.optional (unreadable line) (toString n)) machinesLines);
-    machinesOnSlots = lib.intersectLists machinesLabels takeoverLabels;
-    takeoverHosts = builtins.attrNames (lib.filterAttrs (machine: _: !(builtins.hasAttr machine nodes)) inventory);
-    repo = owner: name: {inherit owner name;};
-  in {
-    imports = [self.nixosModules.forgejo-runner-ephemeral];
+    {
+      imports = [ self.nixosModules.forgejo-runner-ephemeral ];
 
-    options.services.imperium.forgejoEphemeral.remoteDispatcher = lib.mkOption {
-      type = lib.types.attrs;
-      readOnly = true;
-      default = fleet;
-      description = "Shared dispatcher settings from modules/rites/_ci-slots.nix.";
-    };
+      options.services.imperium.forgejoEphemeral.remoteDispatcher = lib.mkOption {
+        type = lib.types.attrs;
+        readOnly = true;
+        default = fleet;
+        description = "Shared dispatcher settings from modules/rites/_ci-slots.nix.";
+      };
 
-    config = lib.mkMerge [
-      {services.imperium.forgejoEphemeral.inventory = lib.mkDefault inventory;}
-      {assertions = nodeChecks;}
-      (lib.mkIf active {
-        services.imperium.forgejoEphemeral.enable = true;
-        services.imperium.forgejoEphemeral.trustedJobs.enable = lib.mkDefault fleet.trustedJobs;
-      })
-      (lib.mkIf (fleet.remote && active) {
-        assertions = [
-          {
-            assertion = cfg.enable && cfg.inventory == inventory && cfg.trustedJobs.enable == fleet.trustedJobs;
-            message = "forgejoEphemeral: the remote dispatcher and slot hosts must use the shared fleet inventory and trust gate.";
+      config = lib.mkMerge [
+        { services.imperium.forgejoEphemeral.inventory = lib.mkDefault inventory; }
+        { assertions = nodeChecks; }
+        (lib.mkIf active {
+          services.imperium.forgejoEphemeral.enable = true;
+          services.imperium.forgejoEphemeral.trustedJobs.enable = lib.mkDefault fleet.trustedJobs;
+        })
+        (lib.mkIf (fleet.remote && active) {
+          assertions = [
+            {
+              assertion = cfg.enable && cfg.inventory == inventory && cfg.trustedJobs.enable == fleet.trustedJobs;
+              message = "forgejoEphemeral: the remote dispatcher and slot hosts must use the shared fleet inventory and trust gate.";
+            }
+            {
+              assertion =
+                builtins.hasAttr fleet.host self.lib.hosts
+                && !builtins.hasAttr fleet.host inventory
+                && lib.all (tag: builtins.elem tag (self.clan.inventory.machines.${fleet.host}.tags or [ ])) [
+                  "base"
+                  "nixos"
+                ];
+              message = "forgejoEphemeral: choose a base-tagged dispatcher with a chart address, separate from the slot hosts.";
+            }
+          ];
+        })
+        (lib.mkIf (takeover && active) {
+          assertions = [
+            {
+              assertion = fleet.remote;
+              message = "forgejoEphemeral: the takeover needs the remote dispatcher (HOM-32 PR 7), so the slot host keeps no PAT or pool.";
+            }
+            {
+              assertion = validLabels;
+              message = "forgejoEphemeral: takeoverLabels must be [\"nix-vm\" \"nix-eph\"] or [\"nix\" \"nix-vm\" \"nix-eph\"] (_ci-slots.nix).";
+            }
+            {
+              # The inventory decision (README "Ryza takeover"). Only a `nix` job
+              # breaks untrusted: pilot's master publish (Harbor is reachable
+              # from the trusted source only). Turning trust or trusted egress
+              # off later needs only the acknowledgement, never a code edit.
+              assertion =
+                !takesNix
+                || fleet.untrustedTakeover or false
+                || (
+                  fleet.trustedJobs
+                  && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts
+                );
+              message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor fails and slot-run master builds don't reach ncps (README \"Ryza takeover\").";
+            }
+            {
+              assertion = machinesYml != null && machinesUnreadable == [ ] && machinesOnSlots == [ ];
+              message =
+                "forgejoEphemeral: the takeover dispatches manjo/omnissiah's whole queue, so machines.yml must be readable and off ${lib.concatStringsSep "/" takeoverLabels} (HOM-32 PR 11: nix-machines); "
+                + (
+                  if machinesYml == null then
+                    ".forgejo/workflows/machines.yml is missing."
+                  else if machinesUnreadable != [ ] then
+                    "unreadable runs-on form on line ${lib.concatStringsSep ", " machinesUnreadable}; use `runs-on: <label>`."
+                  else
+                    "it runs on ${lib.concatStringsSep ", " machinesOnSlots}."
+                );
+            }
+            {
+              assertion = !largeActive || lib.unique machinesLabels == [ "nix-machines" ];
+              message = "forgejoEphemeral: every Machines job must use nix-machines when large node slots are enabled.";
+            }
+            {
+              # The label rule (forgejo-runner.nix): nothing else may take these
+              # labels on a slot host, nor keep the guests' CI credentials.
+              assertion =
+                !(
+                  hostsSlots
+                  && !(builtins.hasAttr hostName nodes)
+                  && (config.services.imperium.forgejoRunner.enable or false)
+                );
+              message = "forgejoEphemeral: the takeover retires ${hostName}'s persistent runner; remove it from the machine (machines/${hostName}/forgejo-runner.nix).";
+            }
+          ];
+        })
+        (lib.mkIf (fleet.remote && dispatches) (
+          lib.optionalAttrs (options.services.imperium ? forgejoRunner) {
+            services.imperium.forgejoRunner.enable = lib.mkForce false;
           }
-          {
-            assertion =
-              builtins.hasAttr fleet.host self.lib.hosts
-              && !builtins.hasAttr fleet.host inventory
-              && lib.all (tag: builtins.elem tag (self.clan.inventory.machines.${fleet.host}.tags or [])) ["base" "nixos"];
-            message = "forgejoEphemeral: choose a base-tagged dispatcher with a chart address, separate from the slot hosts.";
-          }
-        ];
-      })
-      (lib.mkIf (takeover && active) {
-        assertions = [
-          {
-            assertion = fleet.remote;
-            message = "forgejoEphemeral: the takeover needs the remote dispatcher (HOM-32 PR 7), so the slot host keeps no PAT or pool.";
-          }
-          {
-            assertion = validLabels;
-            message = "forgejoEphemeral: takeoverLabels must be [\"nix-vm\" \"nix-eph\"] or [\"nix\" \"nix-vm\" \"nix-eph\"] (_ci-slots.nix).";
-          }
-          {
-            # The inventory decision (README "Ryza takeover"). Only a `nix` job
-            # breaks untrusted: pilot's master publish (Harbor is reachable
-            # from the trusted source only). Turning trust or trusted egress
-            # off later needs only the acknowledgement, never a code edit.
-            assertion = !takesNix || fleet.untrustedTakeover or false || (fleet.trustedJobs && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts);
-            message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor fails and slot-run master builds don't reach ncps (README \"Ryza takeover\").";
-          }
-          {
-            assertion = machinesYml != null && machinesUnreadable == [] && machinesOnSlots == [];
-            message =
-              "forgejoEphemeral: the takeover dispatches manjo/omnissiah's whole queue, so machines.yml must be readable and off ${lib.concatStringsSep "/" takeoverLabels} (HOM-32 PR 11: nix-machines); "
-              + (
-                if machinesYml == null
-                then ".forgejo/workflows/machines.yml is missing."
-                else if machinesUnreadable != []
-                then "unreadable runs-on form on line ${lib.concatStringsSep ", " machinesUnreadable}; use `runs-on: <label>`."
-                else "it runs on ${lib.concatStringsSep ", " machinesOnSlots}."
-              );
-          }
-          {
-            assertion = !largeActive || lib.unique machinesLabels == ["nix-machines"];
-            message = "forgejoEphemeral: every Machines job must use nix-machines when large node slots are enabled.";
-          }
-          {
-            # The label rule (forgejo-runner.nix): nothing else may take these
-            # labels on a slot host, nor keep the guests' CI credentials.
-            assertion = !(hostsSlots && !(builtins.hasAttr hostName nodes) && (config.services.imperium.forgejoRunner.enable or false));
-            message = "forgejoEphemeral: the takeover retires ${hostName}'s persistent runner; remove it from the machine (machines/${hostName}/forgejo-runner.nix).";
-          }
-        ];
-      })
-      (lib.mkIf (fleet.remote && dispatches) (lib.optionalAttrs (options.services.imperium ? forgejoRunner) {
-        services.imperium.forgejoRunner.enable = lib.mkForce false;
-      }))
-      (lib.mkIf (fleet.remote && dispatches && (fleet.sccacheCi or false)) {
-        # Provision independently of pool activation and trustedJobs.
-        clan.core.vars.generators.${sccacheCiKey.generatorName} = import ./_sccache-garage-key.nix {
-          inherit lib pkgs;
-          inherit (sccacheCiKey) generatorName importSecret;
-          ageKey = config.noosphere.agePublicKey;
-        };
-      })
-      (lib.mkIf dispatches {
-        services.imperium.forgejoEphemeral.pools = {
-          # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted
-          # repo also needs the README's branch protection, or its runs
-          # stay untrusted (the dispatcher checks on every resolution).
-          ugalabugala = {
-            forge = "ugalabugala";
-            scope.user = "manjo";
-            labels =
-              if takeover
-              then takeoverLabels
-              else ["nix-eph"];
-            dispatch =
-              if takeover
-              then "owner"
-              else [9];
-            trust = {
-              repos =
-                {"9" = repo "manjo" "rust-app-template";}
+        ))
+        (lib.mkIf (fleet.remote && dispatches && (fleet.sccacheCi or false)) {
+          # Provision independently of pool activation and trustedJobs.
+          clan.core.vars.generators.${sccacheCiKey.generatorName} = import ./_sccache-garage-key.nix {
+            inherit lib pkgs;
+            inherit (sccacheCiKey) generatorName importSecret;
+            ageKey = config.noosphere.agePublicKey;
+          };
+        })
+        (lib.mkIf dispatches {
+          services.imperium.forgejoEphemeral.pools = {
+            # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted
+            # repo also needs the README's branch protection, or its runs
+            # stay untrusted (the dispatcher checks on every resolution).
+            ugalabugala = {
+              forge = "ugalabugala";
+              scope.user = "manjo";
+              labels = if takeover then takeoverLabels else [ "nix-eph" ];
+              dispatch = if takeover then "owner" else [ 9 ];
+              trust = {
+                repos = {
+                  "9" = repo "manjo" "rust-app-template";
+                }
                 // lib.optionalAttrs takeover {
                   "30" = repo "manjo" "pilot";
                   "8" = repo "manjo" "fishing";
                   "7" = repo "manjo" "nopresh";
                   # The default-branch cron updates the lock and needs uploads.
-                  "1" = repo "manjo" "omnissiah" // lib.optionalAttrs largeActive {schedules = true;};
+                  "1" = repo "manjo" "omnissiah" // lib.optionalAttrs largeActive { schedules = true; };
                 };
-              users = ["manjo"];
+                users = [ "manjo" ];
+              };
             };
-          };
-          noosphere-user =
-            {
+            noosphere-user = {
               forge = "noosphere";
               scope.user = "manjo";
-              labels =
-                if takeover
-                then takeoverLabels
-                else ["nix-eph"];
+              labels = if takeover then takeoverLabels else [ "nix-eph" ];
               # manjo/auspex, manjo/mushroom-farmer
               dispatch =
-                if takeover
-                then "owner"
-                else [221 188];
+                if takeover then
+                  "owner"
+                else
+                  [
+                    221
+                    188
+                  ];
             }
             // lib.optionalAttrs takeover {
               trust = {
@@ -232,1402 +269,1560 @@ in {
                   "221" = repo "manjo" "auspex";
                   "188" = repo "manjo" "mushroom-farmer";
                 };
-                users = ["manjo"];
+                users = [ "manjo" ];
               };
             };
-          noosphere-org = {
-            forge = "noosphere";
-            scope.org = "monolith-softworks";
-            labels = ["nix-eph"];
-            # This non-public org's entire queue is dispatched untrusted.
-            dispatch = "owner";
+            noosphere-org = {
+              forge = "noosphere";
+              scope.org = "monolith-softworks";
+              labels = [ "nix-eph" ];
+              # This non-public org's entire queue is dispatched untrusted.
+              dispatch = "owner";
+            };
           };
-        };
-      })
-    ];
-  };
+        })
+      ];
+    };
 
-  flake.nixosModules.forgejo-runner-ephemeral = args @ {
-    config,
-    lib,
-    options,
-    pkgs,
-    ...
-  }: let
-    inherit (lib) mkOption types;
-    cfg = config.services.imperium.forgejoEphemeral;
-    inherit (config.networking) hostName;
-    fleet = cfg.remoteDispatcher or {};
-    inherit (self.lib) sccacheCiKey;
-    inventory = cfg.inventory;
-    host = inventory.${hostName} or {};
-    dispatcherFor = machine: entry: entry.dispatcher or machine;
-    sourceDispatcher = dispatcherFor hostName host;
-    localSlots = lib.mapAttrs mkSlot (host.slots or {});
-    hosted = localSlots != {};
-    serves = lib.concatMapAttrs (machine: entry:
-      lib.optionalAttrs (dispatcherFor machine entry == hostName) (
-        lib.mapAttrs (_: _: machine) entry.slots
-      ))
-    inventory;
-    dispatcherNames = lib.mapAttrsToList (slot: _: "${dispatch}@${slot}") serves;
-    dispatching = serves != {};
-    remoteClient = lib.any (machine: machine != hostName) (builtins.attrValues serves);
-    remoteServer = hosted && sourceDispatcher != hostName;
-    sshGenerator = "forgejo-slotctl-ssh";
-    dispatch = "forgejo-ephemeral-dispatcher";
-    forgeHosts = {
-      ugalabugala = "forge.ugalabugala.org";
-      noosphere = "forge.noosphere.uk";
-    };
-    cacheHost = "ncps.noosphere.uk";
-    s3Host = "${sccacheCiKey.endpointPrefix}.${domain}";
-    credParent = "/run/microvm-credentials";
-    runRoot = "/run/forgejo-ephemeral";
-    claims = "${runRoot}/claims";
-    lockRoot = "/run/forgejo-slotctl";
-    poolNamePattern = "[a-z][a-z0-9-]{0,62}";
-    forgejoLogin = types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]{0,39}";
-    forgejoRepoName = types.addCheck (types.strMatching "[A-Za-z0-9._-]{1,100}") (name: name != "." && name != "..");
-    pools = builtins.attrValues cfg.pools;
-    sccachePools = builtins.filter (pool: pool.sccache.enable) pools;
-    sccacheActive = sccachePools != [];
-    # Compare the same case-insensitive sets as the dispatcher. Each repo's
-    # branch policy is checked separately against its pool's pinned users.
-    sccacheTrustUsers = map (pool: lib.sort builtins.lessThan (lib.unique (map lib.toLower pool.trust.users))) sccachePools;
-    sccacheProvisioned = (fleet.remote or false) && (fleet.sccacheCi or false);
-    # Slot hosts have no pool definitions. Prepare their guest and deliver
-    # protocol once the fleet prerequisites are present; only the dispatcher
-    # opts each pool into receiving the file.
-    sccacheSlot = sccacheProvisioned && cfg.trustedJobs.enable && cfg.egressTrustedAddress != null;
-    # Keep the existing guest and VM units byte-identical on the pilot.
-    # Remote slots and any other label/forge selection need boot credentials.
-    fixedPilot =
-      !remoteServer
-      && lib.length pools == 1
-      && (builtins.head pools).forge == "ugalabugala"
-      && (builtins.head pools).labels == ["nix-eph"];
-    userPools = builtins.filter (pool: pool.scope ? user) pools;
-    allUnique = values: lib.length values == lib.length (lib.unique values);
-    # All scopes on a forge share one PAT. A user scope determines its
-    # account; with only org scopes the operator account is manjo.
-    forgeSettings = lib.genAttrs (lib.unique (map (pool: pool.forge) pools)) (forge: let
-      userPool = lib.findFirst (pool: pool.forge == forge) null userPools;
-    in {
-      login =
-        if userPool == null
-        then "manjo"
-        else userPool.scope.user;
-      hasOrg = lib.any (pool: pool.forge == forge && pool.scope ? org) pools;
-      generator = "forgejo-ephemeral-${forge}";
-      credential = "forgejo-pat-${forge}";
-    });
-    writePools = labelOverrides:
-      pkgs.writeText "${hostName}-forgejo-ephemeral-pools.json" (builtins.toJSON (
-        lib.mapAttrs (name: pool:
-          {
-            inherit (pool) forge scope dispatch maxSlots trust;
-            labels = labelOverrides.${name} or pool.labels;
-            host = forgeHosts.${pool.forge};
-            inherit (forgeSettings.${pool.forge}) login;
-          }
-          // lib.optionalAttrs pool.sccache.enable {sccache = true;})
-        cfg.pools
-      ));
-    poolsFile = writePools {};
-    largePoolsFile = writePools (fleet.largeLabels or {});
-    classPoolsFile = slot: machine:
-      if inventory.${machine}.slots.${slot}.class == "large"
-      then largePoolsFile
-      else poolsFile;
-    poolAssertions = lib.concatLists (lib.mapAttrsToList (name: pool: let
-        scopeKind =
-          if pool.scope ? user
-          then "user"
-          else "org";
-        validScope = builtins.attrNames pool.scope == [scopeKind];
-      in [
+  flake.nixosModules.forgejo-runner-ephemeral =
+    args@{
+      config,
+      lib,
+      options,
+      pkgs,
+      ...
+    }:
+    let
+      inherit (lib) mkOption types;
+      cfg = config.services.imperium.forgejoEphemeral;
+      inherit (config.networking) hostName;
+      fleet = cfg.remoteDispatcher or { };
+      inherit (self.lib) sccacheCiKey;
+      inventory = cfg.inventory;
+      host = inventory.${hostName} or { };
+      dispatcherFor = machine: entry: entry.dispatcher or machine;
+      sourceDispatcher = dispatcherFor hostName host;
+      localSlots = lib.mapAttrs mkSlot (host.slots or { });
+      hosted = localSlots != { };
+      serves = lib.concatMapAttrs (
+        machine: entry:
+        lib.optionalAttrs (dispatcherFor machine entry == hostName) (
+          lib.mapAttrs (_: _: machine) entry.slots
+        )
+      ) inventory;
+      dispatcherNames = lib.mapAttrsToList (slot: _: "${dispatch}@${slot}") serves;
+      dispatching = serves != { };
+      remoteClient = lib.any (machine: machine != hostName) (builtins.attrValues serves);
+      remoteServer = hosted && sourceDispatcher != hostName;
+      sshGenerator = "forgejo-slotctl-ssh";
+      dispatch = "forgejo-ephemeral-dispatcher";
+      forgeHosts = {
+        ugalabugala = "forge.ugalabugala.org";
+        noosphere = "forge.noosphere.uk";
+      };
+      cacheHost = "ncps.noosphere.uk";
+      s3Host = "${sccacheCiKey.endpointPrefix}.${domain}";
+      credParent = "/run/microvm-credentials";
+      runRoot = "/run/forgejo-ephemeral";
+      claims = "${runRoot}/claims";
+      lockRoot = "/run/forgejo-slotctl";
+      poolNamePattern = "[a-z][a-z0-9-]{0,62}";
+      forgejoLogin = types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]{0,39}";
+      forgejoRepoName = types.addCheck (types.strMatching "[A-Za-z0-9._-]{1,100}") (
+        name: name != "." && name != ".."
+      );
+      pools = builtins.attrValues cfg.pools;
+      sccachePools = builtins.filter (pool: pool.sccache.enable) pools;
+      sccacheActive = sccachePools != [ ];
+      # Compare the same case-insensitive sets as the dispatcher. Each repo's
+      # branch policy is checked separately against its pool's pinned users.
+      sccacheTrustUsers = map (
+        pool: lib.sort builtins.lessThan (lib.unique (map lib.toLower pool.trust.users))
+      ) sccachePools;
+      sccacheProvisioned = (fleet.remote or false) && (fleet.sccacheCi or false);
+      # Slot hosts have no pool definitions. Prepare their guest and deliver
+      # protocol once the fleet prerequisites are present; only the dispatcher
+      # opts each pool into receiving the file.
+      sccacheSlot = sccacheProvisioned && cfg.trustedJobs.enable && cfg.egressTrustedAddress != null;
+      # Keep the existing guest and VM units byte-identical on the pilot.
+      # Remote slots and any other label/forge selection need boot credentials.
+      fixedPilot =
+        !remoteServer
+        && lib.length pools == 1
+        && (builtins.head pools).forge == "ugalabugala"
+        && (builtins.head pools).labels == [ "nix-eph" ];
+      userPools = builtins.filter (pool: pool.scope ? user) pools;
+      allUnique = values: lib.length values == lib.length (lib.unique values);
+      # All scopes on a forge share one PAT. A user scope determines its
+      # account; with only org scopes the operator account is manjo.
+      forgeSettings = lib.genAttrs (lib.unique (map (pool: pool.forge) pools)) (
+        forge:
+        let
+          userPool = lib.findFirst (pool: pool.forge == forge) null userPools;
+        in
         {
-          assertion = builtins.match poolNamePattern name != null;
-          message = "forgejoEphemeral: name of pool ${name} must match ${poolNamePattern}.";
+          login = if userPool == null then "manjo" else userPool.scope.user;
+          hasOrg = lib.any (pool: pool.forge == forge && pool.scope ? org) pools;
+          generator = "forgejo-ephemeral-${forge}";
+          credential = "forgejo-pat-${forge}";
         }
+      );
+      writePools =
+        labelOverrides:
+        pkgs.writeText "${hostName}-forgejo-ephemeral-pools.json" (
+          builtins.toJSON (
+            lib.mapAttrs (
+              name: pool:
+              {
+                inherit (pool)
+                  forge
+                  scope
+                  dispatch
+                  maxSlots
+                  trust
+                  ;
+                labels = labelOverrides.${name} or pool.labels;
+                host = forgeHosts.${pool.forge};
+                inherit (forgeSettings.${pool.forge}) login;
+              }
+              // lib.optionalAttrs pool.sccache.enable { sccache = true; }
+            ) cfg.pools
+          )
+        );
+      poolsFile = writePools { };
+      largePoolsFile = writePools (fleet.largeLabels or { });
+      classPoolsFile =
+        slot: machine:
+        if inventory.${machine}.slots.${slot}.class == "large" then largePoolsFile else poolsFile;
+      poolAssertions = lib.concatLists (
+        lib.mapAttrsToList (
+          name: pool:
+          let
+            scopeKind = if pool.scope ? user then "user" else "org";
+            validScope = builtins.attrNames pool.scope == [ scopeKind ];
+          in
+          [
+            {
+              assertion = builtins.match poolNamePattern name != null;
+              message = "forgejoEphemeral: name of pool ${name} must match ${poolNamePattern}.";
+            }
+            {
+              assertion = validScope;
+              message = "forgejoEphemeral: pool ${name} must name exactly one user or org in scope.";
+            }
+            {
+              assertion = pool.labels != [ ] && allUnique pool.labels;
+              message = "forgejoEphemeral: pool ${name} must have a nonempty list of unique labels.";
+            }
+            {
+              assertion =
+                !validScope
+                || lib.all (
+                  id:
+                  builtins.match "[1-9][0-9]*" id != null
+                  && lib.toLower pool.trust.repos.${id}.owner == lib.toLower pool.scope.${scopeKind}
+                ) (builtins.attrNames pool.trust.repos);
+              message = "forgejoEphemeral: trusted repos for pool ${name} must use canonical positive numeric IDs and belong to the scope owner.";
+            }
+            {
+              # Without users the allowlist would still trust every writer's schedules.
+              assertion = pool.trust.repos == { } || pool.trust.users != [ ];
+              message = "forgejoEphemeral: pool ${name} lists trusted repos, so trust.users must not be empty.";
+            }
+            {
+              assertion =
+                pool.dispatch == "owner"
+                || lib.all (
+                  id: builtins.match "[1-9][0-9]*" id == null || builtins.elem (lib.toInt id) pool.dispatch
+                ) (builtins.attrNames pool.trust.repos);
+              message = "forgejoEphemeral: every trusted repo of pool ${name} must also be in its dispatch list.";
+            }
+            {
+              assertion = !pool.sccache.enable || (fleet.remote or false);
+              message = "forgejoEphemeral: sccache for pool ${name} requires the remote dispatcher.";
+            }
+            {
+              assertion = !pool.sccache.enable || (fleet.sccacheCi or false);
+              message = "forgejoEphemeral: sccache for pool ${name} requires dispatcher.sccacheCi.";
+            }
+            {
+              assertion =
+                !pool.sccache.enable
+                || (cfg.trustedJobs.enable && pool.trust.repos != { } && pool.trust.users != [ ]);
+              message = "forgejoEphemeral: sccache for pool ${name} requires trustedJobs and a pool trust allowlist.";
+            }
+            {
+              assertion =
+                !pool.sccache.enable
+                || lib.all (machine: trustedSource machine != null) (builtins.attrValues serves);
+              message = "forgejoEphemeral: sccache for pool ${name} requires trusted egress on every slot host it serves.";
+            }
+          ]
+        ) cfg.pools
+      );
+      classPoolAssertions = [
         {
-          assertion = validScope;
-          message = "forgejoEphemeral: pool ${name} must name exactly one user or org in scope.";
+          assertion = lib.all (pool: !(builtins.elem "nix-machines" pool.labels)) pools;
+          message = "forgejoEphemeral: nix-machines is exclusive to the large class label overrides.";
         }
-        {
-          assertion = pool.labels != [] && allUnique pool.labels;
-          message = "forgejoEphemeral: pool ${name} must have a nonempty list of unique labels.";
-        }
-        {
-          assertion =
-            !validScope
-            || lib.all (id:
-              builtins.match "[1-9][0-9]*" id
-              != null
-              && lib.toLower pool.trust.repos.${id}.owner == lib.toLower pool.scope.${scopeKind})
-            (builtins.attrNames pool.trust.repos);
-          message = "forgejoEphemeral: trusted repos for pool ${name} must use canonical positive numeric IDs and belong to the scope owner.";
-        }
-        {
-          # Without users the allowlist would still trust every writer's schedules.
-          assertion = pool.trust.repos == {} || pool.trust.users != [];
-          message = "forgejoEphemeral: pool ${name} lists trusted repos, so trust.users must not be empty.";
-        }
-        {
-          assertion =
-            pool.dispatch
-            == "owner"
-            || lib.all (id: builtins.match "[1-9][0-9]*" id == null || builtins.elem (lib.toInt id) pool.dispatch) (builtins.attrNames pool.trust.repos);
-          message = "forgejoEphemeral: every trusted repo of pool ${name} must also be in its dispatch list.";
-        }
-        {
-          assertion = !pool.sccache.enable || (fleet.remote or false);
-          message = "forgejoEphemeral: sccache for pool ${name} requires the remote dispatcher.";
-        }
-        {
-          assertion = !pool.sccache.enable || (fleet.sccacheCi or false);
-          message = "forgejoEphemeral: sccache for pool ${name} requires dispatcher.sccacheCi.";
-        }
-        {
-          assertion = !pool.sccache.enable || (cfg.trustedJobs.enable && pool.trust.repos != {} && pool.trust.users != []);
-          message = "forgejoEphemeral: sccache for pool ${name} requires trustedJobs and a pool trust allowlist.";
-        }
-        {
-          assertion = !pool.sccache.enable || lib.all (machine: trustedSource machine != null) (builtins.attrValues serves);
-          message = "forgejoEphemeral: sccache for pool ${name} requires trusted egress on every slot host it serves.";
-        }
-      ])
-      cfg.pools);
-    classPoolAssertions = [
-      {
-        assertion = lib.all (pool: !(builtins.elem "nix-machines" pool.labels)) pools;
-        message = "forgejoEphemeral: nix-machines is exclusive to the large class label overrides.";
-      }
-    ];
-    # The one LAN host guests reach: DNS and HTTPS through its Caddy guard.
-    # Fixtures may move it (specialArgs.ciGuard), like the fleet data.
-    guardAddress = self.lib.hosts.${args.ciGuard or self.lib.ciGuard};
-    # Every slot SNAT source must be unique and its own chart address:
-    # Caddy on the guard tells slots apart only by source.
-    egressNames = lib.concatMap (entry:
-      [entry.egress.untrusted] ++ lib.optional ((entry.egress.trusted or null) != null) entry.egress.trusted)
-    (builtins.attrValues inventory);
-    vipPool = builtins.match "([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)-([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)" self.lib.vips.pool;
-    inVipPool = addr: let
-      parts = builtins.match "([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)" addr;
-      last = lib.toInt (builtins.elemAt parts 1);
-    in
-      vipPool
-      != null
-      && parts != null
-      && builtins.elemAt parts 0 == builtins.elemAt vipPool 0
-      && last >= lib.toInt (builtins.elemAt vipPool 1)
-      && last <= lib.toInt (builtins.elemAt vipPool 3);
-    chartStrings = attrs: builtins.filter builtins.isString (builtins.attrValues attrs);
-    egressSourceFree = name: let
-      addr = self.lib.lan.${name};
-    in
-      !(builtins.elem addr (chartStrings self.lib.hosts ++ chartStrings (builtins.removeAttrs self.lib.lan [name]) ++ chartStrings self.lib.vips))
-      && !(inVipPool addr);
-    # Names only trusted runs may reach through the guard (README "Trusted
-    # slot egress"). Caddy on the guard lists the same six, proxy.nix.
-    trustedEgressHosts = [s3Host "harbor.noosphere.uk" "ntfy.ugalabugala.org"];
-    egressUnitFor = slot: "forgejo-ephemeral-trusted-egress@${slot}";
-    egressCleanupFor = slot: "forgejo-ephemeral-trusted-egress-cleanup@${slot}";
-    trustedSource = machine: let
-      name = inventory.${machine}.egress.trusted or null;
-    in
-      if name == null
-      then null
-      else self.lib.lan.${name};
-    allSlotNames = lib.concatMap (entry: builtins.attrNames entry.slots) (builtins.attrValues inventory);
-    # The live pilot keeps its fw_cfg paths. New/remote slots have their own
-    # writable credential parent, including the root-only slot run marker.
-    slotCredentials = slot:
-      if hostName == "ryza" && slot == "ryza-eph-1" && !remoteServer
-      then credParent
-      else "${credParent}/forgejo-${slot}";
-    # Hide both parts of each other microVM, including stopped legacy guests.
-    inaccessibleVMs = slot:
-      ["-/persist"]
-      ++ lib.concatMap (name: let
-        local = builtins.hasAttr name localSlots;
-        credentials =
-          if local
-          then slotCredentials name
-          else credParent;
-      in
-        [
-          "-${credentials}/${name}"
-          "-${config.microvm.stateDir}/${name}"
-        ]
-        ++ lib.optional local "-${credentials}/${name}-trust"
-        ++ lib.optional (credentials != credParent) "-${credentials}")
-      (builtins.filter (name: name != slot) (lib.unique (builtins.attrNames config.microvm.vms ++ (host.legacyVMs or []))));
-    slotCapabilities = ["CAP_CHOWN" "CAP_FOWNER" "CAP_DAC_OVERRIDE"];
-    commonSandbox = {
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateTmp = true;
-      UMask = "0077";
-      LimitCORE = 0;
-      NoNewPrivileges = true;
-    };
-    # The job's PATH besides nix. A superset of the host runners' toolset
-    # (_ci-toolset.nix, asserted below) in its own order, which the unit
-    # already has: reordering would change it for nothing.
-    slotToolset = pkgs:
-      with pkgs; [
-        bash
-        cacert
-        cargo
-        coreutils
-        curl
-        devenv
-        diffutils
-        gawk
-        git
-        gzip
-        jq
-        mold
-        nodejs
-        rustc
-        stdenv.cc
-        gnutar
-        util-linux
       ];
-    ciToolset = import ./_ci-toolset.nix;
-    # Shared with the node SNAT unit (taghmata/node.nix): this host's own
-    # interfaces answering ARP don't make an address taken.
-    addressProbe = lib.getExe (import ./_address-probe.nix {inherit lib pkgs;});
-    # The node SNAT unit's ARP table (taghmata/node.nix `arpTable`); the
-    # node-firewall VM test runs the preflight against the real one.
-    nodeArpTable = "ci-snat";
-    slotClasses = {
-      std = {
-        overlayGiB = 50;
-        runnerMinutes = 180;
-      };
-      large = {
-        overlayGiB = 150;
-        runnerMinutes = 360;
-      };
-    };
-    pickupSeconds = 5 * 60;
-    reportingMarginMinutes = 5;
-    untrustedLimitSeconds = 65 * 60;
-    # Slot-host fail-safe starts at boot submission, not observed pickup.
-    expiryBootMarginMinutes = 5;
-    expiryMinutes = (untrustedLimitSeconds + pickupSeconds) / 60 + expiryBootMarginMinutes;
-    vmStartSeconds = 90;
-    vmStopSeconds = 30;
-    classFor = spec: let
-      class = slotClasses.${spec.class} or (throw "forgejoEphemeral: unknown slot class ${spec.class}.");
-      guestMinutes = class.runnerMinutes + pickupSeconds / 60 + reportingMarginMinutes;
-    in
-      class
-      // {
-        inherit guestMinutes;
-        hostMinutes = guestMinutes + 5;
-      };
-    # The bare-metal cluster nodes (_ci-slots.nix `nodes`), with Calico and
-    # kube-proxy rules in filter/nat and RKE2's memory reservation.
-    nodeHost = builtins.hasAttr hostName (args.ciNodes or self.lib.ciNodes);
-    mkSlot = slot: declared: let
-      nodeSlot = nodeHost;
-      # The guest is the CI memory kubelet's system-reserved already holds
-      # back (taghmata/node.nix); asserted below, never declared per slot.
-      reservedMemory = config.services.imperium.forgejoRunner.resources.memory;
-      spec = declared // lib.optionalAttrs nodeSlot {memory = declared.memory or reservedMemory;};
-      protectSlot = nodeSlot || (fleet.protectStdSlots or false);
-      slotOOM = lib.optionalAttrs protectSlot {OOMScoreAdjust = 1000;};
-      nodeFloorGiB =
-        if nodeSlot
-        then 100
-        else 0;
-      snatUnit = "forgejo-ephemeral-snat.service";
-      class = classFor spec;
-      # Keep index 1's names. Later slices are siblings, not children of
-      # forgejo-ephemeral.slice (which has its own quota).
-      suffix = lib.optionalString (spec.index != 1) "-${toString spec.index}";
-      slotUser = "microvm-eph${suffix}";
-      sliceName = "forgejo-ephemeral${lib.optionalString (spec.index != 1) (toString spec.index)}";
-      slice = "${sliceName}.slice";
-      vm = "microvm@${slot}";
-      installer = "install-microvm-${slot}";
-      # Root-only writes to current/booted and the virtiofsd working directory.
-      # QEMU owns only its runtime data, never the parent used by root hooks.
-      controlDir = "${config.microvm.stateDir}/${slot}";
-      vmDir = "${controlDir}/job";
-      credentials = slotCredentials slot;
-      credDir = "${credentials}/${slot}";
-      credIds = ["runner-token" "runner-uuid" "job-handle"] ++ lib.optionals (!fixedPilot) ["forgejo-url" "runner-label"];
-      # Root-only host dir behind a second virtiofs share (HOM-31).
-      trustDir = "${credentials}/${slot}-trust";
-      overlay = "/nix/.rw-store";
-      images = ["nix-store-overlay.img" "var.img"];
-      # The link to the guest, numbered by the slot's index (_ci-slots.nix).
-      tap = "vm-eph-${toString spec.index}";
-      inherit (host) uplink;
-      # Ryza binds on the uplink; the nodes answer for a separate dummy.
-      addressInterface = host.egress.interface or uplink;
-      mac = "02:00:00:c1:00:${lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString (spec.index + 2)))}";
-      subnet = "10.99.${toString (spec.index + 1)}";
-      gateway = "${subnet}.1";
-      address = "${subnet}.2";
-      egress = cfg.egressAddress;
-      trustedEgress = cfg.egressTrustedAddress;
-      egressUnit = egressUnitFor slot;
-      cleanupUnit = egressCleanupFor slot;
-      persistentPaths = inaccessibleVMs slot;
-      guard = "forgejo-ephemeral-firewall${suffix}";
-      outChain = "${hostName}-eph-out${suffix}";
-      inChain = "${hostName}-eph-in${suffix}";
-      dependencies = ["${installer}.service" "${guard}.service"];
-      nonPublic = [
-        "0.0.0.0/8"
-        "10.0.0.0/8"
-        "100.64.0.0/10"
-        "127.0.0.0/8"
-        "169.254.0.0/16"
-        "172.16.0.0/12"
-        "192.0.0.0/24"
-        "192.0.2.0/24"
-        "192.88.99.0/24"
-        "192.168.0.0/16"
-        "198.18.0.0/15"
-        "198.51.100.0/24"
-        "203.0.113.0/24"
-        "224.0.0.0/3"
+      # The one LAN host guests reach: DNS and HTTPS through its Caddy guard.
+      # Fixtures may move it (specialArgs.ciGuard), like the fleet data.
+      guardAddress = self.lib.hosts.${args.ciGuard or self.lib.ciGuard};
+      # Every slot SNAT source must be unique and its own chart address:
+      # Caddy on the guard tells slots apart only by source.
+      egressNames = lib.concatMap (
+        entry:
+        [ entry.egress.untrusted ]
+        ++ lib.optional ((entry.egress.trusted or null) != null) entry.egress.trusted
+      ) (builtins.attrValues inventory);
+      vipPool = builtins.match "([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)-([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)" self.lib.vips.pool;
+      inVipPool =
+        addr:
+        let
+          parts = builtins.match "([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)" addr;
+          last = lib.toInt (builtins.elemAt parts 1);
+        in
+        vipPool != null
+        && parts != null
+        && builtins.elemAt parts 0 == builtins.elemAt vipPool 0
+        && last >= lib.toInt (builtins.elemAt vipPool 1)
+        && last <= lib.toInt (builtins.elemAt vipPool 3);
+      chartStrings = attrs: builtins.filter builtins.isString (builtins.attrValues attrs);
+      egressSourceFree =
+        name:
+        let
+          addr = self.lib.lan.${name};
+        in
+        !(builtins.elem addr (
+          chartStrings self.lib.hosts
+          ++ chartStrings (builtins.removeAttrs self.lib.lan [ name ])
+          ++ chartStrings self.lib.vips
+        ))
+        && !(inVipPool addr);
+      # Names only trusted runs may reach through the guard (README "Trusted
+      # slot egress"). Caddy on the guard lists the same six, proxy.nix.
+      trustedEgressHosts = [
+        s3Host
+        "harbor.noosphere.uk"
+        "ntfy.ugalabugala.org"
       ];
-      # Install outside the stock firewall/NAT chains. Their reload flushes
-      # those chains non-atomically; this tap's restrictions must stay in force.
-      guardChainTable =
-        if nodeSlot
-        then ''"$cmd" = iptables && "$table" != nat''
-        else ''"$cmd/$table" = iptables/filter'';
-      guardScript = ''
-        set -eu -o pipefail
-        apply() {
-          local cmd="$1" table="$2" hook
-          shift 2
-          local -a hooks=( "$@" ) words
-          {
-            printf '*%s\n' "$table"
-            if [[ "$action" = start && ${guardChainTable} ]]; then
-              printf ':%s - [0:0]\n' ${outChain} ${inChain}
-              cat <<'RULES'
-        -F ${outChain}
-        -F ${inChain}
-        -A ${outChain} ! -s ${address} -j DROP
-        -A ${outChain} ! -o ${uplink} -j DROP
-        -A ${outChain} -m conntrack --ctstate INVALID -j DROP${lib.optionalString nodeSlot "\n-A ${outChain} -m conntrack --ctstate DNAT -j DROP"}
-        -A ${outChain} -d ${guardAddress} -p udp --dport 53 -j ACCEPT
-        -A ${outChain} -d ${guardAddress} -p tcp --dport 53 -j ACCEPT
-        -A ${outChain} -d ${guardAddress} -p tcp --dport 443 -j ACCEPT
-        ${lib.concatMapStringsSep "\n" (net: "-A ${outChain} -d ${net} -j DROP") nonPublic}
-        -A ${outChain} -p tcp --dport 443 -j ACCEPT
-        -A ${outChain} -j DROP
-        -A ${inChain} -i ${uplink} -d ${address} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-        -A ${inChain} -j DROP
-        RULES
-            fi
-            for hook in "''${hooks[@]}"; do
-              read -r -a words <<< "$hook"
-              if "$cmd" -w -t "$table" -C "''${words[@]}" 2>/dev/null; then
-                printf -- '-D %s\n' "$hook"
-              fi
-              if [[ "$action" = start ]]; then
-                printf -- '-I %s\n' "$hook"
-              fi
-            done
-            if [[ "$action" = stop && ${guardChainTable} ]]; then
-              for chain in ${outChain} ${inChain}; do
-                if iptables -w ${lib.optionalString nodeSlot ''-t "$table" ''}-S "$chain" >/dev/null 2>&1; then
-                  printf -- '-F %s\n-X %s\n' "$chain" "$chain"
+      egressUnitFor = slot: "forgejo-ephemeral-trusted-egress@${slot}";
+      egressCleanupFor = slot: "forgejo-ephemeral-trusted-egress-cleanup@${slot}";
+      trustedSource =
+        machine:
+        let
+          name = inventory.${machine}.egress.trusted or null;
+        in
+        if name == null then null else self.lib.lan.${name};
+      allSlotNames = lib.concatMap (entry: builtins.attrNames entry.slots) (
+        builtins.attrValues inventory
+      );
+      # The live pilot keeps its fw_cfg paths. New/remote slots have their own
+      # writable credential parent, including the root-only slot run marker.
+      slotCredentials =
+        slot:
+        if hostName == "ryza" && slot == "ryza-eph-1" && !remoteServer then
+          credParent
+        else
+          "${credParent}/forgejo-${slot}";
+      # Hide both parts of each other microVM, including stopped legacy guests.
+      inaccessibleVMs =
+        slot:
+        [ "-/persist" ]
+        ++
+          lib.concatMap
+            (
+              name:
+              let
+                local = builtins.hasAttr name localSlots;
+                credentials = if local then slotCredentials name else credParent;
+              in
+              [
+                "-${credentials}/${name}"
+                "-${config.microvm.stateDir}/${name}"
+              ]
+              ++ lib.optional local "-${credentials}/${name}-trust"
+              ++ lib.optional (credentials != credParent) "-${credentials}"
+            )
+            (
+              builtins.filter (name: name != slot) (
+                lib.unique (builtins.attrNames config.microvm.vms ++ (host.legacyVMs or [ ]))
+              )
+            );
+      slotCapabilities = [
+        "CAP_CHOWN"
+        "CAP_FOWNER"
+        "CAP_DAC_OVERRIDE"
+      ];
+      commonSandbox = {
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        UMask = "0077";
+        LimitCORE = 0;
+        NoNewPrivileges = true;
+      };
+      # The job's PATH besides nix. A superset of the host runners' toolset
+      # (_ci-toolset.nix, asserted below) in its own order, which the unit
+      # already has: reordering would change it for nothing.
+      slotToolset =
+        pkgs: with pkgs; [
+          bash
+          cacert
+          cargo
+          coreutils
+          curl
+          devenv
+          diffutils
+          gawk
+          git
+          gzip
+          jq
+          mold
+          nodejs
+          rustc
+          stdenv.cc
+          gnutar
+          util-linux
+        ];
+      ciToolset = import ./_ci-toolset.nix;
+      # Shared with the node SNAT unit (taghmata/node.nix): this host's own
+      # interfaces answering ARP don't make an address taken.
+      addressProbe = lib.getExe (import ./_address-probe.nix { inherit lib pkgs; });
+      # The node SNAT unit's ARP table (taghmata/node.nix `arpTable`); the
+      # node-firewall VM test runs the preflight against the real one.
+      nodeArpTable = "ci-snat";
+      slotClasses = {
+        std = {
+          overlayGiB = 50;
+          runnerMinutes = 180;
+        };
+        large = {
+          overlayGiB = 150;
+          runnerMinutes = 360;
+        };
+      };
+      pickupSeconds = 5 * 60;
+      reportingMarginMinutes = 5;
+      untrustedLimitSeconds = 65 * 60;
+      # Slot-host fail-safe starts at boot submission, not observed pickup.
+      expiryBootMarginMinutes = 5;
+      expiryMinutes = (untrustedLimitSeconds + pickupSeconds) / 60 + expiryBootMarginMinutes;
+      vmStartSeconds = 90;
+      vmStopSeconds = 30;
+      classFor =
+        spec:
+        let
+          class = slotClasses.${spec.class} or (throw "forgejoEphemeral: unknown slot class ${spec.class}.");
+          guestMinutes = class.runnerMinutes + pickupSeconds / 60 + reportingMarginMinutes;
+        in
+        class
+        // {
+          inherit guestMinutes;
+          hostMinutes = guestMinutes + 5;
+        };
+      # The bare-metal cluster nodes (_ci-slots.nix `nodes`), with Calico and
+      # kube-proxy rules in filter/nat and RKE2's memory reservation.
+      nodeHost = builtins.hasAttr hostName (args.ciNodes or self.lib.ciNodes);
+      mkSlot =
+        slot: declared:
+        let
+          nodeSlot = nodeHost;
+          # The guest is the CI memory kubelet's system-reserved already holds
+          # back (taghmata/node.nix); asserted below, never declared per slot.
+          reservedMemory = config.services.imperium.forgejoRunner.resources.memory;
+          spec = declared // lib.optionalAttrs nodeSlot { memory = declared.memory or reservedMemory; };
+          protectSlot = nodeSlot || (fleet.protectStdSlots or false);
+          slotOOM = lib.optionalAttrs protectSlot { OOMScoreAdjust = 1000; };
+          nodeFloorGiB = if nodeSlot then 100 else 0;
+          snatUnit = "forgejo-ephemeral-snat.service";
+          class = classFor spec;
+          # Keep index 1's names. Later slices are siblings, not children of
+          # forgejo-ephemeral.slice (which has its own quota).
+          suffix = lib.optionalString (spec.index != 1) "-${toString spec.index}";
+          slotUser = "microvm-eph${suffix}";
+          sliceName = "forgejo-ephemeral${lib.optionalString (spec.index != 1) (toString spec.index)}";
+          slice = "${sliceName}.slice";
+          vm = "microvm@${slot}";
+          installer = "install-microvm-${slot}";
+          # Root-only writes to current/booted and the virtiofsd working directory.
+          # QEMU owns only its runtime data, never the parent used by root hooks.
+          controlDir = "${config.microvm.stateDir}/${slot}";
+          vmDir = "${controlDir}/job";
+          credentials = slotCredentials slot;
+          credDir = "${credentials}/${slot}";
+          credIds = [
+            "runner-token"
+            "runner-uuid"
+            "job-handle"
+          ]
+          ++ lib.optionals (!fixedPilot) [
+            "forgejo-url"
+            "runner-label"
+          ];
+          # Root-only host dir behind a second virtiofs share (HOM-31).
+          trustDir = "${credentials}/${slot}-trust";
+          overlay = "/nix/.rw-store";
+          images = [
+            "nix-store-overlay.img"
+            "var.img"
+          ];
+          # The link to the guest, numbered by the slot's index (_ci-slots.nix).
+          tap = "vm-eph-${toString spec.index}";
+          inherit (host) uplink;
+          # Ryza binds on the uplink; the nodes answer for a separate dummy.
+          addressInterface = host.egress.interface or uplink;
+          mac = "02:00:00:c1:00:${
+            lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString (spec.index + 2)))
+          }";
+          subnet = "10.99.${toString (spec.index + 1)}";
+          gateway = "${subnet}.1";
+          address = "${subnet}.2";
+          egress = cfg.egressAddress;
+          trustedEgress = cfg.egressTrustedAddress;
+          egressUnit = egressUnitFor slot;
+          cleanupUnit = egressCleanupFor slot;
+          persistentPaths = inaccessibleVMs slot;
+          guard = "forgejo-ephemeral-firewall${suffix}";
+          outChain = "${hostName}-eph-out${suffix}";
+          inChain = "${hostName}-eph-in${suffix}";
+          dependencies = [
+            "${installer}.service"
+            "${guard}.service"
+          ];
+          nonPublic = [
+            "0.0.0.0/8"
+            "10.0.0.0/8"
+            "100.64.0.0/10"
+            "127.0.0.0/8"
+            "169.254.0.0/16"
+            "172.16.0.0/12"
+            "192.0.0.0/24"
+            "192.0.2.0/24"
+            "192.88.99.0/24"
+            "192.168.0.0/16"
+            "198.18.0.0/15"
+            "198.51.100.0/24"
+            "203.0.113.0/24"
+            "224.0.0.0/3"
+          ];
+          # Install outside the stock firewall/NAT chains. Their reload flushes
+          # those chains non-atomically; this tap's restrictions must stay in force.
+          guardChainTable =
+            if nodeSlot then ''"$cmd" = iptables && "$table" != nat'' else ''"$cmd/$table" = iptables/filter'';
+          guardScript = ''
+            set -eu -o pipefail
+            apply() {
+              local cmd="$1" table="$2" hook
+              shift 2
+              local -a hooks=( "$@" ) words
+              {
+                printf '*%s\n' "$table"
+                if [[ "$action" = start && ${guardChainTable} ]]; then
+                  printf ':%s - [0:0]\n' ${outChain} ${inChain}
+                  cat <<'RULES'
+            -F ${outChain}
+            -F ${inChain}
+            -A ${outChain} ! -s ${address} -j DROP
+            -A ${outChain} ! -o ${uplink} -j DROP
+            -A ${outChain} -m conntrack --ctstate INVALID -j DROP${lib.optionalString nodeSlot "\n-A ${outChain} -m conntrack --ctstate DNAT -j DROP"}
+            -A ${outChain} -d ${guardAddress} -p udp --dport 53 -j ACCEPT
+            -A ${outChain} -d ${guardAddress} -p tcp --dport 53 -j ACCEPT
+            -A ${outChain} -d ${guardAddress} -p tcp --dport 443 -j ACCEPT
+            ${lib.concatMapStringsSep "\n" (net: "-A ${outChain} -d ${net} -j DROP") nonPublic}
+            -A ${outChain} -p tcp --dport 443 -j ACCEPT
+            -A ${outChain} -j DROP
+            -A ${inChain} -i ${uplink} -d ${address} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+            -A ${inChain} -j DROP
+            RULES
                 fi
-              done
+                for hook in "''${hooks[@]}"; do
+                  read -r -a words <<< "$hook"
+                  if "$cmd" -w -t "$table" -C "''${words[@]}" 2>/dev/null; then
+                    printf -- '-D %s\n' "$hook"
+                  fi
+                  if [[ "$action" = start ]]; then
+                    printf -- '-I %s\n' "$hook"
+                  fi
+                done
+                if [[ "$action" = stop && ${guardChainTable} ]]; then
+                  for chain in ${outChain} ${inChain}; do
+                    if iptables -w ${lib.optionalString nodeSlot ''-t "$table" ''}-S "$chain" >/dev/null 2>&1; then
+                      printf -- '-F %s\n-X %s\n' "$chain" "$chain"
+                    fi
+                  done
+                fi
+                printf 'COMMIT\n'
+              } | "$cmd-restore" --wait --noflush
+            }
+            apply_rules() {
+              local action="$1"
+              ${lib.optionalString nodeSlot ''
+                # mangle INPUT/FORWARD run after PREROUTING DNAT but before
+                # filter. A later filter ACCEPT from Calico cannot undo a drop.
+                apply iptables mangle 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
+                  'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
+                apply ip6tables mangle 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
+                  'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
+              ''}apply iptables nat 'POSTROUTING -s ${address}/32 -o ${uplink} -j SNAT --to-source ${egress}'
+              apply ip6tables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
+                'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
+              apply iptables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
+                'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
+            }
+          '';
+          egressAddressPreflight = pkgs.writeShellScript "${slot}-egress-address-preflight" ''
+            set -eu
+            address=$(${lib.getExe' pkgs.iproute2 "ip"} -4 -o address show dev ${addressInterface} to ${egress}/32)
+            if [[ -z "$address" ]] || ! ${addressProbe} ${uplink} ${egress}; then
+              echo "slot ${slot}: untrusted SNAT address ${egress} missing from ${addressInterface} or failed duplicate-address probe on ${uplink}" >&2
+              exit 1
             fi
-            printf 'COMMIT\n'
-          } | "$cmd-restore" --wait --noflush
-        }
-        apply_rules() {
-          local action="$1"
-          ${lib.optionalString nodeSlot ''
-          # mangle INPUT/FORWARD run after PREROUTING DNAT but before
-          # filter. A later filter ACCEPT from Calico cannot undo a drop.
-          apply iptables mangle 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
-            'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
-          apply ip6tables mangle 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
-            'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
-        ''}apply iptables nat 'POSTROUTING -s ${address}/32 -o ${uplink} -j SNAT --to-source ${egress}'
-          apply ip6tables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
-            'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
-          apply iptables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
-            'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
-        }
-      '';
-      egressAddressPreflight = pkgs.writeShellScript "${slot}-egress-address-preflight" ''
-        set -eu
-        address=$(${lib.getExe' pkgs.iproute2 "ip"} -4 -o address show dev ${addressInterface} to ${egress}/32)
-        if [[ -z "$address" ]] || ! ${addressProbe} ${uplink} ${egress}; then
-          echo "slot ${slot}: untrusted SNAT address ${egress} missing from ${addressInterface} or failed duplicate-address probe on ${uplink}" >&2
-          exit 1
-        fi
-        # forgejo-ephemeral-snat's ARP table (taghmata/node.nix) keeps the
-        # node's other NICs from answering for the SNAT /32s. Without it the
-        # router can send the slot's replies to enp2s0, where they're dropped.
-        if ! table=$(${lib.getExe pkgs.nftables} list table arp ${nodeArpTable} 2>&1) || [[ "$table" != *" ${egress},"* && "$table" != *" ${egress} "* ]]; then
-          echo "slot ${slot}: ARP table 'arp ${nodeArpTable}' for ${egress} is missing; restart forgejo-ephemeral-snat before starting a slot" >&2
-          exit 1
-        fi
-      '';
-      # Trusted egress (README "Trusted slot egress"): only HTTPS to the guard
-      # leaves from the second source, above the guard's default SNAT rule.
-      # The filter chains are unchanged. Exit codes 10 and 11 are slotctl's
-      # egress-address-conflict and egress-address-missing refusals.
-      # Fail closed: the VM preflight checks the NAT table and conntrack
-      # itself, so isolation never depends on ExecStop having worked.
-      egressRule = "POSTROUTING -s ${address}/32 -d ${guardAddress}/32 -p tcp --dport 443 -o ${uplink} -j SNAT --to-source ${trustedEgress}";
-      # Any form of a trusted SNAT rule for this slot, as `iptables -S` prints it.
-      egressPattern = "^-A POSTROUTING .*-s ${lib.escapeRegex address}/32( |$).*--to-source ${lib.escapeRegex trustedEgress}([ :-]|$)";
-      egressCommon = ''
-        set -u -o pipefail
-        iptables=${lib.getExe' config.networking.firewall.package "iptables"}
-        conntrack=${lib.getExe' pkgs.conntrack-tools "conntrack"}
-        ip=${lib.getExe' pkgs.iproute2 "ip"}
-        probe=${addressProbe}
-        systemctl=${lib.getExe' pkgs.systemd "systemctl"}
-        notify=${lib.getExe' pkgs.systemd "systemd-notify"}
-        grep=${lib.getExe' pkgs.gnugrep "grep"}
-        read -r -a rule <<< ${lib.escapeShellArg egressRule}
-        nat() { "$iptables" -w 5 -t nat "$@"; }
-        # 0 present, 1 absent. Anything else is an error, never "absent".
-        has_rule() {
-          local status=0
-          nat -C "''${rule[@]}" 2>/dev/null || status=$?
-          return "$status"
-        }
-        listed_rules() {
-          local out
-          out=$(nat -S POSTROUTING) || return 1
-          # grep exits 1 for "no match"; anything else (an error) fails closed.
-          printf '%s\n' "$out" | "$grep" -E -- ${lib.escapeShellArg egressPattern} || [[ $? == 1 ]]
-        }
-        # The exact rule until -C says absent, then any other form -S shows.
-        remove_rules() {
-          local status lines line words attempt
-          for attempt in 1 2 3 4 5 6 7 8; do
+            # forgejo-ephemeral-snat's ARP table (taghmata/node.nix) keeps the
+            # node's other NICs from answering for the SNAT /32s. Without it the
+            # router can send the slot's replies to enp2s0, where they're dropped.
+            if ! table=$(${lib.getExe pkgs.nftables} list table arp ${nodeArpTable} 2>&1) || [[ "$table" != *" ${egress},"* && "$table" != *" ${egress} "* ]]; then
+              echo "slot ${slot}: ARP table 'arp ${nodeArpTable}' for ${egress} is missing; restart forgejo-ephemeral-snat before starting a slot" >&2
+              exit 1
+            fi
+          '';
+          # Trusted egress (README "Trusted slot egress"): only HTTPS to the guard
+          # leaves from the second source, above the guard's default SNAT rule.
+          # The filter chains are unchanged. Exit codes 10 and 11 are slotctl's
+          # egress-address-conflict and egress-address-missing refusals.
+          # Fail closed: the VM preflight checks the NAT table and conntrack
+          # itself, so isolation never depends on ExecStop having worked.
+          egressRule = "POSTROUTING -s ${address}/32 -d ${guardAddress}/32 -p tcp --dport 443 -o ${uplink} -j SNAT --to-source ${trustedEgress}";
+          # Any form of a trusted SNAT rule for this slot, as `iptables -S` prints it.
+          egressPattern = "^-A POSTROUTING .*-s ${lib.escapeRegex address}/32( |$).*--to-source ${lib.escapeRegex trustedEgress}([ :-]|$)";
+          egressCommon = ''
+            set -u -o pipefail
+            iptables=${lib.getExe' config.networking.firewall.package "iptables"}
+            conntrack=${lib.getExe' pkgs.conntrack-tools "conntrack"}
+            ip=${lib.getExe' pkgs.iproute2 "ip"}
+            probe=${addressProbe}
+            systemctl=${lib.getExe' pkgs.systemd "systemctl"}
+            notify=${lib.getExe' pkgs.systemd "systemd-notify"}
+            grep=${lib.getExe' pkgs.gnugrep "grep"}
+            read -r -a rule <<< ${lib.escapeShellArg egressRule}
+            nat() { "$iptables" -w 5 -t nat "$@"; }
+            # 0 present, 1 absent. Anything else is an error, never "absent".
+            has_rule() {
+              local status=0
+              nat -C "''${rule[@]}" 2>/dev/null || status=$?
+              return "$status"
+            }
+            listed_rules() {
+              local out
+              out=$(nat -S POSTROUTING) || return 1
+              # grep exits 1 for "no match"; anything else (an error) fails closed.
+              printf '%s\n' "$out" | "$grep" -E -- ${lib.escapeShellArg egressPattern} || [[ $? == 1 ]]
+            }
+            # The exact rule until -C says absent, then any other form -S shows.
+            remove_rules() {
+              local status lines line words attempt
+              for attempt in 1 2 3 4 5 6 7 8; do
+                status=0
+                has_rule || status=$?
+                if (( status == 0 )); then
+                  nat -D "''${rule[@]}" || return 1
+                  continue
+                elif (( status != 1 )); then
+                  return 1
+                fi
+                lines=$(listed_rules) || return 1
+                [[ -z "$lines" ]] && return 0
+                while read -r line; do
+                  read -r -a words <<< "''${line#-A }"
+                  nat -D "''${words[@]}" || return 1
+                done <<< "$lines"
+              done
+              return 1
+            }
+            # Established flows keep their NAT binding: drop the ones NATed to the
+            # trusted source. conntrack -D exits 1 when nothing matched; -L decides.
+            flush_flows() {
+              local flows
+              "$conntrack" -D --orig-src ${address} --reply-dst ${trustedEgress} >/dev/null 2>&1 || true
+              flows=$("$conntrack" -L --orig-src ${address} --reply-dst ${trustedEgress} 2>/dev/null) || return 1
+              [[ -z "$flows" ]]
+            }
+            clean() {
+              remove_rules && flush_flows
+            }
+            unit_idle() {
+              local state job
+              state=$("$systemctl" show --property=ActiveState --value ${egressUnit}.service) || return 1
+              job=$("$systemctl" show --property=Job --value ${egressUnit}.service) || return 1
+              [[ "$state" == inactive && -z "$job" ]]
+            }
+            present() {
+              [[ -n "$("$ip" -4 -o address show dev ${addressInterface} to ${trustedEgress}/32)" ]]
+            }
+          '';
+          # Type=notify: ready once the rule is in, then it lives only as long as
+          # the address does. If networkd drops it (a conflict after binding), the
+          # unit ends, ExecStop removes the rule and the run is back on the
+          # untrusted source instead of sending its forge traffic to a stranger.
+          egressStart = pkgs.writeShellScript "${slot}-trusted-egress-start" ''
+            ${egressCommon}
+            # Watch first, so a removal right after the check below is still seen.
+            coproc monitor { exec "$ip" -o -4 monitor address dev ${addressInterface}; }
+            watch=''${monitor[0]}
+            # networkd probes before it (re)adds the /32 (DuplicateAddressDetection)
+            # and drops it on a conflict, so a missing address means don't use it.
+            if ! present; then
+              echo "trusted egress refused for ${slot}: ${trustedEgress} is not on ${addressInterface}${
+                lib.optionalString (!nodeSlot) "; networkd drops it on an address conflict"
+              }" >&2
+              exit 11
+            fi
+            # Probe again before every use: never take an address another host answers for.
+            status=0
+            "$probe" ${uplink} ${trustedEgress} || status=$?
+            if (( status == 1 )); then
+              echo "trusted egress refused for ${slot}: another host answers ARP for ${trustedEgress} on ${uplink}; not taking the address" >&2
+              exit 10
+            elif (( status != 0 )); then
+              echo "trusted egress refused for ${slot}: duplicate address probe for ${trustedEgress} failed (arping exit $status)" >&2
+              exit 1
+            fi
+            if ! remove_rules || ! nat -I POSTROUTING 1 "''${rule[@]:1}"; then
+              echo "trusted egress refused for ${slot}: cannot install the NAT rule" >&2
+              exit 1
+            fi
+            "$notify" --ready
+            echo "trusted egress for ${slot} via ${trustedEgress}"
+            while :; do
+              if read -r -t 5 line <&"$watch"; then
+                [[ "$line" == Deleted* && "$line" == *" inet ${trustedEgress}/32 "* ]] || continue
+              else
+                # A timeout re-checks the address; a monitor that ended ends the unit.
+                status=$?
+                if (( status > 128 )) && present; then
+                  continue
+                fi
+              fi
+              echo "trusted egress for ${slot} ends: ${trustedEgress} left ${addressInterface}; back to the untrusted source" >&2
+              exit 0
+            done
+          '';
+          # The guard's reload re-inserts its own rule first; go back above it.
+          egressReload = pkgs.writeShellScript "${slot}-trusted-egress-reload" ''
+            ${egressCommon}
+            remove_rules && nat -I POSTROUTING 1 "''${rule[@]:1}"
+          '';
+          # ExecStop and ExecStopPost (the latter also after a failed stop).
+          egressStop = pkgs.writeShellScript "${slot}-trusted-egress-stop" ''
+            ${egressCommon}
+            if ! clean; then
+              echo "trusted egress for ${slot}: cannot remove the NAT rule or flows via ${trustedEgress}" >&2
+              exit 1
+            fi
+          '';
+          # Started by slotctl withdraw and scrub. Stops the unit, removes what a
+          # failed stop left, clears the failed state, and succeeds only when the
+          # unit is idle and no rule or flow is left.
+          egressCleanup = pkgs.writeShellScript "${slot}-trusted-egress-cleanup" ''
+            ${egressCommon}
+            "$systemctl" stop ${egressUnit}.service || true
+            if ! clean; then
+              echo "trusted egress cleanup for ${slot}: NAT rule or flows via ${trustedEgress} remain; the slot stays unusable" >&2
+              exit 1
+            fi
+            "$systemctl" reset-failed ${egressUnit}.service 2>/dev/null || true
+            if ! unit_idle; then
+              echo "trusted egress cleanup for ${slot}: ${egressUnit} is not inactive" >&2
+              exit 1
+            fi
+          '';
+          # Root, before every boot: the egress unit inactive (not failed, nothing
+          # queued: binding to the VM, a stray start would pull the VM up), no
+          # trusted rule for this slot and no flow mapped to the trusted source.
+          egressPreflight = pkgs.writeShellScript "${slot}-trusted-egress-preflight" ''
+            ${egressCommon}
+            refuse() {
+              echo "refusing to boot ${slot}: $1; run slotctl scrub (or start ${cleanupUnit})" >&2
+              exit 1
+            }
+            unit_idle || refuse "${egressUnit} is not inactive"
             status=0
             has_rule || status=$?
-            if (( status == 0 )); then
-              nat -D "''${rule[@]}" || return 1
-              continue
-            elif (( status != 1 )); then
-              return 1
-            fi
-            lines=$(listed_rules) || return 1
-            [[ -z "$lines" ]] && return 0
-            while read -r line; do
-              read -r -a words <<< "''${line#-A }"
-              nat -D "''${words[@]}" || return 1
-            done <<< "$lines"
-          done
-          return 1
-        }
-        # Established flows keep their NAT binding: drop the ones NATed to the
-        # trusted source. conntrack -D exits 1 when nothing matched; -L decides.
-        flush_flows() {
-          local flows
-          "$conntrack" -D --orig-src ${address} --reply-dst ${trustedEgress} >/dev/null 2>&1 || true
-          flows=$("$conntrack" -L --orig-src ${address} --reply-dst ${trustedEgress} 2>/dev/null) || return 1
-          [[ -z "$flows" ]]
-        }
-        clean() {
-          remove_rules && flush_flows
-        }
-        unit_idle() {
-          local state job
-          state=$("$systemctl" show --property=ActiveState --value ${egressUnit}.service) || return 1
-          job=$("$systemctl" show --property=Job --value ${egressUnit}.service) || return 1
-          [[ "$state" == inactive && -z "$job" ]]
-        }
-        present() {
-          [[ -n "$("$ip" -4 -o address show dev ${addressInterface} to ${trustedEgress}/32)" ]]
-        }
-      '';
-      # Type=notify: ready once the rule is in, then it lives only as long as
-      # the address does. If networkd drops it (a conflict after binding), the
-      # unit ends, ExecStop removes the rule and the run is back on the
-      # untrusted source instead of sending its forge traffic to a stranger.
-      egressStart = pkgs.writeShellScript "${slot}-trusted-egress-start" ''
-        ${egressCommon}
-        # Watch first, so a removal right after the check below is still seen.
-        coproc monitor { exec "$ip" -o -4 monitor address dev ${addressInterface}; }
-        watch=''${monitor[0]}
-        # networkd probes before it (re)adds the /32 (DuplicateAddressDetection)
-        # and drops it on a conflict, so a missing address means don't use it.
-        if ! present; then
-          echo "trusted egress refused for ${slot}: ${trustedEgress} is not on ${addressInterface}${lib.optionalString (!nodeSlot) "; networkd drops it on an address conflict"}" >&2
-          exit 11
-        fi
-        # Probe again before every use: never take an address another host answers for.
-        status=0
-        "$probe" ${uplink} ${trustedEgress} || status=$?
-        if (( status == 1 )); then
-          echo "trusted egress refused for ${slot}: another host answers ARP for ${trustedEgress} on ${uplink}; not taking the address" >&2
-          exit 10
-        elif (( status != 0 )); then
-          echo "trusted egress refused for ${slot}: duplicate address probe for ${trustedEgress} failed (arping exit $status)" >&2
-          exit 1
-        fi
-        if ! remove_rules || ! nat -I POSTROUTING 1 "''${rule[@]:1}"; then
-          echo "trusted egress refused for ${slot}: cannot install the NAT rule" >&2
-          exit 1
-        fi
-        "$notify" --ready
-        echo "trusted egress for ${slot} via ${trustedEgress}"
-        while :; do
-          if read -r -t 5 line <&"$watch"; then
-            [[ "$line" == Deleted* && "$line" == *" inet ${trustedEgress}/32 "* ]] || continue
-          else
-            # A timeout re-checks the address; a monitor that ended ends the unit.
-            status=$?
-            if (( status > 128 )) && present; then
-              continue
-            fi
-          fi
-          echo "trusted egress for ${slot} ends: ${trustedEgress} left ${addressInterface}; back to the untrusted source" >&2
-          exit 0
-        done
-      '';
-      # The guard's reload re-inserts its own rule first; go back above it.
-      egressReload = pkgs.writeShellScript "${slot}-trusted-egress-reload" ''
-        ${egressCommon}
-        remove_rules && nat -I POSTROUTING 1 "''${rule[@]:1}"
-      '';
-      # ExecStop and ExecStopPost (the latter also after a failed stop).
-      egressStop = pkgs.writeShellScript "${slot}-trusted-egress-stop" ''
-        ${egressCommon}
-        if ! clean; then
-          echo "trusted egress for ${slot}: cannot remove the NAT rule or flows via ${trustedEgress}" >&2
-          exit 1
-        fi
-      '';
-      # Started by slotctl withdraw and scrub. Stops the unit, removes what a
-      # failed stop left, clears the failed state, and succeeds only when the
-      # unit is idle and no rule or flow is left.
-      egressCleanup = pkgs.writeShellScript "${slot}-trusted-egress-cleanup" ''
-        ${egressCommon}
-        "$systemctl" stop ${egressUnit}.service || true
-        if ! clean; then
-          echo "trusted egress cleanup for ${slot}: NAT rule or flows via ${trustedEgress} remain; the slot stays unusable" >&2
-          exit 1
-        fi
-        "$systemctl" reset-failed ${egressUnit}.service 2>/dev/null || true
-        if ! unit_idle; then
-          echo "trusted egress cleanup for ${slot}: ${egressUnit} is not inactive" >&2
-          exit 1
-        fi
-      '';
-      # Root, before every boot: the egress unit inactive (not failed, nothing
-      # queued: binding to the VM, a stray start would pull the VM up), no
-      # trusted rule for this slot and no flow mapped to the trusted source.
-      egressPreflight = pkgs.writeShellScript "${slot}-trusted-egress-preflight" ''
-        ${egressCommon}
-        refuse() {
-          echo "refusing to boot ${slot}: $1; run slotctl scrub (or start ${cleanupUnit})" >&2
-          exit 1
-        }
-        unit_idle || refuse "${egressUnit} is not inactive"
-        status=0
-        has_rule || status=$?
-        (( status == 1 )) || refuse "trusted NAT rule present or unreadable (iptables -C exit $status)"
-        lines=$(listed_rules) || refuse "cannot list the NAT table"
-        [[ -z "$lines" ]] || refuse "a trusted NAT rule for ${address} is present"
-        flows=$("$conntrack" -L --orig-src ${address} --reply-dst ${trustedEgress} 2>/dev/null) || refuse "cannot list conntrack"
-        [[ -z "$flows" ]] || refuse "flows from ${address} via ${trustedEgress} remain"
-      '';
-      # Every directory a slot unit names as a mandatory namespace path, in
-      # creation order (parents first). The eval check
-      # (_forgejo-ephemeral-jobdir-test.nix) reads this list.
-      slotDirs =
-        [
-          {
-            path = controlDir;
-            owner = "root";
-            group = slotUser;
-            mode = "0750";
-          }
-          {
-            path = vmDir;
-            owner = slotUser;
-            group = slotUser;
-            mode = "0700";
-          }
-          {
-            path = credParent;
+            (( status == 1 )) || refuse "trusted NAT rule present or unreadable (iptables -C exit $status)"
+            lines=$(listed_rules) || refuse "cannot list the NAT table"
+            [[ -z "$lines" ]] || refuse "a trusted NAT rule for ${address} is present"
+            flows=$("$conntrack" -L --orig-src ${address} --reply-dst ${trustedEgress} 2>/dev/null) || refuse "cannot list conntrack"
+            [[ -z "$flows" ]] || refuse "flows from ${address} via ${trustedEgress} remain"
+          '';
+          # Every directory a slot unit names as a mandatory namespace path, in
+          # creation order (parents first). The eval check
+          # (_forgejo-ephemeral-jobdir-test.nix) reads this list.
+          slotDirs = [
+            {
+              path = controlDir;
+              owner = "root";
+              group = slotUser;
+              mode = "0750";
+            }
+            {
+              path = vmDir;
+              owner = slotUser;
+              group = slotUser;
+              mode = "0700";
+            }
+            {
+              path = credParent;
+              owner = "root";
+              group = "root";
+              mode = "0755";
+            }
+          ]
+          ++ lib.optional (credentials != credParent) {
+            path = credentials;
             owner = "root";
             group = "root";
             mode = "0755";
-          }
-        ]
-        ++ lib.optional (credentials != credParent) {
-          path = credentials;
-          owner = "root";
-          group = "root";
-          mode = "0755";
-        };
-      installLine = dir: ''"$install" -d -o ${dir.owner} -g ${dir.group} -m ${dir.mode} -- ${lib.escapeShellArg dir.path}'';
-      # Refuses a pre-existing symlink. This is a check, not a race-free guard:
-      # it relies on the writers of the microvm-owned state dir being trusted.
-      prepareDirs = pkgs.writeShellScript "${slot}-prepare-dirs" ''
-        set -eu
-        for dir in ${lib.escapeShellArgs (map (dir: dir.path) slotDirs)}; do
-          if [[ -L "$dir" ]]; then
-            printf 'Refusing pre-existing symlink for slot directory: %s\n' "$dir" >&2
-            exit 1
-          fi
-        done
-        install=${lib.getExe' pkgs.coreutils "install"}
-        ${lib.concatMapStringsSep "\n" installLine slotDirs}
-      '';
-      slotctlEntry =
-        {
-          vm_dir = vmDir;
-          credential_dir = credDir;
-          # Cleanup still needs this path when delivery is disabled.
-          trust_dir = trustDir;
-          deliver = cfg.trustedJobs.enable;
-          fixed_pilot = fixedPilot;
-          user = slotUser;
-          group = slotUser;
-          # A node's /mnt/storage also holds Garage data and swap, which can
-          # grow during a long job: leave them 100 GiB more there.
-          min_free_bytes = (class.overlayGiB + spec.var + 10 + nodeFloorGiB) * 1024 * 1024 * 1024;
-          expiry_minutes = expiryMinutes;
-        }
-        # Only with a second source: `egress trusted` and its cleanup in withdraw/scrub.
-        // lib.optionalAttrs (trustedEgress != null) {trusted_egress = true;};
-      preflight = pkgs.writeShellScript "${slot}-preflight" ''
-        set -eu
-        # WorkingDirectory is optional so privileged stop hooks can clean a failed start.
-        [[ . -ef ${lib.escapeShellArg vmDir} ]]
-        for file in ${lib.escapeShellArgs (map (id: "${credDir}/${id}") credIds)}; do
-          [[ -f "$file" && ! -L "$file" && -r "$file" && -s "$file" ]]
-        done
-        for file in ${lib.escapeShellArgs images}; do
-          [[ ! -e "$file" && ! -L "$file" ]]
-        done
-      '';
-      scrub = pkgs.writeShellScript "${slot}-scrub" ''
-        set -eu
-        if [[ ! -L ${lib.escapeShellArg controlDir} && ! -L ${lib.escapeShellArg vmDir} ]]; then
-          ${lib.getExe' pkgs.coreutils "rm"} -f -- ${lib.escapeShellArgs (map (image: "${vmDir}/${image}") images)}
-        fi
-        if [[ ! -L ${credParent}${lib.optionalString (credentials != credParent) " && ! -L ${credentials}"} && -d ${credDir} && ! -L ${credDir} ]]; then
-          ${lib.getExe' pkgs.coreutils "rm"} -f -- ${lib.escapeShellArgs (map (id: "${credDir}/${id}") credIds)}
-          # Even '+' commands get the unit's ReadWritePaths bind mounts, so a
-          # listed directory is a mount point here (EBUSY). The slot no longer
-          # lists credDir; if rmdir still fails, the dispatcher's scrub removes
-          # it or reports unexpected files. Never fail the stop path on this.
-          ${lib.getExe' pkgs.coreutils "rmdir"} -- ${credDir} \
-            || printf 'Leaving %s for the dispatcher scrub\n' ${credDir} >&2
-        fi
-      '';
-      guest = {
-        config,
-        pkgs,
-        ...
-      }: let
-        stateDir = "/var/lib/forgejo-one-job";
-        sccache = import ./_forgejo-ephemeral-sccache.nix {inherit lib pkgs;};
-        pickupRunner = pkgs.forgejo-runner.overrideAttrs (old: {
-          patches = (old.patches or []) ++ [./_forgejo-runner-wait-timeout.patch];
-        });
-        urlArg =
-          if fixedPilot
-          then "https://${forgeHosts.ugalabugala}"
-          else ''"$url"'';
-        labelArg =
-          if fixedPilot
-          then "nix-eph:host"
-          else ''"$label:host"'';
-        checkCredentials =
-          if fixedPilot
-          then ''test -n "$uuid" && test -n "$handle" && test -s "$CREDENTIALS_DIRECTORY/runner-token"''
-          else ''
-            url=$(cat "$CREDENTIALS_DIRECTORY/forgejo-url")
-            label=$(cat "$CREDENTIALS_DIRECTORY/runner-label")
-            [[ -n "$uuid" && -n "$handle" && -n "$url" && -n "$label" && -s "$CREDENTIALS_DIRECTORY/runner-token" ]]'';
-        runnerConfig = (pkgs.formats.yaml {}).generate "forgejo-one-job.yml" {
-          runner = {
-            capacity = 1;
-            timeout = "${toString class.runnerMinutes}m";
-            envs =
-              {
-                TMPDIR = "${stateDir}/tmp";
-                CARGO_HOME = "${stateDir}/cargo";
-                CARGO_BUILD_JOBS = toString spec.vcpu;
-              }
-              // lib.optionalAttrs sccacheSlot {
-                RUSTC_WRAPPER = lib.getExe sccache.wrapper;
-                SCCACHE_BUCKET = sccacheCiKey.bucket;
-                SCCACHE_ENDPOINT = "https://${s3Host}";
-                SCCACHE_REGION = sccacheCiKey.region;
-                SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE = "false";
-                SCCACHE_IGNORE_SERVER_IO_ERROR = "1";
-              };
           };
-          cache.enabled = false;
-          host.workdir_parent = "${stateDir}/work";
-        };
-      in {
-        imports = lib.optional sccacheSlot sccache.guest;
-        networking = {
-          hostName = slot;
-          useNetworkd = true;
-          useDHCP = false;
-          enableIPv6 = false;
-          # Untrusted sources get the guard's 403 for the trusted-only names.
-          hosts.${guardAddress} =
-            [forgeHosts.ugalabugala cacheHost]
-            ++ lib.optional (!fixedPilot) forgeHosts.noosphere
-            ++ lib.optionals (trustedEgress != null) trustedEgressHosts;
-        };
-        systemd.network.networks."10-uplink" = {
-          matchConfig.MACAddress = mac;
-          address = ["${address}/24"];
-          gateway = ["${gateway}"];
-          dns = [guardAddress];
-          networkConfig.IPv6AcceptRA = false;
-        };
-        microvm = {
-          hypervisor = "qemu";
-          inherit (spec) vcpu;
-          mem = spec.memory * 1024;
-          balloon = true;
-          virtiofsd.group = slotUser;
-          # The upstream tap-up script hardcodes user microvm. Match its
-          # vnet header and multi-queue flags, but attach this slot's UID.
-          binScripts.tap-up = lib.mkForce ''
-            set -euo pipefail
-            if [ -e /sys/class/net/${tap} ]; then
-              ${lib.getExe' pkgs.iproute2 "ip"} link delete ${tap}
-            fi
-            ${lib.getExe' pkgs.iproute2 "ip"} tuntap add name ${tap} mode tap user ${slotUser} vnet_hdr multi_queue
-            ${lib.getExe' pkgs.iproute2 "ip"} link set ${tap} up
-          '';
-          shares = [
-            {
-              tag = "ro-store";
-              socket = "${controlDir}/${slot}-virtiofs-ro-store.sock";
-              source = "/nix/store";
-              mountPoint = "/nix/.ro-store";
-              proto = "virtiofs";
-              readOnly = true;
-            }
-          ];
-          writableStoreOverlay = overlay;
-          volumes = [
-            {
-              image = builtins.elemAt images 0;
-              mountPoint = overlay;
-              size = class.overlayGiB * 1024;
-            }
-            {
-              image = builtins.elemAt images 1;
-              mountPoint = "/var";
-              size = spec.var * 1024;
-            }
-          ];
-          interfaces = [
-            {
-              type = "tap";
-              id = tap;
-              inherit mac;
-            }
-          ];
-          credentialFiles = lib.genAttrs credIds (id: "${credDir}/${id}");
-        };
-        nix.settings = {
-          experimental-features = ["nix-command" "flakes"];
-          build-dir = "${overlay}/builds";
-          substituters = ["https://${cacheHost}"];
-          trusted-public-keys = [(builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))];
-          max-jobs = 1;
-          cores = spec.vcpu;
-          # Collect below a fifth of the overlay free, up to half, as the
-          # persistent CI guests do (forgejo-runner-microvm.nix).
-          min-free = class.overlayGiB / 5 * 1024 * 1024 * 1024;
-          max-free = class.overlayGiB / 2 * 1024 * 1024 * 1024;
-        };
-        users.groups.forgejo-one-job = {};
-        users.users.forgejo-one-job = {
-          isSystemUser = true;
-          group = "forgejo-one-job";
-          home = stateDir;
-        };
-        systemd.coredump.enable = false;
-        systemd.services.forgejo-one-job = {
-          description = "Run one addressed Forgejo job and power off";
-          wantedBy = ["multi-user.target"];
-          wants = ["network-online.target"];
-          after = ["network-online.target"];
-          unitConfig = {
-            RequiresMountsFor = ["/var" overlay];
-            SuccessAction = "poweroff";
-            FailureAction = "poweroff";
-          };
-          path = lib.optional sccacheSlot sccache.wrapper ++ [config.nix.package] ++ slotToolset pkgs;
-          serviceConfig = {
-            Type = "exec";
-            User = "forgejo-one-job";
-            Group = "forgejo-one-job";
-            StateDirectory = "forgejo-one-job";
-            StateDirectoryMode = "0700";
-            WorkingDirectory = stateDir;
-            LoadCredential = credIds;
-            Restart = "no";
-            SuccessExitStatus = [2]; # Bounded pickup expired without a task.
-            RuntimeMaxSec = "${toString class.guestMinutes}min";
-            TimeoutStopSec = "15s";
-            NoNewPrivileges = true;
-            LimitCORE = 0;
-          };
-          script = ''
+          installLine =
+            dir:
+            ''"$install" -d -o ${dir.owner} -g ${dir.group} -m ${dir.mode} -- ${lib.escapeShellArg dir.path}'';
+          # Refuses a pre-existing symlink. This is a check, not a race-free guard:
+          # it relies on the writers of the microvm-owned state dir being trusted.
+          prepareDirs = pkgs.writeShellScript "${slot}-prepare-dirs" ''
             set -eu
-            mkdir -p tmp cargo work
-            uuid=$(cat "$CREDENTIALS_DIRECTORY/runner-uuid")
-            handle=$(cat "$CREDENTIALS_DIRECTORY/job-handle")
-            ${checkCredentials}
-            exec ${lib.getExe pickupRunner} --config ${runnerConfig} one-job \
-              --url ${urlArg} --uuid "$uuid" --token-url 'file:$CREDENTIALS_DIRECTORY/runner-token' \
-              --label ${labelArg} --handle "$handle" --wait-timeout ${toString pickupSeconds}s
+            for dir in ${lib.escapeShellArgs (map (dir: dir.path) slotDirs)}; do
+              if [[ -L "$dir" ]]; then
+                printf 'Refusing pre-existing symlink for slot directory: %s\n' "$dir" >&2
+                exit 1
+              fi
+            done
+            install=${lib.getExe' pkgs.coreutils "install"}
+            ${lib.concatMapStringsSep "\n" installLine slotDirs}
           '';
-        };
-      };
-      sandbox = {
-        # The installer and tmpfiles finish before systemd builds the namespace.
-        ReadWritePaths = [credentials vmDir];
-        InaccessiblePaths = persistentPaths;
-        CapabilityBoundingSet = slotCapabilities;
-      };
-      remoteProperties =
-        commonSandbox
-        // sandbox
-        // {
-          RestrictAddressFamilies = ["AF_UNIX"];
-          IPAddressDeny = "any";
-          User = "root";
-          Group = "root";
-          RuntimeMaxSec = "95s";
-          TimeoutStopSec = "5s";
-          Requires = dependencies;
-          After = dependencies ++ ["systemd-tmpfiles-setup.service"];
-        };
-      remoteAction = pkgs.writeShellScript "${slot}-remote-slotctl" ''
-        umask 077
-        # Refuse overlapping requests before submitting to PID 1. The inner
-        # slotctl lock also covers subprocesses if this SSH command disappears.
-        ${lib.getExe' pkgs.util-linux "flock"} --nonblock --conflict-exit-code 75 ${lockRoot}/${slot}.request.lock \
-          ${lib.getExe' pkgs.systemd "systemd-run"} --system --wait --pipe --quiet --collect \
-          --service-type=exec --expand-environment=no \
-          ${lib.escapeShellArgs (lib.mapAttrsToList (name: value: "--property=${name}=${toString value}") remoteProperties)} \
-          -- ${slotctl} "$@"
-        status=$?
-        if [[ $status == 75 ]]; then
-          printf '%s\n' slot-busy >&2
-          exit 1
-        fi
-        exit "$status"
-      '';
-    in {
-      inherit spec slotDirs prepareDirs slotctlEntry sandbox remoteProperties remoteAction dependencies vm controlDir trustDir egressRule egressUnit cleanupUnit egressPattern egressStart egressReload egressStop egressCleanup egressPreflight;
-      inherit (class) runnerMinutes;
-      users.groups.${slotUser} = {};
-      users.users.${slotUser} = {
-        isSystemUser = true;
-        group = slotUser;
-        # No kvm group: /dev/kvm, /dev/vhost-net and /dev/net/tun are 0666 on
-        # Ryza. Without it the slot can't write the microvm:kvm 0775 state
-        # dir or the persistent guests' dirs, even outside its sandbox.
-      };
-      # Keep the upstream GC link, but the installer creates the directories:
-      # tmpfiles refuses the owner transition from the microvm-owned parent.
-      systemd.tmpfiles.settings."10-microvm".${controlDir} = lib.mkForce {};
-      microvm.vms.${slot} = {
-        autostart = false;
-        restartIfChanged = false;
-        config = {
-          imports = [guest];
-          system.stateVersion = config.system.stateVersion;
-          # virtiofsd --readonly enforces this on the host; make the guest
-          # mount flag truthful too. Last, so it overrides "defaults" (rw).
-          fileSystems."/nix/.ro-store".options = lib.mkAfter ["ro"];
-        };
-      };
-      systemd.network.networks."20-${tap}" = {
-        matchConfig.Name = tap;
-        address = ["${gateway}/24"];
-        networkConfig = {
-          ConfigureWithoutCarrier = true;
-          IPv6AcceptRA = false;
-          LinkLocalAddressing = "no";
-        };
-        linkConfig.RequiredForOnline = "no";
-      };
-      # The guest's vCPUs, and its memory plus one GiB for QEMU and virtiofsd.
-      # Protected slots (every node slot; Ryza after `protectStdSlots`) are
-      # the first OOM victims (OOMScoreAdjust below): on a node that extra
-      # GiB is not reserved. Their MemoryHigh sits 256 MiB under MemoryMax,
-      # so it throttles only QEMU/virtiofsd overhead above the guest. At the
-      # guest size the touched memfd alone would keep the slice over `high`
-      # and every later charge (store reads, image writes) would crawl.
-      systemd.slices.${sliceName}.sliceConfig =
-        {
-          CPUQuota = "${toString (spec.vcpu * 100)}%";
-          MemoryMax = "${toString (spec.memory + 1)}G";
-          MemorySwapMax = 0;
-          IOWeight = 20;
-        }
-        // lib.optionalAttrs protectSlot {
-          MemoryHigh = "${toString (spec.memory * 1024 + 768)}M";
-        };
-      systemd.services = lib.mapAttrs (_: service: service // {serviceConfig = (service.serviceConfig or {}) // slotOOM;}) (
-        {
-          ${installer} = {
-            unitConfig = {
-              RequiresMountsFor = [config.microvm.stateDir];
-              # Re-run before every VM, dispatcher and support-unit start, so
-              # repeated manual restarts must not trip start-limit-hit.
-              StartLimitIntervalSec = 0;
-            };
-            serviceConfig = {
-              # Both the installer and its pre-start must be able to start with no slot directory.
-              WorkingDirectory = lib.mkForce "/";
-              ExecStartPre = ["+${prepareDirs}"];
-            };
-            script = lib.mkBefore ''
-              cd -- ${lib.escapeShellArg controlDir}
-            '';
-          };
-          ${guard} = {
-            description = "Restrict traffic on the Forgejo one-job tap";
-            after = ["firewall.service"] ++ lib.optional nodeSlot snatUnit;
-            requires = ["firewall.service"];
-            bindsTo = lib.optional nodeSlot snatUnit;
-            path = [config.networking.firewall.package pkgs.coreutils];
-            reloadIfChanged = true;
-            script = guardScript + "\napply_rules start\n";
-            reload = guardScript + "\napply_rules start\n";
-            preStop = guardScript + "\napply_rules stop\n";
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-            };
-          };
-          ${vm} = {
-            # A oneshot without RemainAfterExit: every start re-runs it.
-            requires = ["${installer}.service"];
-            bindsTo = ["${guard}.service"];
-            after = ["${guard}.service"];
-            serviceConfig = {
-              Slice = slice;
-              User = slotUser;
-              Group = slotUser;
-              # Optional, so namespace setup and chdir cannot fail before the
-              # first ExecStartPre or in the '+' stop hooks; preflight checks it.
-              # QEMU only reads the credentials (fw_cfg), so credDir is not
-              # listed: its bind mount made the scrub's rmdir fail with EBUSY.
-              WorkingDirectory = "-${vmDir}";
-              ProtectSystem = "strict";
-              ReadWritePaths = ["-${vmDir}"];
-              ProtectHome = true;
-              PrivateTmp = true;
-              # The pre-created TAP carries frames via /dev/net/tun, not IP sockets.
-              RestrictAddressFamilies = ["AF_UNIX"];
-              IPAddressDeny = "any";
-              InaccessiblePaths = persistentPaths;
-              NoNewPrivileges = true;
-              Restart = "no";
-              RuntimeMaxSec = "${toString class.hostMinutes}min";
-              TimeoutStartSec = "${toString vmStartSeconds}s";
-              TimeoutStopSec = "${toString vmStopSeconds}s";
-              ExecStartPre =
-                ["+${prepareDirs}" preflight]
-                ++ lib.optional nodeSlot "+${egressAddressPreflight}"
-                ++ lib.optional (trustedEgress != null) "+${egressPreflight}";
-              ExecStopPost = ["+${scrub}"];
-              LimitCORE = 0;
-            };
-          };
-          "microvm-set-booted@${slot}" = {
-            overrideStrategy = "asDropin";
-            requires = ["${installer}.service"];
-            serviceConfig = {
-              User = "root";
-              Group = "root";
-            };
-          };
-          "microvm-virtiofsd@${slot}" = {
-            requires = ["${installer}.service"];
-            serviceConfig = {
-              Slice = slice;
-              RestrictAddressFamilies = ["AF_UNIX"];
-              IPAddressDeny = "any";
-            };
-          };
-        }
-        // lib.optionalAttrs (trustedEgress != null) {
-          ${egressUnit} = {
-            description = "Trusted egress source for Forgejo one-job slot ${slot}";
-            # Started only by slotctl `egress trusted`, after delivery to a running VM.
-            # Stops with the VM (BindsTo) or its address (the start script's
-            # watch), and restarts with the guard, whose stop/start reorders
-            # the NAT chain; follows its reloads too.
-            bindsTo = ["${vm}.service"];
-            partOf = ["${guard}.service"];
-            after = ["${vm}.service" "${guard}.service"];
-            unitConfig.ReloadPropagatedFrom = ["${guard}.service"];
-            serviceConfig = {
-              Type = "notify";
-              NotifyAccess = "all";
-              Restart = "no";
-              ExecStart = egressStart;
-              ExecReload = egressReload;
-              ExecStop = egressStop;
-              # Also after a failed or timed-out ExecStop.
-              ExecStopPost = egressStop;
-              TimeoutStartSec = "20s";
-              # iptables waits up to 5 s for the xtables lock per call. Each of
-              # ExecStop and ExecStopPost gets this; the cleanup unit allows both.
-              TimeoutStopSec = "25s";
-            };
-          };
-          ${cleanupUnit} = {
-            description = "Remove trusted egress leftovers of Forgejo one-job slot ${slot}";
-            # Retried every idle pass; like the installer, never start-limit-hit.
-            unitConfig.StartLimitIntervalSec = 0;
-            # Started by slotctl withdraw and scrub; fails while anything is left.
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart = egressCleanup;
-              # Inside slotctl's 70 s wait and the remote sandbox's 95 s.
-              TimeoutStartSec = "60s";
-            };
-          };
-        }
-        // lib.optionalAttrs protectSlot (lib.genAttrs
-          ["microvm-tap-interfaces@${slot}" "microvm-pci-devices@${slot}"]
-          (_: {overrideStrategy = "asDropin";}))
-      );
-    };
-    slotctlSlots = lib.mapAttrs (_: data: data.slotctlEntry) localSlots;
-    slotctlConfig = pkgs.writeText "${hostName}-slotctl.json" (builtins.toJSON {slots = slotctlSlots;});
-    # Both entry points use the same source with host paths baked in. The
-    # caller can choose a declared slot and verb, never the config or systemctl.
-    # One program whether or not sccache is delivered: it always knows (and
-    # scrubs) the sccache names, and accepts that file only with trusted egress.
-    slotctlScript = pkgs.replaceVars ./_forgejo-slotctl.py {
-      config = slotctlConfig;
-      systemctl = lib.getExe' pkgs.systemd "systemctl";
-      systemd_run = lib.getExe' pkgs.systemd "systemd-run";
-      python = lib.getExe pkgs.python3;
-    };
-    slotctl = pkgs.writeShellScript "forgejo-slotctl" ''
-      exec ${lib.getExe pkgs.python3} -I -B ${slotctlScript} "$@"
-    '';
-    forcedCommand = pkgs.writeShellScript "forgejo-slotctl-forced-command" ''
-      exec ${lib.getExe pkgs.python3} -I -B -c ${lib.escapeShellArg ''
-        from runpy import run_path
-        scope = run_path(${builtins.toJSON "${slotctlScript}"})
-        raise SystemExit(scope["forced_main"](
-            launchers=${builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots)},
-        ))
-      ''}
-    '';
-    # A single ed25519 key per file; don't copy comments or arbitrary lines
-    # into either the server's authorized_keys or the client's known_hosts.
-    readEd25519 = path: let
-      match = builtins.match "(ssh-ed25519 [A-Za-z0-9+/]+={0,2})( [^[:cntrl:]]*)?" (lib.trim (builtins.readFile path));
-    in
-      if match != null
-      then builtins.head match
-      else throw "forgejoEphemeral: expected one ed25519 public key in ${toString path}.";
-    sshClient = machine: let
-      address = self.lib.hosts.${machine};
-      hostKey = readEd25519 (self.lib.vars.machine machine "openssh" "ssh.id_ed25519.pub");
-      knownHosts = pkgs.writeText "${machine}-slotctl-known-hosts" "${address} ${hostKey}\n";
-      sshConfig = pkgs.writeText "${machine}-slotctl-ssh-config" ''
-        Host slot-host
-          HostName ${address}
-          User root
-          BindAddress ${self.lib.hosts.${hostName}}
-          BatchMode yes
-          PreferredAuthentications publickey
-          IdentitiesOnly yes
-          IdentityAgent none
-          ForwardAgent no
-          ClearAllForwardings yes
-          StrictHostKeyChecking yes
-          HostKeyAlgorithms ssh-ed25519
-          UserKnownHostsFile ${knownHosts}
-          GlobalKnownHostsFile none
-          UpdateHostKeys no
-          ControlMaster auto
-          ControlPersist 60
-          ConnectTimeout 5
-          ServerAliveInterval 10
-          ServerAliveCountMax 2
-      '';
-    in
-      pkgs.writeShellScript "${machine}-slotctl-ssh" ''
-        set -eu
-        exec ${lib.getExe' pkgs.openssh "ssh"} -T -F ${sshConfig} \
-          -i "$CREDENTIALS_DIRECTORY/slotctl-ssh-key" -S "$RUNTIME_DIRECTORY/s" \
-          slot-host -- "$1"
-      '';
-    sshClients = lib.genAttrs (lib.unique (builtins.filter (machine: machine != hostName) (builtins.attrValues serves))) sshClient;
-    # Keep the live Ryza pilot's state and pause marker through the upgrade.
-    legacyDispatcher = slot: machine: hostName == "ryza" && machine == "ryza" && slot == "ryza-eph-1";
-    stateName = slot: machine:
-      if legacyDispatcher slot machine
-      then dispatch
-      else "${dispatch}-${slot}";
-    runtimeName = slot: machine:
-      if legacyDispatcher slot machine
-      then dispatch
-      else "forgejo-ephemeral-${slot}";
-    stateDirs = lib.mapAttrs (slot: machine: "/var/lib/${stateName slot machine}") serves;
-    claimStates = pkgs.writeText "${hostName}-forgejo-ephemeral-claim-states.json" (builtins.toJSON stateDirs);
-    mkDispatcher = slot: machine: let
-      local = machine == hostName;
-      data = localSlots.${slot};
-      class = classFor inventory.${machine}.slots.${slot};
-      vmDeadline = vmStartSeconds + class.hostMinutes * 60 + vmStopSeconds;
-      state = stateName slot machine;
-      runtime = runtimeName slot machine;
-      deps = lib.optionals local data.dependencies;
-      transport =
-        if local
-        then "--slotctl ${slotctl}"
-        else "--ssh-command ${sshClients.${machine}}";
-    in {
-      overrideStrategy = "asDropin";
-      wantedBy = ["multi-user.target"];
-      requires = deps;
-      after = deps;
-      serviceConfig =
-        (
-          if local
-          then data.sandbox
-          else {
-            InaccessiblePaths = inaccessibleVMs null;
-            CapabilityBoundingSet = "";
+          slotctlEntry = {
+            vm_dir = vmDir;
+            credential_dir = credDir;
+            # Cleanup still needs this path when delivery is disabled.
+            trust_dir = trustDir;
+            deliver = cfg.trustedJobs.enable;
+            fixed_pilot = fixedPilot;
+            user = slotUser;
+            group = slotUser;
+            # A node's /mnt/storage also holds Garage data and swap, which can
+            # grow during a long job: leave them 100 GiB more there.
+            min_free_bytes = (class.overlayGiB + spec.var + 10 + nodeFloorGiB) * 1024 * 1024 * 1024;
+            expiry_minutes = expiryMinutes;
           }
-        )
-        // {
-          ExecStart = lib.concatStringsSep " " ([
-              (lib.getExe pkgs.python3)
-              "-I -B ${./_forgejo-ephemeral-dispatcher.py}"
-              "--slot ${slot} --machine ${machine} ${transport}"
-              "--pools ${classPoolsFile slot machine}"
-              "--state-dir ${stateDirs.${slot}} --pause-file /run/${runtime}/pause"
-              "--host-pause-file ${runRoot}/pause --claim-states ${claimStates}"
-              "--untrusted-limit ${toString untrustedLimitSeconds}"
-              "--vm-deadline ${toString vmDeadline}"
-            ]
-            ++ lib.optional cfg.trustedJobs.enable "--trusted-jobs"
-            # The slot host has a second source; used only for delivered runs.
-            ++ lib.optional (trustedSource machine != null) "--trusted-egress");
-          LoadCredential = lib.optional (!local) "slotctl-ssh-key:${config.clan.core.vars.generators.${sshGenerator}.files.id_ed25519.path}";
-          StateDirectory = state;
-          RuntimeDirectory = runtime;
-        };
-    };
-    slotDefinitions = f: lib.mkMerge (lib.mapAttrsToList (_: f) localSlots);
-    indexes = lib.mapAttrsToList (_: data: data.spec.index) localSlots;
-  in {
-    imports = [
-      # A path module, so importing it here as well as in
-      # forgejo-runner-microvm.nix loads it once.
-      self.inputs.microvm.nixosModules.host
-      self.nixosModules.ci-credentials
-      (import ./_forgejo-ephemeral-trusted.nix {inherit cfg localSlots dispatch dispatching cacheHost;})
-    ];
-
-    options.services.imperium.forgejoEphemeral = {
-      enable = lib.mkEnableOption "the Forgejo one-job slots hosted or dispatched by this machine";
-      inventory = lib.mkOption {
-        type = lib.types.attrs;
-        default = self.lib.ciSlots;
-        defaultText = lib.literalExpression "self.lib.ciSlots";
-        description = "Shared slot inventory (modules/rites/_ci-slots.nix). A host's dispatcher defaults to itself.";
-      };
-      dispatcherPublicKeyFile = lib.mkOption {
-        type = lib.types.nullOr lib.types.path;
-        default =
-          if remoteServer
-          then self.lib.vars.machine sourceDispatcher sshGenerator "id_ed25519.pub"
-          else null;
-        description = "Public slotctl key of the assigned dispatcher, used only on a remote slot host.";
-      };
-      trustedJobs.enable = lib.mkEnableOption ''
-        delivering the CI signing key and ncps upload netrc to jobs whose exact run matches
-        the pool's trust allowlist and default-branch policy. The PAT then also needs read:repository
-        and, for organization team member lookups, read:organization (included in write:organization).
-        For remote slots enable on both sides. See _forgejo-ephemeral-trusted.nix'';
-      pools = mkOption {
-        type = types.attrsOf (types.submodule {
-          options = {
-            forge = mkOption {
-              type = types.enum (builtins.attrNames forgeHosts);
-              description = "Forgejo instance hosting this queue.";
-            };
-            scope = mkOption {
-              type = types.attrsOf forgejoLogin;
-              description = ''
-                Exactly one queue owner: { user = "login"; } or { org = "organization"; }.
-                The forge's PAT needs write:user and must belong to the user pool's account,
-                or to manjo if the forge only has org pools. Listing jobs and listing,
-                registering, and deleting org runners also require that the PAT belongs to
-                an organization owner and has write:organization.
-              '';
-            };
-            labels = mkOption {
-              type = types.listOf (types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
-              description = "Accepted runs-on labels. A job must request exactly one of these.";
-            };
-            dispatch = mkOption {
-              type = types.either (types.enum ["owner"]) (types.nonEmptyListOf types.ints.positive);
-              description = ''Repositories to dispatch: "owner" for the whole scope, or a list of numeric repo IDs.'';
-            };
-            maxSlots = mkOption {
-              type = types.ints.positive;
-              default = lib.max 1 (lib.length dispatcherNames);
-              description = "Maximum simultaneous slot claims for this pool. Defaults to the number of slots served.";
-            };
-            sccache.enable = lib.mkEnableOption "the trusted CI-only sccache bucket for jobs from this pool";
-            trust.repos = mkOption {
-              type = types.attrsOf (types.submodule {
-                options = {
-                  owner = mkOption {
-                    type = forgejoLogin;
-                    description = "Expected repository owner (must match the pool's scope).";
-                  };
-                  name = mkOption {
-                    type = forgejoRepoName;
-                    description = "Expected repository name.";
-                  };
-                  schedules = mkOption {
-                    type = types.bool;
-                    default = false;
-                    description = ''
-                      Trust this repository's scheduled runs. Forgejo re-creates every schedule
-                      on any default-branch push and runs it as forgejo-actions, so this trusts
-                      whoever last wrote the default branch, not trust.users. Enable only where
-                      the trust.repos precondition holds and a schedule needs the cache.
-                    '';
+          # Only with a second source: `egress trusted` and its cleanup in withdraw/scrub.
+          // lib.optionalAttrs (trustedEgress != null) { trusted_egress = true; };
+          preflight = pkgs.writeShellScript "${slot}-preflight" ''
+            set -eu
+            # WorkingDirectory is optional so privileged stop hooks can clean a failed start.
+            [[ . -ef ${lib.escapeShellArg vmDir} ]]
+            for file in ${lib.escapeShellArgs (map (id: "${credDir}/${id}") credIds)}; do
+              [[ -f "$file" && ! -L "$file" && -r "$file" && -s "$file" ]]
+            done
+            for file in ${lib.escapeShellArgs images}; do
+              [[ ! -e "$file" && ! -L "$file" ]]
+            done
+          '';
+          scrub = pkgs.writeShellScript "${slot}-scrub" ''
+            set -eu
+            if [[ ! -L ${lib.escapeShellArg controlDir} && ! -L ${lib.escapeShellArg vmDir} ]]; then
+              ${lib.getExe' pkgs.coreutils "rm"} -f -- ${
+                lib.escapeShellArgs (map (image: "${vmDir}/${image}") images)
+              }
+            fi
+            if [[ ! -L ${credParent}${
+              lib.optionalString (credentials != credParent) " && ! -L ${credentials}"
+            } && -d ${credDir} && ! -L ${credDir} ]]; then
+              ${lib.getExe' pkgs.coreutils "rm"} -f -- ${
+                lib.escapeShellArgs (map (id: "${credDir}/${id}") credIds)
+              }
+              # Even '+' commands get the unit's ReadWritePaths bind mounts, so a
+              # listed directory is a mount point here (EBUSY). The slot no longer
+              # lists credDir; if rmdir still fails, the dispatcher's scrub removes
+              # it or reports unexpected files. Never fail the stop path on this.
+              ${lib.getExe' pkgs.coreutils "rmdir"} -- ${credDir} \
+                || printf 'Leaving %s for the dispatcher scrub\n' ${credDir} >&2
+            fi
+          '';
+          guest =
+            {
+              config,
+              pkgs,
+              ...
+            }:
+            let
+              stateDir = "/var/lib/forgejo-one-job";
+              sccache = import ./_forgejo-ephemeral-sccache.nix { inherit lib pkgs; };
+              pickupRunner = pkgs.forgejo-runner.overrideAttrs (old: {
+                patches = (old.patches or [ ]) ++ [ ./_forgejo-runner-wait-timeout.patch ];
+              });
+              urlArg = if fixedPilot then "https://${forgeHosts.ugalabugala}" else ''"$url"'';
+              labelArg = if fixedPilot then "nix-eph:host" else ''"$label:host"'';
+              checkCredentials =
+                if fixedPilot then
+                  ''test -n "$uuid" && test -n "$handle" && test -s "$CREDENTIALS_DIRECTORY/runner-token"''
+                else
+                  ''
+                    url=$(cat "$CREDENTIALS_DIRECTORY/forgejo-url")
+                    label=$(cat "$CREDENTIALS_DIRECTORY/runner-label")
+                    [[ -n "$uuid" && -n "$handle" && -n "$url" && -n "$label" && -s "$CREDENTIALS_DIRECTORY/runner-token" ]]'';
+              runnerConfig = (pkgs.formats.yaml { }).generate "forgejo-one-job.yml" {
+                runner = {
+                  capacity = 1;
+                  timeout = "${toString class.runnerMinutes}m";
+                  envs = {
+                    TMPDIR = "${stateDir}/tmp";
+                    CARGO_HOME = "${stateDir}/cargo";
+                    CARGO_BUILD_JOBS = toString spec.vcpu;
+                  }
+                  // lib.optionalAttrs sccacheSlot {
+                    RUSTC_WRAPPER = lib.getExe sccache.wrapper;
+                    SCCACHE_BUCKET = sccacheCiKey.bucket;
+                    SCCACHE_ENDPOINT = "https://${s3Host}";
+                    SCCACHE_REGION = sccacheCiKey.region;
+                    SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE = "false";
+                    SCCACHE_IGNORE_SERVER_IO_ERROR = "1";
                   };
                 };
-              });
-              default = {};
-              description = ''
-                Repositories eligible for trusted jobs, keyed by numeric repo ID. List a repository
-                only if nobody outside trust.users can write its default branch: the personal repo
-                owner, write/admin collaborators, and all members of every team with access on an
-                org repo must be in trust.users. Require an exact-name branch protection rule for the
-                default branch whose push and merge allowlists are subsets of trust.users with no
-                teams and no unprotected file patterns, no write deploy key, and not a pull mirror.
-                The dispatcher checks these conditions for every resolution. trust.users filters who
-                triggers a run, never who wrote the code it runs (see _forgejo-ephemeral-trusted.nix).
-              '';
+                cache.enabled = false;
+                host.workdir_parent = "${stateDir}/work";
+              };
+            in
+            {
+              imports = lib.optional sccacheSlot sccache.guest;
+              networking = {
+                hostName = slot;
+                useNetworkd = true;
+                useDHCP = false;
+                enableIPv6 = false;
+                # Untrusted sources get the guard's 403 for the trusted-only names.
+                hosts.${guardAddress} = [
+                  forgeHosts.ugalabugala
+                  cacheHost
+                ]
+                ++ lib.optional (!fixedPilot) forgeHosts.noosphere
+                ++ lib.optionals (trustedEgress != null) trustedEgressHosts;
+              };
+              systemd.network.networks."10-uplink" = {
+                matchConfig.MACAddress = mac;
+                address = [ "${address}/24" ];
+                gateway = [ "${gateway}" ];
+                dns = [ guardAddress ];
+                networkConfig.IPv6AcceptRA = false;
+              };
+              microvm = {
+                hypervisor = "qemu";
+                inherit (spec) vcpu;
+                mem = spec.memory * 1024;
+                balloon = true;
+                virtiofsd.group = slotUser;
+                # The upstream tap-up script hardcodes user microvm. Match its
+                # vnet header and multi-queue flags, but attach this slot's UID.
+                binScripts.tap-up = lib.mkForce ''
+                  set -euo pipefail
+                  if [ -e /sys/class/net/${tap} ]; then
+                    ${lib.getExe' pkgs.iproute2 "ip"} link delete ${tap}
+                  fi
+                  ${lib.getExe' pkgs.iproute2 "ip"} tuntap add name ${tap} mode tap user ${slotUser} vnet_hdr multi_queue
+                  ${lib.getExe' pkgs.iproute2 "ip"} link set ${tap} up
+                '';
+                shares = [
+                  {
+                    tag = "ro-store";
+                    socket = "${controlDir}/${slot}-virtiofs-ro-store.sock";
+                    source = "/nix/store";
+                    mountPoint = "/nix/.ro-store";
+                    proto = "virtiofs";
+                    readOnly = true;
+                  }
+                ];
+                writableStoreOverlay = overlay;
+                volumes = [
+                  {
+                    image = builtins.elemAt images 0;
+                    mountPoint = overlay;
+                    size = class.overlayGiB * 1024;
+                  }
+                  {
+                    image = builtins.elemAt images 1;
+                    mountPoint = "/var";
+                    size = spec.var * 1024;
+                  }
+                ];
+                interfaces = [
+                  {
+                    type = "tap";
+                    id = tap;
+                    inherit mac;
+                  }
+                ];
+                credentialFiles = lib.genAttrs credIds (id: "${credDir}/${id}");
+              };
+              nix.settings = {
+                experimental-features = [
+                  "nix-command"
+                  "flakes"
+                ];
+                build-dir = "${overlay}/builds";
+                substituters = [ "https://${cacheHost}" ];
+                trusted-public-keys = [
+                  (builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))
+                ];
+                max-jobs = 1;
+                cores = spec.vcpu;
+                # Collect below a fifth of the overlay free, up to half, as the
+                # persistent CI guests do (forgejo-runner-microvm.nix).
+                min-free = class.overlayGiB / 5 * 1024 * 1024 * 1024;
+                max-free = class.overlayGiB / 2 * 1024 * 1024 * 1024;
+              };
+              users.groups.forgejo-one-job = { };
+              users.users.forgejo-one-job = {
+                isSystemUser = true;
+                group = "forgejo-one-job";
+                home = stateDir;
+              };
+              systemd.coredump.enable = false;
+              systemd.services.forgejo-one-job = {
+                description = "Run one addressed Forgejo job and power off";
+                wantedBy = [ "multi-user.target" ];
+                wants = [ "network-online.target" ];
+                after = [ "network-online.target" ];
+                unitConfig = {
+                  RequiresMountsFor = [
+                    "/var"
+                    overlay
+                  ];
+                  SuccessAction = "poweroff";
+                  FailureAction = "poweroff";
+                };
+                path = lib.optional sccacheSlot sccache.wrapper ++ [ config.nix.package ] ++ slotToolset pkgs;
+                serviceConfig = {
+                  Type = "exec";
+                  User = "forgejo-one-job";
+                  Group = "forgejo-one-job";
+                  StateDirectory = "forgejo-one-job";
+                  StateDirectoryMode = "0700";
+                  WorkingDirectory = stateDir;
+                  LoadCredential = credIds;
+                  Restart = "no";
+                  SuccessExitStatus = [ 2 ]; # Bounded pickup expired without a task.
+                  RuntimeMaxSec = "${toString class.guestMinutes}min";
+                  TimeoutStopSec = "15s";
+                  NoNewPrivileges = true;
+                  LimitCORE = 0;
+                };
+                script = ''
+                  set -eu
+                  mkdir -p tmp cargo work
+                  uuid=$(cat "$CREDENTIALS_DIRECTORY/runner-uuid")
+                  handle=$(cat "$CREDENTIALS_DIRECTORY/job-handle")
+                  ${checkCredentials}
+                  exec ${lib.getExe pickupRunner} --config ${runnerConfig} one-job \
+                    --url ${urlArg} --uuid "$uuid" --token-url 'file:$CREDENTIALS_DIRECTORY/runner-token' \
+                    --label ${labelArg} --handle "$handle" --wait-timeout ${toString pickupSeconds}s
+                '';
+              };
             };
-            trust.users = mkOption {
-              type = types.listOf forgejoLogin;
-              default = [];
-              description = ''
-                Users whose pushes or workflow dispatches qualify for trust on allowlisted
-                repositories. Required when trust.repos is set. Logins are pinned to their account
-                IDs on startup with trust enabled, so a new account reusing a login is not trusted.
-                Removing a login from trust.users prunes its pin on restart.
-              '';
+          sandbox = {
+            # The installer and tmpfiles finish before systemd builds the namespace.
+            ReadWritePaths = [
+              credentials
+              vmDir
+            ];
+            InaccessiblePaths = persistentPaths;
+            CapabilityBoundingSet = slotCapabilities;
+          };
+          remoteProperties =
+            commonSandbox
+            // sandbox
+            // {
+              RestrictAddressFamilies = [ "AF_UNIX" ];
+              IPAddressDeny = "any";
+              User = "root";
+              Group = "root";
+              RuntimeMaxSec = "95s";
+              TimeoutStopSec = "5s";
+              Requires = dependencies;
+              After = dependencies ++ [ "systemd-tmpfiles-setup.service" ];
+            };
+          remoteAction = pkgs.writeShellScript "${slot}-remote-slotctl" ''
+            umask 077
+            # Refuse overlapping requests before submitting to PID 1. The inner
+            # slotctl lock also covers subprocesses if this SSH command disappears.
+            ${lib.getExe' pkgs.util-linux "flock"} --nonblock --conflict-exit-code 75 ${lockRoot}/${slot}.request.lock \
+              ${lib.getExe' pkgs.systemd "systemd-run"} --system --wait --pipe --quiet --collect \
+              --service-type=exec --expand-environment=no \
+              ${
+                lib.escapeShellArgs (
+                  lib.mapAttrsToList (name: value: "--property=${name}=${toString value}") remoteProperties
+                )
+              } \
+              -- ${slotctl} "$@"
+            status=$?
+            if [[ $status == 75 ]]; then
+              printf '%s\n' slot-busy >&2
+              exit 1
+            fi
+            exit "$status"
+          '';
+        in
+        {
+          inherit
+            spec
+            slotDirs
+            prepareDirs
+            slotctlEntry
+            sandbox
+            remoteProperties
+            remoteAction
+            dependencies
+            vm
+            controlDir
+            trustDir
+            egressRule
+            egressUnit
+            cleanupUnit
+            egressPattern
+            egressStart
+            egressReload
+            egressStop
+            egressCleanup
+            egressPreflight
+            ;
+          inherit (class) runnerMinutes;
+          users.groups.${slotUser} = { };
+          users.users.${slotUser} = {
+            isSystemUser = true;
+            group = slotUser;
+            # No kvm group: /dev/kvm, /dev/vhost-net and /dev/net/tun are 0666 on
+            # Ryza. Without it the slot can't write the microvm:kvm 0775 state
+            # dir or the persistent guests' dirs, even outside its sandbox.
+          };
+          # Keep the upstream GC link, but the installer creates the directories:
+          # tmpfiles refuses the owner transition from the microvm-owned parent.
+          systemd.tmpfiles.settings."10-microvm".${controlDir} = lib.mkForce { };
+          microvm.vms.${slot} = {
+            autostart = false;
+            restartIfChanged = false;
+            config = {
+              imports = [ guest ];
+              system.stateVersion = config.system.stateVersion;
+              # virtiofsd --readonly enforces this on the host; make the guest
+              # mount flag truthful too. Last, so it overrides "defaults" (rw).
+              fileSystems."/nix/.ro-store".options = lib.mkAfter [ "ro" ];
             };
           };
-        });
-        default = {};
-        description = "Forgejo queues on this dispatcher. The large class can override the accepted labels.";
+          systemd.network.networks."20-${tap}" = {
+            matchConfig.Name = tap;
+            address = [ "${gateway}/24" ];
+            networkConfig = {
+              ConfigureWithoutCarrier = true;
+              IPv6AcceptRA = false;
+              LinkLocalAddressing = "no";
+            };
+            linkConfig.RequiredForOnline = "no";
+          };
+          # The guest's vCPUs, and its memory plus one GiB for QEMU and virtiofsd.
+          # Protected slots (every node slot; Ryza after `protectStdSlots`) are
+          # the first OOM victims (OOMScoreAdjust below): on a node that extra
+          # GiB is not reserved. Their MemoryHigh sits 256 MiB under MemoryMax,
+          # so it throttles only QEMU/virtiofsd overhead above the guest. At the
+          # guest size the touched memfd alone would keep the slice over `high`
+          # and every later charge (store reads, image writes) would crawl.
+          systemd.slices.${sliceName}.sliceConfig = {
+            CPUQuota = "${toString (spec.vcpu * 100)}%";
+            MemoryMax = "${toString (spec.memory + 1)}G";
+            MemorySwapMax = 0;
+            IOWeight = 20;
+          }
+          // lib.optionalAttrs protectSlot {
+            MemoryHigh = "${toString (spec.memory * 1024 + 768)}M";
+          };
+          systemd.services =
+            lib.mapAttrs (_: service: service // { serviceConfig = (service.serviceConfig or { }) // slotOOM; })
+              (
+                {
+                  ${installer} = {
+                    unitConfig = {
+                      RequiresMountsFor = [ config.microvm.stateDir ];
+                      # Re-run before every VM, dispatcher and support-unit start, so
+                      # repeated manual restarts must not trip start-limit-hit.
+                      StartLimitIntervalSec = 0;
+                    };
+                    serviceConfig = {
+                      # Both the installer and its pre-start must be able to start with no slot directory.
+                      WorkingDirectory = lib.mkForce "/";
+                      ExecStartPre = [ "+${prepareDirs}" ];
+                    };
+                    script = lib.mkBefore ''
+                      cd -- ${lib.escapeShellArg controlDir}
+                    '';
+                  };
+                  ${guard} = {
+                    description = "Restrict traffic on the Forgejo one-job tap";
+                    after = [ "firewall.service" ] ++ lib.optional nodeSlot snatUnit;
+                    requires = [ "firewall.service" ];
+                    bindsTo = lib.optional nodeSlot snatUnit;
+                    path = [
+                      config.networking.firewall.package
+                      pkgs.coreutils
+                    ];
+                    reloadIfChanged = true;
+                    script = guardScript + "\napply_rules start\n";
+                    reload = guardScript + "\napply_rules start\n";
+                    preStop = guardScript + "\napply_rules stop\n";
+                    serviceConfig = {
+                      Type = "oneshot";
+                      RemainAfterExit = true;
+                    };
+                  };
+                  ${vm} = {
+                    # A oneshot without RemainAfterExit: every start re-runs it.
+                    requires = [ "${installer}.service" ];
+                    bindsTo = [ "${guard}.service" ];
+                    after = [ "${guard}.service" ];
+                    serviceConfig = {
+                      Slice = slice;
+                      User = slotUser;
+                      Group = slotUser;
+                      # Optional, so namespace setup and chdir cannot fail before the
+                      # first ExecStartPre or in the '+' stop hooks; preflight checks it.
+                      # QEMU only reads the credentials (fw_cfg), so credDir is not
+                      # listed: its bind mount made the scrub's rmdir fail with EBUSY.
+                      WorkingDirectory = "-${vmDir}";
+                      ProtectSystem = "strict";
+                      ReadWritePaths = [ "-${vmDir}" ];
+                      ProtectHome = true;
+                      PrivateTmp = true;
+                      # The pre-created TAP carries frames via /dev/net/tun, not IP sockets.
+                      RestrictAddressFamilies = [ "AF_UNIX" ];
+                      IPAddressDeny = "any";
+                      InaccessiblePaths = persistentPaths;
+                      NoNewPrivileges = true;
+                      Restart = "no";
+                      RuntimeMaxSec = "${toString class.hostMinutes}min";
+                      TimeoutStartSec = "${toString vmStartSeconds}s";
+                      TimeoutStopSec = "${toString vmStopSeconds}s";
+                      ExecStartPre = [
+                        "+${prepareDirs}"
+                        preflight
+                      ]
+                      ++ lib.optional nodeSlot "+${egressAddressPreflight}"
+                      ++ lib.optional (trustedEgress != null) "+${egressPreflight}";
+                      ExecStopPost = [ "+${scrub}" ];
+                      LimitCORE = 0;
+                    };
+                  };
+                  "microvm-set-booted@${slot}" = {
+                    overrideStrategy = "asDropin";
+                    requires = [ "${installer}.service" ];
+                    serviceConfig = {
+                      User = "root";
+                      Group = "root";
+                    };
+                  };
+                  "microvm-virtiofsd@${slot}" = {
+                    requires = [ "${installer}.service" ];
+                    serviceConfig = {
+                      Slice = slice;
+                      RestrictAddressFamilies = [ "AF_UNIX" ];
+                      IPAddressDeny = "any";
+                    };
+                  };
+                }
+                // lib.optionalAttrs (trustedEgress != null) {
+                  ${egressUnit} = {
+                    description = "Trusted egress source for Forgejo one-job slot ${slot}";
+                    # Started only by slotctl `egress trusted`, after delivery to a running VM.
+                    # Stops with the VM (BindsTo) or its address (the start script's
+                    # watch), and restarts with the guard, whose stop/start reorders
+                    # the NAT chain; follows its reloads too.
+                    bindsTo = [ "${vm}.service" ];
+                    partOf = [ "${guard}.service" ];
+                    after = [
+                      "${vm}.service"
+                      "${guard}.service"
+                    ];
+                    unitConfig.ReloadPropagatedFrom = [ "${guard}.service" ];
+                    serviceConfig = {
+                      Type = "notify";
+                      NotifyAccess = "all";
+                      Restart = "no";
+                      ExecStart = egressStart;
+                      ExecReload = egressReload;
+                      ExecStop = egressStop;
+                      # Also after a failed or timed-out ExecStop.
+                      ExecStopPost = egressStop;
+                      TimeoutStartSec = "20s";
+                      # iptables waits up to 5 s for the xtables lock per call. Each of
+                      # ExecStop and ExecStopPost gets this; the cleanup unit allows both.
+                      TimeoutStopSec = "25s";
+                    };
+                  };
+                  ${cleanupUnit} = {
+                    description = "Remove trusted egress leftovers of Forgejo one-job slot ${slot}";
+                    # Retried every idle pass; like the installer, never start-limit-hit.
+                    unitConfig.StartLimitIntervalSec = 0;
+                    # Started by slotctl withdraw and scrub; fails while anything is left.
+                    serviceConfig = {
+                      Type = "oneshot";
+                      ExecStart = egressCleanup;
+                      # Inside slotctl's 70 s wait and the remote sandbox's 95 s.
+                      TimeoutStartSec = "60s";
+                    };
+                  };
+                }
+                // lib.optionalAttrs protectSlot (
+                  lib.genAttrs [ "microvm-tap-interfaces@${slot}" "microvm-pci-devices@${slot}" ] (_: {
+                    overrideStrategy = "asDropin";
+                  })
+                )
+              );
+        };
+      slotctlSlots = lib.mapAttrs (_: data: data.slotctlEntry) localSlots;
+      slotctlConfig = pkgs.writeText "${hostName}-slotctl.json" (
+        builtins.toJSON { slots = slotctlSlots; }
+      );
+      # Both entry points use the same source with host paths baked in. The
+      # caller can choose a declared slot and verb, never the config or systemctl.
+      # One program whether or not sccache is delivered: it always knows (and
+      # scrubs) the sccache names, and accepts that file only with trusted egress.
+      slotctlScript = pkgs.replaceVars ./_forgejo-slotctl.py {
+        config = slotctlConfig;
+        systemctl = lib.getExe' pkgs.systemd "systemctl";
+        systemd_run = lib.getExe' pkgs.systemd "systemd-run";
+        python = lib.getExe pkgs.python3;
       };
-      egressAddress = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        readOnly = true;
-        default =
-          if hosted
-          then self.lib.lan.${host.egress.untrusted}
-          else null;
-        description = "Dedicated SNAT source of this host's slots. The host's uplink must carry it as a /32.";
-      };
-      egressTrustedAddress = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        readOnly = true;
-        default =
-          if hosted
-          then trustedSource hostName
-          else null;
-        description = ''
-          Second SNAT source of this host's slots, used only by delivered trusted runs, or null.
-          The host's uplink must carry it as a /32 with IPv4 duplicate address detection.
+      slotctl = pkgs.writeShellScript "forgejo-slotctl" ''
+        exec ${lib.getExe pkgs.python3} -I -B ${slotctlScript} "$@"
+      '';
+      forcedCommand = pkgs.writeShellScript "forgejo-slotctl-forced-command" ''
+        exec ${lib.getExe pkgs.python3} -I -B -c ${lib.escapeShellArg ''
+          from runpy import run_path
+          scope = run_path(${builtins.toJSON "${slotctlScript}"})
+          raise SystemExit(scope["forced_main"](
+              launchers=${builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots)},
+          ))
+        ''}
+      '';
+      # A single ed25519 key per file; don't copy comments or arbitrary lines
+      # into either the server's authorized_keys or the client's known_hosts.
+      readEd25519 =
+        path:
+        let
+          match = builtins.match "(ssh-ed25519 [A-Za-z0-9+/]+={0,2})( [^[:cntrl:]]*)?" (
+            lib.trim (builtins.readFile path)
+          );
+        in
+        if match != null then
+          builtins.head match
+        else
+          throw "forgejoEphemeral: expected one ed25519 public key in ${toString path}.";
+      sshClient =
+        machine:
+        let
+          address = self.lib.hosts.${machine};
+          hostKey = readEd25519 (self.lib.vars.machine machine "openssh" "ssh.id_ed25519.pub");
+          knownHosts = pkgs.writeText "${machine}-slotctl-known-hosts" "${address} ${hostKey}\n";
+          sshConfig = pkgs.writeText "${machine}-slotctl-ssh-config" ''
+            Host slot-host
+              HostName ${address}
+              User root
+              BindAddress ${self.lib.hosts.${hostName}}
+              BatchMode yes
+              PreferredAuthentications publickey
+              IdentitiesOnly yes
+              IdentityAgent none
+              ForwardAgent no
+              ClearAllForwardings yes
+              StrictHostKeyChecking yes
+              HostKeyAlgorithms ssh-ed25519
+              UserKnownHostsFile ${knownHosts}
+              GlobalKnownHostsFile none
+              UpdateHostKeys no
+              ControlMaster auto
+              ControlPersist 60
+              ConnectTimeout 5
+              ServerAliveInterval 10
+              ServerAliveCountMax 2
+          '';
+        in
+        pkgs.writeShellScript "${machine}-slotctl-ssh" ''
+          set -eu
+          exec ${lib.getExe' pkgs.openssh "ssh"} -T -F ${sshConfig} \
+            -i "$CREDENTIALS_DIRECTORY/slotctl-ssh-key" -S "$RUNTIME_DIRECTORY/s" \
+            slot-host -- "$1"
         '';
-      };
-      internal = lib.mkOption {
-        internal = true;
-        readOnly = true;
-        type = lib.types.attrs;
-        default = {
-          slots =
-            lib.mapAttrs (_: data: {
+      sshClients = lib.genAttrs (lib.unique (
+        builtins.filter (machine: machine != hostName) (builtins.attrValues serves)
+      )) sshClient;
+      # Keep the live Ryza pilot's state and pause marker through the upgrade.
+      legacyDispatcher = slot: machine: hostName == "ryza" && machine == "ryza" && slot == "ryza-eph-1";
+      stateName =
+        slot: machine: if legacyDispatcher slot machine then dispatch else "${dispatch}-${slot}";
+      runtimeName =
+        slot: machine: if legacyDispatcher slot machine then dispatch else "forgejo-ephemeral-${slot}";
+      stateDirs = lib.mapAttrs (slot: machine: "/var/lib/${stateName slot machine}") serves;
+      claimStates = pkgs.writeText "${hostName}-forgejo-ephemeral-claim-states.json" (
+        builtins.toJSON stateDirs
+      );
+      mkDispatcher =
+        slot: machine:
+        let
+          local = machine == hostName;
+          data = localSlots.${slot};
+          class = classFor inventory.${machine}.slots.${slot};
+          vmDeadline = vmStartSeconds + class.hostMinutes * 60 + vmStopSeconds;
+          state = stateName slot machine;
+          runtime = runtimeName slot machine;
+          deps = lib.optionals local data.dependencies;
+          transport = if local then "--slotctl ${slotctl}" else "--ssh-command ${sshClients.${machine}}";
+        in
+        {
+          overrideStrategy = "asDropin";
+          wantedBy = [ "multi-user.target" ];
+          requires = deps;
+          after = deps;
+          serviceConfig =
+            (
+              if local then
+                data.sandbox
+              else
+                {
+                  InaccessiblePaths = inaccessibleVMs null;
+                  CapabilityBoundingSet = "";
+                }
+            )
+            // {
+              ExecStart = lib.concatStringsSep " " (
+                [
+                  (lib.getExe pkgs.python3)
+                  "-I -B ${./_forgejo-ephemeral-dispatcher.py}"
+                  "--slot ${slot} --machine ${machine} ${transport}"
+                  "--pools ${classPoolsFile slot machine}"
+                  "--state-dir ${stateDirs.${slot}} --pause-file /run/${runtime}/pause"
+                  "--host-pause-file ${runRoot}/pause --claim-states ${claimStates}"
+                  "--untrusted-limit ${toString untrustedLimitSeconds}"
+                  "--vm-deadline ${toString vmDeadline}"
+                ]
+                ++ lib.optional cfg.trustedJobs.enable "--trusted-jobs"
+                # The slot host has a second source; used only for delivered runs.
+                ++ lib.optional (trustedSource machine != null) "--trusted-egress"
+              );
+              LoadCredential =
+                lib.optional (!local)
+                  "slotctl-ssh-key:${config.clan.core.vars.generators.${sshGenerator}.files.id_ed25519.path}";
+              StateDirectory = state;
+              RuntimeDirectory = runtime;
+            };
+        };
+      slotDefinitions = f: lib.mkMerge (lib.mapAttrsToList (_: f) localSlots);
+      indexes = lib.mapAttrsToList (_: data: data.spec.index) localSlots;
+    in
+    {
+      imports = [
+        # A path module, so importing it here as well as in
+        # forgejo-runner-microvm.nix loads it once.
+        self.inputs.microvm.nixosModules.host
+        self.nixosModules.ci-credentials
+        (import ./_forgejo-ephemeral-trusted.nix {
+          inherit
+            cfg
+            localSlots
+            dispatch
+            dispatching
+            cacheHost
+            ;
+        })
+      ];
+
+      options.services.imperium.forgejoEphemeral = {
+        enable = lib.mkEnableOption "the Forgejo one-job slots hosted or dispatched by this machine";
+        inventory = lib.mkOption {
+          type = lib.types.attrs;
+          default = self.lib.ciSlots;
+          defaultText = lib.literalExpression "self.lib.ciSlots";
+          description = "Shared slot inventory (modules/rites/_ci-slots.nix). A host's dispatcher defaults to itself.";
+        };
+        dispatcherPublicKeyFile = lib.mkOption {
+          type = lib.types.nullOr lib.types.path;
+          default =
+            if remoteServer then self.lib.vars.machine sourceDispatcher sshGenerator "id_ed25519.pub" else null;
+          description = "Public slotctl key of the assigned dispatcher, used only on a remote slot host.";
+        };
+        trustedJobs.enable = lib.mkEnableOption ''
+          delivering the CI signing key and ncps upload netrc to jobs whose exact run matches
+          the pool's trust allowlist and default-branch policy. The PAT then also needs read:repository
+          and, for organization team member lookups, read:organization (included in write:organization).
+          For remote slots enable on both sides. See _forgejo-ephemeral-trusted.nix'';
+        pools = mkOption {
+          type = types.attrsOf (
+            types.submodule {
+              options = {
+                forge = mkOption {
+                  type = types.enum (builtins.attrNames forgeHosts);
+                  description = "Forgejo instance hosting this queue.";
+                };
+                scope = mkOption {
+                  type = types.attrsOf forgejoLogin;
+                  description = ''
+                    Exactly one queue owner: { user = "login"; } or { org = "organization"; }.
+                    The forge's PAT needs write:user and must belong to the user pool's account,
+                    or to manjo if the forge only has org pools. Listing jobs and listing,
+                    registering, and deleting org runners also require that the PAT belongs to
+                    an organization owner and has write:organization.
+                  '';
+                };
+                labels = mkOption {
+                  type = types.listOf (types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+                  description = "Accepted runs-on labels. A job must request exactly one of these.";
+                };
+                dispatch = mkOption {
+                  type = types.either (types.enum [ "owner" ]) (types.nonEmptyListOf types.ints.positive);
+                  description = ''Repositories to dispatch: "owner" for the whole scope, or a list of numeric repo IDs.'';
+                };
+                maxSlots = mkOption {
+                  type = types.ints.positive;
+                  default = lib.max 1 (lib.length dispatcherNames);
+                  description = "Maximum simultaneous slot claims for this pool. Defaults to the number of slots served.";
+                };
+                sccache.enable = lib.mkEnableOption "the trusted CI-only sccache bucket for jobs from this pool";
+                trust.repos = mkOption {
+                  type = types.attrsOf (
+                    types.submodule {
+                      options = {
+                        owner = mkOption {
+                          type = forgejoLogin;
+                          description = "Expected repository owner (must match the pool's scope).";
+                        };
+                        name = mkOption {
+                          type = forgejoRepoName;
+                          description = "Expected repository name.";
+                        };
+                        schedules = mkOption {
+                          type = types.bool;
+                          default = false;
+                          description = ''
+                            Trust this repository's scheduled runs. Forgejo re-creates every schedule
+                            on any default-branch push and runs it as forgejo-actions, so this trusts
+                            whoever last wrote the default branch, not trust.users. Enable only where
+                            the trust.repos precondition holds and a schedule needs the cache.
+                          '';
+                        };
+                      };
+                    }
+                  );
+                  default = { };
+                  description = ''
+                    Repositories eligible for trusted jobs, keyed by numeric repo ID. List a repository
+                    only if nobody outside trust.users can write its default branch: the personal repo
+                    owner, write/admin collaborators, and all members of every team with access on an
+                    org repo must be in trust.users. Require an exact-name branch protection rule for the
+                    default branch whose push and merge allowlists are subsets of trust.users with no
+                    teams and no unprotected file patterns, no write deploy key, and not a pull mirror.
+                    The dispatcher checks these conditions for every resolution. trust.users filters who
+                    triggers a run, never who wrote the code it runs (see _forgejo-ephemeral-trusted.nix).
+                  '';
+                };
+                trust.users = mkOption {
+                  type = types.listOf forgejoLogin;
+                  default = [ ];
+                  description = ''
+                    Users whose pushes or workflow dispatches qualify for trust on allowlisted
+                    repositories. Required when trust.repos is set. Logins are pinned to their account
+                    IDs on startup with trust enabled, so a new account reusing a login is not trusted.
+                    Removing a login from trust.users prunes its pin on restart.
+                  '';
+                };
+              };
+            }
+          );
+          default = { };
+          description = "Forgejo queues on this dispatcher. The large class can override the accepted labels.";
+        };
+        egressAddress = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          readOnly = true;
+          default = if hosted then self.lib.lan.${host.egress.untrusted} else null;
+          description = "Dedicated SNAT source of this host's slots. The host's uplink must carry it as a /32.";
+        };
+        egressTrustedAddress = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          readOnly = true;
+          default = if hosted then trustedSource hostName else null;
+          description = ''
+            Second SNAT source of this host's slots, used only by delivered trusted runs, or null.
+            The host's uplink must carry it as a /32 with IPv4 duplicate address detection.
+          '';
+        };
+        internal = lib.mkOption {
+          internal = true;
+          readOnly = true;
+          type = lib.types.attrs;
+          default = {
+            slots = lib.mapAttrs (_: data: {
               inherit (data) slotDirs prepareDirs runnerMinutes;
               inherit pickupSeconds;
-            })
-            localSlots;
-          remotePropertyNames = lib.mapAttrs (_: data: builtins.attrNames data.remoteProperties) localSlots;
-          remoteActions = lib.mapAttrs (_: data: data.remoteAction) localSlots;
-          egress = lib.mapAttrs (_: data:
-            lib.optionalAttrs (cfg.egressTrustedAddress != null) {
-              unit = data.egressUnit;
-              inherit (data) cleanupUnit;
-              rule = data.egressRule;
-              pattern = data.egressPattern;
-              scripts = {inherit (data) egressStart egressReload egressStop egressCleanup egressPreflight;};
-            })
-          localSlots;
-          inherit slotctlSlots sshClients poolsFile trustedEgressHosts forcedCommand;
-          inherit largePoolsFile;
-          inherit untrustedLimitSeconds pickupSeconds expiryBootMarginMinutes;
+            }) localSlots;
+            remotePropertyNames = lib.mapAttrs (_: data: builtins.attrNames data.remoteProperties) localSlots;
+            remoteActions = lib.mapAttrs (_: data: data.remoteAction) localSlots;
+            egress = lib.mapAttrs (
+              _: data:
+              lib.optionalAttrs (cfg.egressTrustedAddress != null) {
+                unit = data.egressUnit;
+                inherit (data) cleanupUnit;
+                rule = data.egressRule;
+                pattern = data.egressPattern;
+                scripts = {
+                  inherit (data)
+                    egressStart
+                    egressReload
+                    egressStop
+                    egressCleanup
+                    egressPreflight
+                    ;
+                };
+              }
+            ) localSlots;
+            inherit
+              slotctlSlots
+              sshClients
+              poolsFile
+              trustedEgressHosts
+              forcedCommand
+              ;
+            inherit largePoolsFile;
+            inherit untrustedLimitSeconds pickupSeconds expiryBootMarginMinutes;
+          };
+          description = "Slot, pool, and transport details for checks.";
         };
-        description = "Slot, pool, and transport details for checks.";
       };
-    };
 
-    config = lib.mkMerge [
-      # Override the upstream option default (true), but not another host
-      # module's mkDefault opt-in, such as the persistent Forgejo runner.
-      {microvm.host.enable = lib.mkOverride 1100 false;}
-      (lib.mkIf cfg.enable {
-        assertions =
-          [
+      config = lib.mkMerge [
+        # Override the upstream option default (true), but not another host
+        # module's mkDefault opt-in, such as the persistent Forgejo runner.
+        { microvm.host.enable = lib.mkOverride 1100 false; }
+        (lib.mkIf cfg.enable {
+          assertions = [
             {
               assertion = hosted || dispatching;
               message = "forgejoEphemeral: ${hostName} must host or dispatch a slot in the inventory.";
             }
             {
-              assertion = dispatching == (cfg.pools != {});
+              assertion = dispatching == (cfg.pools != { });
               message = "forgejoEphemeral: dispatchers must configure at least one pool; slot-only hosts must not configure pools.";
             }
             {
-              assertion = allUnique (map (pool: [pool.forge (lib.mapAttrs (_: lib.toLower) pool.scope)]) pools);
+              assertion = allUnique (
+                map (pool: [
+                  pool.forge
+                  (lib.mapAttrs (_: lib.toLower) pool.scope)
+                ]) pools
+              );
               message = "forgejoEphemeral: pool queue identities (forge, scope kind, and case-insensitive owner) must be unique.";
             }
             {
@@ -1644,7 +1839,10 @@ in {
             }
             {
               assertion =
-                lib.all (slot: builtins.match "[a-z][a-z0-9-]{0,62}" slot != null && slot != "ryza" && !lib.hasSuffix "-trust" slot) allSlotNames
+                lib.all (
+                  slot:
+                  builtins.match "[a-z][a-z0-9-]{0,62}" slot != null && slot != "ryza" && !lib.hasSuffix "-trust" slot
+                ) allSlotNames
                 && lib.length (lib.unique allSlotNames) == lib.length allSlotNames;
               message = "forgejoEphemeral: slot names must be unique, match [a-z][a-z0-9-]{0,62}, and not be ryza or end in -trust.";
             }
@@ -1656,183 +1854,217 @@ in {
             }
           ]
           ++ lib.optionals dispatching (poolAssertions ++ classPoolAssertions);
-        systemd.tmpfiles.rules = lib.optional dispatching "d ${runRoot} 0700 root root - -";
-      })
-      (lib.mkIf (cfg.enable && hosted) {
-        assertions = [
-          {
-            assertion = config.networking.firewall.enable && !config.networking.nftables.enable;
-            message = "forgejoEphemeral needs the iptables firewall (networking.firewall without nftables).";
-          }
-          {
-            # The label rule (forgejo-runner.nix) requires a compatible toolset.
-            assertion = lib.all (p: builtins.elem p (slotToolset pkgs)) (ciToolset pkgs);
-            message = "forgejoEphemeral: the slot's PATH must carry the whole shared CI toolset (_ci-toolset.nix).";
-          }
-          {
-            assertion = !nodeHost || lib.all (spec: !(spec ? memory) || spec.memory == config.services.imperium.forgejoRunner.resources.memory) (builtins.attrValues (host.slots or {}));
-            message = "forgejoEphemeral: a node slot's memory is services.imperium.forgejoRunner.resources.memory (kubelet's system-reserved); leave it out of _ci-slots.nix.";
-          }
-          {
-            # Caddy on the guard tells slot sources apart only by address.
-            assertion = lib.all egressSourceFree egressNames && allUnique (map (name: self.lib.lan.${name}) egressNames);
-            message = "forgejoEphemeral: slot SNAT sources must be unique across slot hosts and each its own chart address: no host, other lan entry or VIP.";
-          }
-        ];
-        users = slotDefinitions (data: data.users);
-        microvm.vms = slotDefinitions (data: data.microvm.vms);
-        systemd.network.networks = slotDefinitions (data: data.systemd.network.networks);
-        systemd.slices = slotDefinitions (data: data.systemd.slices);
-        systemd.services = slotDefinitions (data: data.systemd.services);
-        systemd.tmpfiles.settings."10-microvm" = slotDefinitions (data: data.systemd.tmpfiles.settings."10-microvm");
-        systemd.tmpfiles.rules =
-          [
+          systemd.tmpfiles.rules = lib.optional dispatching "d ${runRoot} 0700 root root - -";
+        })
+        (lib.mkIf (cfg.enable && hosted) {
+          assertions = [
+            {
+              assertion = config.networking.firewall.enable && !config.networking.nftables.enable;
+              message = "forgejoEphemeral needs the iptables firewall (networking.firewall without nftables).";
+            }
+            {
+              # The label rule (forgejo-runner.nix) requires a compatible toolset.
+              assertion = lib.all (p: builtins.elem p (slotToolset pkgs)) (ciToolset pkgs);
+              message = "forgejoEphemeral: the slot's PATH must carry the whole shared CI toolset (_ci-toolset.nix).";
+            }
+            {
+              assertion =
+                !nodeHost
+                || lib.all (
+                  spec: !(spec ? memory) || spec.memory == config.services.imperium.forgejoRunner.resources.memory
+                ) (builtins.attrValues (host.slots or { }));
+              message = "forgejoEphemeral: a node slot's memory is services.imperium.forgejoRunner.resources.memory (kubelet's system-reserved); leave it out of _ci-slots.nix.";
+            }
+            {
+              # Caddy on the guard tells slot sources apart only by address.
+              assertion =
+                lib.all egressSourceFree egressNames && allUnique (map (name: self.lib.lan.${name}) egressNames);
+              message = "forgejoEphemeral: slot SNAT sources must be unique across slot hosts and each its own chart address: no host, other lan entry or VIP.";
+            }
+          ];
+          users = slotDefinitions (data: data.users);
+          microvm.vms = slotDefinitions (data: data.microvm.vms);
+          systemd.network.networks = slotDefinitions (data: data.systemd.network.networks);
+          systemd.slices = slotDefinitions (data: data.systemd.slices);
+          systemd.services = slotDefinitions (data: data.systemd.services);
+          systemd.tmpfiles.settings."10-microvm" = slotDefinitions (
+            data: data.systemd.tmpfiles.settings."10-microvm"
+          );
+          systemd.tmpfiles.rules = [
             # The installer also creates this root-owned parent.
             "d ${credParent} 0755 root root - -"
             "d ${lockRoot} 0700 root root - -"
           ]
-          ++ lib.concatMap (slot: let
-            credentials = slotCredentials slot;
-          in
-            ["f ${lockRoot}/${slot}.lock 0600 root root - -"]
+          ++ lib.concatMap (
+            slot:
+            let
+              credentials = slotCredentials slot;
+            in
+            [ "f ${lockRoot}/${slot}.lock 0600 root root - -" ]
             # An optional inaccessible path would be skipped if its peer's
             # installer had not run yet when this namespace was created.
-            ++ lib.optional (credentials != credParent) "d ${credentials} 0755 root root - -")
-          (builtins.attrNames localSlots);
-        # The guard owns forwarding and SNAT; don't add its TAP to stock NAT.
-        boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = lib.mkDefault true;
-        microvm.host.enable = true;
-        # For the README checks of the trusted flows (the unit has its own copy).
-        environment.systemPackages = lib.optional (cfg.egressTrustedAddress != null) pkgs.conntrack-tools;
-      })
-      (lib.mkIf (cfg.enable && dispatching) {
-        clan.core.vars.generators = lib.mapAttrs' (forge: {
-          login,
-          hasOrg,
-          generator,
-          ...
-        }: let
-          scopes =
-            ["write:user"]
-            ++ lib.optional hasOrg "write:organization"
-            ++ lib.optional cfg.trustedJobs.enable "read:repository";
-          # Public only rejects non-public orgs on the org routes; user queues work with it.
-          # It also disables repo-admin endpoints (Forgejo's public-repos authorization
-          # reducer has AllowAdminOverride = false), so the trust checks' deploy-key,
-          # branch protection and collaborator lists answer 403: with trust on, never
-          # Public only.
-          publicOnly = lib.optionalString (!hasOrg && !cfg.trustedJobs.enable) "Public only; ";
-          scopesText = lib.concatStringsSep " and " scopes + lib.optionalString (scopes == ["write:user"]) " only";
-        in
-          lib.nameValuePair generator {
-            share = false;
-            prompts.token = {
-              description = "Forgejo dispatcher PAT for ${login} on ${forgeHosts.${forge}} (${publicOnly}${scopesText})";
-              type = "hidden";
-            };
-            files.token = {
-              secret = true;
-              owner = "root";
+            ++ lib.optional (credentials != credParent) "d ${credentials} 0755 root root - -"
+          ) (builtins.attrNames localSlots);
+          # The guard owns forwarding and SNAT; don't add its TAP to stock NAT.
+          boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = lib.mkDefault true;
+          microvm.host.enable = true;
+          # For the README checks of the trusted flows (the unit has its own copy).
+          environment.systemPackages = lib.optional (cfg.egressTrustedAddress != null) pkgs.conntrack-tools;
+        })
+        (lib.mkIf (cfg.enable && dispatching) {
+          clan.core.vars.generators = lib.mapAttrs' (
+            forge:
+            {
+              login,
+              hasOrg,
+              generator,
+              ...
+            }:
+            let
+              scopes = [
+                "write:user"
+              ]
+              ++ lib.optional hasOrg "write:organization"
+              ++ lib.optional cfg.trustedJobs.enable "read:repository";
+              # Public only rejects non-public orgs on the org routes; user queues work with it.
+              # It also disables repo-admin endpoints (Forgejo's public-repos authorization
+              # reducer has AllowAdminOverride = false), so the trust checks' deploy-key,
+              # branch protection and collaborator lists answer 403: with trust on, never
+              # Public only.
+              publicOnly = lib.optionalString (!hasOrg && !cfg.trustedJobs.enable) "Public only; ";
+              scopesText =
+                lib.concatStringsSep " and " scopes + lib.optionalString (scopes == [ "write:user" ]) " only";
+            in
+            lib.nameValuePair generator {
+              share = false;
+              prompts.token = {
+                description = "Forgejo dispatcher PAT for ${login} on ${forgeHosts.${forge}} (${publicOnly}${scopesText})";
+                type = "hidden";
+              };
+              files.token = {
+                secret = true;
+                owner = "root";
+                group = "root";
+                mode = "0400";
+              };
+              runtimeInputs = [ pkgs.coreutils ];
+              script = ''
+                cp "$prompts/token" "$out/token"
+              '';
+            }
+          ) forgeSettings;
+          # Only hosts with an ephemeral root (ryza) have this option.
+          services = lib.optionalAttrs (options.services.imperium ? impermanence) {
+            imperium.impermanence.directories = map (directory: {
+              inherit directory;
+              user = "root";
               group = "root";
-              mode = "0400";
-            };
-            runtimeInputs = [pkgs.coreutils];
-            script = ''
-              cp "$prompts/token" "$out/token"
-            '';
-          })
-        forgeSettings;
-        # Only hosts with an ephemeral root (ryza) have this option.
-        services = lib.optionalAttrs (options.services.imperium ? impermanence) {
-          imperium.impermanence.directories = map (directory: {
-            inherit directory;
-            user = "root";
-            group = "root";
-            mode = "0700";
-          }) (builtins.attrValues stateDirs);
-        };
-        systemd.tmpfiles.rules = ["d ${claims} 0700 root root - -"];
-        systemd.services =
-          {
+              mode = "0700";
+            }) (builtins.attrValues stateDirs);
+          };
+          systemd.tmpfiles.rules = [ "d ${claims} 0700 root root - -" ];
+          systemd.services = {
             "${dispatch}@" = {
               description = "Dispatch Forgejo jobs to slot %i";
               # NixOS links wantedBy to the instance filename; an asDropin
               # definition only creates the .d directory, so link the filename
               # itself to the real template as systemctl enable would.
               aliases = map (name: "${name}.service") dispatcherNames;
-              wants = ["network-online.target"];
-              after = ["network-online.target" "systemd-tmpfiles-setup.service"];
+              wants = [ "network-online.target" ];
+              after = [
+                "network-online.target"
+                "systemd-tmpfiles-setup.service"
+              ];
               serviceConfig =
                 commonSandbox
                 // {
                   Type = "exec";
-                  LoadCredential = lib.mapAttrsToList (_: {
-                    credential,
-                    generator,
-                    ...
-                  }: "${credential}:${config.clan.core.vars.generators.${generator}.files.token.path}")
-                  forgeSettings;
+                  LoadCredential = lib.mapAttrsToList (
+                    _:
+                    {
+                      credential,
+                      generator,
+                      ...
+                    }:
+                    "${credential}:${config.clan.core.vars.generators.${generator}.files.token.path}"
+                  ) forgeSettings;
                   StateDirectoryMode = "0700";
                   RuntimeDirectoryMode = "0700";
                   RuntimeDirectoryPreserve = "yes";
-                  ReadWritePaths = [claims];
-                  RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+                  ReadWritePaths = [ claims ];
+                  RestrictAddressFamilies = [
+                    "AF_INET"
+                    "AF_INET6"
+                    "AF_UNIX"
+                  ];
                   Restart = "on-failure";
                   RestartSec = "7s";
                 }
                 // lib.optionalAttrs remoteClient {
                   # PID 1 copies only the declared LoadCredential sources
                   # into the unit's private credential directory before exec.
-                  InaccessiblePaths = ["-/run/secrets" "-/run/secrets.d" "-/var/lib/sops-nix" "-/etc/ssh"];
+                  InaccessiblePaths = [
+                    "-/run/secrets"
+                    "-/run/secrets.d"
+                    "-/var/lib/sops-nix"
+                    "-/etc/ssh"
+                  ];
                   PrivateDevices = true;
                   ProtectKernelTunables = true;
                   ProtectKernelModules = true;
                   ProtectKernelLogs = true;
                   ProtectControlGroups = true;
-                  SystemCallFilter = ["@system-service"];
+                  SystemCallFilter = [ "@system-service" ];
                   # Forge requests use HTTPS hostnames and normal DNS; the
                   # slot SSH endpoints alone have stable chart addresses.
                 };
             };
           }
-          // lib.mapAttrs' (slot: machine: lib.nameValuePair "${dispatch}@${slot}" (mkDispatcher slot machine)) serves;
-      })
-      (lib.mkIf (cfg.enable && dispatching && sccacheActive && sccacheProvisioned) {
-        systemd.services."${dispatch}@".serviceConfig.LoadCredential = [
-          "sccache-credentials:${config.clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path}"
-        ];
-      })
-      (lib.mkIf (cfg.enable && remoteClient) {
-        clan.core.vars.generators.${sshGenerator} = {
-          share = false;
-          files.id_ed25519 = {
-            secret = true;
-            owner = "root";
-            group = "root";
-            mode = "0400";
+          // lib.mapAttrs' (
+            slot: machine: lib.nameValuePair "${dispatch}@${slot}" (mkDispatcher slot machine)
+          ) serves;
+        })
+        (lib.mkIf (cfg.enable && dispatching && sccacheActive && sccacheProvisioned) {
+          systemd.services."${dispatch}@".serviceConfig.LoadCredential = [
+            "sccache-credentials:${
+              config.clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path
+            }"
+          ];
+        })
+        (lib.mkIf (cfg.enable && remoteClient) {
+          clan.core.vars.generators.${sshGenerator} = {
+            share = false;
+            files.id_ed25519 = {
+              secret = true;
+              owner = "root";
+              group = "root";
+              mode = "0400";
+            };
+            files."id_ed25519.pub".secret = false;
+            runtimeInputs = [ pkgs.openssh ];
+            script = ''
+              ssh-keygen -q -t ed25519 -N "" -C "forgejo-slotctl@${hostName}" -f "$out/id_ed25519"
+            '';
           };
-          files."id_ed25519.pub".secret = false;
-          runtimeInputs = [pkgs.openssh];
-          script = ''
-            ssh-keygen -q -t ed25519 -N "" -C "forgejo-slotctl@${hostName}" -f "$out/id_ed25519"
-          '';
-        };
-      })
-      (lib.mkIf (cfg.enable && remoteServer) {
-        assertions = [
-          {
-            assertion = builtins.hasAttr sourceDispatcher self.lib.hosts;
-            message = "forgejoEphemeral: give ${sourceDispatcher} a source IP in the network chart.";
-          }
-          {
-            assertion = config.services.openssh.enable && config.services.openssh.settings.PermitRootLogin != "no";
-            message = "forgejoEphemeral: remote slotctl requires an existing SSH policy permitting forced root keys.";
-          }
-        ];
-        users.users.root.openssh.authorizedKeys.keys = [
-          ''command="${forcedCommand}",restrict,from="${self.lib.hosts.${sourceDispatcher}}" ${readEd25519 cfg.dispatcherPublicKeyFile}''
-        ];
-      })
-    ];
-  };
+        })
+        (lib.mkIf (cfg.enable && remoteServer) {
+          assertions = [
+            {
+              assertion = builtins.hasAttr sourceDispatcher self.lib.hosts;
+              message = "forgejoEphemeral: give ${sourceDispatcher} a source IP in the network chart.";
+            }
+            {
+              assertion =
+                config.services.openssh.enable && config.services.openssh.settings.PermitRootLogin != "no";
+              message = "forgejoEphemeral: remote slotctl requires an existing SSH policy permitting forced root keys.";
+            }
+          ];
+          users.users.root.openssh.authorizedKeys.keys = [
+            ''command="${forcedCommand}",restrict,from="${
+              self.lib.hosts.${sourceDispatcher}
+            }" ${readEd25519 cfg.dispatcherPublicKeyFile}''
+          ];
+        })
+      ];
+    };
 }

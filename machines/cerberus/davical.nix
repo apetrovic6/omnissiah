@@ -17,14 +17,17 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (self.lib) mkRevProxyVHost mkDomain;
 
   port = 8081;
 
   # Literal value (no trailing newline) — davicald embeds it in set-password
   # links, so it needs the real string, not the {$LAB_DOMAIN} placeholder.
-  baseDomain = lib.removeSuffix "\n" config.clan.core.vars.generators."caddy-env".files."domain".value;
+  baseDomain =
+    lib.removeSuffix "\n"
+      config.clan.core.vars.generators."caddy-env".files."domain".value;
 
   davical-go = self.packages.${pkgs.system}.davical-go;
   davical-image = self.packages.${pkgs.system}.davical-go-image;
@@ -37,8 +40,11 @@
   # The image has no shell, only the four static binaries; the admin and cron
   # one-shots reuse the same image with --entrypoint pointing at a different
   # one. Single-line so it can be interpolated into `if …; then` in scripts.
-  podmanRun = entrypoint: args: ''${config.virtualisation.podman.package}/bin/podman run --rm --network=host --env-file ${envFile} --entrypoint ${entrypoint} ${imageName} ${args}'';
-in {
+  podmanRun =
+    entrypoint: args:
+    "${config.virtualisation.podman.package}/bin/podman run --rm --network=host --env-file ${envFile} --entrypoint ${entrypoint} ${imageName} ${args}";
+in
+{
   # Podman is already enabled on cerberus by ./nopresh.nix (which is the only
   # module that may import self.nixosModules.virtualisation — importing it a
   # second time fails with "option already declared").
@@ -47,7 +53,7 @@ in {
   # Also enrols `davical` in the nightly pg_dump (backup.databases defaults to
   # every managed database).
   services.imperium.postgresql.users.davical = {
-    databases = ["davical"];
+    databases = [ "davical" ];
     ensureDBOwnership = true;
     passwordDependency = "davical-secrets";
   };
@@ -57,12 +63,17 @@ in {
   # it invalidates outstanding tokens). Hex only — a password containing
   # @ / % breaks the DATABASE URL parsing (as everywhere else on this host).
   clan.core.vars.generators.davical-secrets = {
-    files."password" = {secret = true;};
+    files."password" = {
+      secret = true;
+    };
     files."davical.env" = {
       secret = true;
       mode = "0400";
     };
-    runtimeInputs = with pkgs; [coreutils openssl];
+    runtimeInputs = with pkgs; [
+      coreutils
+      openssl
+    ];
     # OWNER_DSN intentionally unset: davical owns the database
     # (ensureDBOwnership), so `db init` runs in single-role mode.
     script = ''
@@ -81,9 +92,9 @@ in {
   # services/davical/package.nix and redeploying picks the new image up).
   systemd.services.davical-image-load = {
     description = "Load the Nix-built davical-go image into Podman";
-    after = ["podman.service"];
-    wants = ["podman.service"];
-    wantedBy = ["podman-davical.service"];
+    after = [ "podman.service" ];
+    wants = [ "podman.service" ];
+    wantedBy = [ "podman-davical.service" ];
     before = [
       "podman-davical.service"
       "davical-db-init.service"
@@ -110,9 +121,9 @@ in {
       "postgresql-password-init.service"
       "davical-image-load.service"
     ];
-    wants = ["network-online.target"];
-    requiredBy = ["podman-davical.service"];
-    before = ["podman-davical.service"];
+    wants = [ "network-online.target" ];
+    requiredBy = [ "podman-davical.service" ];
+    before = [ "podman-davical.service" ];
     serviceConfig = {
       Type = "oneshot";
       Restart = "on-failure";
@@ -165,7 +176,7 @@ in {
     # Host networking so the container reaches Postgres on 127.0.0.1:5432
     # (the podman bridge is not in pg_hba.conf). No `ports` — with host
     # networking davicald binds loopback itself via LISTEN.
-    extraOptions = ["--network=host"];
+    extraOptions = [ "--network=host" ];
     environment = {
       # Loopback only; TLS terminates in Caddy below.
       LISTEN = "127.0.0.1:${toString port}";
@@ -178,21 +189,24 @@ in {
       BASE_URL = "https://dav.${baseDomain}";
       # SMTP unset -> outbound mail disabled (set-password emails are dropped).
     };
-    environmentFiles = [envFile];
+    environmentFiles = [ envFile ];
   };
 
   # Scheduled maintenance, as recommended by services/davical/README.md.
   systemd.services.davical-cron-refresh-alarms = {
     description = "DAViCal maintenance: refresh-alarms";
-    after = ["network-online.target" "postgresql.service"];
-    wants = ["network-online.target"];
+    after = [
+      "network-online.target"
+      "postgresql.service"
+    ];
+    wants = [ "network-online.target" ];
     serviceConfig = {
       Type = "oneshot";
     };
     script = podmanRun "/davical-cron" "refresh-alarms";
   };
   systemd.timers.davical-cron-refresh-alarms = {
-    wantedBy = ["timers.target"];
+    wantedBy = [ "timers.target" ];
     timerConfig = {
       OnCalendar = "*:0/5";
       Persistent = true;
@@ -203,15 +217,18 @@ in {
   # cacert + SSL_CERT_FILE, so the outbound TLS works).
   systemd.services.davical-cron-tz-update = {
     description = "DAViCal maintenance: tz-update";
-    after = ["network-online.target" "postgresql.service"];
-    wants = ["network-online.target"];
+    after = [
+      "network-online.target"
+      "postgresql.service"
+    ];
+    wants = [ "network-online.target" ];
     serviceConfig = {
       Type = "oneshot";
     };
     script = podmanRun "/davical-cron" "tz-update";
   };
   systemd.timers.davical-cron-tz-update = {
-    wantedBy = ["timers.target"];
+    wantedBy = [ "timers.target" ];
     timerConfig = {
       OnCalendar = "daily";
       Persistent = true;
@@ -220,6 +237,5 @@ in {
 
   # https://dav.<lab-domain> -> the container. LAN/VPN only (not in the
   # Pangolin blueprint, like kaneo/nopresh).
-  services.caddy.virtualHosts."${mkDomain "dav"}".extraConfig =
-    mkRevProxyVHost {inherit port;};
+  services.caddy.virtualHosts."${mkDomain "dav"}".extraConfig = mkRevProxyVHost { inherit port; };
 }

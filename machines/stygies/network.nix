@@ -3,19 +3,25 @@
   lib,
   self,
   ...
-}: let
+}:
+let
   inherit (self.lib) hosts lan;
   hermesUid = toString config.users.users.hermes.uid;
   nixBuildGid = toString config.users.groups.nixbld.gid;
   resolvers = lib.concatStringsSep ", " lan.resolvers;
-in {
+in
+{
   networking = {
     networkmanager.enable = lib.mkForce false;
     useDHCP = lib.mkForce false;
     useNetworkd = true;
 
     # Reach these cluster services through Cerberus's Caddy guard, not the VIP.
-    hosts.${hosts.cerberus} = ["ncps.noosphere.uk" "harbor.noosphere.uk" "forge.noosphere.uk"];
+    hosts.${hosts.cerberus} = [
+      "ncps.noosphere.uk"
+      "harbor.noosphere.uk"
+      "forge.noosphere.uk"
+    ];
 
     firewall.extraInputRules = ''
       ip saddr ${lan.cidr} tcp dport 3000-9000 accept
@@ -56,12 +62,12 @@ in {
   # Match the NIC tofunix pins rather than relying on the kernel's interface name.
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:5a:6e:02";
-    address = ["${hosts.stygies}/24"];
-    gateway = [lan.gateway];
+    address = [ "${hosts.stygies}/24" ];
+    gateway = [ lan.gateway ];
     dns = lan.resolvers;
     networkConfig.IPv6AcceptRA = false;
     linkConfig.RequiredForOnline = "routable";
   };
 
-  services.resolved.settings.Resolve.FallbackDNS = [];
+  services.resolved.settings.Resolve.FallbackDNS = [ ];
 }

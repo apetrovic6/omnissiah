@@ -12,9 +12,11 @@
 {
   pkgs,
   lib ? pkgs.lib,
-}: let
-  davical-go = pkgs.callPackage ./package.nix {};
-in {
+}:
+let
+  davical-go = pkgs.callPackage ./package.nix { };
+in
+{
   inherit davical-go;
 
   # The package itself (davicald + davical-admin + davical-cron + cfg2env).
@@ -22,5 +24,5 @@ in {
 
   # `docker load < $(nix build .#davical-image)` — or pipe it straight in with
   # pkgs.davical-go-image.stream.
-  image = pkgs.callPackage ./image.nix {inherit davical-go;};
+  image = pkgs.callPackage ./image.nix { inherit davical-go; };
 }

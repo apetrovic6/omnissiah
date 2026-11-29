@@ -5,8 +5,15 @@
   sccacheCiKey,
   vars,
   ...
-}: let
-  inherit (sccacheCiKey) bucket endpointPrefix generatorName importSecret region;
+}:
+let
+  inherit (sccacheCiKey)
+    bucket
+    endpointPrefix
+    generatorName
+    importSecret
+    region
+    ;
   hasCiKey = builtins.pathExists (vars.shared generatorName generatorName);
 
   sccacheLifecycle = [
@@ -21,12 +28,13 @@
       abortIncompleteMultipartUploadDays = 7;
     }
   ];
-in {
+in
+{
   applications.garage-operator = {
     sopsSecrets = lib.optional hasCiKey generatorName;
 
     resources.garageClusters.garage-main = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         zone = "main";
 
@@ -75,8 +83,12 @@ in {
           ];
         };
 
-        database = {engine = "sqlite";};
-        replication = {factor = 3;};
+        database = {
+          engine = "sqlite";
+        };
+        replication = {
+          factor = 3;
+        };
 
         admin = {
           bindPort = 3903;
@@ -101,7 +113,9 @@ in {
         # affinity above restarts every pod. Discovery never worked here
         # anyway: the pods' ServiceAccount has no RBAC for it, so it 403'd
         # every minute. Peering comes from the operator's connectNodes.
-        discovery.kubernetes = {enabled = false;};
+        discovery.kubernetes = {
+          enabled = false;
+        };
 
         layoutManagement = {
           autoApply = true;
@@ -128,7 +142,7 @@ in {
     };
 
     resources.services.garage-s3-api = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         type = "ClusterIP";
         selector = {
@@ -146,7 +160,7 @@ in {
     };
 
     resources.services.garage-main-admin = {
-      metadata = {inherit namespace;};
+      metadata = { inherit namespace; };
       spec = {
         type = "ClusterIP";
         selector = {
@@ -203,7 +217,10 @@ in {
         tls = [
           {
             secretName = "garage-operator-s3-tls";
-            hosts = ["s3.main.garage.${domain}" "*.s3.main.garage.${domain}"];
+            hosts = [
+              "s3.main.garage.${domain}"
+              "*.s3.main.garage.${domain}"
+            ];
           }
         ];
       };
@@ -266,7 +283,7 @@ in {
   # SopsSecrets can supply the import, and never grant the workstation bucket.
   garage.keys.${bucket} = lib.mkIf hasCiKey {
     cluster = "main";
-    buckets = [bucket];
+    buckets = [ bucket ];
     permissions = {
       read = true;
       write = true;

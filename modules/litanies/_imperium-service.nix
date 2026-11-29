@@ -6,13 +6,21 @@
   pkgs,
   name,
   ...
-}: let
-  inherit (lib) mkOption types mkEnableOption mkPackageOption toSentenceCase;
-in {
+}:
+let
+  inherit (lib)
+    mkOption
+    types
+    mkEnableOption
+    mkPackageOption
+    toSentenceCase
+    ;
+in
+{
   options.services.imperium.${name} = {
     enable = mkEnableOption "Enable ${toSentenceCase name}";
 
-    package = mkPackageOption pkgs name {};
+    package = mkPackageOption pkgs name { };
 
     host = mkOption {
       type = types.str;
@@ -54,23 +62,25 @@ in {
       virtualHosts = mkOption {
         # virtualHosts.<vhostName>.extraConfig = "..."
         type = types.attrsOf (
-          types.submodule
-          ({
-            name,
-            vhostName,
-            ...
-          }: {
-            options = {
-              extraConfig = mkOption {
-                # or types.str if you prefer
-                type = types.lines;
-                default = "";
-                description = "Extra Caddy config for virtual host ${vhostName}.";
+          types.submodule (
+            {
+              name,
+              vhostName,
+              ...
+            }:
+            {
+              options = {
+                extraConfig = mkOption {
+                  # or types.str if you prefer
+                  type = types.lines;
+                  default = "";
+                  description = "Extra Caddy config for virtual host ${vhostName}.";
+                };
               };
-            };
-          })
+            }
+          )
         );
-        default = {};
+        default = { };
         description = "Caddy virtual hosts for ${name}.";
       };
     };

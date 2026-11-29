@@ -1,5 +1,5 @@
-{self, ...}: {
-  nixidy.envs.prod.apps.sops-secrets-operator = {charts, ...}: {
+{ self, ... }: {
+  nixidy.envs.prod.apps.sops-secrets-operator = { charts, ... }: {
     applications.sops-secrets = {
       output.path = "./sops-secrets-operator";
       namespace = "sops";
@@ -7,7 +7,10 @@
 
       helm.releases.sops-secrets-operator = {
         chart = charts.isindir.sops-secrets-operator;
-        extraOpts = ["--kube-version" "1.35.0"];
+        extraOpts = [
+          "--kube-version"
+          "1.35.0"
+        ];
         values = {
           secretsAsFiles = [
             {
@@ -28,7 +31,8 @@
     };
   };
 
-  perSystem = {system, ...}: {
-    nixidy.crds.definitions.sops-secrets-operator.chart = self.inputs.nixhelm.chartsDerivations.${system}.isindir.sops-secrets-operator;
+  perSystem = { system, ... }: {
+    nixidy.crds.definitions.sops-secrets-operator.chart =
+      self.inputs.nixhelm.chartsDerivations.${system}.isindir.sops-secrets-operator;
   };
 }

@@ -208,12 +208,13 @@
     };
   };
 
-  outputs = inputs @ {
-    flake-parts,
-    import-tree,
-    ...
-  }:
-    flake-parts.lib.mkFlake {inherit inputs;} {
+  outputs =
+    inputs@{
+      flake-parts,
+      import-tree,
+      ...
+    }:
+    flake-parts.lib.mkFlake { inherit inputs; } {
       # Exposes the flake-parts options as the `debug` output, for nixd
       # (modules/manufactorum/_nixd.nix). Only evaluated when read.
       debug = true;
@@ -235,19 +236,20 @@
 
       # https://docs.clan.lol/guides/flake-parts
       clan = {
-        imports = [./clan.nix];
-        pkgsForSystem = system:
+        imports = [ ./clan.nix ];
+        pkgsForSystem =
+          system:
           import inputs.nixpkgs {
             inherit system;
             config = {
               allowUnfree = true;
               allowInsecurePredicate = pkg: inputs.nixpkgs.lib.getName pkg == "librewolf";
-              permittedInsecurePackages = ["librewolf-151.0.2-1"];
+              permittedInsecurePackages = [ "librewolf-151.0.2-1" ];
               # PipeASIO (Rocksmith, via nixos-rocksmith overlay) builds against
               # Wine's MSVC cross-toolchain → xwin-fetch-msvc requires this.
               microsoftVisualStudioLicenseAccepted = true;
             };
-            nix.settings.extra-experimental-features = ["pipe-operators"];
+            nix.settings.extra-experimental-features = [ "pipe-operators" ];
           };
       };
     };

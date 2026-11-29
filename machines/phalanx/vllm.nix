@@ -23,7 +23,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   port = 8000;
 
   # HF repo id. The tool-call parser has to match the model family, and getting
@@ -52,7 +53,8 @@
   maxModelLen = 32768;
 
   stateDir = "/var/lib/vllm";
-in {
+in
+{
   # Wires hardware.nvidia-container-toolkit.enable (modules/rites/virtualisation.nix),
   # which generates the CDI spec behind --device=nvidia.com/gpu=all. podman
   # itself is already on for every workstation via stc/workstation.nix.
@@ -61,7 +63,7 @@ in {
   # `/` is a btrfs subvolume rolled back to root-blank on every boot
   # (modules/rites/impermanence.nix) and /var/lib is not in the persisted set,
   # so without this the weights would be re-fetched after every single reboot.
-  services.imperium.impermanence.directories = [stateDir];
+  services.imperium.impermanence.directories = [ stateDir ];
 
   systemd.tmpfiles.rules = [
     "d ${stateDir} 0750 root root -"
@@ -82,8 +84,8 @@ in {
 
     # Published to loopback only, so no firewall change is needed. The container
     # binds 0.0.0.0 internally; the host side is what constrains reachability.
-    ports = ["127.0.0.1:${toString port}:8000"];
-    volumes = ["${stateDir}/hf:/root/.cache/huggingface"];
+    ports = [ "127.0.0.1:${toString port}:8000" ];
+    volumes = [ "${stateDir}/hf:/root/.cache/huggingface" ];
 
     extraOptions = [
       "--device=nvidia.com/gpu=all"

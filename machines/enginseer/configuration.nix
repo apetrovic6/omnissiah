@@ -4,9 +4,11 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   diskId = "/dev/disk/by-id/nvme-WD_PC_SN560_SDDPNQE-1T00-1102_23461C801092";
-in {
+in
+{
   imports = [
     self.nixosModules.workstation-host
     self.inputs.nixos-hardware.nixosModules.asus-zephyrus-gu605my
@@ -70,13 +72,13 @@ in {
   # worst battery. The two are mutually exclusive; pick one.
   #   hardware.nvidia.prime.sync.enable = true;
 
-  nixpkgs.config.permittedInsecurePackages = ["electron-39.8.10"];
+  nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
 
   # RTX 4070 Laptop (Ada). Build CUDA packages (llama.cpp in ./llama-swap.nix)
   # for this card only, not nixpkgs' every-generation default.
-  nixpkgs.config.cudaCapabilities = ["8.9"];
+  nixpkgs.config.cudaCapabilities = [ "8.9" ];
 
-  boot.loader.grub.devices = [diskId];
+  boot.loader.grub.devices = [ diskId ];
 
   # ── DNS: Technitium first, Quad9 behind it ───────────────────────────────
   # This machine only. stc/workstation.nix pins Technitium alone, which is
@@ -149,7 +151,7 @@ in {
   # mkForce rather than appending: networking.nameservers is a list option, so
   # without it this merges with workstation.nix's ["192.168.1.105"] entry and
   # resolved would go back to picking between two servers.
-  networking.nameservers = lib.mkForce ["127.0.0.1"];
+  networking.nameservers = lib.mkForce [ "127.0.0.1" ];
 
   # Without this the nameservers above are quietly overridden on wifi.
   #

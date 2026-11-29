@@ -36,8 +36,10 @@ dockerTools.buildLayeredImage {
       "TZ=UTC"
       "SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-certificates.crt"
     ];
-    ExposedPorts = {"8080/tcp" = {};};
-    Entrypoint = ["/davicald"];
+    ExposedPorts = {
+      "8080/tcp" = { };
+    };
+    Entrypoint = [ "/davicald" ];
     Labels = {
       "org.opencontainers.image.title" = "davical-go";
       "org.opencontainers.image.version" = davical-go.version;
@@ -46,10 +48,8 @@ dockerTools.buildLayeredImage {
     };
   };
 
-  meta =
-    davical-go.meta
-    // {
-      mainProgram = "davicald";
-      hydraPlatforms = [];
-    };
+  meta = davical-go.meta // {
+    mainProgram = "davicald";
+    hydraPlatforms = [ ];
+  };
 }

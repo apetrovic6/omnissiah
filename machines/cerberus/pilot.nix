@@ -19,7 +19,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (self.lib) mkRevProxyVHost mkDomain;
 
   # mkDomain is a Caddy placeholder, and the service needs the literal origin. The caddy-env
@@ -30,11 +31,12 @@
   # 5000, the service's committed port, is already taken on this host.
   port = 5101;
   account = "pilot";
-in {
-  imports = [self.inputs.pilot.nixosModules.api];
+in
+{
+  imports = [ self.inputs.pilot.nixosModules.api ];
 
   services.imperium.postgresql.users.${account} = {
-    databases = [account];
+    databases = [ account ];
     ensureDBOwnership = true;
     # Peer auth only, so nothing ever types it; it exists because every imperium user gets one.
     generatePassword = true;
@@ -69,12 +71,11 @@ in {
       secret = true;
       mode = "0400";
     };
-    runtimeInputs = [pkgs.openssl];
+    runtimeInputs = [ pkgs.openssl ];
     script = ''
       openssl rand -base64 32 > "$out/cookie-key"
     '';
   };
 
-  services.caddy.virtualHosts."${mkDomain "pilot"}".extraConfig =
-    mkRevProxyVHost {inherit port;};
+  services.caddy.virtualHosts."${mkDomain "pilot"}".extraConfig = mkRevProxyVHost { inherit port; };
 }

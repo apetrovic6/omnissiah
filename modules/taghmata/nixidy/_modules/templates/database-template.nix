@@ -1,9 +1,11 @@
-{lib, ...}: let
+{ lib, ... }:
+let
   inherit (lib) mkOption types;
   barmanPluginName = "barman-cloud.cloudnative-pg.io";
   defaultStorageClass = "longhorn-cnpg-strict-local";
   defaultStorageSize = "1Gi";
-in {
+in
+{
   templates.cnpg-database-cluster = {
     options = {
       overrideObjectStore = mkOption {
@@ -92,105 +94,135 @@ in {
           };
 
           externalClusters = mkOption {
-            type = types.nullOr (types.listOf (types.submodule ({...}: {
-              options = {
-                name = mkOption {
-                  type = types.str;
-                  default = "origin";
-                };
-
-                plugin = mkOption {
-                  # single plugin object
-                  type = types.submodule ({...}: {
+            type = types.nullOr (
+              types.listOf (
+                types.submodule (
+                  { ... }: {
                     options = {
                       name = mkOption {
                         type = types.str;
-                        default = barmanPluginName;
-                        description = "Name of the plugin";
+                        default = "origin";
                       };
 
-                      parameters = mkOption {
-                        # single parameters object
-                        type = types.submodule ({...}: {
-                          options = {
-                            barmanObjectName = mkOption {
-                              type = types.str;
-                              default = "";
-                            };
-                            serverName = mkOption {
-                              type = types.str;
-                              default = "";
-                            };
-                          };
-                        });
+                      plugin = mkOption {
+                        # single plugin object
+                        type = types.submodule (
+                          { ... }: {
+                            options = {
+                              name = mkOption {
+                                type = types.str;
+                                default = barmanPluginName;
+                                description = "Name of the plugin";
+                              };
 
-                        default = {}; # allows omitting parameters entirely
+                              parameters = mkOption {
+                                # single parameters object
+                                type = types.submodule (
+                                  { ... }: {
+                                    options = {
+                                      barmanObjectName = mkOption {
+                                        type = types.str;
+                                        default = "";
+                                      };
+                                      serverName = mkOption {
+                                        type = types.str;
+                                        default = "";
+                                      };
+                                    };
+                                  }
+                                );
+
+                                default = { }; # allows omitting parameters entirely
+                              };
+                            };
+                          }
+                        );
+
+                        default = { }; # allows omitting plugin entirely
                       };
                     };
-                  });
-
-                  default = {}; # allows omitting plugin entirely
-                };
-              };
-            })));
+                  }
+                )
+              )
+            );
 
             default = null;
           };
           plugins = mkOption {
-            type = types.listOf (types.submodule ({...}: {
-              options = {
-                name = mkOption {
-                  type = types.str;
-                  default = barmanPluginName;
-                  example = barmanPluginName;
-                };
+            type = types.listOf (
+              types.submodule (
+                { ... }: {
+                  options = {
+                    name = mkOption {
+                      type = types.str;
+                      default = barmanPluginName;
+                      example = barmanPluginName;
+                    };
 
-                isWALArchiver = mkOption {
-                  type = types.bool;
-                  default = false;
-                };
+                    isWALArchiver = mkOption {
+                      type = types.bool;
+                      default = false;
+                    };
 
-                parameters = mkOption {
-                  type = types.attrsOf (types.oneOf [
-                    types.str
-                    types.int
-                    types.float
-                  ]);
+                    parameters = mkOption {
+                      type = types.attrsOf (
+                        types.oneOf [
+                          types.str
+                          types.int
+                          types.float
+                        ]
+                      );
 
-                  default = {barmanObjectName = "";};
-                  example = {barmanObjectName = "my-object-store";};
-                };
-              };
-            }));
+                      default = {
+                        barmanObjectName = "";
+                      };
+                      example = {
+                        barmanObjectName = "my-object-store";
+                      };
+                    };
+                  };
+                }
+              )
+            );
           };
 
           extraPlugins = mkOption {
-            default = [];
-            type = types.listOf (types.submodule ({...}: {
-              options = {
-                name = mkOption {
-                  type = types.str;
-                  default = barmanPluginName;
-                  example = barmanPluginName;
-                };
+            default = [ ];
+            type = types.listOf (
+              types.submodule (
+                { ... }: {
+                  options = {
+                    name = mkOption {
+                      type = types.str;
+                      default = barmanPluginName;
+                      example = barmanPluginName;
+                    };
 
-                isWalArchiver = mkOption {
-                  type = types.bool;
-                  default = false;
-                };
+                    isWalArchiver = mkOption {
+                      type = types.bool;
+                      default = false;
+                    };
 
-                parameters = mkOption {
-                  type = types.attrsOf (types.oneOf [
-                    types.str
-                    types.int
-                    types.float
-                  ]);
+                    parameters = mkOption {
+                      type = types.attrsOf (
+                        types.oneOf [
+                          types.str
+                          types.int
+                          types.float
+                        ]
+                      );
 
-                  default = {barmanObjectName = "";};
-                  example = {barmanObjectName = "my-object-store";};
-                };
-              };
-            }));
+                      default = {
+                        barmanObjectName = "";
+                      };
+                      example = {
+                        barmanObjectName = "my-object-store";
+                      };
+                    };
+                  };
+                }
+              )
+            );
           };
 
           postgresql.parameters = mkOption {
@@ -203,33 +235,44 @@ in {
           };
 
           managed.roles = mkOption {
-            type = types.nullOr (types.listOf (types.submodule ({...}: {
-              options = {
-                name = mkOption {
-                  type = types.str;
-                  default = "";
-                  description = "DB User";
-                };
+            type = types.nullOr (
+              types.listOf (
+                types.submodule (
+                  { ... }: {
+                    options = {
+                      name = mkOption {
+                        type = types.str;
+                        default = "";
+                        description = "DB User";
+                      };
 
-                ensure = mkOption {type = types.enum ["present" "absent"];};
-                comment = mkOption {
-                  type = types.str;
-                  default = "";
-                };
-                login = mkOption {
-                  type = types.bool;
-                  default = false;
-                };
-                superuser = mkOption {
-                  type = types.bool;
-                  default = false;
-                };
-                passwordSecret.name = mkOption {
-                  type = types.str;
-                  default = "";
-                };
-              };
-            })));
+                      ensure = mkOption {
+                        type = types.enum [
+                          "present"
+                          "absent"
+                        ];
+                      };
+                      comment = mkOption {
+                        type = types.str;
+                        default = "";
+                      };
+                      login = mkOption {
+                        type = types.bool;
+                        default = false;
+                      };
+                      superuser = mkOption {
+                        type = types.bool;
+                        default = false;
+                      };
+                      passwordSecret.name = mkOption {
+                        type = types.str;
+                        default = "";
+                      };
+                    };
+                  }
+                )
+              )
+            );
             default = null;
             description = "Add a list of users.";
           };
@@ -249,70 +292,110 @@ in {
       };
 
       databases = mkOption {
-        type = types.listOf (types.submodule ({...}: {
-          options = {
-            name = mkOption {
-              type = types.str;
-              default = "";
-              description = "Name of the DB";
-            };
+        type = types.listOf (
+          types.submodule (
+            { ... }: {
+              options = {
+                name = mkOption {
+                  type = types.str;
+                  default = "";
+                  description = "Name of the DB";
+                };
 
-            metadata.annotations = mkOption {
-              type = types.attrs;
-              default = {
-                "argocd.argoproj.io/sync-options" = "Prune=false";
-              };
-              description = "Annotations for the database declarations";
-            };
+                metadata.annotations = mkOption {
+                  type = types.attrs;
+                  default = {
+                    "argocd.argoproj.io/sync-options" = "Prune=false";
+                  };
+                  description = "Annotations for the database declarations";
+                };
 
-            spec = {
-              name = mkOption {
-                type = types.str;
-                default = "";
-                description = "User name";
+                spec = {
+                  name = mkOption {
+                    type = types.str;
+                    default = "";
+                    description = "User name";
+                  };
+                  owner = mkOption {
+                    type = types.str;
+                    default = "";
+                    description = "Owner of the database.";
+                  };
+                  cluster.name = mkOption {
+                    type = types.str;
+                    default = "";
+                    description = "Name of the cluster the database belongs to.";
+                  };
+                };
               };
-              owner = mkOption {
-                type = types.str;
-                default = "";
-                description = "Owner of the database.";
-              };
-              cluster.name = mkOption {
-                type = types.str;
-                default = "";
-                description = "Name of the cluster the database belongs to.";
-              };
-            };
-          };
-        }));
+            }
+          )
+        );
       };
 
       backups = {
         scheduledBackups = mkOption {
-          type = types.listOf (types.submodule ({...}: {
-            options = {
-              metadata.namespace = mkOption {
-                type = types.str;
-                default = "";
-                description = "Namespace for the scheduled backup";
-              };
+          type = types.listOf (
+            types.submodule (
+              { ... }: {
+                options = {
+                  metadata.namespace = mkOption {
+                    type = types.str;
+                    default = "";
+                    description = "Namespace for the scheduled backup";
+                  };
 
-              spec = mkOption {
-                type = types.submodule ({...}: {
-                  options = {
-                    schedule = mkOption {
-                      type = types.str;
-                      default = "0 2 0 * * *";
-                      description = "Cron job schedule that will backup the cluster in the given schedule";
-                    };
+                  spec = mkOption {
+                    type = types.submodule (
+                      { ... }: {
+                        options = {
+                          schedule = mkOption {
+                            type = types.str;
+                            default = "0 2 0 * * *";
+                            description = "Cron job schedule that will backup the cluster in the given schedule";
+                          };
 
+                          method = mkOption {
+                            type = types.str;
+                            default = "plugin";
+                          };
+                          backupOwnerReference = mkOption {
+                            type = types.str;
+                            default = "self";
+                            description = "Owner of the deployment";
+                          };
+                          cluster.name = mkOption {
+                            type = types.str;
+                            default = "";
+                          };
+                          pluginConfiguration.name = mkOption {
+                            type = types.str;
+                            default = barmanPluginName;
+                          };
+                          immediate = mkOption {
+                            type = types.bool;
+                            default = false;
+                            description = "Whether to trigger an immediate backup";
+                          };
+                        };
+                      }
+                    );
+                  };
+                };
+              }
+            )
+          );
+        };
+
+        onDemandBackups = mkOption {
+          type = types.listOf (
+            types.submodule (
+              { ... }: {
+                options = {
+                  spec = {
                     method = mkOption {
                       type = types.str;
                       default = "plugin";
-                    };
-                    backupOwnerReference = mkOption {
-                      type = types.str;
-                      default = "self";
-                      description = "Owner of the deployment";
                     };
                     cluster.name = mkOption {
                       type = types.str;
@@ -322,111 +405,87 @@ in {
                       type = types.str;
                       default = barmanPluginName;
                     };
-                    immediate = mkOption {
-                      type = types.bool;
-                      default = false;
-                      description = "Whether to trigger an immediate backup";
-                    };
                   };
-                });
-              };
-            };
-          }));
-        };
-
-        onDemandBackups = mkOption {
-          type = types.listOf (types.submodule ({...}: {
-            options = {
-              spec = {
-                method = mkOption {
-                  type = types.str;
-                  default = "plugin";
                 };
-                cluster.name = mkOption {
-                  type = types.str;
-                  default = "";
-                };
-                pluginConfiguration.name = mkOption {
-                  type = types.str;
-                  default = barmanPluginName;
-                };
-              };
-            };
-          }));
+              }
+            )
+          );
         };
       };
     };
 
-    output = {
-      name,
-      config,
-      ...
-    }: let
-      cfg = config;
-    in {
-      clusters."pg-${name}" = {
-        metadata = {
-          namespace = cfg.namespace;
-          annotations = cfg.cluster.annotations;
-          # Labels that will be inherited by the PodMonitor
-          labels = {
-            release = "kube-prometheus-stack";
+    output =
+      {
+        name,
+        config,
+        ...
+      }:
+      let
+        cfg = config;
+      in
+      {
+        clusters."pg-${name}" = {
+          metadata = {
+            namespace = cfg.namespace;
+            annotations = cfg.cluster.annotations;
+            # Labels that will be inherited by the PodMonitor
+            labels = {
+              release = "kube-prometheus-stack";
+            };
           };
-        };
-        spec = let
-          baseSpec = cfg.cluster.spec;
-          basePlugins = baseSpec.plugins or [];
-          extraPlugins = baseSpec.extraPlugins or [];
+          spec =
+            let
+              baseSpec = cfg.cluster.spec;
+              basePlugins = baseSpec.plugins or [ ];
+              extraPlugins = baseSpec.extraPlugins or [ ];
 
-          recoveryCfg = cfg.cluster.spec.bootstrap.recovery;
+              recoveryCfg = cfg.cluster.spec.bootstrap.recovery;
 
-          # bootstrap is always rebuilt below from the typed recovery options
-          # Remove managed if roles is not set
-          attrsToRemove =
-            [
-              "extraPlugins"
-              "bootstrap"
-            ]
-            ++ lib.optional (cfg.cluster.spec.managed.roles == null) "managed";
-        in
-          (lib.removeAttrs baseSpec attrsToRemove)
-          // {
-            plugins = basePlugins ++ extraPlugins;
+              # bootstrap is always rebuilt below from the typed recovery options
+              # Remove managed if roles is not set
+              attrsToRemove = [
+                "extraPlugins"
+                "bootstrap"
+              ]
+              ++ lib.optional (cfg.cluster.spec.managed.roles == null) "managed";
+            in
+            (lib.removeAttrs baseSpec attrsToRemove)
+            // {
+              plugins = basePlugins ++ extraPlugins;
 
-            # Enable backup functionality (required even when using plugins)
-            backup = {
-              target = "prefer-standby";
-              retentionPolicy = "30d";
-            };
+              # Enable backup functionality (required even when using plugins)
+              backup = {
+                target = "prefer-standby";
+                retentionPolicy = "30d";
+              };
 
-            monitoring = {
-              enablePodMonitor = baseSpec.monitoring.enablePodMonitor;
-              # Custom queries from default monitoring configmap
-              customQueriesConfigMap = [
-                {
-                  name = "cnpg-default-monitoring";
-                  key = "queries";
-                }
-              ];
-              podMonitorMetricRelabelings = [
-                {
-                  sourceLabels = ["cluster"];
-                  targetLabel = "cnpg_cluster";
-                  action = "replace";
-                }
-              ];
-              podMonitorRelabelings = [
-                {
-                  sourceLabels = ["__meta_kubernetes_pod_name"];
-                  targetLabel = "pod";
-                  action = "replace";
-                }
-              ];
-            };
-          }
-          // lib.optionalAttrs (recoveryCfg.source != null) {
-            bootstrap.recovery =
-              {
+              monitoring = {
+                enablePodMonitor = baseSpec.monitoring.enablePodMonitor;
+                # Custom queries from default monitoring configmap
+                customQueriesConfigMap = [
+                  {
+                    name = "cnpg-default-monitoring";
+                    key = "queries";
+                  }
+                ];
+                podMonitorMetricRelabelings = [
+                  {
+                    sourceLabels = [ "cluster" ];
+                    targetLabel = "cnpg_cluster";
+                    action = "replace";
+                  }
+                ];
+                podMonitorRelabelings = [
+                  {
+                    sourceLabels = [ "__meta_kubernetes_pod_name" ];
+                    targetLabel = "pod";
+                    action = "replace";
+                  }
+                ];
+              };
+            }
+            // lib.optionalAttrs (recoveryCfg.source != null) {
+              bootstrap.recovery = {
                 source = recoveryCfg.source;
               }
               // lib.optionalAttrs (recoveryCfg.backupID != null || recoveryCfg.targetTime != null) {
@@ -438,49 +497,49 @@ in {
                     targetTime = recoveryCfg.targetTime;
                   };
               };
-          };
-      };
+            };
+        };
 
-      databases = lib.listToAttrs (map (
-          db: let
-            base = lib.removeAttrs db ["name"];
-          in
-            lib.nameValuePair db.name (base
+        databases = lib.listToAttrs (
+          map (
+            db:
+            let
+              base = lib.removeAttrs db [ "name" ];
+            in
+            lib.nameValuePair db.name (
+              base
               // {
-                metadata =
-                  (base.metadata or {})
-                  // {
-                    namespace = cfg.namespace;
-                  };
-              })
-        )
-        cfg.databases);
+                metadata = (base.metadata or { }) // {
+                  namespace = cfg.namespace;
+                };
+              }
+            )
+          ) cfg.databases
+        );
 
-      scheduledBackups = lib.listToAttrs (
-        lib.imap0 (
-          i: backup:
+        scheduledBackups = lib.listToAttrs (
+          lib.imap0 (
+            i: backup:
             lib.nameValuePair "pg-${name}-scheduled-backup-${toString i}" {
               metadata = {
                 namespace = backup.metadata.namespace or cfg.namespace;
               };
-              spec =
-                {
-                  # Ensure method and pluginConfiguration are always set
-                  method = backup.spec.method or "plugin";
-                  pluginConfiguration.name = backup.spec.pluginConfiguration.name or barmanPluginName;
-                }
-                // backup.spec
-                // {
-                  cluster.name = "pg-${name}";
-                };
+              spec = {
+                # Ensure method and pluginConfiguration are always set
+                method = backup.spec.method or "plugin";
+                pluginConfiguration.name = backup.spec.pluginConfiguration.name or barmanPluginName;
+              }
+              // backup.spec
+              // {
+                cluster.name = "pg-${name}";
+              };
             }
-        )
-        cfg.backups.scheduledBackups
-      );
+          ) cfg.backups.scheduledBackups
+        );
 
-      backups = lib.listToAttrs (
-        lib.imap0 (
-          i: backup:
+        backups = lib.listToAttrs (
+          lib.imap0 (
+            i: backup:
             lib.nameValuePair "pg-${name}-on-demand-backup-${toString i}" {
               metadata.namespace = cfg.namespace;
               spec = {
@@ -490,9 +549,8 @@ in {
                 pluginConfiguration.name = backup.spec.pluginConfiguration.name or barmanPluginName;
               };
             }
-        )
-        cfg.backups.onDemandBackups
-      );
-    };
+          ) cfg.backups.onDemandBackups
+        );
+      };
   };
 }

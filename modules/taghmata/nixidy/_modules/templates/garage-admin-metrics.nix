@@ -1,6 +1,8 @@
-{lib, ...}: let
+{ lib, ... }:
+let
   inherit (lib) mkOption types;
-in {
+in
+{
   # Scrapes a GarageCluster's admin API (/metrics on the admin port) with a
   # ServiceMonitor the kube-prometheus-stack Prometheus will actually pick up.
   #
@@ -65,70 +67,74 @@ in {
       };
     };
 
-    output = {
-      name,
-      config,
-      ...
-    }: {
-      # A template's output is spliced under `applications.<app>.resources`, so
-      # the keys below are resource kinds, not full option paths (same shape as
-      # _modules/templates/garage-object-store.nix emitting `objectStores.${name}`).
-      #
-      # These Services have no labels of their own today, and a ServiceMonitor
-      # selects Services by label. Adding the pair makes the selection
-      # unambiguous and puts the contract in one place: the Service declares it
-      # is scrapeable, the monitor asks for exactly that.
-      services.${config.adminService}.metadata.labels = {
-        "garage-monitoring/cluster" = config.cluster;
-        "garage-monitoring/role" = "admin-metrics";
-      };
-
-      serviceMonitors.${name} = {
-        metadata = {
-          namespace = config.namespace;
-          labels = {release = "kube-prometheus-stack";};
+    output =
+      {
+        name,
+        config,
+        ...
+      }:
+      {
+        # A template's output is spliced under `applications.<app>.resources`, so
+        # the keys below are resource kinds, not full option paths (same shape as
+        # _modules/templates/garage-object-store.nix emitting `objectStores.${name}`).
+        #
+        # These Services have no labels of their own today, and a ServiceMonitor
+        # selects Services by label. Adding the pair makes the selection
+        # unambiguous and puts the contract in one place: the Service declares it
+        # is scrapeable, the monitor asks for exactly that.
+        services.${config.adminService}.metadata.labels = {
+          "garage-monitoring/cluster" = config.cluster;
+          "garage-monitoring/role" = "admin-metrics";
         };
 
-        spec = {
-          selector.matchLabels = {
-            "garage-monitoring/cluster" = config.cluster;
-            "garage-monitoring/role" = "admin-metrics";
+        serviceMonitors.${name} = {
+          metadata = {
+            namespace = config.namespace;
+            labels = {
+              release = "kube-prometheus-stack";
+            };
           };
 
-          namespaceSelector.matchNames = [config.namespace];
+          spec = {
+            selector.matchLabels = {
+              "garage-monitoring/cluster" = config.cluster;
+              "garage-monitoring/role" = "admin-metrics";
+            };
 
-          endpoints = [
-            {
-              port = config.adminPort;
-              path = "/metrics";
-              scheme = "http";
-              interval = config.scrapeInterval;
-              scrapeTimeout = config.scrapeTimeout;
+            namespaceSelector.matchNames = [ config.namespace ];
 
-              relabelings = [
-                # Constant, not derived from Service metadata: one monitor covers
-                # exactly one cluster, and every alert expression groups on
-                # garage_cluster. A label name we own also survives an operator
-                # that renames its own Services.
-                {
-                  action = "replace";
-                  sourceLabels = ["__address__"];
-                  regex = ".*";
-                  replacement = config.cluster;
-                  targetLabel = "garage_cluster";
-                }
-                # Alerts about a storage node are actionable per machine: every
-                # Garage storage pod sits on its own host (pod anti-affinity).
-                {
-                  action = "replace";
-                  sourceLabels = ["__meta_kubernetes_pod_node_name"];
-                  targetLabel = "node";
-                }
-              ];
-            }
-          ];
+            endpoints = [
+              {
+                port = config.adminPort;
+                path = "/metrics";
+                scheme = "http";
+                interval = config.scrapeInterval;
+                scrapeTimeout = config.scrapeTimeout;
+
+                relabelings = [
+                  # Constant, not derived from Service metadata: one monitor covers
+                  # exactly one cluster, and every alert expression groups on
+                  # garage_cluster. A label name we own also survives an operator
+                  # that renames its own Services.
+                  {
+                    action = "replace";
+                    sourceLabels = [ "__address__" ];
+                    regex = ".*";
+                    replacement = config.cluster;
+                    targetLabel = "garage_cluster";
+                  }
+                  # Alerts about a storage node are actionable per machine: every
+                  # Garage storage pod sits on its own host (pod anti-affinity).
+                  {
+                    action = "replace";
+                    sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+                    targetLabel = "node";
+                  }
+                ];
+              }
+            ];
+          };
         };
       };
-    };
   };
 }

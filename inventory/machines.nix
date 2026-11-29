@@ -1,15 +1,28 @@
-{...}: let
+{ ... }:
+let
   inherit (import ../modules/cartographa/_chart.nix) hosts;
-in {
+in
+{
   inventory.machines = {
     phalanx = {
-      tags = ["base" "workstation" "dev" "gaming"];
+      tags = [
+        "base"
+        "workstation"
+        "dev"
+        "gaming"
+      ];
       deploy.targetHost = "root@${hosts.phalanx}";
       deploy.buildHost = "localhost";
     };
 
     enginseer = {
-      tags = ["base" "laptop" "workstation" "dev" "gaming"];
+      tags = [
+        "base"
+        "laptop"
+        "workstation"
+        "dev"
+        "gaming"
+      ];
       deploy.targetHost = "root@${hosts.enginseer}";
       deploy.buildHost = "localhost";
     };
@@ -20,20 +33,20 @@ in {
     };
 
     cerberus = {
-      tags = ["base"];
+      tags = [ "base" ];
       deploy.targetHost = "root@${hosts.cerberus}";
       deploy.buildHost = "localhost";
     };
 
     alfrost = {
-      tags = [];
+      tags = [ ];
 
       deploy.targetHost = "root@${hosts.alfrost}";
       deploy.buildHost = "localhost";
     };
 
     servitor = {
-      tags = ["base"];
+      tags = [ "base" ];
       deploy.targetHost = "root@${hosts.servitor}";
       deploy.buildHost = "localhost";
     };
@@ -41,19 +54,19 @@ in {
     # General-purpose VM next to mars (tofunix manufactorum.nix): CI runners
     # and the always-on agent.
     ryza = {
-      tags = ["base"];
+      tags = [ "base" ];
       deploy.targetHost = "root@${hosts.ryza}";
       deploy.buildHost = "localhost";
     };
 
     stygies = {
-      tags = ["base"];
+      tags = [ "base" ];
       deploy.targetHost = "root@${hosts.stygies}";
       deploy.buildHost = "localhost";
     };
 
     cypramundi = {
-      tags = [];
+      tags = [ ];
       deploy.targetHost = "root@${hosts.cypramundi}";
       deploy.buildHost = "localhost";
     };
@@ -62,25 +75,44 @@ in {
     # taghmata`. `fabricator` and `skitarii` assign the roles of the same name
     # (clan.nix, stc/taghmata.nix): control plane and workloads.
     terra = {
-      tags = ["base" "taghmata" "fabricator" "skitarii"];
+      tags = [
+        "base"
+        "taghmata"
+        "fabricator"
+        "skitarii"
+      ];
       deploy.targetHost = "root@${hosts.terra}";
       deploy.buildHost = "localhost";
     };
 
     luna = {
-      tags = ["base" "taghmata" "fabricator" "skitarii"];
+      tags = [
+        "base"
+        "taghmata"
+        "fabricator"
+        "skitarii"
+      ];
       deploy.targetHost = "root@${hosts.luna}";
       deploy.buildHost = "localhost";
     };
 
     sol = {
-      tags = ["base" "taghmata" "fabricator" "skitarii"];
+      tags = [
+        "base"
+        "taghmata"
+        "fabricator"
+        "skitarii"
+      ];
       deploy.targetHost = "root@${hosts.sol}";
       deploy.buildHost = "localhost";
     };
 
     mars = {
-      tags = ["base" "taghmata" "fabricator"];
+      tags = [
+        "base"
+        "taghmata"
+        "fabricator"
+      ];
       deploy.targetHost = "root@${hosts.mars}";
       deploy.buildHost = "localhost";
     };

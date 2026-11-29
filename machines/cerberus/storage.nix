@@ -3,47 +3,52 @@
   self,
   lib,
   ...
-}: {
-  services.imperium.nfs = let
-    serverRoot = "/mnt/nas";
-  in {
-    enable = true;
+}:
+{
+  services.imperium.nfs =
+    let
+      serverRoot = "/mnt/nas";
+    in
+    {
+      enable = true;
 
-    hosts.manjaca = let
-      nasRoot = "/volume1";
-    in {
-      host = self.lib.hosts.manjaca;
+      hosts.manjaca =
+        let
+          nasRoot = "/volume1";
+        in
+        {
+          host = self.lib.hosts.manjaca;
 
-      exports.backup = {
-        remotePath = "${nasRoot}/postgres_backup"; # path on the NAS
-        mountPoint = "${serverRoot}/postgres_backup";
-      };
+          exports.backup = {
+            remotePath = "${nasRoot}/postgres_backup"; # path on the NAS
+            mountPoint = "${serverRoot}/postgres_backup";
+          };
 
-      exports.git = {
-        remotePath = "${nasRoot}/git";
-        mountPoint = "${serverRoot}/git";
-        nfsVersion = "3";
-        extraOptions = ["nolock"];
-      };
+          exports.git = {
+            remotePath = "${nasRoot}/git";
+            mountPoint = "${serverRoot}/git";
+            nfsVersion = "3";
+            extraOptions = [ "nolock" ];
+          };
 
-      exports.photos = {
-        remotePath = "${nasRoot}/photos";
-        mountPoint = "${serverRoot}/photos";
-      };
+          exports.photos = {
+            remotePath = "${nasRoot}/photos";
+            mountPoint = "${serverRoot}/photos";
+          };
 
-      # exports.media = {
-      #   remotePath = "/volume1/media";
-      #   mountPoint = "/mnt/nas/media";
-      # };
+          # exports.media = {
+          #   remotePath = "/volume1/media";
+          #   mountPoint = "/mnt/nas/media";
+          # };
 
-      # exports.selfhosted = {
-      #   remotePath = "/volume1/selfhosted";
-      #   mountPoint = "/mnt/nas/selfhosted";
-      # };
+          # exports.selfhosted = {
+          #   remotePath = "/volume1/selfhosted";
+          #   mountPoint = "/mnt/nas/selfhosted";
+          # };
+        };
     };
-  };
 
-  users.users.postgres.extraGroups = ["backup"];
+  users.users.postgres.extraGroups = [ "backup" ];
 
   users.groups.backup = {
     gid = 65539;

@@ -4,10 +4,12 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   baseDomain = config.clan.core.vars.generators."caddy-env".files."domain".value;
-in {
-  users.users.forgejo.extraGroups = ["git"];
+in
+{
+  users.users.forgejo.extraGroups = [ "git" ];
 
   users.groups.git = {
     gid = 65540;

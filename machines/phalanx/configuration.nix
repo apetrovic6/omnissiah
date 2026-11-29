@@ -4,9 +4,11 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   diskId = "/dev/disk/by-id/nvme-WD_BLACK_SN770_2TB_23462Z801872";
-in {
+in
+{
   imports = [
     self.nixosModules.workstation-host
     # self.inputs.magos.nixosModules
@@ -24,21 +26,25 @@ in {
     ./llama-swap.nix
   ];
 
-  nixpkgs.config.cudaCapabilities = ["8.6"];
+  nixpkgs.config.cudaCapabilities = [ "8.6" ];
 
   # Lets phalanx build the aarch64 closure for servitor (Banana Pi BPI-M5)
   # without a native aarch64 builder. The signed U-Boot is unaffected -- it is
   # pinned to an x86_64 build platform and cross-compiles, because the Amlogic
   # signing tool is an x86_64 binary and its Makefile dispatches on `uname -m`.
-  boot.binfmt.emulatedSystems = ["aarch64-linux"];
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
   nixpkgs.config = {
-    allowUnfreePredicate = pkg:
+    allowUnfreePredicate =
+      pkg:
       builtins.elem (lib.getName pkg) [
         "replace"
         "nvidia"
       ];
-    permittedInsecurePackages = ["electron-39.8.10" "pnpm-10.29.2"];
+    permittedInsecurePackages = [
+      "electron-39.8.10"
+      "pnpm-10.29.2"
+    ];
   };
 
   programs.kdeconnect.enable = true;
@@ -73,12 +79,16 @@ in {
   networking.nftables.enable = true;
 
   boot = {
-    kernelParams = ["amd_iommu=on"];
-    kernelModules = ["kvm-amd" "vfio-pci" "r8169"];
+    kernelParams = [ "amd_iommu=on" ];
+    kernelModules = [
+      "kvm-amd"
+      "vfio-pci"
+      "r8169"
+    ];
   };
 
   programs.virt-manager.enable = true;
-  users.groups.libvirtd.members = ["apetrovic"];
+  users.groups.libvirtd.members = [ "apetrovic" ];
   virtualisation.libvirtd.enable = true;
   virtualisation.spiceUSBRedirection.enable = true;
   services.qemuGuest.enable = true;
@@ -86,7 +96,7 @@ in {
 
   # Let libvirt’s qemu use the bridge
   virtualisation.libvirtd = {
-    allowedBridges = ["virbr0"];
+    allowedBridges = [ "virbr0" ];
   };
 
   hardware.nvidia.prime.sync.enable = lib.mkForce false;
@@ -114,5 +124,5 @@ in {
     kernel.sysctl."vm.swappiness" = lib.mkDefault 10;
   };
 
-  boot.loader.grub.devices = [diskId];
+  boot.loader.grub.devices = [ diskId ];
 }

@@ -3,13 +3,15 @@
 {
   lib,
   pkgs,
-}: let
+}:
+let
   source = "/run/ci-trust/sccache-credentials";
   directory = "/run/ci-sccache";
   credentialsFile = "${directory}/credentials";
   name = "ci-sccache";
   user = "forgejo-one-job";
-in {
+in
+{
   wrapper = import ./_sccache-wrapper.nix {
     inherit lib pkgs credentialsFile;
     requireCredentials = true;
@@ -17,14 +19,14 @@ in {
 
   guest = {
     systemd.paths.${name} = {
-      wantedBy = ["multi-user.target"];
-      unitConfig.RequiresMountsFor = ["/run/ci-trust"];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.RequiresMountsFor = [ "/run/ci-trust" ];
       pathConfig.PathExists = source;
     };
     # Host-side virtiofs changes need not emit a guest inotify event. Start
     # the same watcher via the timer if the path unit hasn't noticed it yet.
     systemd.timers.${name} = {
-      wantedBy = ["timers.target"];
+      wantedBy = [ "timers.target" ];
       timerConfig = {
         OnActiveSec = "2s";
         AccuracySec = "1s";
@@ -32,8 +34,11 @@ in {
     };
     systemd.services.${name} = {
       description = "Publish or withdraw the trusted CI cache credential";
-      unitConfig.RequiresMountsFor = ["/run/ci-trust"];
-      path = [pkgs.coreutils pkgs.diffutils];
+      unitConfig.RequiresMountsFor = [ "/run/ci-trust" ];
+      path = [
+        pkgs.coreutils
+        pkgs.diffutils
+      ];
       serviceConfig = {
         RuntimeDirectory = name;
         RuntimeDirectoryMode = "0755";

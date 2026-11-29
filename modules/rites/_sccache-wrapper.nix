@@ -82,9 +82,7 @@ pkgs.writeShellScriptBin "sccache" (
     #    sccache flag) with no server listening, start the server
     #    here. If that fails, run the compiler directly and leave a
     #    marker so that the next ${
-      if requireCredentials
-      then "45 seconds"
-      else "5 minutes"
+      if requireCredentials then "45 seconds" else "5 minutes"
     } of rustc invocations go
     #    straight to the compiler instead of paying the startup
     #    timeout each time. A server that is already listening is
@@ -106,19 +104,15 @@ pkgs.writeShellScriptBin "sccache" (
       if ! listening; then
         marker="''${TMPDIR:-/tmp}/sccache-unavailable-$(${pkgs.coreutils}/bin/id -u)-$port"
         if [ -n "$(${pkgs.findutils}/bin/find "$marker" ${
-      if requireCredentials
-      then "-newermt '45 seconds ago'"
-      else "-mmin -5"
-    } 2>/dev/null)" ]; then
+          if requireCredentials then "-newermt '45 seconds ago'" else "-mmin -5"
+        } 2>/dev/null)" ]; then
           exec "$@"
         fi
         if ! ${pkgs.sccache}/bin/sccache --start-server >/dev/null 2>&1 && ! listening; then
           ${pkgs.coreutils}/bin/touch "$marker" 2>/dev/null || true
           echo "sccache: cache storage unreachable, compiling locally for the next ${
-      if requireCredentials
-      then "45 seconds"
-      else "5 minutes"
-    }" >&2
+            if requireCredentials then "45 seconds" else "5 minutes"
+          }" >&2
           exec "$@"
         fi
         ${pkgs.coreutils}/bin/rm -f "$marker"

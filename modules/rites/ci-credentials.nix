@@ -15,11 +15,13 @@
 # Basic auth on /upload: the `ncps-upload-auth` generator lives with the
 # Traefik side in taghmata/reliquary/ncps (nixosModules.reliquary-ncps-upload), which
 # this module imports. Only the push hooks get the netrc, not nix as a whole.
-{self, ...}: let
+{ self, ... }:
+let
   generator = "nix-ci-signing-key";
   # `<name>-<n>`: bump the suffix to rotate while the old key is still trusted.
   ciKeyName = "ci.noosphere.uk-1";
-in {
+in
+{
   flake.nixosModules.ci-credentials = {
     # More than one module imports this on the same machine (ryza: the
     # persistent runner and nix-eph). With a key, the module system loads it
@@ -27,45 +29,49 @@ in {
     key = "omnissiah#nixosModules.ci-credentials";
     imports = [
       self.nixosModules.reliquary-ncps-upload
-      ({
-        config,
-        lib,
-        pkgs,
-        ...
-      }: let
-        cfg = config.services.imperium.ciCredentials;
-        gens = config.clan.core.vars.generators;
-      in {
-        options.services.imperium.ciCredentials = {
-          enable = lib.mkEnableOption "the CI signing key and ncps upload netrc on this machine";
-          signingKey = lib.mkOption {
-            type = lib.types.str;
-            readOnly = true;
-            default = gens.${generator}.files."key".path;
-            defaultText = lib.literalExpression ''config.clan.core.vars.generators.${generator}.files."key".path'';
-            description = "Deployed path of the CI signing key. Root-only; read it through systemd LoadCredential.";
+      (
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        let
+          cfg = config.services.imperium.ciCredentials;
+          gens = config.clan.core.vars.generators;
+        in
+        {
+          options.services.imperium.ciCredentials = {
+            enable = lib.mkEnableOption "the CI signing key and ncps upload netrc on this machine";
+            signingKey = lib.mkOption {
+              type = lib.types.str;
+              readOnly = true;
+              default = gens.${generator}.files."key".path;
+              defaultText = lib.literalExpression ''config.clan.core.vars.generators.${generator}.files."key".path'';
+              description = "Deployed path of the CI signing key. Root-only; read it through systemd LoadCredential.";
+            };
+            ncpsNetrc = lib.mkOption {
+              type = lib.types.str;
+              readOnly = true;
+              default = gens.ncps-upload-auth.files.netrc.path;
+              defaultText = lib.literalExpression "config.clan.core.vars.generators.ncps-upload-auth.files.netrc.path";
+              description = "Deployed path of the netrc for ncps' /upload. Root-only, like the key.";
+            };
           };
-          ncpsNetrc = lib.mkOption {
-            type = lib.types.str;
-            readOnly = true;
-            default = gens.ncps-upload-auth.files.netrc.path;
-            defaultText = lib.literalExpression "config.clan.core.vars.generators.ncps-upload-auth.files.netrc.path";
-            description = "Deployed path of the netrc for ncps' /upload. Root-only, like the key.";
-          };
-        };
 
-        config = lib.mkIf cfg.enable {
-          clan.core.vars.generators.${generator} = {
-            share = true;
-            files."key".secret = true;
-            files."key.pub".secret = false;
-            runtimeInputs = [pkgs.nix];
-            script = ''
-              nix-store --generate-binary-cache-key ${ciKeyName} "$out/key" "$out/key.pub"
-            '';
+          config = lib.mkIf cfg.enable {
+            clan.core.vars.generators.${generator} = {
+              share = true;
+              files."key".secret = true;
+              files."key.pub".secret = false;
+              runtimeInputs = [ pkgs.nix ];
+              script = ''
+                nix-store --generate-binary-cache-key ${ciKeyName} "$out/key" "$out/key.pub"
+              '';
+            };
           };
-        };
-      })
+        }
+      )
     ];
   };
 }

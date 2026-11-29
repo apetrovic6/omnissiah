@@ -6,8 +6,9 @@
   config,
   pkgs,
   ...
-}: {
-  boot.kernelModules = ["i915"];
+}:
+{
+  boot.kernelModules = [ "i915" ];
 
   hardware.graphics.enable = true;
 
@@ -16,7 +17,7 @@
     libva-vdpau-driver
   ];
 
-  users.users.audiobookshelf.extraGroups = ["media"];
+  users.users.audiobookshelf.extraGroups = [ "media" ];
 
   services.imperium.audiobookshelf = {
     enable = true;
@@ -52,7 +53,7 @@
     user = "immich";
     group = "photos";
     mediaLocation = "/mnt/nas/photos/immich";
-    accelerationDevices = ["/dev/dri/renderD128"];
+    accelerationDevices = [ "/dev/dri/renderD128" ];
   };
 
   services.imperium.plex = {
@@ -61,7 +62,7 @@
     openFirewall = true;
     user = "plex";
     group = "media";
-    accelerationDevices = ["*"];
+    accelerationDevices = [ "*" ];
   };
 
   services.imperium.tautulli = {
@@ -71,7 +72,7 @@
     port = 8181;
   };
 
-  users.users.plex.extraGroups = ["media"];
+  users.users.plex.extraGroups = [ "media" ];
 
   clan.core.state.audiobookshelf = {
     folders = [
@@ -90,16 +91,16 @@
 
     postBackupScript = ''
         export PATH=${
-        lib.makeBinPath [
-          config.systemd.package
-        ]
-      }
+          lib.makeBinPath [
+            config.systemd.package
+          ]
+        }
 
       systemctl start audiobookshelf.service
     '';
   };
 
-  users.users.immich.extraGroups = ["photos"];
+  users.users.immich.extraGroups = [ "photos" ];
 
   users.groups.photos = {
     gid = 65541;

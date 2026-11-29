@@ -4,7 +4,8 @@
   config,
   pkgs,
   ...
-}: {
+}:
+{
   imports = [
     self.nixosModules.noosphere
     self.nixosModules.pharos
@@ -46,7 +47,7 @@
       options = "--delete-older-than 10d";
     };
     settings = {
-      trusted-users = ["apetrovic"];
+      trusted-users = [ "apetrovic" ];
       auto-optimise-store = true;
       # The daily gc only drops paths older than 10 days, which leaves a
       # 125 GB root that also holds CI workspaces with little headroom. Nix collects garbage mid-build once free space
@@ -59,7 +60,7 @@
 
   services.openssh = {
     enable = true;
-    ports = [22];
+    ports = [ 22 ];
     settings = {
       PasswordAuthentication = false;
     };

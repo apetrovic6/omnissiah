@@ -28,7 +28,7 @@
             type = "filesystem";
             format = "vfat";
             mountpoint = "/boot";
-            mountOptions = ["umask=0077"];
+            mountOptions = [ "umask=0077" ];
           };
         };
         root = {
@@ -38,24 +38,29 @@
           label = "ryza-root";
           content = {
             type = "btrfs";
-            extraArgs = ["-f"];
-            subvolumes = let
-              opts = ["compress=zstd" "noatime"];
-            in {
-              "/root" = {
-                mountpoint = "/";
-                mountOptions = opts;
+            extraArgs = [ "-f" ];
+            subvolumes =
+              let
+                opts = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              in
+              {
+                "/root" = {
+                  mountpoint = "/";
+                  mountOptions = opts;
+                };
+                "/root-blank" = { };
+                "/nix" = {
+                  mountpoint = "/nix";
+                  mountOptions = opts;
+                };
+                "/persist" = {
+                  mountpoint = "/persist";
+                  mountOptions = opts;
+                };
               };
-              "/root-blank" = {};
-              "/nix" = {
-                mountpoint = "/nix";
-                mountOptions = opts;
-              };
-              "/persist" = {
-                mountpoint = "/persist";
-                mountOptions = opts;
-              };
-            };
           };
         };
       };

@@ -6,7 +6,8 @@
   config,
   pkgs,
   ...
-}: {
+}:
+{
   # Pin the client WireGuard port so remote clients have a STABLE endpoint.
   #
   # Phone access to ntfy (machines/cerberus/ntfy.nix, https://ntfy.ugalabugala.org)
@@ -40,7 +41,7 @@
   #   sqlite3 db.sqlite 'SELECT endpoint, listenPort FROM sites;'
   # and compare against the live source port gerbil sees:
   #   tcpdump -ni ens3 'udp port 21820 and src host <home-wan-ip>'
-  networking.firewall.allowedUDPPorts = [51820];
+  networking.firewall.allowedUDPPorts = [ 51820 ];
 
   services.newt = {
     enable = true;
@@ -48,66 +49,68 @@
     settings.port = "51820";
     environmentFile = config.clan.core.vars.generators.newt.files."newt.env".path;
 
-    blueprint = let
-      # Must match sites.niceId in Pangolin's DB, otherwise the whole blueprint
-      # silently no-ops with "Blueprint application failed: Site not found".
-      # Check with: sqlite3 /var/lib/pangolin/config/db/db.sqlite 'select niceId from sites;'
-      siteCerberus = "downright-southern-red-backed-salamander";
-    in {
-      private-resources = {
-        # THE ONLY `mode = "host"` resource for 192.168.1.105 — keep it that way.
-        # newt keeps exactly ONE route per destination IP and the last one
-        # written wins, so a second resource on this destination silently
-        # shadows this one with its own (narrower) port list. On 2026-08-29 a
-        # `plex` host resource with ports 443,32400 won and blackholed 53/80/22
-        # /2222: clients get 192.168.1.105 as their DNS server and olm installs
-        # a /32 route for it through the tunnel, so every public lookup died
-        # while *.ugalabugala.org kept working (olm answers aliases locally).
-        # Which resource wins flips on newt's next FULL resource fetch, so it
-        # can look healthy for days. Verify with:
-        #   for p in 443 32400 2222 80; do bash -c "</dev/tcp/192.168.1.105/$p"; done
-        # Ports below are the union of everything that host serves.
-        ugala-bugala = {
-          name = "Ugala Bugala";
-          mode = "host";
-          destination = self.lib.hosts.cerberus;
-          alias = "*.${self.lib.lab.domain}";
-          site = siteCerberus;
-          disable-icmp = true;
-          tcp-ports = "443,80,53,2222,22,32400";
-          udp-ports = "443,80,53,2222,22,32400";
-        };
+    blueprint =
+      let
+        # Must match sites.niceId in Pangolin's DB, otherwise the whole blueprint
+        # silently no-ops with "Blueprint application failed: Site not found".
+        # Check with: sqlite3 /var/lib/pangolin/config/db/db.sqlite 'select niceId from sites;'
+        siteCerberus = "downright-southern-red-backed-salamander";
+      in
+      {
+        private-resources = {
+          # THE ONLY `mode = "host"` resource for 192.168.1.105 — keep it that way.
+          # newt keeps exactly ONE route per destination IP and the last one
+          # written wins, so a second resource on this destination silently
+          # shadows this one with its own (narrower) port list. On 2026-08-29 a
+          # `plex` host resource with ports 443,32400 won and blackholed 53/80/22
+          # /2222: clients get 192.168.1.105 as their DNS server and olm installs
+          # a /32 route for it through the tunnel, so every public lookup died
+          # while *.ugalabugala.org kept working (olm answers aliases locally).
+          # Which resource wins flips on newt's next FULL resource fetch, so it
+          # can look healthy for days. Verify with:
+          #   for p in 443 32400 2222 80; do bash -c "</dev/tcp/192.168.1.105/$p"; done
+          # Ports below are the union of everything that host serves.
+          ugala-bugala = {
+            name = "Ugala Bugala";
+            mode = "host";
+            destination = self.lib.hosts.cerberus;
+            alias = "*.${self.lib.lab.domain}";
+            site = siteCerberus;
+            disable-icmp = true;
+            tcp-ports = "443,80,53,2222,22,32400";
+            udp-ports = "443,80,53,2222,22,32400";
+          };
 
-        # Shares destination 192.168.1.105 with ugala-bugala, so its port list
-        # MUST stay identical to that one — newt keeps a single route per
-        # (client, destination) and the last write wins, so a narrower list here
-        # silently blackholes whatever it omits. This resource previously had
-        # 443,32400 and took out DNS (53), http (80) and ssh (22/2222) on
-        # 2026-08-29. If you change ugala-bugala's ports, change these too.
-        plex = {
-          name = "plex";
-          mode = "host";
-          destination = self.lib.hosts.cerberus;
-          alias = "plex.${self.lib.lab.domain}";
-          site = siteCerberus;
-          disable-icmp = true;
-          tcp-ports = "443,80,53,2222,22,32400";
-          udp-ports = "443,80,53,2222,22,32400";
-          roles = ["plex"];
-        };
+          # Shares destination 192.168.1.105 with ugala-bugala, so its port list
+          # MUST stay identical to that one — newt keeps a single route per
+          # (client, destination) and the last write wins, so a narrower list here
+          # silently blackholes whatever it omits. This resource previously had
+          # 443,32400 and took out DNS (53), http (80) and ssh (22/2222) on
+          # 2026-08-29. If you change ugala-bugala's ports, change these too.
+          plex = {
+            name = "plex";
+            mode = "host";
+            destination = self.lib.hosts.cerberus;
+            alias = "plex.${self.lib.lab.domain}";
+            site = siteCerberus;
+            disable-icmp = true;
+            tcp-ports = "443,80,53,2222,22,32400";
+            udp-ports = "443,80,53,2222,22,32400";
+            roles = [ "plex" ];
+          };
 
-        noosphere = {
-          name = "Noosphere";
-          mode = "host";
-          destination = self.lib.vips.traefik;
-          alias = "*.noosphere.uk";
-          site = siteCerberus;
-          disable-icmp = true;
-          tcp-ports = "443,80,22";
-          udp-ports = "443,80,22";
+          noosphere = {
+            name = "Noosphere";
+            mode = "host";
+            destination = self.lib.vips.traefik;
+            alias = "*.noosphere.uk";
+            site = siteCerberus;
+            disable-icmp = true;
+            tcp-ports = "443,80,22";
+            udp-ports = "443,80,22";
+          };
         };
       };
-    };
   };
 
   clan.core.vars.generators.newt = {
@@ -128,7 +131,7 @@
       persist = true;
     };
 
-    runtimeInputs = [pkgs.coreutils];
+    runtimeInputs = [ pkgs.coreutils ];
 
     script = ''
             set -euo pipefail

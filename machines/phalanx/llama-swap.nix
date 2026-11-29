@@ -25,7 +25,8 @@
   lib,
   pkgs,
   ...
-}: let
+}:
+let
   # doCheck = false because nixpkgs enables the test suite unconditionally,
   # including for cudaSupport builds, and the sandbox has no GPU:
   #
@@ -37,7 +38,7 @@
   # ctest's 1500s per-test cap -- they cannot pass here, GPU or not. Upstream
   # already disables a sibling (test-state-restore-fragmented). This also sets
   # LLAMA_BUILD_TESTS false, so the test binaries are never compiled.
-  llamaCpp = (pkgs.llama-cpp.override {cudaSupport = true;}).overrideAttrs {doCheck = false;};
+  llamaCpp = (pkgs.llama-cpp.override { cudaSupport = true; }).overrideAttrs { doCheck = false; };
   llamaServer = lib.getExe' llamaCpp "llama-server";
 
   # Models live in the user's home so they can be fetched without sudo,
@@ -72,33 +73,36 @@
   #   ctxSize     KV cache scales with it; halving it is the bluntest fix.
   #   cache-type  already q8_0 below; q4_0 halves KV again at some quality cost.
   #   a smaller quant of the same weights.
-  mkModel = {
-    file,
-    ctxSize ? 32768,
-    parallel ? 1,
-    ttl ? 900,
-    extraFlags ? "",
-    server ? llamaServer,
-  }: {
-    # Seconds idle before the model is unloaded and the VRAM released. Confirm
-    # the key against upstream's config.example.yaml if a release renames it;
-    # `settings` is freeform, so a typo would pass through to YAML silently.
-    inherit ttl;
+  mkModel =
+    {
+      file,
+      ctxSize ? 32768,
+      parallel ? 1,
+      ttl ? 900,
+      extraFlags ? "",
+      server ? llamaServer,
+    }:
+    {
+      # Seconds idle before the model is unloaded and the VRAM released. Confirm
+      # the key against upstream's config.example.yaml if a release renames it;
+      # `settings` is freeform, so a typo would pass through to YAML silently.
+      inherit ttl;
 
-    cmd = ''
-      ${server} --port ''${PORT}
-        --model ${sandboxModelsDir}/${file}
-        --ctx-size ${toString ctxSize}
-        --parallel ${toString parallel}
-        --cache-type-k q8_0
-        --cache-type-v q8_0
-        --flash-attn on
-        --jinja
-        --no-webui
-        ${extraFlags}
-    '';
-  };
-in {
+      cmd = ''
+        ${server} --port ''${PORT}
+          --model ${sandboxModelsDir}/${file}
+          --ctx-size ${toString ctxSize}
+          --parallel ${toString parallel}
+          --cache-type-k q8_0
+          --cache-type-v q8_0
+          --flash-attn on
+          --jinja
+          --no-webui
+          ${extraFlags}
+      '';
+    };
+in
+{
   services.llama-swap = {
     enable = true;
     listenAddress = "127.0.0.1";
@@ -249,12 +253,12 @@ in {
   # systemd units get a minimal PATH, so without this it logs "GPU monitoring
   # not available" and omits that panel. nvidia-smi lives in the driver
   # package's `bin` output, not `out`.
-  systemd.services.llama-swap.path = [config.hardware.nvidia.package.bin];
+  systemd.services.llama-swap.path = [ config.hardware.nvidia.package.bin ];
 
   systemd.services.llama-swap.serviceConfig = {
     # Without this every model fails with ENOENT on its --model path. See the
     # hostModelsDir comment above for why a plain path does not work.
-    BindReadOnlyPaths = ["${hostModelsDir}:${sandboxModelsDir}"];
+    BindReadOnlyPaths = [ "${hostModelsDir}:${sandboxModelsDir}" ];
 
     # PrivateUsers=true puts the service in a user namespace. If the CUDA
     # backend reports no devices, relax this first, before suspecting the

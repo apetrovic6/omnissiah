@@ -38,85 +38,107 @@
 {
   lib,
   ageKey,
-}: pkgs: let
-  inherit (lib) mapAttrs mapAttrsToList concatStringsSep escapeShellArg imap0 optionalString optional replaceStrings attrNames optionalAttrs;
+}:
+pkgs:
+let
+  inherit (lib)
+    mapAttrs
+    mapAttrsToList
+    concatStringsSep
+    escapeShellArg
+    imap0
+    optionalString
+    optional
+    replaceStrings
+    attrNames
+    optionalAttrs
+    ;
 
-  mkGenerator = name: {
-    namespace ? null,
-    secretName ? name,
-    file ? name,
-    labels ? {},
-    random ? {},
-    prompts ? {},
-    setup ? "",
-    data,
-    runtimeInputs ? [],
-  }: let
-    isSopsSecret = namespace != null;
+  mkGenerator =
+    name:
+    {
+      namespace ? null,
+      secretName ? name,
+      file ? name,
+      labels ? { },
+      random ? { },
+      prompts ? { },
+      setup ? "",
+      data,
+      runtimeInputs ? [ ],
+    }:
+    let
+      isSopsSecret = namespace != null;
 
-    promptVar = promptName: prompt: prompt.var or (replaceStrings ["-"] ["_"] promptName);
+      promptVar = promptName: prompt: prompt.var or (replaceStrings [ "-" ] [ "_" ] promptName);
 
-    # The document without its values: jq fills those in at generation time.
-    skeleton =
-      if isSopsSecret
-      then {
-        apiVersion = "isindir.github.com/v1alpha3";
-        kind = "SopsSecret";
-        metadata = {
-          name = secretName;
-          inherit namespace;
-        };
-        spec.secretTemplates = [
-          ({
+      # The document without its values: jq fills those in at generation time.
+      skeleton =
+        if isSopsSecret then
+          {
+            apiVersion = "isindir.github.com/v1alpha3";
+            kind = "SopsSecret";
+            metadata = {
               name = secretName;
-              type = "Opaque";
-              stringData = {};
-            }
-            // optionalAttrs (labels != {}) {inherit labels;})
-        ];
-      }
-      else {};
+              inherit namespace;
+            };
+            spec.secretTemplates = [
+              (
+                {
+                  name = secretName;
+                  type = "Opaque";
+                  stringData = { };
+                }
+                // optionalAttrs (labels != { }) { inherit labels; }
+              )
+            ];
+          }
+        else
+          { };
 
-    keys = attrNames data;
-    valuesPath =
-      if isSopsSecret
-      then ".spec.secretTemplates[0].stringData"
-      else ".";
-    jqArgs = concatStringsSep " " (imap0 (i: key: ''--arg v${toString i} "${data.${key}}"'') keys);
-    jqValues = concatStringsSep ", " (imap0 (i: key: "${builtins.toJSON key}: $v${toString i}") keys);
-  in {
-    share = true;
+      keys = attrNames data;
+      valuesPath = if isSopsSecret then ".spec.secretTemplates[0].stringData" else ".";
+      jqArgs = concatStringsSep " " (imap0 (i: key: ''--arg v${toString i} "${data.${key}}"'') keys);
+      jqValues = concatStringsSep ", " (imap0 (i: key: "${builtins.toJSON key}: $v${toString i}") keys);
+    in
+    {
+      share = true;
 
-    files.${file}.secret = false;
+      files.${file}.secret = false;
 
-    prompts =
-      mapAttrs (_: prompt: {
+      prompts = mapAttrs (_: prompt: {
         inherit (prompt) description;
         type = prompt.type or "hidden";
         persist = prompt.persist or false;
-      })
-      prompts;
+      }) prompts;
 
-    runtimeInputs =
-      [pkgs.coreutils pkgs.jq pkgs.sops]
-      ++ optional (random != {}) pkgs.openssl
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.jq
+        pkgs.sops
+      ]
+      ++ optional (random != { }) pkgs.openssl
       ++ runtimeInputs;
 
-    script = ''
-      set -euo pipefail
+      script = ''
+        set -euo pipefail
 
-      ${concatStringsSep "\n" (mapAttrsToList (var: args: ''${var}="$(openssl rand ${args})"'') random)}
-      ${concatStringsSep "\n" (mapAttrsToList (promptName: prompt: ''${promptVar promptName prompt}="$(tr -d '\r\n' < "$prompts/${promptName}")"'') prompts)}
-      ${setup}
+        ${concatStringsSep "\n" (mapAttrsToList (var: args: ''${var}="$(openssl rand ${args})"'') random)}
+        ${concatStringsSep "\n" (
+          mapAttrsToList (
+            promptName: prompt: ''${promptVar promptName prompt}="$(tr -d '\r\n' < "$prompts/${promptName}")"''
+          ) prompts
+        )}
+        ${setup}
 
-      jq -n --argjson doc ${escapeShellArg (builtins.toJSON skeleton)} ${jqArgs} \
-        ${escapeShellArg "$doc | ${valuesPath} = {${jqValues}}"} \
-        | sops encrypt \
-          --age ${escapeShellArg ageKey} \
-          ${optionalString isSopsSecret ''--encrypted-suffix "Templates"''} \
-          --input-type json --output-type yaml \
-          /dev/stdin > "$out/${file}"
-    '';
-  };
+        jq -n --argjson doc ${escapeShellArg (builtins.toJSON skeleton)} ${jqArgs} \
+          ${escapeShellArg "$doc | ${valuesPath} = {${jqValues}}"} \
+          | sops encrypt \
+            --age ${escapeShellArg ageKey} \
+            ${optionalString isSopsSecret ''--encrypted-suffix "Templates"''} \
+            --input-type json --output-type yaml \
+            /dev/stdin > "$out/${file}"
+      '';
+    };
 in
-  mapAttrs mkGenerator
+mapAttrs mkGenerator

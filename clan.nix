@@ -31,28 +31,28 @@
       module.input = "self";
       module.name = "@imperium/laptop";
 
-      roles.default.tags.laptop = {};
+      roles.default.tags.laptop = { };
     };
 
     base = {
       module.input = "self";
       module.name = "@imperium/base";
 
-      roles.default.tags.base = {};
+      roles.default.tags.base = { };
     };
 
     workstation = {
       module.input = "self";
       module.name = "@imperium/workstation";
 
-      roles.default.tags.workstation = {};
+      roles.default.tags.workstation = { };
     };
 
     gaming = {
       module.input = "self";
       module.name = "@imperium/gaming";
 
-      roles.default.tags.gaming = {};
+      roles.default.tags.gaming = { };
     };
 
     # The RKE2 cluster, see stc/taghmata.nix. Roles follow the machine tags in
@@ -62,8 +62,8 @@
       module.input = "self";
       module.name = "@imperium/taghmata";
 
-      roles.fabricator.tags.fabricator = {};
-      roles.skitarii.tags.skitarii = {};
+      roles.fabricator.tags.fabricator = { };
+      roles.skitarii.tags.skitarii = { };
 
       # The node that initialised the cluster; the others register with it.
       roles.fabricator.machines.terra.settings.founder = true;
@@ -73,14 +73,14 @@
       module.input = "self";
       module.name = "@imperium/dev";
 
-      roles.default.tags.dev = {};
+      roles.default.tags.dev = { };
     };
 
     # Docs: https://docs.clan.lol/reference/clanServices/admin/
     # Admin service for managing machines
     # This service adds a root password and SSH access.
     admin = {
-      roles.default.tags.all = {};
+      roles.default.tags.all = { };
       roles.default.settings.allowedKeys = {
         # Insert the public key that you want to use for SSH access.
         # All keys will have ssh access to all machines ("tags.all" means 'all machines').
@@ -91,7 +91,7 @@
 
     apetrovic-user = {
       module.name = "users";
-      roles.default.tags.workstation = {};
+      roles.default.tags.workstation = { };
       roles.default.settings = {
         user = "apetrovic";
         prompt = true;
@@ -111,18 +111,18 @@
         ];
       };
 
-      roles.default.extraModules = [./users/apetrovic/home.nix];
+      roles.default.extraModules = [ ./users/apetrovic/home.nix ];
     };
 
     stygies-user = {
       module.name = "users";
-      roles.default.machines.stygies = {};
+      roles.default.machines.stygies = { };
       roles.default.settings = {
         user = "apetrovic";
         prompt = true;
-        groups = ["wheel"];
+        groups = [ "wheel" ];
       };
-      roles.default.extraModules = [./users/apetrovic/home-stygies.nix];
+      roles.default.extraModules = [ ./users/apetrovic/home-stygies.nix ];
     };
 
     # Docs: https://docs.clan.lol/reference/clanServices/zerotier/
@@ -144,7 +144,7 @@
     # Tor network provides secure, anonymous connections to your machines
     # All machines will be accessible via Tor as a fallback connection method
     tor = {
-      roles.server.tags.nixos = {};
+      roles.server.tags.nixos = { };
     };
   };
 
@@ -152,16 +152,18 @@
   # machines/jon/configuration.nix will be automatically imported.
   # See: https://docs.clan.lol/guides/more-machines/#automatic-registration
   machines = {
-    enginseer = {
-      config,
-      pkgs,
-      ...
-    }: {
-      environment.systemPackages = [pkgs.btop];
+    enginseer =
+      {
+        config,
+        pkgs,
+        ...
+      }:
+      {
+        environment.systemPackages = [ pkgs.btop ];
 
-      users.users.root.openssh.authorizedKeys.keys = [
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOuTvHKw/dHSm0NLjCQsk/9sPyNRerLB/wWuwitVpvdg" # elided
-      ];
-    };
+        users.users.root.openssh.authorizedKeys.keys = [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOuTvHKw/dHSm0NLjCQsk/9sPyNRerLB/wWuwitVpvdg" # elided
+        ];
+      };
   };
 }

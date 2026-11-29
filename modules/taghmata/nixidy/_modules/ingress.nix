@@ -22,64 +22,73 @@
 #
 # `ingressAnnotations`, a module argument, builds the same annotations for a
 # chart that renders its own Ingress and only takes annotations as a value.
-{lib}: let
-  inherit (lib) mkOption types optionalAttrs mapAttrs' nameValuePair filterAttrs;
+{ lib }:
+let
+  inherit (lib)
+    mkOption
+    types
+    optionalAttrs
+    mapAttrs'
+    nameValuePair
+    filterAttrs
+    ;
 
   issuerName = "letsencrypt-cloudflare";
 
   # The Glance dashboard discovers services from these annotations
   # (apps/augur/glances): `category` is the group, `id` and `parent` build the tree.
-  glanceAnnotations = glance:
-    mapAttrs' (key: value:
-      nameValuePair (
-        if key == "category"
-        then "category"
-        else "glance/${key}"
-      )
-      value)
-    (filterAttrs (_: value: value != null) glance);
+  glanceAnnotations =
+    glance:
+    mapAttrs' (
+      key: value: nameValuePair (if key == "category" then "category" else "glance/${key}") value
+    ) (filterAttrs (_: value: value != null) glance);
 
-  ingressAnnotations = {
-    # Request a certificate from cert-manager.
-    issuer ? true,
-    # Traefik entrypoints the router listens on; null leaves it to Traefik.
-    entrypoints ? null,
-    # Keep ArgoCD from pruning or deleting the Ingress.
-    protect ? false,
-    # name, icon, description, category, and optionally url, id, parent.
-    glance ? null,
-    extra ? {},
-  }:
-    optionalAttrs issuer {"cert-manager.io/cluster-issuer" = issuerName;}
-    // optionalAttrs (entrypoints != null) {"traefik.ingress.kubernetes.io/router.entrypoints" = entrypoints;}
-    // optionalAttrs protect {"argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";}
+  ingressAnnotations =
+    {
+      # Request a certificate from cert-manager.
+      issuer ? true,
+      # Traefik entrypoints the router listens on; null leaves it to Traefik.
+      entrypoints ? null,
+      # Keep ArgoCD from pruning or deleting the Ingress.
+      protect ? false,
+      # name, icon, description, category, and optionally url, id, parent.
+      glance ? null,
+      extra ? { },
+    }:
+    optionalAttrs issuer { "cert-manager.io/cluster-issuer" = issuerName; }
+    // optionalAttrs (entrypoints != null) {
+      "traefik.ingress.kubernetes.io/router.entrypoints" = entrypoints;
+    }
+    // optionalAttrs protect { "argocd.argoproj.io/sync-options" = "Prune=false,Delete=false"; }
     // optionalAttrs (glance != null) (glanceAnnotations glance)
     // extra;
 
-  glanceType = types.nullOr (types.submodule {
-    options = {
-      name = mkOption {type = types.str;};
-      icon = mkOption {type = types.str;};
-      description = mkOption {type = types.str;};
-      category = mkOption {type = types.str;};
-      url = mkOption {
-        type = types.nullOr types.str;
-        default = null;
+  glanceType = types.nullOr (
+    types.submodule {
+      options = {
+        name = mkOption { type = types.str; };
+        icon = mkOption { type = types.str; };
+        description = mkOption { type = types.str; };
+        category = mkOption { type = types.str; };
+        url = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+        };
+        id = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+        };
+        parent = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+        };
       };
-      id = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-      };
-      parent = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-      };
-    };
-  });
+    }
+  );
 
   ingressType = types.submodule {
     options = {
-      namespace = mkOption {type = types.str;};
+      namespace = mkOption { type = types.str; };
       host = mkOption {
         type = types.str;
         description = "Host name the Ingress answers for and the certificate is issued to.";
@@ -118,7 +127,7 @@
       };
       annotations = mkOption {
         type = types.attrsOf types.str;
-        default = {};
+        default = { };
         description = "Further annotations.";
       };
       # For a service on a clan machine outside the cluster (cerberus, ryza,
@@ -142,69 +151,62 @@
     };
   };
 
-  module = {config, ...}: {
+  module = { config, ... }: {
     options.ingresses = mkOption {
       type = types.attrsOf ingressType;
-      default = {};
+      default = { };
       description = "Single-host Traefik ingresses of this application.";
     };
 
-    config.resources.ingresses =
-      lib.mapAttrs (_: ingress: {
-        metadata = {
-          inherit (ingress) namespace;
-          annotations = ingressAnnotations {
-            inherit (ingress) issuer entrypoints protect;
-            glance =
-              if ingress.glance == null
-              then null
-              else
-                ingress.glance
-                // {
-                  url =
-                    if ingress.glance.url != null
-                    then ingress.glance.url
-                    else "https://${ingress.host}";
+    config.resources.ingresses = lib.mapAttrs (_: ingress: {
+      metadata = {
+        inherit (ingress) namespace;
+        annotations = ingressAnnotations {
+          inherit (ingress) issuer entrypoints protect;
+          glance =
+            if ingress.glance == null then
+              null
+            else
+              ingress.glance
+              // {
+                url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
+              };
+          extra = ingress.annotations;
+        };
+      };
+
+      spec = {
+        ingressClassName = "traefik";
+
+        tls = [
+          {
+            secretName = ingress.tlsSecret;
+            hosts = [ ingress.host ];
+          }
+        ];
+
+        rules = [
+          {
+            inherit (ingress) host;
+            http.paths = [
+              {
+                inherit (ingress) path;
+                pathType = "Prefix";
+                backend.service = {
+                  name = ingress.service;
+                  port = if builtins.isInt ingress.port then { number = ingress.port; } else { name = ingress.port; };
                 };
-            extra = ingress.annotations;
-          };
-        };
+              }
+            ];
+          }
+        ];
+      };
+    }) config.ingresses;
 
-        spec = {
-          ingressClassName = "traefik";
-
-          tls = [
-            {
-              secretName = ingress.tlsSecret;
-              hosts = [ingress.host];
-            }
-          ];
-
-          rules = [
-            {
-              inherit (ingress) host;
-              http.paths = [
-                {
-                  inherit (ingress) path;
-                  pathType = "Prefix";
-                  backend.service = {
-                    name = ingress.service;
-                    port =
-                      if builtins.isInt ingress.port
-                      then {number = ingress.port;}
-                      else {name = ingress.port;};
-                  };
-                }
-              ];
-            }
-          ];
-        };
-      })
-      config.ingresses;
-
-    config.resources.services = lib.mapAttrs' (_: ingress:
+    config.resources.services = lib.mapAttrs' (
+      _: ingress:
       nameValuePair ingress.service {
-        metadata = {inherit (ingress) namespace;};
+        metadata = { inherit (ingress) namespace; };
         spec = {
           type = "ExternalName";
           externalName = "${ingress.outside}.omnissiah.internal";
@@ -217,9 +219,10 @@
             }
           ];
         };
-      })
-    (filterAttrs (_: ingress: ingress.outside != null) config.ingresses);
+      }
+    ) (filterAttrs (_: ingress: ingress.outside != null) config.ingresses);
   };
-in {
+in
+{
   inherit module ingressAnnotations;
 }

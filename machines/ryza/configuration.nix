@@ -2,7 +2,7 @@
 # mars. The VM itself is declared in tofunix
 # (modules/taghmata/_tofunix/manufactorum.nix); this is what runs inside it.
 # Meant for CI runners for both forges and for the always-on agent.
-{self, ...}: {
+{ self, ... }: {
   imports = [
     self.nixosModules.blocky
     self.nixosModules.impermanence
@@ -23,7 +23,7 @@
     # Plain btrfs, no LUKS: wait for the partition, not for an unlock.
     rollback = {
       device = "/dev/disk/by-partlabel/ryza-root";
-      after = ["dev-disk-by\\x2dpartlabel-ryza\\x2droot.device"];
+      after = [ "dev-disk-by\\x2dpartlabel-ryza\\x2droot.device" ];
     };
     directories = [
       "/var/log"
@@ -69,7 +69,7 @@
   # microVM directory get NOCOW. It only applies to files created after the
   # flag, which on a fresh install is all of them. Set on /persist, the real
   # directory, rather than on the bind mount.
-  systemd.tmpfiles.rules = ["h /persist/var/lib/microvms - - - - +C"];
+  systemd.tmpfiles.rules = [ "h /persist/var/lib/microvms - - - - +C" ];
 
   # tofunix enables the agent on the VM; Proxmox reads IPs and shuts the guest
   # down cleanly through it.

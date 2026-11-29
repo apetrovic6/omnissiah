@@ -3,7 +3,8 @@
   lib,
   hasGithubToken ? false,
   ...
-}: let
+}:
+let
   rss = {
     type = "rss";
     cache = "12h";
@@ -21,12 +22,18 @@
 
   twitch = {
     type = "twitch-channels";
-    channels = ["theprimeagen" "christitustech"];
+    channels = [
+      "theprimeagen"
+      "christitustech"
+    ];
   };
 
   news = {
     type = "group";
-    widgets = [{type = "hacker-news";} {type = "lobsters";}];
+    widgets = [
+      { type = "hacker-news"; }
+      { type = "lobsters"; }
+    ];
   };
 
   youtube = {
@@ -45,16 +52,23 @@
     ];
   };
 
-  subreddits = ["nixos" "linux" "rust" "kubernetes" "selfhosted" "homelab" "technology" "unixporn"];
+  subreddits = [
+    "nixos"
+    "linux"
+    "rust"
+    "kubernetes"
+    "selfhosted"
+    "homelab"
+    "technology"
+    "unixporn"
+  ];
 
   reddit = {
     type = "group";
-    widgets =
-      lib.map (subreddit: {
-        type = "reddit";
-        inherit subreddit;
-      })
-      subreddits;
+    widgets = lib.map (subreddit: {
+      type = "reddit";
+      inherit subreddit;
+    }) subreddits;
   };
 
   # weather = {
@@ -140,30 +154,29 @@
     token = "\${GLANCE_GITHUB_TOKEN}";
   };
 
-  releases =
-    {
-      title = "Git";
-      type = "releases";
-      cache = "1d";
-      show-source-icon = true;
-      # Without an explicit limit this defaults to 10, so most of the
-      # repositories below never render (only the 10 newest releases show).
-      limit = 100;
-      collapse-after = 10;
-      inherit repositories;
-    }
-    // githubAuth;
+  releases = {
+    title = "Git";
+    type = "releases";
+    cache = "1d";
+    show-source-icon = true;
+    # Without an explicit limit this defaults to 10, so most of the
+    # repositories below never render (only the 10 newest releases show).
+    limit = 100;
+    collapse-after = 10;
+    inherit repositories;
+  }
+  // githubAuth;
 
-  releasesOpenTofu =
-    {
-      title = "Open Tofu Providers";
-      type = "releases";
-      cache = "1d";
-      show-source-icon = true;
-      repositories = repositoriesOpenTofu;
-    }
-    // githubAuth;
-in {
+  releasesOpenTofu = {
+    title = "Open Tofu Providers";
+    type = "releases";
+    cache = "1d";
+    show-source-icon = true;
+    repositories = repositoriesOpenTofu;
+  }
+  // githubAuth;
+in
+{
   home = [
     {
       name = "Home";
@@ -192,7 +205,10 @@ in {
         {
           size = "small";
 
-          widgets = [releases releasesOpenTofu];
+          widgets = [
+            releases
+            releasesOpenTofu
+          ];
         }
       ];
     }

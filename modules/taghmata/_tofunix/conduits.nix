@@ -6,10 +6,12 @@
   noosphere,
   relic,
   ...
-}: let
+}:
+let
   inherit (noosphere) domain;
   inherit (import ../../cartographa/_cartographa.nix) lab;
-in {
+in
+{
   reliquary = {
     forgejo_secrets.generator = "tofunix-forgejo-secret";
     forgejo_nix_secrets.generator = "tofunix-forgejo-nix-secret";
@@ -21,7 +23,7 @@ in {
 
   provider = {
     # Decrypts the relics.
-    sops.default = {};
+    sops.default = { };
 
     # The cluster forge, forge.noosphere.uk. The default forgejo provider.
     forgejo.default = {

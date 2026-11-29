@@ -5,9 +5,11 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   inherit (self.lib) mkRevProxyVHost mkDomain;
-in {
+in
+{
   clan.core.state.hass = {
     folders = [
       "/var/lib/hass"
@@ -25,10 +27,10 @@ in {
 
     postBackupScript = ''
         export PATH=${
-        lib.makeBinPath [
-          config.systemd.package
-        ]
-      }
+          lib.makeBinPath [
+            config.systemd.package
+          ]
+        }
 
       systemctl start home-assistant.service
     '';
@@ -39,134 +41,157 @@ in {
   # NOTE: Use an alphanumeric password (avoid @, /, %, etc.) to prevent URL-encoding issues.
   systemd.services.ha-secrets-init = {
     description = "Write Home Assistant secrets.yaml";
-    before = ["home-assistant.service"];
-    wantedBy = ["home-assistant.service"];
+    before = [ "home-assistant.service" ];
+    wantedBy = [ "home-assistant.service" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = [pkgs.coreutils];
-    script = let
-      passwordFile = config.clan.core.vars.generators."postgresql-hass".files.password.path;
-    in ''
-      PASSWORD=$(cat ${passwordFile})
-      printf 'db_url: "postgresql://hass:%s@localhost/hass"\n' "$PASSWORD" \
-        > /var/lib/hass/secrets.yaml
-      chown hass:hass /var/lib/hass/secrets.yaml
-      chmod 0600 /var/lib/hass/secrets.yaml
-    '';
+    path = [ pkgs.coreutils ];
+    script =
+      let
+        passwordFile = config.clan.core.vars.generators."postgresql-hass".files.password.path;
+      in
+      ''
+        PASSWORD=$(cat ${passwordFile})
+        printf 'db_url: "postgresql://hass:%s@localhost/hass"\n' "$PASSWORD" \
+          > /var/lib/hass/secrets.yaml
+        chown hass:hass /var/lib/hass/secrets.yaml
+        chmod 0600 /var/lib/hass/secrets.yaml
+      '';
   };
 
-  services.home-assistant = let
-    yaml = pkgs.formats.yaml {};
-  in {
-    enable = true;
+  services.home-assistant =
+    let
+      yaml = pkgs.formats.yaml { };
+    in
+    {
+      enable = true;
 
-    extraPackages = ps:
-      with ps; [
-        psycopg2
-        pyipp
-        hassil
-        home-assistant-intents
-        pyturbojpeg
-        mutagen
-        pymicro-vad
-        pyspeex-noise
-        habluetooth
-        home-assistant-bluetooth
+      extraPackages =
+        ps: with ps; [
+          psycopg2
+          pyipp
+          hassil
+          home-assistant-intents
+          pyturbojpeg
+          mutagen
+          pymicro-vad
+          pyspeex-noise
+          habluetooth
+          home-assistant-bluetooth
+        ];
+
+      # stream/cloud/go2rtc/mobile_app/camera omitted — stream fails on numpy 2.4.x double-load
+      # (nixpkgs packaging issue: av bundled with HA is built against numpy ≤2.3).
+      # default_config will log errors for those at startup but HA runs fine for everything else.
+      extraComponents = [
+        "analytics"
+        "google_translate"
+        "met"
+        "shopping_list"
+        # Recommended for fast zlib compression
+        # https://www.home-assistant.io/integrations/isal
+        "isal"
+        "ffmpeg"
+        "bluetooth"
+        "bluetooth_le_tracker"
+        "mobile_app"
       ];
 
-    # stream/cloud/go2rtc/mobile_app/camera omitted — stream fails on numpy 2.4.x double-load
-    # (nixpkgs packaging issue: av bundled with HA is built against numpy ≤2.3).
-    # default_config will log errors for those at startup but HA runs fine for everything else.
-    extraComponents = [
-      "analytics"
-      "google_translate"
-      "met"
-      "shopping_list"
-      # Recommended for fast zlib compression
-      # https://www.home-assistant.io/integrations/isal
-      "isal"
-      "ffmpeg"
-      "bluetooth"
-      "bluetooth_le_tracker"
-      "mobile_app"
-    ];
+      configDir = "/var/lib/hass";
+      configWritable = false;
 
-    configDir = "/var/lib/hass";
-    configWritable = false;
+      config = {
+        http = {
+          server_host = [ "0.0.0.0" ];
+          server_port = 8123;
+          use_x_forwarded_for = true;
+          trusted_proxies = [
+            "127.0.0.1"
+            "::1"
+          ];
+        };
 
-    config = {
-      http = {
-        server_host = ["0.0.0.0"];
-        server_port = 8123;
-        use_x_forwarded_for = true;
-        trusted_proxies = ["127.0.0.1" "::1"];
+        mobile_app = { };
+        recorder.db_url = "!secret db_url";
+
+        homeassistant = {
+          name = "Home";
+          unit_system = "metric";
+          time_zone = "Europe/Zagreb";
+          temperature_unit = "C";
+        };
+
+        automation = [
+          {
+            alias = "Turn on lamp on sunset";
+            description = "";
+            mode = "single";
+            triggers = [
+              {
+                trigger = "time";
+                at = "21:00:00";
+                weekday = [
+                  "mon"
+                  "tue"
+                  "wed"
+                  "thu"
+                  "fri"
+                  "sat"
+                  "sun"
+                ];
+              }
+            ];
+            conditions = [ ];
+            actions = [
+              {
+                type = "turn_on";
+                device_id = "aec38ac4e11c2de001daeb6a1c9d7ca2";
+                entity_id = "bd1206a71a6b20abb3d7ad3be3ef5698";
+                domain = "light";
+                brightness_pct = 15;
+              }
+            ];
+          }
+
+          {
+            alias = "Turn off lamp before sleep";
+            description = "";
+            mode = "single";
+            triggers = [
+              {
+                trigger = "time";
+                at = "23:30:00";
+                weekday = [
+                  "mon"
+                  "tue"
+                  "wed"
+                  "thu"
+                  "fri"
+                  "sat"
+                  "sun"
+                ];
+              }
+            ];
+            conditions = [ ];
+            actions = [
+              {
+                type = "turn_off";
+                device_id = "aec38ac4e11c2de001daeb6a1c9d7ca2";
+                entity_id = "bd1206a71a6b20abb3d7ad3be3ef5698";
+                domain = "light";
+                metadata.secondary = false;
+              }
+            ];
+          }
+        ];
       };
-
-      mobile_app = {};
-      recorder.db_url = "!secret db_url";
-
-      homeassistant = {
-        name = "Home";
-        unit_system = "metric";
-        time_zone = "Europe/Zagreb";
-        temperature_unit = "C";
-      };
-
-      automation = [
-        {
-          alias = "Turn on lamp on sunset";
-          description = "";
-          mode = "single";
-          triggers = [
-            {
-              trigger = "time";
-              at = "21:00:00";
-              weekday = ["mon" "tue" "wed" "thu" "fri" "sat" "sun"];
-            }
-          ];
-          conditions = [];
-          actions = [
-            {
-              type = "turn_on";
-              device_id = "aec38ac4e11c2de001daeb6a1c9d7ca2";
-              entity_id = "bd1206a71a6b20abb3d7ad3be3ef5698";
-              domain = "light";
-              brightness_pct = 15;
-            }
-          ];
-        }
-
-        {
-          alias = "Turn off lamp before sleep";
-          description = "";
-          mode = "single";
-          triggers = [
-            {
-              trigger = "time";
-              at = "23:30:00";
-              weekday = ["mon" "tue" "wed" "thu" "fri" "sat" "sun"];
-            }
-          ];
-          conditions = [];
-          actions = [
-            {
-              type = "turn_off";
-              device_id = "aec38ac4e11c2de001daeb6a1c9d7ca2";
-              entity_id = "bd1206a71a6b20abb3d7ad3be3ef5698";
-              domain = "light";
-              metadata.secondary = false;
-            }
-          ];
-        }
-      ];
     };
-  };
 
   services.caddy.virtualHosts = {
     "${mkDomain "ha"}" = {
-      extraConfig = mkRevProxyVHost {port = 8123;};
+      extraConfig = mkRevProxyVHost { port = 8123; };
     };
   };
 }

@@ -4,7 +4,8 @@
   lib,
   config,
   ...
-}: {
+}:
+{
   # A static address through networkd, and no NetworkManager. stc/base.nix
   # enables NetworkManager and the hardware config enables DHCP on ens18 in
   # networkd, so this host ran two DHCP clients on one NIC: NetworkManager got
@@ -34,5 +35,5 @@
   # served Traefik's default certificate, and CI substitution from ncps failed.
   networking.nameservers = self.lib.lan.resolvers;
 
-  services.resolved.settings.Resolve.FallbackDNS = [];
+  services.resolved.settings.Resolve.FallbackDNS = [ ];
 }

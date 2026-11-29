@@ -3,8 +3,9 @@
   self,
   pkgs,
   ...
-}: {
-  imports = [self.nixosModules.postgresql];
+}:
+{
+  imports = [ self.nixosModules.postgresql ];
 
   services.imperium.postgresql = {
     enable = true;
@@ -32,24 +33,32 @@
     };
 
     users.vaultwarden = {
-      databases = ["vaultwarden"];
+      databases = [ "vaultwarden" ];
       ensureDBOwnership = true;
     };
 
     users.forgejo = {
-      databases = ["forgejo"];
+      databases = [ "forgejo" ];
       ensureDBOwnership = true;
     };
 
     users.hass = {
-      databases = ["hass"];
+      databases = [ "hass" ];
       ensureDBOwnership = true;
     };
 
     users.immich = {
-      databases = ["immich"];
+      databases = [ "immich" ];
       ensureDBOwnership = true;
-      extensions = ["unaccent" "uuid-ossp" "cube" "earthdistance" "pg_trgm" "vector" "vchord"];
+      extensions = [
+        "unaccent"
+        "uuid-ossp"
+        "cube"
+        "earthdistance"
+        "pg_trgm"
+        "vector"
+        "vchord"
+      ];
     };
   };
 }

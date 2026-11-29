@@ -5,194 +5,198 @@
   config,
   ...
 }:
-with lib; let
+with lib;
+let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
-  attrsToList = values:
-    if values != null
-    then
+  attrsToList =
+    values:
+    if values != null then
       sort (
         a: b:
-          if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b)
-          then a._priority < b._priority
-          else false
+        if (hasAttrNotNull "_priority" a && hasAttrNotNull "_priority" b) then
+          a._priority < b._priority
+        else
+          false
       ) (mapAttrsToList (n: v: v) values)
-    else values;
+    else
+      values;
 
-  getDefaults = resource: group: version: kind:
+  getDefaults =
+    resource: group: version: kind:
     catAttrs "default" (
       filter (
         default:
-          (default.resource == null || default.resource == resource)
-          && (default.group == null || default.group == group)
-          && (default.version == null || default.version == version)
-          && (default.kind == null || default.kind == kind)
-      )
-      config.defaults
+        (default.resource == null || default.resource == resource)
+        && (default.group == null || default.group == group)
+        && (default.version == null || default.version == version)
+        && (default.kind == null || default.kind == kind)
+      ) config.defaults
     );
 
-  types =
-    lib.types
-    // rec {
-      str = mkOptionType {
-        name = "str";
-        description = "string";
-        check = isString;
-        merge = mergeEqualOption;
+  types = lib.types // rec {
+    str = mkOptionType {
+      name = "str";
+      description = "string";
+      check = isString;
+      merge = mergeEqualOption;
+    };
+
+    # Either value of type `finalType` or `coercedType`, the latter is
+    # converted to `finalType` using `coerceFunc`.
+    coercedTo =
+      coercedType: coerceFunc: finalType:
+      mkOptionType rec {
+        inherit (finalType) getSubOptions getSubModules;
+
+        name = "coercedTo";
+        description = "${finalType.description} or ${coercedType.description}";
+        check = x: finalType.check x || coercedType.check x;
+        merge =
+          loc: defs:
+          let
+            coerceVal =
+              val:
+              if finalType.check val then
+                val
+              else
+                let
+                  coerced = coerceFunc val;
+                in
+                assert finalType.check coerced;
+                coerced;
+          in
+          finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
+        substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
+        typeMerge = t1: t2: null;
+        functor = (defaultFunctor name) // {
+          wrapped = finalType;
+        };
       };
 
-      # Either value of type `finalType` or `coercedType`, the latter is
-      # converted to `finalType` using `coerceFunc`.
-      coercedTo = coercedType: coerceFunc: finalType:
-        mkOptionType rec {
-          inherit (finalType) getSubOptions getSubModules;
+    # Numeric bounds.
+    withMinimum =
+      min: base:
+      lib.types.addCheck base (x: x >= min)
+      // {
+        description = "${base.description} (minimum ${toString min})";
+      };
+    withMaximum =
+      max: base:
+      lib.types.addCheck base (x: x <= max)
+      // {
+        description = "${base.description} (maximum ${toString max})";
+      };
+    withExclusiveMinimum =
+      min: base:
+      lib.types.addCheck base (x: x > min)
+      // {
+        description = "${base.description} (exclusive minimum ${toString min})";
+      };
+    withExclusiveMaximum =
+      max: base:
+      lib.types.addCheck base (x: x < max)
+      // {
+        description = "${base.description} (exclusive maximum ${toString max})";
+      };
+    withMultipleOf =
+      m: base:
+      lib.types.addCheck base (x: mod x m == 0)
+      // {
+        description = "${base.description} (multiple of ${toString m})";
+      };
 
-          name = "coercedTo";
-          description = "${finalType.description} or ${coercedType.description}";
-          check = x: finalType.check x || coercedType.check x;
-          merge = loc: defs: let
-            coerceVal = val:
-              if finalType.check val
-              then val
-              else let
-                coerced = coerceFunc val;
-              in
-                assert finalType.check coerced; coerced;
-          in
-            finalType.merge loc (map (def: def // {value = coerceVal def.value;}) defs);
-          substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
-          typeMerge = t1: t2: null;
-          functor =
-            (defaultFunctor name)
-            // {
-              wrapped = finalType;
-            };
-        };
-
-      # Numeric bounds.
-      withMinimum = min: base:
-        lib.types.addCheck base (x: x >= min)
-        // {
-          description = "${base.description} (minimum ${toString min})";
-        };
-      withMaximum = max: base:
-        lib.types.addCheck base (x: x <= max)
-        // {
-          description = "${base.description} (maximum ${toString max})";
-        };
-      withExclusiveMinimum = min: base:
-        lib.types.addCheck base (x: x > min)
-        // {
-          description = "${base.description} (exclusive minimum ${toString min})";
-        };
-      withExclusiveMaximum = max: base:
-        lib.types.addCheck base (x: x < max)
-        // {
-          description = "${base.description} (exclusive maximum ${toString max})";
-        };
-      withMultipleOf = m: base:
-        lib.types.addCheck base (x: mod x m == 0)
-        // {
-          description = "${base.description} (multiple of ${toString m})";
-        };
-
-      # String constraints.
-      withMinLength = n: base:
-        lib.types.addCheck base (x: stringLength x >= n)
-        // {
-          description = "${base.description} (min length ${toString n})";
-        };
-      withMaxLength = n: base:
-        lib.types.addCheck base (x: stringLength x <= n)
-        // {
-          description = "${base.description} (max length ${toString n})";
-        };
-    };
+    # String constraints.
+    withMinLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x >= n)
+      // {
+        description = "${base.description} (min length ${toString n})";
+      };
+    withMaxLength =
+      n: base:
+      lib.types.addCheck base (x: stringLength x <= n)
+      // {
+        description = "${base.description} (max length ${toString n})";
+      };
+  };
 
   mkOptionDefault = mkOverride 1001;
 
-  mergeValuesByKey = attrMergeKey: listMergeKeys: values:
+  mergeValuesByKey =
+    attrMergeKey: listMergeKeys: values:
     listToAttrs (
       imap0 (
         i: value:
-          nameValuePair (
-            if hasAttr attrMergeKey value
-            then
-              if isAttrs value.${attrMergeKey}
-              then toString value.${attrMergeKey}.content
-              else (toString value.${attrMergeKey})
+        nameValuePair (
+          if hasAttr attrMergeKey value then
+            if isAttrs value.${attrMergeKey} then
+              toString value.${attrMergeKey}.content
             else
-              # generate merge key for list elements if it's not present
-              "__kubenix_list_merge_key_"
-              + (concatStringsSep "" (
-                map (
-                  key:
-                    if isAttrs value.${key}
-                    then toString value.${key}.content
-                    else (toString value.${key})
-                )
-                listMergeKeys
-              ))
-          ) (value // {_priority = i;})
-      )
-      values
+              (toString value.${attrMergeKey})
+          else
+            # generate merge key for list elements if it's not present
+            "__kubenix_list_merge_key_"
+            + (concatStringsSep "" (
+              map (
+                key: if isAttrs value.${key} then toString value.${key}.content else (toString value.${key})
+              ) listMergeKeys
+            ))
+        ) (value // { _priority = i; })
+      ) values
     );
 
-  submoduleOf = ref:
+  submoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = definitions."${ref}".options or {};
-        config = definitions."${ref}".config or {};
+      { name, ... }: {
+        options = definitions."${ref}".options or { };
+        config = definitions."${ref}".config or { };
       }
     );
 
-  globalSubmoduleOf = ref:
+  globalSubmoduleOf =
+    ref:
     types.submodule (
-      {name, ...}: {
-        options = config.definitions."${ref}".options or {};
-        config = config.definitions."${ref}".config or {};
+      { name, ... }: {
+        options = config.definitions."${ref}".options or { };
+        config = config.definitions."${ref}".config or { };
       }
     );
 
-  submoduleWithMergeOf = ref: mergeKey:
+  submoduleWithMergeOf =
+    ref: mergeKey:
     types.submodule (
-      {name, ...}: let
-        convertName = name:
-          if definitions."${ref}".options.${mergeKey}.type == types.int
-          then toInt name
-          else name;
-      in {
-        options =
-          definitions."${ref}".options
-          // {
-            # position in original array
-            _priority = mkOption {
-              type = types.nullOr types.int;
-              default = null;
-              internal = true;
-            };
+      { name, ... }:
+      let
+        convertName =
+          name: if definitions."${ref}".options.${mergeKey}.type == types.int then toInt name else name;
+      in
+      {
+        options = definitions."${ref}".options // {
+          # position in original array
+          _priority = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            internal = true;
           };
-        config =
-          definitions."${ref}".config
-          // {
-            ${mergeKey} = mkOverride 1002 (
-              # use name as mergeKey only if it is not coming from mergeValuesByKey
-              if (!hasPrefix "__kubenix_list_merge_key_" name)
-              then convertName name
-              else null
-            );
-          };
+        };
+        config = definitions."${ref}".config // {
+          ${mergeKey} = mkOverride 1002 (
+            # use name as mergeKey only if it is not coming from mergeValuesByKey
+            if (!hasPrefix "__kubenix_list_merge_key_" name) then convertName name else null
+          );
+        };
       }
     );
 
-  submoduleForDefinition = ref: resource: kind: group: version: let
-    apiVersion =
-      if group == "core"
-      then version
-      else "${group}/${version}";
-  in
+  submoduleForDefinition =
+    ref: resource: kind: group: version:
+    let
+      apiVersion = if group == "core" then version else "${group}/${version}";
+    in
     types.submodule (
-      {name, ...}: {
+      { name, ... }: {
         inherit (definitions."${ref}") options;
 
         imports = getDefaults resource group version kind;
@@ -209,9 +213,11 @@ with lib; let
       }
     );
 
-  coerceAttrsOfSubmodulesToListByKey = ref: attrMergeKey: listMergeKeys: (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
-    types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
-  ));
+  coerceAttrsOfSubmodulesToListByKey =
+    ref: attrMergeKey: listMergeKeys:
+    (types.coercedTo (types.listOf (submoduleOf ref)) (mergeValuesByKey attrMergeKey listMergeKeys) (
+      types.attrsOf (submoduleWithMergeOf ref attrMergeKey)
+    ));
 
   definitions = {
     "longhorn.io.v1beta2.BackingImage" = {
@@ -1641,7 +1647,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "longhorn.io.v1beta2.EngineImageStatus" = {
       options = {
@@ -2509,7 +2515,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeStatus" = {
       options = {
@@ -3344,7 +3350,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "longhorn.io.v1beta2.Shard" = {
       options = {
@@ -3882,7 +3888,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "longhorn.io.v1beta2.SnapshotGroupSpecVolumeSelector" = {
       options = {
@@ -4452,7 +4458,7 @@ with lib; let
         };
       };
 
-      config = {};
+      config = { };
     };
     "longhorn.io.v1beta2.SystemRestoreStatus" = {
       options = {
@@ -5316,602 +5322,602 @@ with lib; let
       };
     };
   };
-in {
+in
+{
   # all resource versions
   options = {
-    resources =
-      {
-        "longhorn.io"."v1beta2"."BackingImage" = mkOption {
-          description = "BackingImage is where Longhorn stores backing image object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImage" "backingimages" "BackingImage"
+    resources = {
+      "longhorn.io"."v1beta2"."BackingImage" = mkOption {
+        description = "BackingImage is where Longhorn stores backing image object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImage" "backingimages" "BackingImage"
               "longhorn.io"
               "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."BackingImageDataSource" = mkOption {
-          description = "BackingImageDataSource is where Longhorn stores backing image data source object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImageDataSource" "backingimagedatasources"
-              "BackingImageDataSource"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."BackingImageManager" = mkOption {
-          description = "BackingImageManager is where Longhorn stores backing image manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImageManager" "backingimagemanagers"
-              "BackingImageManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Backup" = mkOption {
-          description = "Backup is where Longhorn stores backup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Backup" "backups" "Backup" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."BackupBackingImage" = mkOption {
-          description = "BackupBackingImage is where Longhorn stores backing image backup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupBackingImage" "backupbackingimages"
-              "BackupBackingImage"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."BackupTarget" = mkOption {
-          description = "BackupTarget is where Longhorn stores backup target object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupTarget" "backuptargets" "BackupTarget"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."BackupVolume" = mkOption {
-          description = "BackupVolume is where Longhorn stores backup volume object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupVolume" "backupvolumes" "BackupVolume"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Engine" = mkOption {
-          description = "Engine is where Longhorn stores engine object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Engine" "engines" "Engine" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."EngineFrontend" = mkOption {
-          description = "EngineFrontend is where Longhorn stores engine frontend object for v2 data engine initiator.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.EngineFrontend" "enginefrontends" "EngineFrontend"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."EngineImage" = mkOption {
-          description = "EngineImage is where Longhorn stores engine image object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.EngineImage" "engineimages" "EngineImage" "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."InstanceManager" = mkOption {
-          description = "InstanceManager is where Longhorn stores instance manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManager" "instancemanagers" "InstanceManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."InstanceManagerUpgrade" = mkOption {
-          description = "InstanceManagerUpgrade is the Longhorn CR that tracks the live upgrade of a\nv2 instance manager.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgrade" "instancemanagerupgrades"
-              "InstanceManagerUpgrade"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."InstanceManagerUpgradeControl" = mkOption {
-          description = "InstanceManagerUpgradeControl is the singleton Longhorn CR that orchestrates\nrolling live upgrades of v2 instance managers across all cluster nodes.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgradeControl"
-              "instancemanagerupgradecontrols"
-              "InstanceManagerUpgradeControl"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Node" = mkOption {
-          description = "Node is where Longhorn stores Longhorn node object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Node" "nodes" "Node" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Orphan" = mkOption {
-          description = "Orphan is where Longhorn stores orphan object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Orphan" "orphans" "Orphan" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."RecurringJob" = mkOption {
-          description = "RecurringJob is where Longhorn stores recurring job object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.RecurringJob" "recurringjobs" "RecurringJob"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Replica" = mkOption {
-          description = "Replica is where Longhorn stores replica object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Replica" "replicas" "Replica" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Setting" = mkOption {
-          description = "Setting is where Longhorn stores setting object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Setting" "settings" "Setting" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Shard" = mkOption {
-          description = "Shard is where Longhorn stores Shard object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Shard" "shards" "Shard" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."ShardGroup" = mkOption {
-          description = "ShardGroup is where Longhorn stores ShardGroup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.ShardGroup" "shardgroups" "ShardGroup" "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."ShareManager" = mkOption {
-          description = "ShareManager is where Longhorn stores share manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.ShareManager" "sharemanagers" "ShareManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Snapshot" = mkOption {
-          description = "Snapshot is the Schema for the snapshots API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Snapshot" "snapshots" "Snapshot" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."SnapshotGroup" = mkOption {
-          description = "SnapshotGroup is the Schema for the snapshotgroups API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SnapshotGroup" "snapshotgroups" "SnapshotGroup"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."SupportBundle" = mkOption {
-          description = "SupportBundle is where Longhorn stores support bundle object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SupportBundle" "supportbundles" "SupportBundle"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."SystemBackup" = mkOption {
-          description = "SystemBackup is where Longhorn stores system backup object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SystemBackup" "systembackups" "SystemBackup"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."SystemRestore" = mkOption {
-          description = "SystemRestore is where Longhorn stores system restore object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SystemRestore" "systemrestores" "SystemRestore"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."Volume" = mkOption {
-          description = "Volume is where Longhorn stores volume object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Volume" "volumes" "Volume" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhorn.io"."v1beta2"."VolumeAttachment" = mkOption {
-          description = "VolumeAttachment stores attachment information of a Longhorn volume";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.VolumeAttachment" "volumeattachments" "VolumeAttachment"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-      }
-      // {
-        "longhornBackingImages" = mkOption {
-          description = "BackingImage is where Longhorn stores backing image object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImage" "backingimages" "BackingImage"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackingImageDataSources" = mkOption {
-          description = "BackingImageDataSource is where Longhorn stores backing image data source object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImageDataSource" "backingimagedatasources"
-              "BackingImageDataSource"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackingImageManagers" = mkOption {
-          description = "BackingImageManager is where Longhorn stores backing image manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackingImageManager" "backingimagemanagers"
-              "BackingImageManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackups" = mkOption {
-          description = "Backup is where Longhorn stores backup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Backup" "backups" "Backup" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackupBackingImages" = mkOption {
-          description = "BackupBackingImage is where Longhorn stores backing image backup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupBackingImage" "backupbackingimages"
-              "BackupBackingImage"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackupTargets" = mkOption {
-          description = "BackupTarget is where Longhorn stores backup target object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupTarget" "backuptargets" "BackupTarget"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornBackupVolumes" = mkOption {
-          description = "BackupVolume is where Longhorn stores backup volume object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.BackupVolume" "backupvolumes" "BackupVolume"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornEngines" = mkOption {
-          description = "Engine is where Longhorn stores engine object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Engine" "engines" "Engine" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornEngineFrontends" = mkOption {
-          description = "EngineFrontend is where Longhorn stores engine frontend object for v2 data engine initiator.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.EngineFrontend" "enginefrontends" "EngineFrontend"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornEngineImages" = mkOption {
-          description = "EngineImage is where Longhorn stores engine image object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.EngineImage" "engineimages" "EngineImage" "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornInstanceManagers" = mkOption {
-          description = "InstanceManager is where Longhorn stores instance manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManager" "instancemanagers" "InstanceManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornInstanceManagerUpgrades" = mkOption {
-          description = "InstanceManagerUpgrade is the Longhorn CR that tracks the live upgrade of a\nv2 instance manager.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgrade" "instancemanagerupgrades"
-              "InstanceManagerUpgrade"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornInstanceManagerUpgradeControls" = mkOption {
-          description = "InstanceManagerUpgradeControl is the singleton Longhorn CR that orchestrates\nrolling live upgrades of v2 instance managers across all cluster nodes.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgradeControl"
-              "instancemanagerupgradecontrols"
-              "InstanceManagerUpgradeControl"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornNodes" = mkOption {
-          description = "Node is where Longhorn stores Longhorn node object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Node" "nodes" "Node" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornOrphans" = mkOption {
-          description = "Orphan is where Longhorn stores orphan object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Orphan" "orphans" "Orphan" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornRecurringJobs" = mkOption {
-          description = "RecurringJob is where Longhorn stores recurring job object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.RecurringJob" "recurringjobs" "RecurringJob"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornReplicas" = mkOption {
-          description = "Replica is where Longhorn stores replica object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Replica" "replicas" "Replica" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSettings" = mkOption {
-          description = "Setting is where Longhorn stores setting object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Setting" "settings" "Setting" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornShards" = mkOption {
-          description = "Shard is where Longhorn stores Shard object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Shard" "shards" "Shard" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornShardGroups" = mkOption {
-          description = "ShardGroup is where Longhorn stores ShardGroup object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.ShardGroup" "shardgroups" "ShardGroup" "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornShareManagers" = mkOption {
-          description = "ShareManager is where Longhorn stores share manager object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.ShareManager" "sharemanagers" "ShareManager"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSnapshots" = mkOption {
-          description = "Snapshot is the Schema for the snapshots API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Snapshot" "snapshots" "Snapshot" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSnapshotGroups" = mkOption {
-          description = "SnapshotGroup is the Schema for the snapshotgroups API";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SnapshotGroup" "snapshotgroups" "SnapshotGroup"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSupportBundles" = mkOption {
-          description = "SupportBundle is where Longhorn stores support bundle object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SupportBundle" "supportbundles" "SupportBundle"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSystemBackups" = mkOption {
-          description = "SystemBackup is where Longhorn stores system backup object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SystemBackup" "systembackups" "SystemBackup"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornSystemRestores" = mkOption {
-          description = "SystemRestore is where Longhorn stores system restore object";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.SystemRestore" "systemrestores" "SystemRestore"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornVolumes" = mkOption {
-          description = "Volume is where Longhorn stores volume object.";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.Volume" "volumes" "Volume" "longhorn.io" "v1beta2"
-            )
-          );
-          default = {};
-        };
-        "longhornVolumeAttachments" = mkOption {
-          description = "VolumeAttachment stores attachment information of a Longhorn volume";
-          type = (
-            types.attrsOf (
-              submoduleForDefinition "longhorn.io.v1beta2.VolumeAttachment" "volumeattachments" "VolumeAttachment"
-              "longhorn.io"
-              "v1beta2"
-            )
-          );
-          default = {};
-        };
+          )
+        );
+        default = { };
       };
+      "longhorn.io"."v1beta2"."BackingImageDataSource" = mkOption {
+        description = "BackingImageDataSource is where Longhorn stores backing image data source object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImageDataSource" "backingimagedatasources"
+              "BackingImageDataSource"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."BackingImageManager" = mkOption {
+        description = "BackingImageManager is where Longhorn stores backing image manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImageManager" "backingimagemanagers"
+              "BackingImageManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Backup" = mkOption {
+        description = "Backup is where Longhorn stores backup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Backup" "backups" "Backup" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."BackupBackingImage" = mkOption {
+        description = "BackupBackingImage is where Longhorn stores backing image backup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupBackingImage" "backupbackingimages"
+              "BackupBackingImage"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."BackupTarget" = mkOption {
+        description = "BackupTarget is where Longhorn stores backup target object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupTarget" "backuptargets" "BackupTarget"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."BackupVolume" = mkOption {
+        description = "BackupVolume is where Longhorn stores backup volume object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupVolume" "backupvolumes" "BackupVolume"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Engine" = mkOption {
+        description = "Engine is where Longhorn stores engine object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Engine" "engines" "Engine" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."EngineFrontend" = mkOption {
+        description = "EngineFrontend is where Longhorn stores engine frontend object for v2 data engine initiator.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.EngineFrontend" "enginefrontends" "EngineFrontend"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."EngineImage" = mkOption {
+        description = "EngineImage is where Longhorn stores engine image object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.EngineImage" "engineimages" "EngineImage" "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."InstanceManager" = mkOption {
+        description = "InstanceManager is where Longhorn stores instance manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManager" "instancemanagers" "InstanceManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."InstanceManagerUpgrade" = mkOption {
+        description = "InstanceManagerUpgrade is the Longhorn CR that tracks the live upgrade of a\nv2 instance manager.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgrade" "instancemanagerupgrades"
+              "InstanceManagerUpgrade"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."InstanceManagerUpgradeControl" = mkOption {
+        description = "InstanceManagerUpgradeControl is the singleton Longhorn CR that orchestrates\nrolling live upgrades of v2 instance managers across all cluster nodes.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgradeControl"
+              "instancemanagerupgradecontrols"
+              "InstanceManagerUpgradeControl"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Node" = mkOption {
+        description = "Node is where Longhorn stores Longhorn node object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Node" "nodes" "Node" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Orphan" = mkOption {
+        description = "Orphan is where Longhorn stores orphan object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Orphan" "orphans" "Orphan" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."RecurringJob" = mkOption {
+        description = "RecurringJob is where Longhorn stores recurring job object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.RecurringJob" "recurringjobs" "RecurringJob"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Replica" = mkOption {
+        description = "Replica is where Longhorn stores replica object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Replica" "replicas" "Replica" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Setting" = mkOption {
+        description = "Setting is where Longhorn stores setting object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Setting" "settings" "Setting" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Shard" = mkOption {
+        description = "Shard is where Longhorn stores Shard object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Shard" "shards" "Shard" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."ShardGroup" = mkOption {
+        description = "ShardGroup is where Longhorn stores ShardGroup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.ShardGroup" "shardgroups" "ShardGroup" "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."ShareManager" = mkOption {
+        description = "ShareManager is where Longhorn stores share manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.ShareManager" "sharemanagers" "ShareManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Snapshot" = mkOption {
+        description = "Snapshot is the Schema for the snapshots API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Snapshot" "snapshots" "Snapshot" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."SnapshotGroup" = mkOption {
+        description = "SnapshotGroup is the Schema for the snapshotgroups API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SnapshotGroup" "snapshotgroups" "SnapshotGroup"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."SupportBundle" = mkOption {
+        description = "SupportBundle is where Longhorn stores support bundle object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SupportBundle" "supportbundles" "SupportBundle"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."SystemBackup" = mkOption {
+        description = "SystemBackup is where Longhorn stores system backup object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SystemBackup" "systembackups" "SystemBackup"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."SystemRestore" = mkOption {
+        description = "SystemRestore is where Longhorn stores system restore object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SystemRestore" "systemrestores" "SystemRestore"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."Volume" = mkOption {
+        description = "Volume is where Longhorn stores volume object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Volume" "volumes" "Volume" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhorn.io"."v1beta2"."VolumeAttachment" = mkOption {
+        description = "VolumeAttachment stores attachment information of a Longhorn volume";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.VolumeAttachment" "volumeattachments" "VolumeAttachment"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+    }
+    // {
+      "longhornBackingImages" = mkOption {
+        description = "BackingImage is where Longhorn stores backing image object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImage" "backingimages" "BackingImage"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackingImageDataSources" = mkOption {
+        description = "BackingImageDataSource is where Longhorn stores backing image data source object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImageDataSource" "backingimagedatasources"
+              "BackingImageDataSource"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackingImageManagers" = mkOption {
+        description = "BackingImageManager is where Longhorn stores backing image manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackingImageManager" "backingimagemanagers"
+              "BackingImageManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackups" = mkOption {
+        description = "Backup is where Longhorn stores backup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Backup" "backups" "Backup" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackupBackingImages" = mkOption {
+        description = "BackupBackingImage is where Longhorn stores backing image backup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupBackingImage" "backupbackingimages"
+              "BackupBackingImage"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackupTargets" = mkOption {
+        description = "BackupTarget is where Longhorn stores backup target object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupTarget" "backuptargets" "BackupTarget"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornBackupVolumes" = mkOption {
+        description = "BackupVolume is where Longhorn stores backup volume object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.BackupVolume" "backupvolumes" "BackupVolume"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornEngines" = mkOption {
+        description = "Engine is where Longhorn stores engine object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Engine" "engines" "Engine" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornEngineFrontends" = mkOption {
+        description = "EngineFrontend is where Longhorn stores engine frontend object for v2 data engine initiator.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.EngineFrontend" "enginefrontends" "EngineFrontend"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornEngineImages" = mkOption {
+        description = "EngineImage is where Longhorn stores engine image object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.EngineImage" "engineimages" "EngineImage" "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornInstanceManagers" = mkOption {
+        description = "InstanceManager is where Longhorn stores instance manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManager" "instancemanagers" "InstanceManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornInstanceManagerUpgrades" = mkOption {
+        description = "InstanceManagerUpgrade is the Longhorn CR that tracks the live upgrade of a\nv2 instance manager.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgrade" "instancemanagerupgrades"
+              "InstanceManagerUpgrade"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornInstanceManagerUpgradeControls" = mkOption {
+        description = "InstanceManagerUpgradeControl is the singleton Longhorn CR that orchestrates\nrolling live upgrades of v2 instance managers across all cluster nodes.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.InstanceManagerUpgradeControl"
+              "instancemanagerupgradecontrols"
+              "InstanceManagerUpgradeControl"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornNodes" = mkOption {
+        description = "Node is where Longhorn stores Longhorn node object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Node" "nodes" "Node" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornOrphans" = mkOption {
+        description = "Orphan is where Longhorn stores orphan object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Orphan" "orphans" "Orphan" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornRecurringJobs" = mkOption {
+        description = "RecurringJob is where Longhorn stores recurring job object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.RecurringJob" "recurringjobs" "RecurringJob"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornReplicas" = mkOption {
+        description = "Replica is where Longhorn stores replica object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Replica" "replicas" "Replica" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSettings" = mkOption {
+        description = "Setting is where Longhorn stores setting object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Setting" "settings" "Setting" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornShards" = mkOption {
+        description = "Shard is where Longhorn stores Shard object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Shard" "shards" "Shard" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornShardGroups" = mkOption {
+        description = "ShardGroup is where Longhorn stores ShardGroup object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.ShardGroup" "shardgroups" "ShardGroup" "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornShareManagers" = mkOption {
+        description = "ShareManager is where Longhorn stores share manager object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.ShareManager" "sharemanagers" "ShareManager"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSnapshots" = mkOption {
+        description = "Snapshot is the Schema for the snapshots API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Snapshot" "snapshots" "Snapshot" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSnapshotGroups" = mkOption {
+        description = "SnapshotGroup is the Schema for the snapshotgroups API";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SnapshotGroup" "snapshotgroups" "SnapshotGroup"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSupportBundles" = mkOption {
+        description = "SupportBundle is where Longhorn stores support bundle object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SupportBundle" "supportbundles" "SupportBundle"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSystemBackups" = mkOption {
+        description = "SystemBackup is where Longhorn stores system backup object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SystemBackup" "systembackups" "SystemBackup"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornSystemRestores" = mkOption {
+        description = "SystemRestore is where Longhorn stores system restore object";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.SystemRestore" "systemrestores" "SystemRestore"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornVolumes" = mkOption {
+        description = "Volume is where Longhorn stores volume object.";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.Volume" "volumes" "Volume" "longhorn.io" "v1beta2"
+          )
+        );
+        default = { };
+      };
+      "longhornVolumeAttachments" = mkOption {
+        description = "VolumeAttachment stores attachment information of a Longhorn volume";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "longhorn.io.v1beta2.VolumeAttachment" "volumeattachments" "VolumeAttachment"
+              "longhorn.io"
+              "v1beta2"
+          )
+        );
+        default = { };
+      };
+    };
   };
 
   config = {
@@ -6121,66 +6127,66 @@ in {
     resources = {
       "longhorn.io"."v1beta2"."BackingImage" =
         mkAliasDefinitions
-        options.resources."longhornBackingImages";
+          options.resources."longhornBackingImages";
       "longhorn.io"."v1beta2"."BackingImageDataSource" =
         mkAliasDefinitions
-        options.resources."longhornBackingImageDataSources";
+          options.resources."longhornBackingImageDataSources";
       "longhorn.io"."v1beta2"."BackingImageManager" =
         mkAliasDefinitions
-        options.resources."longhornBackingImageManagers";
+          options.resources."longhornBackingImageManagers";
       "longhorn.io"."v1beta2"."Backup" = mkAliasDefinitions options.resources."longhornBackups";
       "longhorn.io"."v1beta2"."BackupBackingImage" =
         mkAliasDefinitions
-        options.resources."longhornBackupBackingImages";
+          options.resources."longhornBackupBackingImages";
       "longhorn.io"."v1beta2"."BackupTarget" =
         mkAliasDefinitions
-        options.resources."longhornBackupTargets";
+          options.resources."longhornBackupTargets";
       "longhorn.io"."v1beta2"."BackupVolume" =
         mkAliasDefinitions
-        options.resources."longhornBackupVolumes";
+          options.resources."longhornBackupVolumes";
       "longhorn.io"."v1beta2"."Engine" = mkAliasDefinitions options.resources."longhornEngines";
       "longhorn.io"."v1beta2"."EngineFrontend" =
         mkAliasDefinitions
-        options.resources."longhornEngineFrontends";
+          options.resources."longhornEngineFrontends";
       "longhorn.io"."v1beta2"."EngineImage" = mkAliasDefinitions options.resources."longhornEngineImages";
       "longhorn.io"."v1beta2"."InstanceManager" =
         mkAliasDefinitions
-        options.resources."longhornInstanceManagers";
+          options.resources."longhornInstanceManagers";
       "longhorn.io"."v1beta2"."InstanceManagerUpgrade" =
         mkAliasDefinitions
-        options.resources."longhornInstanceManagerUpgrades";
+          options.resources."longhornInstanceManagerUpgrades";
       "longhorn.io"."v1beta2"."InstanceManagerUpgradeControl" =
         mkAliasDefinitions
-        options.resources."longhornInstanceManagerUpgradeControls";
+          options.resources."longhornInstanceManagerUpgradeControls";
       "longhorn.io"."v1beta2"."Node" = mkAliasDefinitions options.resources."longhornNodes";
       "longhorn.io"."v1beta2"."Orphan" = mkAliasDefinitions options.resources."longhornOrphans";
       "longhorn.io"."v1beta2"."RecurringJob" =
         mkAliasDefinitions
-        options.resources."longhornRecurringJobs";
+          options.resources."longhornRecurringJobs";
       "longhorn.io"."v1beta2"."Replica" = mkAliasDefinitions options.resources."longhornReplicas";
       "longhorn.io"."v1beta2"."Setting" = mkAliasDefinitions options.resources."longhornSettings";
       "longhorn.io"."v1beta2"."Shard" = mkAliasDefinitions options.resources."longhornShards";
       "longhorn.io"."v1beta2"."ShardGroup" = mkAliasDefinitions options.resources."longhornShardGroups";
       "longhorn.io"."v1beta2"."ShareManager" =
         mkAliasDefinitions
-        options.resources."longhornShareManagers";
+          options.resources."longhornShareManagers";
       "longhorn.io"."v1beta2"."Snapshot" = mkAliasDefinitions options.resources."longhornSnapshots";
       "longhorn.io"."v1beta2"."SnapshotGroup" =
         mkAliasDefinitions
-        options.resources."longhornSnapshotGroups";
+          options.resources."longhornSnapshotGroups";
       "longhorn.io"."v1beta2"."SupportBundle" =
         mkAliasDefinitions
-        options.resources."longhornSupportBundles";
+          options.resources."longhornSupportBundles";
       "longhorn.io"."v1beta2"."SystemBackup" =
         mkAliasDefinitions
-        options.resources."longhornSystemBackups";
+          options.resources."longhornSystemBackups";
       "longhorn.io"."v1beta2"."SystemRestore" =
         mkAliasDefinitions
-        options.resources."longhornSystemRestores";
+          options.resources."longhornSystemRestores";
       "longhorn.io"."v1beta2"."Volume" = mkAliasDefinitions options.resources."longhornVolumes";
       "longhorn.io"."v1beta2"."VolumeAttachment" =
         mkAliasDefinitions
-        options.resources."longhornVolumeAttachments";
+          options.resources."longhornVolumeAttachments";
     };
 
     # make all namespaced resources default to the

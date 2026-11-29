@@ -18,53 +18,56 @@
 # Owned by apetrovic: flake inputs are fetched by the client process (the nix
 # command run as the user), not by the daemon, so the user has to be able to
 # read it. Root reads it regardless.
-{...}: {
-  flake.nixosModules.github-token = {
-    config,
-    pkgs,
-    ...
-  }: let
-    generator = config.clan.core.vars.generators.github-token;
-  in {
-    clan.core.vars.generators.github-token = {
-      share = true;
+{ ... }: {
+  flake.nixosModules.github-token =
+    {
+      config,
+      pkgs,
+      ...
+    }:
+    let
+      generator = config.clan.core.vars.generators.github-token;
+    in
+    {
+      clan.core.vars.generators.github-token = {
+        share = true;
 
-      prompts.token = {
-        description = "GitHub fine-grained personal access token for Nix fetches (no permissions beyond public read-only)";
-        type = "hidden";
-        persist = true;
+        prompts.token = {
+          description = "GitHub fine-grained personal access token for Nix fetches (no permissions beyond public read-only)";
+          type = "hidden";
+          persist = true;
+        };
+
+        files."access-tokens.conf" = {
+          secret = true;
+          owner = "apetrovic";
+          mode = "0400";
+        };
+
+        runtimeInputs = [ pkgs.coreutils ];
+
+        script = ''
+          set -euo pipefail
+
+          token="$(tr -d '[:space:]' < "$prompts/token")"
+
+          # Fine-grained (github_pat_), classic (ghp_) and OAuth (gho_) tokens.
+          # Anything else is a mis-paste, and a bad token makes every github:
+          # fetch fail with 401 rather than fall back to anonymous.
+          case "$token" in
+            github_pat_* | ghp_* | gho_*) ;;
+            *)
+              echo "github-token: expected a GitHub token (github_pat_…, ghp_… or gho_…)" >&2
+              exit 1
+              ;;
+          esac
+
+          printf 'access-tokens = github.com=%s\n' "$token" > "$out/access-tokens.conf"
+        '';
       };
 
-      files."access-tokens.conf" = {
-        secret = true;
-        owner = "apetrovic";
-        mode = "0400";
-      };
-
-      runtimeInputs = [pkgs.coreutils];
-
-      script = ''
-        set -euo pipefail
-
-        token="$(tr -d '[:space:]' < "$prompts/token")"
-
-        # Fine-grained (github_pat_), classic (ghp_) and OAuth (gho_) tokens.
-        # Anything else is a mis-paste, and a bad token makes every github:
-        # fetch fail with 401 rather than fall back to anonymous.
-        case "$token" in
-          github_pat_* | ghp_* | gho_*) ;;
-          *)
-            echo "github-token: expected a GitHub token (github_pat_…, ghp_… or gho_…)" >&2
-            exit 1
-            ;;
-        esac
-
-        printf 'access-tokens = github.com=%s\n' "$token" > "$out/access-tokens.conf"
+      nix.extraOptions = ''
+        !include ${generator.files."access-tokens.conf".path}
       '';
     };
-
-    nix.extraOptions = ''
-      !include ${generator.files."access-tokens.conf".path}
-    '';
-  };
 }

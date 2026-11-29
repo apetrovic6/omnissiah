@@ -10,7 +10,8 @@
   relic,
   vars,
   ...
-}: let
+}:
+let
   inherit (config.scriptorium) owner;
   bot = "hermes";
   # Keep the grant explicit; a new product must not inherit Hermes access.
@@ -44,7 +45,7 @@
       branch = ref.forgejo_repository.pilot.default_branch;
       # pilot had no rule before; the owner keeps pushing to master directly.
       directPush = true;
-      checks = [];
+      checks = [ ];
     };
   };
   passwordCredential = "tofunix-hermes-forgejo-password";
@@ -78,7 +79,8 @@
   ciBot = "ci-bot";
   ciCredential = "tofunix-ci-bot-forgejo-password";
   manageCiBot = builtins.pathExists (vars.shared ciCredential ciCredential);
-in {
+in
+{
   reliquary.ntfy_access = {
     generator = "ntfy-access";
     file = "alertmanager-ntfy";
@@ -108,7 +110,7 @@ in {
         send_notification = false;
         must_change_password = false;
         # Forgejo never returns passwords; the provider only sets this on create.
-        lifecycle.ignore_changes = ["password"];
+        lifecycle.ignore_changes = [ "password" ];
       };
     }
     // lib.optionalAttrs manageCiBot {
@@ -128,7 +130,7 @@ in {
         allow_import_local = false;
         send_notification = false;
         must_change_password = false;
-        lifecycle.ignore_changes = ["password"];
+        lifecycle.ignore_changes = [ "password" ];
       };
     };
 
@@ -148,9 +150,9 @@ in {
   resource.gitea_token = lib.optionalAttrs manageCiBot {
     ci-bot-omnissiah = {
       provider = "gitea.ci_bot";
-      depends_on = ["gitea_repository_collaborator.omnissiah-ci-bot"];
+      depends_on = [ "gitea_repository_collaborator.omnissiah-ci-bot" ];
       name = "omnissiah-machines-ci";
-      scopes = ["write:repository"];
+      scopes = [ "write:repository" ];
     };
   };
 
@@ -175,13 +177,15 @@ in {
     token = relic "advisory_bot_secrets" "forgejo_token";
   };
 
-  resource.forgejo_repository_actions_secret."${advisoryRepo}-advisory-pr-token" = lib.mkIf manageAdvisory {
-    provider = "forgejo.cerberus";
-    inherit owner;
-    repository = advisoryRepo;
-    name = "ADVISORY_PR_TOKEN";
-    data = relic "advisory_bot_secrets" "forgejo_token";
-  };
+  resource.forgejo_repository_actions_secret."${advisoryRepo}-advisory-pr-token" =
+    lib.mkIf manageAdvisory
+      {
+        provider = "forgejo.cerberus";
+        inherit owner;
+        repository = advisoryRepo;
+        name = "ADVISORY_PR_TOKEN";
+        data = relic "advisory_bot_secrets" "forgejo_token";
+      };
 
   # NTFY_TOKEN lets the Machines workflow announce the "render manifests" pull
   # request (rituals/render-manifests-pr.sh) on ntfy. It is the publisher token
@@ -230,7 +234,8 @@ in {
 
   resource.gitea_repository_collaborator =
     lib.optionalAttrs manageBot (
-      lib.mapAttrs' (name: repo:
+      lib.mapAttrs' (
+        name: repo:
         lib.nameValuePair "${name}-hermes" {
           provider = "gitea.cerberus";
           # Keep the default branch protected before admitting the bot.
@@ -239,14 +244,14 @@ in {
           repo = repo.name;
           inherit (ref.gitea_user.hermes) username;
           permission = "read";
-        })
-      repos
+        }
+      ) repos
     )
     // {
       # Already a collaborator (with write); creating this downgrades it in place.
       "${advisoryRepo}-advisory-bot" = {
         provider = "gitea.cerberus";
-        depends_on = ["gitea_repository_branch_protection.${advisoryRepo}"];
+        depends_on = [ "gitea_repository_branch_protection.${advisoryRepo}" ];
         inherit owner;
         repo = advisoryRepo;
         username = advisoryBot;
@@ -275,17 +280,16 @@ in {
     lib.optionalAttrs manageForks (
       lib.mapAttrs (name: repo: {
         provider = "gitea.hermes";
-        depends_on = ["gitea_repository_collaborator.${name}-hermes"];
+        depends_on = [ "gitea_repository_collaborator.${name}-hermes" ];
         inherit owner;
         repo = repo.name;
         lifecycle.prevent_destroy = true;
-      })
-      repos
+      }) repos
     )
     // lib.optionalAttrs manageAdvisory {
       "${advisoryRepo}-advisory-bot" = {
         provider = "gitea.advisory";
-        depends_on = ["gitea_repository_collaborator.${advisoryRepo}-advisory-bot"];
+        depends_on = [ "gitea_repository_collaborator.${advisoryRepo}-advisory-bot" ];
         inherit owner;
         repo = advisoryRepo;
         lifecycle.prevent_destroy = true;
@@ -303,32 +307,34 @@ in {
       # Hermes never needs them: it has read access and pushes to its forks.
       enable_push = repo.directPush;
       push_whitelist_users = lib.optional repo.directPush owner;
-      merge_whitelist_users = [owner];
+      merge_whitelist_users = [ owner ];
       required_approvals = 0;
       status_check_patterns = repo.checks;
-    })
-    (lib.filterAttrs (_: repo: repo.protect or true) repos)
+    }) (lib.filterAttrs (_: repo: repo.protect or true) repos)
     # Enrolling omnissiah in `repos` would make this rule silently replace
     # the generic one: move it there instead.
-    // lib.throwIf (repos ? omnissiah) "forge-cerberus.nix: omnissiah has a standalone branch rule; move it into `repos` before enrolling it there" {
-      # omnissiah, not in `repos`: no Hermes grant or fork. The HOM-32
-      # dispatcher trusts its runs (uploads to ncps, the Machines closure
-      # check) only while master has exactly this kind of rule: pushes and
-      # merges by manjo alone. manjo keeps pushing master directly, vars
-      # commits included; the Machines workflow's flake.lock goes through a
-      # pull request opened by ci-bot (.forgejo/workflows/machines.yml).
-      # Forgejo also refuses every force push to a protected branch, manjo's
-      # included. No status checks: no workflow runs on pull_request.
-      omnissiah = {
-        provider = "gitea.cerberus";
-        name = "omnissiah";
-        username = owner;
-        rule_name = "master";
-        enable_push = true;
-        push_whitelist_users = [owner];
-        merge_whitelist_users = [owner];
-        required_approvals = 0;
-        status_check_patterns = [];
-      };
-    };
+    //
+      lib.throwIf (repos ? omnissiah)
+        "forge-cerberus.nix: omnissiah has a standalone branch rule; move it into `repos` before enrolling it there"
+        {
+          # omnissiah, not in `repos`: no Hermes grant or fork. The HOM-32
+          # dispatcher trusts its runs (uploads to ncps, the Machines closure
+          # check) only while master has exactly this kind of rule: pushes and
+          # merges by manjo alone. manjo keeps pushing master directly, vars
+          # commits included; the Machines workflow's flake.lock goes through a
+          # pull request opened by ci-bot (.forgejo/workflows/machines.yml).
+          # Forgejo also refuses every force push to a protected branch, manjo's
+          # included. No status checks: no workflow runs on pull_request.
+          omnissiah = {
+            provider = "gitea.cerberus";
+            name = "omnissiah";
+            username = owner;
+            rule_name = "master";
+            enable_push = true;
+            push_whitelist_users = [ owner ];
+            merge_whitelist_users = [ owner ];
+            required_approvals = 0;
+            status_check_patterns = [ ];
+          };
+        };
 }

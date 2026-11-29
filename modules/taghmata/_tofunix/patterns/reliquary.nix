@@ -10,39 +10,45 @@
   lib,
   vars,
   ...
-}: let
+}:
+let
   inherit (lib) mkOption types;
-in {
+in
+{
   options.reliquary = mkOption {
-    default = {};
+    default = { };
     description = "Shared clan vars to decrypt, by data source name.";
-    type = types.attrsOf (types.submodule ({config, ...}: {
-      options = {
-        generator = mkOption {
-          type = types.str;
-          description = "The clan vars generator.";
-        };
-        file = mkOption {
-          type = types.str;
-          default = config.generator;
-          description = "The generator's file; named after the generator unless set.";
-        };
-      };
-    }));
+    type = types.attrsOf (
+      types.submodule (
+        { config, ... }: {
+          options = {
+            generator = mkOption {
+              type = types.str;
+              description = "The clan vars generator.";
+            };
+            file = mkOption {
+              type = types.str;
+              default = config.generator;
+              description = "The generator's file; named after the generator unless set.";
+            };
+          };
+        }
+      )
+    );
   };
 
   config = {
-    _module.args.relic = name: key:
-      if config.reliquary ? ${name}
-      then "\${data.sops_file.${name}.data[\"${key}\"]}"
-      else throw "tofunix: relic `${name}` is not declared in `reliquary`";
+    _module.args.relic =
+      name: key:
+      if config.reliquary ? ${name} then
+        "\${data.sops_file.${name}.data[\"${key}\"]}"
+      else
+        throw "tofunix: relic `${name}` is not declared in `reliquary`";
 
     # Interpolating the path copies that one file to the store (cartographa/_vars.nix).
-    data.sops_file =
-      lib.mapAttrs (_: relic: {
-        source_file = "${vars.shared relic.generator relic.file}";
-        input_type = "yaml";
-      })
-      config.reliquary;
+    data.sops_file = lib.mapAttrs (_: relic: {
+      source_file = "${vars.shared relic.generator relic.file}";
+      input_type = "yaml";
+    }) config.reliquary;
   };
 }

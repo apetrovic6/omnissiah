@@ -3,13 +3,14 @@
   self,
   lib,
   ...
-}: {
+}:
+{
   imports = [
     ./firefox
     ./ssh.nix
   ];
 
-  home.packages = [];
+  home.packages = [ ];
 
   # Home Manager needs a bit of information about you and the
   # paths it should manage.

@@ -13,9 +13,16 @@
   lib,
   config,
   ...
-}: let
-  inherit (lib) mkOption mkIf mkDefault types;
-in {
+}:
+let
+  inherit (lib)
+    mkOption
+    mkIf
+    mkDefault
+    types
+    ;
+in
+{
   options.noosphere = {
     agePublicKey = mkOption {
       type = types.nullOr types.str;
@@ -58,8 +65,6 @@ in {
 
   # Auto-derive SSO URL from provider + domain if not set
   config = mkIf (config.noosphere.sso.provider != "" && config.noosphere.domain != "") {
-    noosphere.sso.url =
-      mkDefault
-      "${lib.toLower config.noosphere.sso.provider}.${config.noosphere.domain}";
+    noosphere.sso.url = mkDefault "${lib.toLower config.noosphere.sso.provider}.${config.noosphere.domain}";
   };
 }

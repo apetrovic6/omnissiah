@@ -3,9 +3,11 @@
   config,
   pkgs,
   ...
-}: let
+}:
+let
   domain = self.lib.lab.domain;
-in {
+in
+{
   imports = [
     self.nixosModules.pharos
   ];
@@ -20,9 +22,9 @@ in {
 
   boot.growPartition = true;
 
-  networking.nameservers = ["1.1.1.1"];
+  networking.nameservers = [ "1.1.1.1" ];
 
-  services.traefik.staticConfigOptions.accesslog.filepath = {};
+  services.traefik.staticConfigOptions.accesslog.filepath = { };
 
   services.imperium.crowdsec.enable = true;
 
@@ -37,13 +39,22 @@ in {
 
   networking.firewall = {
     enable = true;
-    allowedTCPPorts = [22 80 443];
-    allowedUDPPorts = [22 80 443 21820];
+    allowedTCPPorts = [
+      22
+      80
+      443
+    ];
+    allowedUDPPorts = [
+      22
+      80
+      443
+      21820
+    ];
   };
 
   services.openssh = {
     enable = true;
-    ports = [22];
+    ports = [ 22 ];
     settings = {
       PasswordAuthentication = false;
     };
@@ -56,7 +67,7 @@ in {
       options = "--delete-older-than 10d";
     };
     settings = {
-      trusted-users = ["apetrovic"];
+      trusted-users = [ "apetrovic" ];
       auto-optimise-store = true;
     };
   };
