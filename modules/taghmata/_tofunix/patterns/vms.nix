@@ -16,6 +16,11 @@
 # The disk is `scsi0` on virtio-scsi, so the guest sees it as
 # /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0, the id that clan's
 # `ext4-single-disk` disko template (machines/mars/disko.nix) expects.
+#
+# `diskSpeed` becomes the disk's `speed` block (PVE `mbps_wr`, `iops_wr`, ...).
+# The provider re-sends only the drive's options, never its volume, and PVE
+# applies throttle changes to a running VM live; the limit covers everything
+# the guest writes, since the whole guest lives on this one disk.
 {
   config,
   lib,
@@ -24,6 +29,21 @@
 let
   inherit (lib) mkOption types;
   cfg = config.manufactorum;
+
+  speedLimits = [
+    "read"
+    "readBurst"
+    "write"
+    "writeBurst"
+    "iopsRead"
+    "iopsReadBurst"
+    "iopsWrite"
+    "iopsWriteBurst"
+  ];
+  limit = mkOption {
+    type = types.ints.unsigned;
+    default = 0;
+  };
 in
 {
   options.manufactorum = {
@@ -68,6 +88,20 @@ in
               type = types.str;
               default = "";
             };
+            diskSpeed = mkOption {
+              default = null;
+              description = ''
+                QEMU I/O limits on the disk, or null for none. MB/s and
+                operations per second; 0 leaves that one unlimited. A burst
+                value is allowed for about a second, then the plain one applies.
+                Flushes are never throttled.
+              '';
+              type = types.nullOr (
+                types.submodule {
+                  options = lib.genAttrs speedLimits (_: limit);
+                }
+              );
+            };
           };
         }
       );
@@ -104,15 +138,30 @@ in
 
     scsi_hardware = "virtio-scsi-single";
     disk = [
-      {
-        datastore_id = cfg.datastore;
-        interface = "scsi0";
-        size = vm.disk;
-        file_format = "raw";
-        discard = "on";
-        iothread = true;
-        ssd = true;
-      }
+      (
+        {
+          datastore_id = cfg.datastore;
+          interface = "scsi0";
+          size = vm.disk;
+          file_format = "raw";
+          discard = "on";
+          iothread = true;
+          ssd = true;
+        }
+        // lib.optionalAttrs (vm.diskSpeed != null) {
+          speed = [
+            {
+              inherit (vm.diskSpeed) read write;
+              read_burstable = vm.diskSpeed.readBurst;
+              write_burstable = vm.diskSpeed.writeBurst;
+              iops_read = vm.diskSpeed.iopsRead;
+              iops_read_burstable = vm.diskSpeed.iopsReadBurst;
+              iops_write = vm.diskSpeed.iopsWrite;
+              iops_write_burstable = vm.diskSpeed.iopsWriteBurst;
+            }
+          ];
+        }
+      )
     ];
 
     cdrom = {
@@ -146,5 +195,12 @@ in
 
     # A destroy is a power-off, not a shutdown request the guest may ignore.
     stop_on_destroy = true;
+
+    # Never let an apply power the VM off. The provider decides at apply time,
+    # against the live PVE config, whether a change needs a restart (an `aio`
+    # or `queues` mismatch on a disk, for one), and `tofu plan` cannot show
+    # it. With this false such a change stays pending with a warning, and the
+    # reboot is the operator's, outside CI hours.
+    reboot_after_update = false;
   }) cfg.vms;
 }

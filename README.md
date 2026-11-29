@@ -1246,6 +1246,7 @@ the state in the `opentofu` Garage bucket.
 | `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
+| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies) and their installer ISO |
 
 | Option | Declares |
 |---|---|
@@ -1258,6 +1259,125 @@ Anything else is written as a plain `resource.<type>.<name>`. The state knows
 resources by type and name, not by file, so declarations can move freely.
 `nix build .#tofunix.tfjson` builds the generated configuration: the same store
 path before and after a refactor means the plan cannot have changed.
+
+### Disk limits on pve2
+
+mars (VM 100, made by hand, not in tofunix) is an etcd member, and its disk sits
+on the same `storage` thin pool as ryza and stygies. On 2026-11-29 ryza's CI
+pushed mars's etcd WAL fsync p99 from 8 ms or less to 16–32 ms (HOM-50). luna,
+sol and terra stayed at 8 ms or less, and so did mars whenever the ryza slots
+were paused. So `manufactorum.vms.<name>.diskSpeed` caps both VMs' `scsi0` with
+QEMU throttling. That covers everything in the guest: the slot images, host
+builds, swap and Hermes. PVE applies a throttle change to a running VM live.
+`reboot_after_update = false` on every VM means an apply never powers one off.
+A change that needs a restart stays pending, the provider prints a warning, and
+the operator does the reboot.
+
+The limits are a ladder. Each step is one `apply`. Writes and IOPS are
+sustained/burst, and a burst is allowed for about a second:
+
+| Step | Write MB/s | Write IOPS | Read MB/s | Read IOPS | When |
+|---|---|---|---|---|---|
+| A (current) | 40/80 | 400/800 | 150 | 1500 | Start here. ryza peaks of 34 MB/s or less left mars at 8 ms or less; 60 MB/s already gave 32 ms |
+| B | 25/50 | 250/500 | 100 | 1000 | mars is still above 8 ms under A |
+| C | 60/120 | 600/1200 | 200 | 2000 | mars stays at 8 ms or less under A, and CI slowed too much |
+
+Uncapped, ryza peaked at 180 MB/s and 700 IOPS of writes and 1500 read IOPS,
+with up to 55 GB written in 10 minutes. Swap in the slot guests is throttled
+too, so a memory-tight eval slows down instead of OOMing. Rollback is
+`diskSpeed = null` and an apply, which sends zeros and is also live. mars's own
+disk can only be isolated by moving it to a different physical device on pve2,
+if one exists. That is a `Move disk` in the PVE UI, outside tofunix.
+
+#### Rolling it out
+
+The first apply, and any step change, goes in this order:
+
+1. **pve2 facts.** Use the tofunix token, read-only. Run
+   `GET /nodes/pve2/storage` and `GET /nodes/pve2/disks/list` and note which
+   physical disk backs `storage`, its type, and whether any other datastore is
+   on a different device. If one is, moving mars's disk there is the real fix,
+   and the caps become optional.
+2. **Live disk config.** Run `GET /nodes/pve2/qemu/{120,121}/config`. Each
+   `scsi0` must contain `aio=io_uring` and no `queues=`. `hotplug` must be
+   unset or include `disk`. If they don't, the provider would want a restart.
+   With `reboot_after_update = false` that change only stays pending, but stop
+   and look first.
+3. **Plan.** Run
+   `nix run .#tofunix -- plan -target=proxmox_virtual_environment_vm.ryza -target=proxmox_virtual_environment_vm.stygies`.
+   It must show `update in-place` on exactly these two VMs. The only changes
+   allowed are `disk[0].speed` and `reboot_after_update`. Stop on anything that
+   forces replacement, on `size`, `file_id`, `aio`, `queues`, `started`, or
+   anything that touches mars. `nix build .#tofunix.tfjson` diffed against
+   master shows the same two-attribute change.
+4. **Baseline.** Measure uncapped first (see below), then apply. Check that the
+   apply reports 2 changed and nothing about stop or reboot. Check that
+   `GET /nodes/pve2/qemu/{120,121}/pending` lists no pending `scsi0`, and that
+   `uptime` on ryza and stygies is unchanged.
+
+#### Measuring
+
+etcd is not scraped by Prometheus, so fsync is sampled from each member's
+`127.0.0.1:2381/metrics` over SSH. The script below diffs
+`etcd_disk_wal_fsync_duration_seconds_bucket` between snapshots. p99 is the
+smallest `le` whose delta reaches 0.99 of the count. The buckets are powers of
+two, so "p99 ≤ 10 ms" means `p99<=0.008s`. Run it in a clean shell, with
+`INTERVAL=300` so a build phase is not averaged away:
+
+```sh
+#!/usr/bin/env bash
+# etcd-sample.sh [interval-seconds]: per member, the p99 bucket of WAL fsync
+# over each window, the window's fsync count, and leader changes (cumulative).
+set -u
+interval=${1:-300}
+declare -A ip=([luna]=192.168.1.232 [sol]=192.168.1.42 [terra]=192.168.1.138 [mars]=192.168.1.44)
+snap() { timeout 20 ssh -o BatchMode=yes root@"$1" 'curl -sf http://127.0.0.1:2381/metrics' 2>/dev/null |
+  awk '/^etcd_disk_wal_fsync_duration_seconds_bucket/ { match($0, /le="[^"]*"/); print substr($0, RSTART + 4, RLENGTH - 5), $2 }
+       /^etcd_server_leader_changes_seen_total/ { print "leader", $2 }'; }
+declare -A prev
+for n in "${!ip[@]}"; do prev[$n]=$(snap "${ip[$n]}"); done
+echo "$(date -u +%FT%TZ) baseline snapshot taken"
+while true; do
+  sleep "$interval"
+  line="$(date -u +%FT%TZ)"
+  for n in luna mars sol terra; do
+    cur=$(snap "${ip[$n]}")
+    r=$(paste <(printf '%s\n' "${prev[$n]}" | grep -v leader) <(printf '%s\n' "$cur" | grep -v leader) |
+      awk '{ d[NR] = $4 - $2; le[NR] = $1; n = NR } END { if (d[n] <= 0) { print "p99=n/a(0)"; exit }
+             for (i = 1; i <= n; i++) if (d[i] >= 0.99 * d[n]) { printf "p99<=%ss(n=%d)", le[i], d[n]; exit } }')
+    l=$(printf '%s\n' "$cur" | awk '$1=="leader"{print $2}')
+    line="$line | $n $r leaderChg=$l"
+    prev[$n]=$cur
+  done
+  echo "$line"
+done
+```
+
+Timestamps are UTC. The 2026-11-29 log was written in local time, which is
+easy to misread.
+
+1. **Workload.** Use one rust-app-template CI workflow on one fixed commit,
+   twice at once so that both ryza slots build. Keep the jobs off luna, sol and
+   terra the same way as for the luna canary.
+2. **Warm-up.** Run one pair uncapped and don't measure it. This makes ncps,
+   sccache and the store equally warm for both measured runs.
+3. **Uncapped run.** Start the sampler 10 minutes ahead; all four members
+   should be at `0.008` or less while idle. Dispatch the pair and record:
+   - the run IDs;
+   - each job's `started` → `stopped` time;
+   - the sampler lines for the run;
+   - ryza's `rate(node_disk_{written,read}_bytes_total{instance="ryza",device="sda"}[1m])`
+     and `rate(node_disk_{writes,reads}_completed_total{...}[1m])` in Prometheus.
+4. **Apply** the step (rollout steps 3 and 4 above). With the slots idle,
+   `dd if=/dev/zero of=/var/tmp/t bs=1M count=2000 oflag=direct` on ryza should
+   settle near the write cap after the first second. Then remove the file.
+5. **Capped run.** Use the same pair on the same commit and record the same
+   things.
+6. **Decide.** It is done when every sampler window over the capped run shows
+   mars at `p99<=0.008s` with no new leader changes. Report the CI duration per
+   job and in total, uncapped → capped. If mars is still above 8 ms, go to step
+   B. If mars stays at 8 ms or less and CI slowed a lot, try C. Then repeat step
+   5.
 
 ### Installing Stygies
 

@@ -4,7 +4,23 @@
 # A VM here is only the hardware. Installing NixOS onto it is still
 # `clan machines install <name> --target-host root@<ip>` from the installer
 # ISO; after that the machine is managed like any other clan machine.
-{ config, ... }: {
+{ config, ... }:
+let
+  # mars (VM 100, an etcd member) shares the `storage` thin pool with these
+  # VMs. Uncapped, ryza's CI writes (peaks of 180 MB/s, 700 IOPS) pushed
+  # mars's etcd WAL fsync p99 from <=8 ms to 16-32 ms on 2026-11-29 (HOM-50).
+  # Windows where ryza peaked at <=34 MB/s left it at <=8 ms. Step A of the
+  # README ladder ("Disk limits on pve2"); retune there, one apply each.
+  diskSpeed = {
+    write = 40;
+    writeBurst = 80;
+    iopsWrite = 400;
+    iopsWriteBurst = 800;
+    read = 150;
+    iopsRead = 1500;
+  };
+in
+{
   manufactorum = {
     # As mars (VM 100): disks on the `storage` thin pool, ISOs on the `iso`
     # NFS share.
@@ -21,6 +37,7 @@
       cores = 8;
       memory = 24;
       disk = 200;
+      inherit diskSpeed;
     };
 
     vms.stygies = {
@@ -30,6 +47,7 @@
       cores = 6;
       memory = 16;
       disk = 150;
+      inherit diskSpeed;
     };
   };
 
