@@ -646,7 +646,13 @@ def trusted_run(run, repo_id, owner, pool, trust_ids):
         if not on_default:
             return "schedule not on the default branch"
         return None if pool.trust_repos[repo_id]["schedules"] else "schedule trust not enabled for this repository"
-    if event == "workflow_dispatch" and trigger_event == "workflow_dispatch":
+    # A dispatch run stores Event = TriggerEvent = workflow_dispatch (services/actions/workflows.go:150-152), but the
+    # API serialises Event through HookEventType.Event() (services/convert/action.go:38), which has no case for
+    # workflow_dispatch and returns "" (modules/webhook/type.go). Every real dispatch therefore arrives as
+    # event "" with trigger_event "workflow_dispatch" (seen live 2026-11-29, omnissiah run #37). trigger_event is
+    # server-set, and only DispatchWorkflow writes "workflow_dispatch" there; "workflow_dispatch" in event is kept
+    # for a Forgejo that fixes the conversion.
+    if event in ("workflow_dispatch", "") and trigger_event == "workflow_dispatch":
         if denied:
             return f"dispatch user {denied}"
         # Any ref git resolves is accepted: refs/pull/N/head ("#N"), "pull/5/head", a SHA, another branch or a tag.
