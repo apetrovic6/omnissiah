@@ -246,7 +246,22 @@ let
           pkgs,
           ...
         }:
+        let
+          # Where the hook's `nix copy` spools. Nix 2.35 writes the whole
+          # compressed NAR to an O_TMPFILE in $TMPDIR, else /tmp, before it
+          # streams it up (BinaryCacheStore::uploadData). The hook inherits
+          # the daemon's environment, which has no TMPDIR, so that was /tmp on
+          # the guest's root tmpfs: 50 % of RAM, 1.5 GiB on luna. On the luna
+          # canary (2026-11-29, job 1647) RustRover, ideaIU and intellij-idea
+          # failed with `write of N bytes: No space left on device`, and the
+          # spool held guest RAM mid-build even when it fit. This directory
+          # is on the overlay volume (disk, recreated per job). It is
+          # root-only: the job user cannot write in the overlay's root and
+          # never sees what the hook spools.
+          uploadSpool = "${config.microvm.writableStoreOverlay}/upload-tmp";
+        in
         {
+          systemd.tmpfiles.rules = [ "d ${uploadSpool} 0700 root root - -" ];
           microvm.shares = [
             {
               tag = "ci-trust";
@@ -280,6 +295,18 @@ let
             { "$t" 5 ${lib.getExe' pkgs.coreutils "test"} -f "$key" && "$t" 5 ${lib.getExe' pkgs.coreutils "test"} -f "$netrc"; } || exit 0
             "$t" 5 ${lib.getExe' pkgs.gnugrep "grep"} -qxE '[A-Za-z0-9._-]+:[A-Za-z0-9+/]+={0,2}' "$key" || exit 0
             "$t" 5 ${lib.getExe' pkgs.gnugrep "grep"} -qx 'machine ${cacheHost}' "$netrc" || exit 0
+            # A fresh spool directory per upload, removed afterwards whatever the
+            # outcome. If the spool is unusable, fall back to the default TMPDIR
+            # (small paths still upload) rather than skip the push.
+            spool=${uploadSpool}
+            tmp=
+            if [[ -d $spool && ! -L $spool && "$(${lib.getExe' pkgs.coreutils "stat"} -c '%u %a' "$spool")" == "0 700" ]] \
+              && tmp=$(${lib.getExe' pkgs.coreutils "mktemp"} -d -p "$spool" push.XXXXXXXX); then
+              export TMPDIR=$tmp
+            else
+              tmp=
+              echo "push-to-ncps: warning: $spool is unusable, spooling in the default TMPDIR" >&2
+            fi
             # 1800 s like the persistent runners' hook (forgejo-runner.nix), sized for large dependency closures.
             # shellcheck disable=SC2086 # OUT_PATHS is a space-separated list
             "$t" 1800 \
@@ -287,6 +314,7 @@ let
               copy --option connect-timeout 5 --option netrc-file "$netrc" \
               --to "https://${cacheHost}/upload?compression=zstd&parallel-compression=true&secret-key=$key" $OUT_PATHS \
               || echo "push-to-ncps: upload failed (exit $?), continuing" >&2
+            [[ -z $tmp ]] || ${lib.getExe' pkgs.coreutils "rm"} -rf -- "$tmp"
             exit 0
           '';
           assertions = [

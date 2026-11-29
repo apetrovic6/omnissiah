@@ -289,12 +289,22 @@ jobs:
     name: Build ${{ matrix.machine }}
     needs: update
     runs-on: nix-machines
-    # 5h. A cold closure -- every fresh flake.lock, on runners capped at 2 cpus
-    # and max-jobs 1 -- put phalanx (Strata + llama.cpp built from source) and
-    # enginseer (~50 GB closure) past the 3h that forgejo-runner and Forgejo
-    # both default to. Both ceilings are set to 6h in the runner module and the
-    # forgejo app so this value is the binding one.
-    timeout-minutes: 300
+    # 350 min = the large slot's runner timeout minus 10. A cold closure -- every
+    # fresh flake.lock, on runners capped at 2 cpus and max-jobs 1 -- put
+    # phalanx (Strata + llama.cpp from source) and enginseer (~50 GB closure)
+    # past 3h, and enginseer on luna's large slot past 5h (2026-11-29, job
+    # 1647, killed still compiling). Only large slots carry nix-machines
+    # (_ci-slots.nix `largeLabels`), and their runner timeout is
+    # `slotClasses.large.runnerMinutes = 360` (forgejo-runner-ephemeral.nix).
+    # It starts at task receipt, and the runner's final log and status upload
+    # must finish inside it too. After this job deadline the runner still
+    # spends up to 1 min recording the result, up to ~2 min retrying the final
+    # reports (two chains of 10 attempts, 9 doubling delays from 0.1 s), and some time
+    # removing the job workdir. Keep this <= runnerMinutes - 10
+    # (checks.forgejo-ephemeral-upload-spool asserts it). Forgejo's
+    # ENDLESS_TASK_TIMEOUT (6h, both forges) and the remaining host runners'
+    # runner.timeout (6h) sit above it.
+    timeout-minutes: 350
     strategy:
       # One machine's broken build must not cancel the others: they are the
       # cache warm-up for every other machine, and one clan var bump should not

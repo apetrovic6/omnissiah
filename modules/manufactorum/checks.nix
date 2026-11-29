@@ -122,6 +122,58 @@
               )
             )
           );
+          # Trusted slot guests spool their ncps uploads on the overlay volume,
+          # not on the RAM-backed root tmpfs (README "Lessons from the luna
+          # canary"), and the Machines build job ends before the large slot's
+          # runner timeout, with room for the runner's own reporting.
+          forgejo-ephemeral-upload-spool =
+            let
+              spool = "/nix/.rw-store/upload-tmp";
+              guestsOf =
+                cfg:
+                lib.mapAttrs (_: vm: vm.config.config) (
+                  lib.filterAttrs (name: _: lib.hasInfix "-eph-" name) cfg.microvm.vms
+                );
+              guests =
+                guestsOf self.nixosConfigurations.ryza.config
+                // lib.foldl' (acc: node: acc // guestsOf node) { } (builtins.attrValues nodeHosts);
+              hooks = lib.mapAttrs (
+                slot: guest:
+                assert lib.assertMsg (
+                  guest.microvm.writableStoreOverlay == "/nix/.rw-store"
+                ) "${slot}: the overlay moved; update the spool path";
+                assert lib.assertMsg (builtins.elem "d ${spool} 0700 root root - -" guest.systemd.tmpfiles.rules)
+                  "${slot}: no root-only upload spool directory";
+                guest.nix.settings.post-build-hook
+              ) guests;
+              largeSlot = nodeHosts.luna.services.imperium.forgejoEphemeral.internal.slots.luna-eph-1;
+              workflow = builtins.path {
+                path = self + "/.forgejo/workflows/machines.yml";
+                name = "machines.yml";
+              };
+            in
+            assert lib.assertMsg (lib.all (slot: builtins.hasAttr slot hooks) [
+              "ryza-eph-1"
+              "luna-eph-1"
+            ]) "upload-spool: expected ryza-eph-1 and luna-eph-1 among the trusted guests";
+            pkgs.runCommand "forgejo-ephemeral-upload-spool" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+              set -euo pipefail
+              ${lib.concatStrings (
+                lib.mapAttrsToList (slot: hook: ''
+                  echo "${slot}: ${hook}"
+                  grep -qxF 'spool=${spool}' ${hook}
+                  grep -qF 'export TMPDIR=$tmp' ${hook}
+                  grep -qF 'rm -rf -- "$tmp"' ${hook}
+                  grep -qF 'push-to-ncps: warning: $spool is unusable' ${hook}
+                '') hooks
+              )}
+              timeout=$(yq '.jobs.build."timeout-minutes"' ${workflow})
+              runsOn=$(yq '.jobs.build."runs-on"' ${workflow})
+              echo "machines.yml build: timeout-minutes=$timeout runs-on=$runsOn large runnerMinutes=${toString largeSlot.runnerMinutes}"
+              [[ $runsOn == nix-machines ]]
+              (( timeout <= ${toString largeSlot.runnerMinutes} - 10 ))
+              touch "$out"
+            '';
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {
             inherit self pkgs lib;
           };

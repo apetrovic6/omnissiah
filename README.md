@@ -2997,7 +2997,7 @@ Large slots replace both user pools' (`ugalabugala` and `noosphere-user`)
 labels with `nix` and `nix-machines`, preserving both forges' former
 host-runner labels. The org pool keeps `nix-eph`. Std slots retain PR 12's
 labels by default. The dispatcher selects a job using the slot's pool
-labels; only a large slot can take a 300-minute Machines build. A host
+labels; only a large slot can take a 350-minute Machines build. A host
 runner on another node can still take it until that node is retired.
 
 **Prepare.** Complete [Trusted slot egress](#trusted-slot-egress-hom-32-pr-8-opt-in)
@@ -3046,7 +3046,7 @@ Per forge (slots are shared by both forges' user pools):
   the canary slot, for as long as the canary and the trusted Machines
   acceptance take (the Enginseer build alone can take hours). Schedule
   it when no Machines run or deploy is expected; announce it.
-- After Terra, the 3-day Machines run (13 builds of up to 300 minutes)
+- After Terra, the 3-day Machines run (13 builds of up to 350 minutes)
   can hold all three large slots for hours. Untrusted fork PRs on `nix`
   can also take a large slot for up to 65 minutes each, ahead of a
   trusted Machines job. A per-label `maxSlots` that reserves a large
@@ -3307,6 +3307,29 @@ No RKE2 restart is expected.
   about 2.5 GB resident; luna's 3 GiB guest OOM-killed `nix` until zram
   swap went into the slot guests (#107). Check the node journal for
   `Out of memory: Killed` during the acceptance build.
+- **Trusted uploads spool on the slot disk, not in RAM.** `nix copy` to
+  ncps first writes the whole compressed NAR to `$TMPDIR`, else `/tmp`.
+  In the hook that was `/tmp` on the guest's root tmpfs (50 % of RAM,
+  1.5 GiB on luna), so RustRover, ideaIU and intellij-idea failed with
+  `No space left on device` and never reached ncps. The hook now spools
+  in a fresh root-only directory under `/nix/.rw-store/upload-tmp` (the
+  overlay volume) and removes it after each upload. If that directory is
+  unusable it logs `push-to-ncps: warning: … unusable` and falls back to
+  `/tmp`, so look for that line in the build log. The Sol/Terra host
+  runners' hook spools in the host's `/tmp`, which is on disk but is the
+  etcd NVMe.
+- **The Machines build must end before the slot's runner timeout.** The
+  5-hour `timeout-minutes` killed enginseer still compiling on a cold
+  cache. It is now 350, which is the large slot's `runnerMinutes` (360)
+  minus 10. The runner timeout starts at task receipt, and the runner's
+  result, cleanup and final log upload must fit inside it.
+  `checks.forgejo-ephemeral-upload-spool` asserts this. The big uploads
+  now succeed, and the hook runs synchronously within the build's wall
+  clock, so they count against the 350 minutes. On a cold rerun, note the
+  time spent in `(post)>` lines. If a cold
+  enginseer still runs out, raise large `runnerMinutes`, then
+  `ENDLESS_TASK_TIMEOUT` (6 h) on both forges, then the job's timeout,
+  together.
 
 **Stage one node (no slot yet).**
 
