@@ -1,0 +1,17 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  labels:
+    app.kubernetes.io/instance: ncps-redis-haproxy
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: haproxy
+    app.kubernetes.io/version: 3.4.9
+    helm.sh/chart: haproxy-1.31.2
+  name: ncps-redis-haproxy
+  namespace: ncps
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: ncps-redis-haproxy
+      app.kubernetes.io/name: haproxy

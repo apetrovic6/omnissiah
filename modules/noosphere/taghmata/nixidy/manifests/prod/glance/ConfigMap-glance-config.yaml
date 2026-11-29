@@ -85,6 +85,7 @@ data:
           - meilisearch/meilisearch
           - arnarg/nixidy
           - cloudnative-pg/cloudnative-pg
+          - OT-CONTAINER-KIT/redis-operator
           - kubernetes-csi/csi-driver-nfs
           - gitlab:TECHNOFAB/tofunix
           - linuxserver/docker-lidarr

@@ -29,16 +29,42 @@
           key = "uri";
         };
       };
+      # ncps-redis (./_redis.nix) and HAProxy in front of it (./_redis-haproxy.nix).
+      redis = {
+        inherit namespace;
+        redisName = "ncps-redis";
+        clusterSize = 3;
+        passwordSecret = "ncps-redis-password";
+      };
     in
     {
       imports = [
         ../../../_modules/templates/database-template.nix
         ../../../_modules/templates/garage-object-store.nix
+        (import ./_redis.nix {
+          inherit (redis) namespace clusterSize passwordSecret;
+          name = redis.redisName;
+        })
+        (import ./_redis-haproxy.nix redis)
       ];
 
       applications.ncps = {
         inherit namespace;
         createNamespace = true;
+
+        # The RedisReplication in ./_redis.nix needs the CRD from the
+        # redis-operator application. If ncps syncs first, that one apply fails
+        # (no matches for kind) and an automated sync is not retried for the same
+        # revision, so retry it here: 30 s, 1, 2, 4, 5 min, ~12 min in all. If
+        # redis-operator still is not synced by then, sync ncps by hand after it.
+        syncPolicy.retry = {
+          limit = 5;
+          backoff = {
+            duration = "30s";
+            factor = 2;
+            maxDuration = "5m";
+          };
+        };
 
         sopsSecrets = [
           signingKeySecret
@@ -419,5 +445,14 @@
       nixidy.charts."kalbasit/ncps" = ncps-chart;
       # CRD options from the same chart the application deploys.
       nixidy.crds.definitions.ncps.chart = ncps-chart;
+
+      # HAProxy in front of ncps-redis (./_redis-haproxy.nix). nixhelm has no
+      # haproxytech/haproxy yet (a PR to nix-community/nixhelm is pending).
+      # Switch to the nixhelm chart, and delete this, once it is upstream: the
+      # hash is the chartHash nixhelm records for 1.31.2, so nothing will change.
+      nixidy.charts."haproxytech/haproxy" = pkgs.fetchzip {
+        url = "https://github.com/haproxytech/helm-charts/releases/download/haproxy-1.31.2/haproxy-1.31.2.tgz";
+        hash = "sha256-nuiWXi714M0TCdkRH1kbuMieCBQ21vk65TrnpsvMBNY=";
+      };
     };
 }

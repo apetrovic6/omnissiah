@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: redis-operator
+  namespace: redis-operator
+spec:
+  namespaceSelector:
+    matchNames:
+      - redis-operator
+  podMetricsEndpoints:
+    - port: metrics
+  selector:
+    matchLabels:
+      name: redis-operator

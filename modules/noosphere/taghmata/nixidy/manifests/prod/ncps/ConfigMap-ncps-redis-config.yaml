@@ -1,0 +1,9 @@
+apiVersion: v1
+data:
+  redis-additional.conf: |
+    maxmemory 179mb
+    maxmemory-policy noeviction
+kind: ConfigMap
+metadata:
+  name: ncps-redis-config
+  namespace: ncps
