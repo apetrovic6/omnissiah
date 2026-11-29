@@ -47,6 +47,16 @@
                   # hole: small packets pass, full-size ones are dropped, and TCP
                   # only finds out by timing out.
                   mtu: 1450
+                  # The node's address is its Kubernetes InternalIP, never the
+                  # first interface Calico happens to find. With the default
+                  # firstFound, luna's CI slot tap (vm-eph-1, 10.99.2.1/24;
+                  # HOM-32) won on 2026-11-29: calico-node switched luna's IP to
+                  # 10.99.2.1 and rebuilt vxlan.calico on the tap, and pod
+                  # traffic to luna broke until the slot stopped. firstFound
+                  # skips only a fixed name list (docker, veth, dummy, ...), so
+                  # any new interface could do the same.
+                  nodeAddressAutodetectionV4:
+                    kubernetes: NodeInternalIP
         ''
       ];
     };
