@@ -95,6 +95,7 @@ let
     # changedetection widget on commits/master.atom instead, if wanted.
     # "nix-community/nixhelm"
     "cloudnative-pg/cloudnative-pg" # ghcr.io/cloudnative-pg/cloudnative-pg
+    "OT-CONTAINER-KIT/redis-operator" # quay.io/opstree/redis-operator
     "kubernetes-csi/csi-driver-nfs" # registry.k8s.io/sig-storage/nfsplugin
     "gitlab:TECHNOFAB/tofunix" # gitlab.com/TECHNOFAB/tofunix (OpenTofu providers)
 

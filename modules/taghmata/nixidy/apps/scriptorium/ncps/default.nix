@@ -34,11 +34,26 @@
       imports = [
         ../../../_modules/templates/database-template.nix
         ../../../_modules/templates/garage-object-store.nix
+        (import ./_redis.nix { inherit namespace; })
       ];
 
       applications.ncps = {
         inherit namespace;
         createNamespace = true;
+
+        # The RedisReplication in ./_redis.nix needs the CRD from the
+        # redis-operator application. If ncps syncs first, that one apply fails
+        # (no matches for kind) and an automated sync is not retried for the same
+        # revision, so retry it here: 30 s, 1, 2, 4, 5 min, ~12 min in all. If
+        # redis-operator still is not synced by then, sync ncps by hand after it.
+        syncPolicy.retry = {
+          limit = 5;
+          backoff = {
+            duration = "30s";
+            factor = 2;
+            maxDuration = "5m";
+          };
+        };
 
         sopsSecrets = [
           signingKeySecret

@@ -1048,6 +1048,89 @@ a pull request titled "render manifests", one commit per application
 (`rituals/render-manifests-pr.sh`). Merging it is the deploy. The script also
 runs by hand; `--no-push` only makes the commits.
 
+### Redis (OT redis-operator)
+
+`apps/enginarium/redis-operator` runs the OT-CONTAINER-KIT redis-operator
+(chart 0.27.0, fetched in the app until nixhelm carries
+`ot-container-kit/redis-operator`). The chart installs its four CRDs, with
+server-side apply because each is over the 256 KiB client-side limit. Each
+application declares its own `RedisReplication`. The operator builds the Redis
+and Sentinel StatefulSets and a `<name>-master` Service that follows the
+current master, so clients use plain `redis://<name>-master.<ns>:6379` and need
+no Sentinel support.
+
+The first instance is `ncps-redis` in the ncps app
+(`apps/scriptorium/ncps/_redis.nix`). It runs three Redis pods (a master and
+two replicas) and three Sentinels, one of each per node, with 1Gi Longhorn
+volumes and the exporter. ncps does not use it yet. A `storage` block turns on
+AOF and RDB in the OT image. ncps does not need that; Forgejo's instance will.
+`storage.keepAfterDelete` keeps the PVCs when the RedisReplication is deleted
+(otherwise the operator's finalizer removes them). `maxmemory` (about 70% of the
+container limit, `noeviction`) comes from a ConfigMap, because in v0.27.0
+`maxMemoryPercentOfLimit` does nothing unless the init-container config feature
+gate is on. Redis and Sentinel share one password secret.
+
+One-time setup, before the first render that includes it:
+
+```bash
+clan vars generate terra --generator ncps-redis-password
+```
+
+Sync order: `redis-operator` first (CRDs and the operator), then `ncps`. The
+RedisReplication carries `SkipDryRunOnMissingResource=true`, which only skips
+the dry run. If ncps syncs before the CRDs exist, applying that resource still
+fails with "no matches for kind". The ncps Application retries a failed sync
+five times over about 12 minutes (`syncPolicy.retry`). If `redis-operator` is
+still not synced after that, sync ncps by hand once it is.
+
+The chart's ClusterRole is broad: create/delete/patch on secrets, pods,
+pods/exec, services, configmaps, PVCs and namespaces, in every namespace. The
+operator needs most of that to manage CRs in application namespaces, but it is
+cluster-wide access to every Secret and `exec` into every pod.
+
+A Sentinel that restarts boots with the image's defaults (`sentinel monitor
+mymaster 0.0.0.0`, down-after 30000, failover-timeout 180000, from
+`entrypoint-sentinel.sh`). It only gets the real master and the configured
+timings at the operator's next full reconcile. Until then it cannot vote usefully.
+
+#### Failover tests (not run yet)
+
+1. Start a writer and log every write with a timestamp. The password comes in
+   through a `secretKeyRef`, so it never lands in the pod spec:
+   ```bash
+   kubectl --context default -n ncps run redis-probe --rm -it --restart=Never \
+     --image=quay.io/opstree/redis:v8.10.1 --overrides='{
+       "spec": {"containers": [{
+         "name": "redis-probe", "image": "quay.io/opstree/redis:v8.10.1", "stdin": true, "tty": true,
+         "command": ["sh", "-c", "i=0; while :; do i=$((i+1)); printf \"%s %s\\n\" \"$(date +%T.%N)\" \"$(redis-cli -h ncps-redis-master SET probe $i 2>&1)\"; sleep 0.2; done"],
+         "env": [{"name": "REDISCLI_AUTH", "valueFrom": {"secretKeyRef": {"name": "ncps-redis-password", "key": "password"}}}]
+       }]}}'
+   ```
+2. In a second shell, watch the Service and Sentinel:
+   `kubectl --context default -n ncps get endpoints ncps-redis-master -w`, and
+   `SENTINEL get-master-addr-by-name mymaster` on a Sentinel
+   (`kubectl --context default -n ncps exec ncps-redis-s-0 -- sh -c 'REDISCLI_AUTH=$REDIS_PASSWORD redis-cli -p 26379 SENTINEL get-master-addr-by-name mymaster'`).
+3. Run each of these and measure the write gap, the stretch of errors in the
+   writer's log:
+   - **Planned** (drain, rollout, `kubectl delete pod`):
+     `kubectl --context default -n ncps delete pod -l app=ncps-redis,redis-role=master`.
+     Deletion is graceful, so the Redis preStop hook asks Sentinel for a
+     `SENTINEL FAILOVER` before the pod stops. This never exercises
+     down-after-milliseconds.
+   - **Crash**: kill `redis-server` with SIGKILL from the node the master runs
+     on. Inside the container it is PID 1, which ignores a `kill -9` sent from
+     there. On that node:
+     `crictl ps --name '^ncps-redis$' -q | xargs crictl inspect --output go-template --template '{{.info.pid}}' | xargs kill -9`.
+     The kubelet then restarts the container and no preStop runs. Powering off
+     the node is the harsher version of the same test.
+   - **Hang**: `CLIENT PAUSE 30000 ALL` on the master. Sentinel's PINGs go
+     unanswered and it fails over. After 30 s the old master answers again as a
+     master until Sentinel demotes it, so this also shows the split-brain window.
+
+   The operator watches only the RedisReplication, not Pods, so `-master` can
+   lag Sentinel by up to one 30 s requeue in any of these. The measured gap is
+   the number to know before Forgejo moves onto Redis.
+
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the
