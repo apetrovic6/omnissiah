@@ -59,7 +59,7 @@ RUN = REPOSITORY + "/actions/runs?run_number={}&limit=50"
 HERMES = 77
 # Synthetic, shaped like the real files (nix-store --generate-binary-cache-key; reliquary-ncps netrc).
 SIGNING_SECRET = "c3ludGhldGljLXNpZ25pbmcta2V5LW5vdC1hLXNlY3JldC1ub3QtYS1zZWNyZXQtcGFkZGluZy1wYWRkaW5nLXg="  # gitleaks:allow (synthetic; differs from the real key)
-SIGNING_KEY = f"ci.noosphere.uk-1:{SIGNING_SECRET}".encode()
+SIGNING_KEY = f"ci.noosphere.uk-2:{SIGNING_SECRET}".encode()
 NETRC_PASSWORD = "0123456789abcdef-synthetic-netrc-password-not-a-secret"
 NETRC = f"machine ncps.noosphere.uk\nlogin forgejo-runner\npassword {NETRC_PASSWORD}\n".encode()
 SCCACHE_SECRET = "0123456789abcdef" * 4  # gitleaks:allow (synthetic)

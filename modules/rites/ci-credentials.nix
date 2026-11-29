@@ -17,8 +17,12 @@
 { self, ... }:
 let
   generator = "nix-ci-signing-key";
-  # `<name>-<n>`: bump the suffix to rotate while the old key is still trusted.
-  ciKeyName = "ci.noosphere.uk-1";
+  # `<name>-<n>`: bump the suffix with every rotation (`-1` until HOM-32 PR 15,
+  # README "Rotate the CI keys"), so a narinfo's `Sig:` shows which key signed
+  # it. No client trusts this key and ncps needs no overlap: ncps checks it
+  # only on upload and adds its own signature, the one clients trust, so
+  # cached paths signed by an older key keep substituting.
+  ciKeyName = "ci.noosphere.uk-2";
 in
 {
   flake.nixosModules.ci-credentials = {
