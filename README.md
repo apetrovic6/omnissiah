@@ -3088,6 +3088,42 @@ change cycles the guard, and the slot's `BindsTo` stops a running job,
 including a 5-hour Machines build (also true on Ryza for the firewall).
 No RKE2 restart is expected.
 
+**Lessons from the luna canary (2026-11-28/29); check each on every node.**
+
+- **A flake update rides along unless pinned.** A stage or enable deploy
+  from `master` also carries every `flake.lock` change since the node's
+  last deploy, and with it an rke2, registries or firewall rebuild, which
+  restarts rke2. Before staging, compare the node's live unit links
+  (`readlink -f /etc/systemd/system/rke2-server.service`) with master's
+  (`nix eval … .unit.outPath`). If they differ, first deploy the node from
+  `master` **alone** (a planned rke2 restart, one node, then the
+  Ready/etcd/Longhorn gate), or deploy the stage from its own pinned
+  commit.
+- **A second NIC on the LAN answers ARP for the slot's addresses.**
+  luna, sol and terra each have `enp2s0` (Longhorn) on the same L2. With
+  `arp_ignore=0` it answered for the SNAT `/32`s: the duplicate-address
+  probe refused the slot, and the gateway could learn the wrong MAC and
+  drop the slot's return traffic. `forgejo-ephemeral-snat` now keeps an
+  nftables `arp ci-snat` table (only the uplink answers for the CI `/32`s)
+  and sends a gratuitous ARP; the slot refuses to boot without that table.
+  After enabling, check from another LAN host that `.eph` and
+  `.eph-trusted` resolve to the uplink's MAC.
+- **Calico must keep the node's address while a slot runs.** With the
+  default `firstFound`, the slot tap (`vm-eph-1`, `10.99.2.1`) became the
+  node's Calico IPv4 and pod traffic to the node broke until the slot
+  stopped. `rke2-calico` now uses `nodeAddressAutodetectionV4.kubernetes:
+  NodeInternalIP`. During every canary, watch
+  `kubectl --context default get node <node> -o
+  jsonpath='{.metadata.annotations.projectcalico\.org/IPv4Address}'` and
+  pod readiness while the slot is up.
+- **Dispatches are trusted only since #104.** Forgejo's API reports a
+  `workflow_dispatch` run with `event: ""`. Before #104 the acceptance
+  dispatch ran untrusted. Require the `trusted: … (workflow_dispatch)` line.
+- **The guest is the whole memory budget.** Evaluating enginseer needs
+  about 2.5 GB resident; luna's 3 GiB guest OOM-killed `nix` until zram
+  swap went into the slot guests (#107). Check the node journal for
+  `Out of memory: Killed` during the acceptance build.
+
 **Stage one node (no slot yet).**
 
 1. In the `nodes` argument of `_ci-slots.nix`, commit the entry below,
