@@ -2081,6 +2081,7 @@ class TrustedJobTests(unittest.TestCase):
             (REPO, {"repository": repository | {"owner": {"id": ORG_ID, "login": "other-org"}}}, "repository mismatch"),
             (REPO, {"trigger_user": {"id": HERMES, "login": "hermes"}}, "push user not in the trust allowlist"),
             (REPO, {"event": "workflow_dispatch", "trigger_event": "workflow_dispatch"}, None),
+            (REPO, {"event": "", "trigger_event": "workflow_dispatch"}, None),
             (REPO, {"trigger_event": "schedule", "ScheduleID": 1}, "schedule not triggered by forgejo-actions"),
             (REPO, {"trigger_event": "schedule", "ScheduleID": 1, "trigger_user": {"id": -2}}, "schedule trust not enabled for this repository"),
             (REPO, {"trigger_event": "schedule", "ScheduleID": 1, "trigger_user": {"id": -2}, "schedules": True}, None),
@@ -2116,6 +2117,8 @@ class TrustedJobTests(unittest.TestCase):
             {"trigger_event": "schedule", "ScheduleID": 3, "trigger_user": {"id": D.ACTIONS_USER}},
             {"event": "schedule", "trigger_event": "schedule", "ScheduleID": 3, "trigger_user": {"id": -2}},
             {"event": "workflow_dispatch", "trigger_event": "workflow_dispatch", "prettyref": "master"},
+            # The shape Forgejo v15.0.12's API really returns for a dispatch: Event() has no workflow_dispatch case.
+            {"event": "", "trigger_event": "workflow_dispatch", "prettyref": "master"},
         ):
             with self.subTest(fields=fields):
                 self.build(pool=D.Pool("ugalabugala", **SCHEDULE_POOL))
@@ -2146,6 +2149,12 @@ class TrustedJobTests(unittest.TestCase):
             ("invalid run metadata", {"repository": {"id": REPO, "default_branch": None, "owner": {"id": OWNER, "login": "manjo"}}}),
             ("invalid run metadata", {"prettyref": ""}),
             ("dispatch user not in the trust allowlist", {"event": "workflow_dispatch", "trigger_event": "workflow_dispatch", "trigger_user": {"id": HERMES, "login": "hermes"}}),
+            ("dispatch user not in the trust allowlist", {"event": "", "trigger_event": "workflow_dispatch", "trigger_user": {"id": HERMES, "login": "hermes"}}),
+            ("dispatch not on the default branch", {"event": "", "trigger_event": "workflow_dispatch", "prettyref": "feature"}),
+            # An empty event is accepted only with a workflow_dispatch trigger_event.
+            ("event is not push", {"event": "", "trigger_event": "push"}),
+            ("event is not push", {"event": "", "trigger_event": "pull_request"}),
+            ("event is not push", {"event": "", "trigger_event": ""}),
             ("push run carries a schedule", {"ScheduleID": 4}),
             ("schedule run without a schedule", {"trigger_event": "schedule", "trigger_user": {"id": -2}}),
             ("schedule not triggered by forgejo-actions", {"trigger_event": "schedule", "ScheduleID": 4}),
