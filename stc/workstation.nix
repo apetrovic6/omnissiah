@@ -219,15 +219,18 @@
         openFirewall = true; # 5353/udp
       };
 
-      networking.firewall = {
-        allowedTCPPorts = [
-          53317 # LocalSend
-        ];
+      networking.firewall =
+        let
+          common = [
+            53317 # LocalSend
+          ];
 
-        allowedUDPPorts = [
-          53317 # LocalSend
-        ];
-      };
+        in
+        {
+          allowedTCPPorts = [ ] ++ common;
+
+          allowedUDPPorts = [ ] ++ common;
+        };
 
       services.imperium.bluetooth.enable = true;
 
