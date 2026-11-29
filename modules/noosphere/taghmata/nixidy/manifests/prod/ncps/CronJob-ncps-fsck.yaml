@@ -18,7 +18,7 @@ spec:
       template:
         metadata:
           annotations:
-            checksum/config: 55bdde70ebfdf6f7e8a52fa43428d394e31968a626da0b893ab47ce225452fd2
+            checksum/config: 9934ddc38279d942853e68238a805ea2058f4b038a4cd3f4108658048cda050b
             checksum/secret: efc18bb980d59d18d1ed0c36fe13dbcd9242b063532d96ced2adc4af881b8ccf
           labels:
             app.kubernetes.io/component: fsck
@@ -49,6 +49,17 @@ spec:
                     secretKeyRef:
                       key: secret-access-key
                       name: ncps-s3-secret-key
+                - name: CACHE_REDIS_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      key: username
+                      name: ncps-redis-password
+                      optional: true
+                - name: CACHE_REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: password
+                      name: ncps-redis-password
               image: ghcr.io/kalbasit/ncps:v0.10.0-rc18
               imagePullPolicy: IfNotPresent
               name: fsck

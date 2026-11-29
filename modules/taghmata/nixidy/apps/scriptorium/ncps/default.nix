@@ -229,8 +229,26 @@
                 };
               };
 
+              # Distributed locks on ncps-redis (README "ncps on Redis").
               redis = {
-                enabled = false;
+                enabled = true;
+                # HAProxy routes only to the Redis that is master with a
+                # connected replica. Never ncps-redis-master, which keeps
+                # pointing at a dead pod while another one is Pending.
+                addresses = [ "ncps-redis-haproxy:6379" ];
+                # The chart reads key `password` (and an optional `username`)
+                # from it, which is what the SopsSecret holds.
+                existingSecret = redis.passwordSecret;
+              };
+
+              lock = {
+                # Implied by redis.enabled; stated so the values say what runs.
+                backend = "redis";
+                # With one replica, fall back to in-process locks (what ncps
+                # used before Redis) while Redis is unreachable, instead of
+                # failing every NAR read and upload. It breaks the guarantees
+                # once replicaCount > 1: decide again before raising it.
+                allowDegradedMode = true;
               };
 
               observability.opentelemetry = {
