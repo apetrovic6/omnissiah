@@ -48,6 +48,9 @@ let
       forge = "cerberus";
       room = "!qfeHKyEuU37YpF4mms2eyiISUIbyx8ajidvKeQn3b-c";
     };
+    haskell-course = {
+      forge = "noosphere";
+    };
   };
 
   # A function, so checks can run it on other values (the `coderProjects`

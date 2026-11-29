@@ -21,6 +21,7 @@ let
     "inanna"
     "mushroom-farmer"
     "tally"
+    "haskell-course"
   ];
   forkCredential = "tofunix-hermes-noosphere-forks";
   manageForks = manageBot && builtins.pathExists (vars.shared forkCredential forkCredential);
@@ -125,6 +126,11 @@ in
       description = "TUI for SABnzbd";
       mirrors.github.remote_address = "https://github.com/apetrovic6/sabnzbd-tui";
       mirrors.codeberg.remote_address = "https://codeberg.org/apetrovic/sabnzbd-tui";
+    };
+
+    haskell-course = {
+      defaultBranch = "master";
+      description = "Haskell tutorials and excercises";
     };
 
     # A TUI that scans the Clan fleet (reachability, drift, deploys). A
