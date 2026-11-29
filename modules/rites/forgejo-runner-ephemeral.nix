@@ -1138,13 +1138,33 @@ in
               # volume, an image on the node's /mnt/storage (the second NVMe,
               # not etcd's), recreated with the volume for every job. Its lower
               # priority keeps zram the first tier (NixOS gives zram priority 5).
-              swapDevices = [
-                {
-                  device = "${overlay}/swapfile";
-                  size = class.swapGiB * 1024;
-                  priority = 1;
-                }
-              ];
+              #
+              # Not `swapDevices` with `size`: NixOS creates that file with dd,
+              # so every boot wrote 16 GiB of zeros (42 s on luna, 2026-11-29)
+              # before the job could start, even for jobs that never swap.
+              # `fallocate` on the volume's ext4 is instant and writes nothing;
+              # swapon accepts its unwritten extents. Best effort: a job still
+              # runs, with zram only, if this fails.
+              systemd.services.ci-disk-swap = {
+                description = "Disk swap behind zram for this job";
+                wantedBy = [ "multi-user.target" ];
+                before = [ "forgejo-one-job.service" ];
+                unitConfig.RequiresMountsFor = [ overlay ];
+                path = [ pkgs.util-linux ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                };
+                script = ''
+                  f=${overlay}/swapfile
+                  rm -f "$f"
+                  fallocate -l ${toString class.swapGiB}G "$f"
+                  chmod 0600 "$f"
+                  mkswap "$f" >/dev/null
+                  swapon --priority 1 "$f"
+                '';
+                preStop = "swapoff ${overlay}/swapfile || true";
+              };
               microvm = {
                 hypervisor = "qemu";
                 inherit (spec) vcpu;
