@@ -1246,6 +1246,7 @@ the state in the `opentofu` Garage bucket.
 | `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
+| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies) and their installer ISO |
 
 | Option | Declares |
 |---|---|
@@ -1258,6 +1259,262 @@ Anything else is written as a plain `resource.<type>.<name>`. The state knows
 resources by type and name, not by file, so declarations can move freely.
 `nix build .#tofunix.tfjson` builds the generated configuration: the same store
 path before and after a refactor means the plan cannot have changed.
+
+### Disk limits on pve2
+
+mars (VM 100) is an etcd member. It was made by hand and is not in tofunix. Its
+disk is in the same `storage` thin pool as ryza's and stygies'. On 2026-11-29,
+while ryza ran CI, mars's etcd WAL fsync p99 rose from ≤8 ms to 16–32 ms
+(HOM-50). luna, sol and terra stayed at ≤8 ms, and so did mars whenever the
+ryza slots were paused.
+
+Two things on ryza could cause this:
+
+- **Writes.** The link is weak. A ryza peak of 29 MB/s came with 16 ms, but so
+  did peaks of 104 and 117 MB/s.
+- **Discards.** Both 32 ms windows, and no others, lined up with ryza discard
+  bursts of 110 MB/s and 1.5 GB/s. The CI windows at 16 ms peaked at
+  14 MB/s or less. In the idle period before CI, discard peaks of about
+  30 MB/s came with ≤8 ms. The bursts come from btrfs `discard=async` trimming a
+  finished slot's multi-GB images in back-to-back 64 MiB pieces. QEMU disk
+  throttling does not touch discards or flushes. That is a reading of QEMU's
+  `block-backend.c`, not something tested on pve2.
+
+The figures above are in MB (10⁶) from node_exporter. The Proxmox limits below
+are in MiB.
+
+So there are two knobs. The first is on. The second is ready but off.
+
+1. **Discard pacing on ryza, live.** `machines/ryza/discard.nix` sets btrfs
+   `kbps_limit` to 20 MiB/s, `max_discard_size` to 16 MiB and `iops_limit` to
+   100 in `/sys/fs/btrfs/*/discard/`. tmpfiles applies them at boot, and again
+   on each deploy.
+
+   Each async run discards one free-space entry. The next one waits for the
+   larger of two delays: the bytes just sent divided by `kbps_limit`, or
+   `1000 / iops_limit` ms. So which limit binds depends on the entry size.
+   Above `kbps_limit / iops_limit`, about 200 KiB now, the byte limit binds.
+   Below it, the op limit binds, and throughput is `iops_limit` × the entry
+   size.
+
+   fstrim sends every free extent at once and is not covered by
+   `kbps_limit`. It stays on, though. btrfs drops the queued discard backlog at
+   unmount, and after a mount it counts all free space as already trimmed. So
+   without fstrim, a backlog still queued at a reboot would stay out of the
+   pool until that space is reused and freed again. Both VMs run it at a fixed quiet hour, with no random delay and no
+   catch-up at boot: stygies Sun 01:30, ryza Sun 03:30. stygies is ext4 without
+   online discard, so fstrim is its only trim.
+2. **QEMU caps on `scsi0`.** These are `manufactorum.vms.<name>.diskSpeed` and
+   the `ladder` in `manufactorum.nix`. They are `null` on master. Turn them on
+   (`diskSpeed = ladder.A;`) only when the runbook below says to.
+
+   They cover everything the guest reads and writes: the slot images, host
+   builds, swap and Hermes. PVE applies a change to a running VM live. Every
+   request counts as one operation. So 400 IOPS of 4 KiB swap is about
+   1.6 MiB/s, and an IOPS cap can starve small I/O. A burst drains one second's
+   worth of the burst rate, so 40/80 holds 80 for about 2 s and then needs idle
+   time to refill.
+
+| Step | Write MiB/s | Write IOPS | Read MiB/s | Read IOPS | When |
+|---|---|---|---|---|---|
+| A | 40/80 | 400/800 | 150 | 1500 | mars is still above 8 ms with the discard pacing in place |
+| B | 25/50 | 250/500 | 100 | 1000 | mars is still above 8 ms under A, and the bad windows are writes, not discards |
+| C | 60/120 | 600/1200 | 200 | 2000 | mars stays at ≤8 ms under A, and CI slowed too much |
+
+Every VM has `reboot_after_update = false`, so an apply never powers one off.
+
+- A change that needs a restart stays pending, with a warning. The reboot is
+  up to the operator.
+- Some changes fail the apply on a running VM instead
+  (`rebootAfterUpdateDisabledError`): moving disks between datastores, TPM
+  changes, moving the cloud-init drive, converting to a template, and a resize
+  while restart-needing changes are pending.
+
+To isolate mars's disk fully, move it to another physical device on pve2, if
+one exists. That is a `Move disk` in the PVE UI, outside tofunix.
+
+#### Runbook
+
+Follow the steps in order. A **STOP** means do not go on: find out why first.
+
+**0. pve2 facts.** Read-only, with the tofunix token:
+
+- `GET /nodes/pve2/storage` and `GET /nodes/pve2/disks/list`.
+- Note the physical device behind `storage`, its type, and any datastore on a
+  different device. If there is one, moving mars's disk there is the real
+  isolation option.
+
+**1. Deploy the discard pacing.** Deploy ryza and stygies with the dispatcher
+paused and the slots idle, because a deploy to the runner host cancels jobs.
+Then check:
+
+- On ryza, `cat /sys/fs/btrfs/*/discard/{kbps_limit,iops_limit,max_discard_size}`
+  prints `20480`, `100` and `16777216`.
+- On both VMs, `systemctl list-timers fstrim.timer` shows ryza Sun 03:30 and
+  stygies Sun 01:30.
+
+**STOP** if any value differs.
+
+**2. Measure with the discard pacing only.**
+
+1. Start the sampler below, with `300` (seconds), 10 minutes ahead. All four
+   members should idle at `p99<=0.008s`.
+2. Pick one rust-app-template CI workflow on one fixed commit. Dispatch it
+   twice at once, so that both ryza slots build. Keep the jobs off luna, sol
+   and terra the same way as in the luna canary.
+3. Run one unmeasured pair first. That warms ncps, sccache and the store
+   equally for every measured run.
+4. Run the measured pair, and record:
+   - the run IDs, and each job's `started` → `stopped`;
+   - the sampler lines;
+   - on ryza, `device="sda"`, all as `rate(...[1m])`:
+     - written and read bytes;
+     - writes and reads completed;
+     - **discards**: `node_disk_discarded_sectors_total` × 512, and
+       `node_disk_discards_completed_total`;
+   - **IO pressure** on ryza and mars:
+     `rate(node_pressure_io_stalled_seconds_total[1m])` (full) and
+     `…waiting…` (some);
+   - **the discard backlog**: `discardable_bytes` and `discardable_extents`
+     from `/sys/fs/btrfs/*/discard/`. Read them before the pair, at its end,
+     and 30 minutes after;
+   - **hung tasks**: `journalctl -k -g hung_task` on ryza, and `hung_task` in
+     the slot guests' console or job logs.
+5. Classify each sampler window by write MB/s and discard MB/s. A capped run
+   should not pass or fail just because of where the discards landed.
+
+**Backlog rule.** The backlog should drain between jobs.
+
+It is growing if either holds:
+
+- `discardable_bytes` 30 minutes after a pair is higher than before it, on two
+  pairs in a row;
+- `discardable_bytes` passes 20 GiB.
+
+If it is growing, look at the average entry first:
+`discardable_bytes / discardable_extents`. Compare it with
+`kbps_limit × 1024 / iops_limit` bytes, about 200 KiB at 20480 and 100.
+
+- **Below that**, the op limit binds. Raise `iops_limit` one step:
+  100 → 200 → 400.
+- **Above it**, the byte limit binds. Raise `kbps_limit` one step:
+  20480 → 30720 → 51200.
+
+Re-measure after each step. If mars still spikes in the windows with
+discards, lower `kbps_limit` to 10240 instead.
+
+**PASS** means every window over the pair shows mars at `p99<=0.008s`, with no
+new leader changes. Then stop here: no QEMU caps.
+
+**3. Only if mars is still above 8 ms: QEMU step A.**
+
+**3a. Live disk config.** Run `GET /nodes/pve2/qemu/{120,121}/config`.
+
+**STOP unless** each `scsi0` has `aio=io_uring`, `cache=none`, `discard=on`,
+`iothread=1` and `ssd=1`, and has neither `queues=` nor `ro`. A difference in
+any of these makes PVE leave the whole `scsi0` change pending, throttle
+included, and the provider gives no warning. `hotplug` is worth noting but does
+not gate.
+
+**3b. Config.** Commit `diskSpeed = ladder.A;` on both VMs. Diff
+`nix build .#tofunix.tfjson` against master.
+
+**STOP unless** the only difference is `disk[0].speed` on ryza and stygies.
+
+**3c. Plan.** Run
+`nix run .#tofunix -- plan -target=proxmox_virtual_environment_vm.ryza -target=proxmox_virtual_environment_vm.stygies`.
+
+**STOP unless** it shows `update in-place` on exactly VM 120 and 121, changing
+only `disk[0].speed`. It may also show `reboot_after_update`, if no apply has
+run since the merge.
+
+- `proxmox_download_file.nixos_installer` comes in through the cdrom
+  dependency. It may appear, but only as a no-op or a read. STOP if it shows a
+  create or a replace.
+- STOP on any replace, or on any change to `size`, `file_id`, `aio`, `queues`
+  or `started`, or on anything that touches mars.
+
+**3d. Apply.** Apply it.
+
+**STOP and roll back** if any of these hold:
+
+- the apply reports anything but 2 changed;
+- it prints any stop or reboot message, or a `rebootAfterUpdateDisabled`
+  warning;
+- `GET /nodes/pve2/qemu/{120,121}/pending` lists a pending `scsi0`;
+- `uptime` changed on ryza or stygies.
+
+**3e. Check the cap.** Do this with the slots idle.
+
+- **Reads:** run `dd if=/dev/sda of=/dev/null bs=1M count=3000 iflag=direct`.
+  It should settle near 150 MiB/s.
+- **Writes:**
+  1. Run
+     `head -c 2G /dev/urandom >/dev/shm/r && dd if=/dev/shm/r of=/persist/ddtest bs=1M oflag=direct`.
+     The data is incompressible, because the root btrfs compresses.
+  2. Judge it by `iostat -x sda 1` or `node_disk_written_bytes_total`, not by
+     dd's summary. It should show about 40 MiB/s after a burst of about 2 s.
+  3. Then run `rm /persist/ddtest /dev/shm/r`.
+
+**3f. Capped pair.** Run one, and record everything from step 2. Decide by
+the ladder.
+
+If ryza's IO pressure (full) goes above a few percent, or `hung_task`
+appears, the IOPS cap is starving swap and small I/O. Then per-slot `io.max`
+becomes necessary: file it as a follow-up instead of tightening further. The
+slots' `IOWeight=20` does nothing with the `none` scheduler.
+
+**Rollback**
+
+- **Discard:** remove `discard.nix` and deploy. The values go back to the
+  kernel defaults at the next boot. To reset them live, write `0`, `1000` and
+  `67108864` back.
+- **QEMU caps:** set `diskSpeed = null` and apply. The keys drop out of
+  `scsi0`, and PVE removes the throttle, live.
+
+#### The fsync sampler
+
+Prometheus does not scrape etcd, so the sampler reads each member's
+`127.0.0.1:2381/metrics` over SSH. It diffs
+`etcd_disk_wal_fsync_duration_seconds_bucket` between snapshots. p99 is the
+smallest `le` whose delta reaches 0.99 of the count. The buckets are powers of
+two, so "p99 ≤ 10 ms" means `p99<=0.008s`.
+
+If a snapshot fails, the sampler prints `ssh-fail` for that member and keeps
+the previous snapshot. The next window then spans two intervals instead of
+counting from etcd's start. Timestamps are UTC. The 2026-11-29 log was
+written in local time, which is easy to misread.
+
+```sh
+#!/usr/bin/env bash
+# etcd-sample.sh [interval-seconds]: per member, the p99 bucket of WAL fsync
+# over each window, the window's fsync count, and leader changes (cumulative).
+set -u
+interval=${1:-300}
+declare -A ip=([luna]=192.168.1.232 [sol]=192.168.1.42 [terra]=192.168.1.138 [mars]=192.168.1.44)
+snap() { timeout 20 ssh -o BatchMode=yes root@"$1" 'curl -sf http://127.0.0.1:2381/metrics' 2>/dev/null |
+  awk '/^etcd_disk_wal_fsync_duration_seconds_bucket/ { match($0, /le="[^"]*"/); print substr($0, RSTART + 4, RLENGTH - 5), $2 }
+       /^etcd_server_leader_changes_seen_total/ { print "leader", $2 }'; }
+declare -A prev
+for n in "${!ip[@]}"; do prev[$n]=$(snap "${ip[$n]}"); done
+echo "$(date -u +%FT%TZ) baseline snapshot taken"
+while true; do
+  sleep "$interval"
+  line="$(date -u +%FT%TZ)"
+  for n in luna mars sol terra; do
+    cur=$(snap "${ip[$n]}")
+    if [[ -z $cur ]]; then line="$line | $n ssh-fail"; continue; fi
+    if [[ -z ${prev[$n]} ]]; then prev[$n]=$cur; line="$line | $n baseline"; continue; fi
+    r=$(paste <(printf '%s\n' "${prev[$n]}" | grep -v leader) <(printf '%s\n' "$cur" | grep -v leader) |
+      awk '{ d[NR] = $4 - $2; le[NR] = $1; n = NR } END { if (d[n] <= 0) { print "p99=n/a(0)"; exit }
+             for (i = 1; i <= n; i++) if (d[i] >= 0.99 * d[n]) { printf "p99<=%ss(n=%d)", le[i], d[n]; exit } }')
+    l=$(printf '%s\n' "$cur" | awk '$1=="leader"{print $2}')
+    line="$line | $n $r leaderChg=$l"
+    prev[$n]=$cur
+  done
+  echo "$line"
+done
+```
 
 ### Installing Stygies
 

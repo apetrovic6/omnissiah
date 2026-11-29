@@ -7,6 +7,7 @@
     self.nixosModules.blocky
     self.nixosModules.impermanence
     ./network.nix
+    ./discard.nix
     ./forgejo-runner.nix
     ./hermes.nix
   ];
