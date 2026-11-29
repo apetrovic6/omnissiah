@@ -3247,6 +3247,24 @@ No RKE2 restart is expected.
   `/tmp`, so look for that line in the build log. The Sol/Terra host
   runners' hook spools in the host's `/tmp`, which is on disk but is the
   etcd NVMe.
+- **Every trusted upload logs one line** (HOM-28), in the job log as
+  `<step> (post)> push-to-ncps: …` and on the node in
+  `journalctl -u microvm@<slot> | grep push-to-ncps` (the guest's
+  serial console; the guest journal dies with the VM). One of:
+  `push-to-ncps: ok exit=0 elapsed=Ns paths=N nar=X.YMiB spool=disk|tmp <paths>`,
+  `push-to-ncps: FAILED exit=N … <paths>, continuing` or
+  `push-to-ncps: TIMEOUT after 1800s exit=124 … <paths>, continuing`
+  (`exit=137` if the copy ignored TERM and was killed 30 s later).
+  More than three paths show as the first plus `+N more`. If a console
+  write times out (the host isn't draining the UART), the hook stops
+  writing to the console for the rest of that job; the job log still
+  gets every line. `nar` is the
+  uncompressed NAR size of the build's outputs, not their closure, and
+  `?` if the 10 s probe failed. ncps gets those outputs plus whatever
+  dependencies it lacks, zstd-compressed, so it is not the bytes sent.
+  `spool=tmp` means the disk spool was unusable (see the warning line
+  above it). A failed or timed-out upload never fails the build. Jobs
+  without credentials log nothing.
 - **The Machines build must end before the slot's runner timeout.** The
   5-hour `timeout-minutes` killed enginseer still compiling on a cold
   cache. It is now 350, which is the large slot's `runnerMinutes` (360)
