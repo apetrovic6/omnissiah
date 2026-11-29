@@ -121,6 +121,32 @@ nix fmt
 `checks` contains every NixOS machine for the system, so new machines are
 built by CI without being listed anywhere.
 
+### Editor: nixd
+
+nixd evaluates this flake and offers completion, hover docs and
+go-to-definition for nixpkgs and for the NixOS, Home Manager and flake-parts
+options, ours included (`services.imperium.*`, `noosphere.*`, `magos.*`).
+The option sets come from `modules/manufactorum/_nixd.nix`:
+
+- **NixOS:** every machine's options merged, since each module declares its
+  options only on the machines that import it.
+- **Home Manager:** every user's options on every machine.
+- **flake-parts:** the `debug` output (`debug = true` in `flake.nix`).
+
+helix picks it up from `.helix/languages.toml`. Its nixd comes from the magos
+helix wrapper, or from the dev shell. Any other editor gives nixd the same
+`nixd` settings, with the expressions evaluated from the repository root.
+
+- **First completion is slow:** the evaluation takes a few seconds and about
+  900 MB. Restart the server (`:lsp-restart` in helix) after changing an
+  option declaration.
+- **Where go-to-definition lands:** our own options jump into this checkout.
+  magos and other inputs jump to their locked copy in `/nix/store`.
+  Options inside a submodule (`profiles.<name>.*`) also jump to the store
+  copy.
+- **Fallback:** `nix repl`, `:lf .`, then tab-complete
+  `nixosConfigurations.<machine>.config.`.
+
 ### Local inference (Strata)
 
 `nixosModules.strata` (`modules/rites/strata/default.nix`) exposes

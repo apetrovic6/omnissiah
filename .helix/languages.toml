@@ -1,0 +1,10 @@
+# helix, in this repository: nixd evaluates our flake for option and package
+# completion, hover docs and go-to-definition (modules/manufactorum/_nixd.nix).
+# Merged over the user's languages.toml, which already selects nixd for Nix
+# and formats it with nixfmt, as `nix fmt` does here.
+# Paths are relative to the repository root, where helix starts nixd.
+[language-server.nixd.config.nixd]
+nixpkgs.expr = "(import ./modules/manufactorum/_nixd.nix {}).nixpkgs"
+options.nixos.expr = "(import ./modules/manufactorum/_nixd.nix {}).options.nixos"
+options.home-manager.expr = "(import ./modules/manufactorum/_nixd.nix {}).options.home-manager"
+options.flake-parts.expr = "(import ./modules/manufactorum/_nixd.nix {}).options.flake-parts"
