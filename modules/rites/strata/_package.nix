@@ -30,7 +30,7 @@ let
   cudaPackages = cudaPackages_13_0;
 
   # project(strata VERSION x.y.z) -- the engine's own version, which is not the
-  # release tag (v0.2.22 ships engine 0.1.69).
+  # release tag (v0.2.23 ships engine 0.1.70).
   engineVersion =
     let
       m = builtins.match ''.*project\(strata VERSION ([0-9.]+).*'' (
