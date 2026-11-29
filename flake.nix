@@ -249,7 +249,6 @@
               # Wine's MSVC cross-toolchain → xwin-fetch-msvc requires this.
               microsoftVisualStudioLicenseAccepted = true;
             };
-            nix.settings.extra-experimental-features = [ "pipe-operators" ];
           };
       };
     };

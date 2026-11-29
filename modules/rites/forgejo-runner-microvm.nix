@@ -254,6 +254,8 @@
                 experimental-features = [
                   "nix-command"
                   "flakes"
+                  # As stc/base.nix: jobs evaluate omnissiah, which may use `|>`.
+                  "pipe-operators"
                 ];
                 # Outside the overlay upper dir so scratch isn't a store path.
                 # It shares the backing disk where min-free GC frees space.
