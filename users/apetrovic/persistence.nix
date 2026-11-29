@@ -49,6 +49,16 @@
         # pi's auth.json and sessions. Its settings, models and mcp files
         # are relinked by the magos wrapper on every launch.
         ".pi"
+        # Hermes desktop (stc/workstation.nix): ~/.hermes is its home --
+        # auth.json (provider logins), config.yaml, sessions, memory, cron
+        # -- and .config/Hermes the Electron profile (connections, active
+        # profile, window state). ~/.local/state/hermes holds only gateway
+        # locks, so it stays ephemeral.
+        {
+          directory = ".hermes";
+          mode = "0700";
+        }
+        ".config/Hermes"
         ".local/share"
         # Omarchy's state: theme choice, toggles, and the done/ markers.
         # Without it the first-run marker is wiped every boot, so the
