@@ -1063,9 +1063,9 @@ Pending, `-master` keeps pointing at the dead pod.
 The first instance is `ncps-redis` in the ncps app
 (`apps/scriptorium/ncps/_redis.nix`). It runs three Redis pods (a master and
 two replicas) and three Sentinels, one of each per node, with 1Gi Longhorn
-volumes and the exporter. ncps does not use it yet. A `storage` block turns on
-AOF and RDB in the OT image. ncps does not need that; Forgejo's instance will.
-`storage.keepAfterDelete` keeps the PVCs when the RedisReplication is deleted
+volumes and the exporter. ncps uses it for its locks (below). A `storage`
+block turns on AOF and RDB in the OT image. ncps does not need that;
+Forgejo's instance will. `storage.keepAfterDelete` keeps the PVCs when the RedisReplication is deleted
 (otherwise the operator's finalizer removes them). `maxmemory` (about 70% of the
 container limit, `noeviction`) comes from a ConfigMap, because in v0.27.0
 `maxMemoryPercentOfLimit` does nothing unless the init-container config feature
@@ -1075,10 +1075,9 @@ Clients use `ncps-redis-haproxy.ncps:6379` (`apps/scriptorium/ncps/_redis-haprox
 haproxytech/haproxy chart 1.31.2, fetched in the app until nixhelm carries it).
 It runs two HAProxy pods that check each Redis by its pod DNS name. The check
 sends AUTH and PING, then INFO and QUIT in one send, and routes only to the
-Redis whose reply matches `role:master … connected_slaves:[1-9]`. When ncps is
-wired, it gets `addresses: [ "ncps-redis-haproxy:6379" ]` and the password from
-`ncps-redis-password`. HAProxy has its own exporter on :8404 (ServiceMonitor
-from the chart). The config and its check semantics were proven against the
+Redis whose reply matches `role:master … connected_slaves:[1-9]`. ncps reaches
+it as `ncps-redis-haproxy:6379` with the password from `ncps-redis-password`.
+HAProxy has its own exporter on :8404 (ServiceMonitor from the chart). The config and its check semantics were proven against the
 real image in a NixOS VM test (HOM-45).
 
 Split brain: a master that crashes comes back from its AOF as a master, and
@@ -1120,7 +1119,79 @@ mymaster 0.0.0.0`, down-after 30000, failover-timeout 180000, from
 `entrypoint-sentinel.sh`). It only gets the real master and the configured
 timings at the operator's next full reconcile. Until then it cannot vote usefully.
 
-#### Failover tests (not run yet)
+#### ncps on Redis
+
+ncps (chart and image v0.10.0-rc18) keeps its locks in `ncps-redis` and still
+runs one replica. The locks are:
+
+- download locks, so one request fetches a NAR from upstream;
+- read/write locks around every NAR read, NAR upload and narinfo write;
+- try-locks for the LRU and CDC background jobs.
+
+Download locks expire after 5 minutes (`lock.downloadTTL`), and the ncps
+process extends them at two thirds of that while a long download runs. The
+chart sets `CACHE_REDIS_PASSWORD` from the `password` key of `existingSecret`
+on the StatefulSet, the fsck CronJob and the migrate jobs.
+
+Without degraded mode, ncps stops working when Redis goes away:
+
+- At startup it PINGs Redis. If that fails, `ncps serve` exits and the pod
+  crash-loops.
+- At runtime, each locker has a circuit breaker. Five connection errors
+  (refused, reset, i/o timeout, no such host; EOF does not count) open it for
+  one minute, then one probe a minute until a probe succeeds.
+- While the breaker is open, every lock call fails. NAR reads take a read
+  lock, so cache hits fail too, and so does every `/upload`. A failover of a
+  few seconds can grow into a minute or more of substituter errors.
+
+`lock.allowDegradedMode = true` is set because there is one replica. ncps then
+starts without Redis, and while the breaker is open it falls back to in-process
+locks, which is what it ran before. It returns to Redis on the next successful
+probe. What this hides: a Redis outage no longer shows up as failed requests,
+only as `circuit breaker open` warnings in the ncps log and as
+`ncps_lock_failures_total{reason="circuit_breaker"}`. Watch that metric.
+
+On a Redis failover, keys that had not reached a replica are lost, locks
+included. With one ncps replica that costs nothing. With more, it means at
+worst one duplicate upstream download.
+
+The failover tests below were run on the live `ncps-redis` on 2026-11-29 (HOM-45).
+The writer went through `ncps-redis-haproxy`, writing every 0.2 s with a 1 s
+client timeout. Measured write gaps:
+
+| Test | Write gap | What happened |
+|---|---|---|
+| Planned (`kubectl delete pod` on the master) | ~0.9 s (two gaps of 0.44 s) | The preStop `SENTINEL FAILOVER` promoted a replica, and HAProxy moved to it. During the failover the operator's `redis-role=master` label matched no pod, which is why clients must not use `ncps-redis-master` |
+| Crash (SIGKILL `redis-server` via crictl) | ~2.2 s (1.57 + 0.63 s) | No failover. The kubelet restarted the container in under 5 s, below Sentinel's `down-after-milliseconds` of 5000, and it came back from its AOF as master |
+| Hang (`CLIENT PAUSE 30000 ALL` on the master) | 7.85 s | HAProxy marked the master DOWN at ~6 s and the new master UP at ~8 s. After 30 s the old master answered again as a master with no replicas. HAProxy never marked it UP, which confirms the split-brain guard. Sentinel then demoted it |
+
+For ncps, the hang case means about 8 s of i/o timeouts. That is enough to
+trip the circuit breaker (5 connection errors) for a minute. With
+`allowDegradedMode = true`, ncps runs on local locks for that minute and
+clients see no errors. The planned and crash gaps are probably short enough to
+stay under the breaker threshold.
+
+Applying this restarts the single ncps pod, because the ConfigMap checksum on
+the StatefulSet changes, and ncps is down until the new pod is Ready. Sync it
+when no CI job is substituting from ncps or uploading to it.
+
+"CDC" in ncps is Content-Defined Chunking of NARs. It is not Postgres change
+data capture and needs nothing from CNPG. Going past `replicaCount = 1`
+(a separate change) also needs:
+
+- `config.inflightStaging.enabled` (or CDC). The chart refuses
+  `replicaCount > 1` without one of them (kalbasit/ncps#660).
+- `migration.mode = "job"` or `"argocd"`. The chart refuses the init container
+  with several replicas. The `CACHE_DATABASE_URL` override moves with it.
+- `podDisruptionBudget.enabled` and preferred anti-affinity by hostname.
+- A new decision on `allowDegradedMode`. With several replicas, local locks
+  allow duplicate downloads and per-pod narinfo locks.
+
+Storage (S3) and the database (CNPG) are already shared. The only per-pod state
+is the `/tmp/ncps` emptyDir. There is no leader election: the background jobs
+coordinate through the try-locks.
+
+#### Failover tests
 
 1. Start a writer and log every write with a timestamp. The password comes in
    through a `secretKeyRef`, so it never lands in the pod spec:
@@ -1158,8 +1229,8 @@ timings at the operator's next full reconcile. Until then it cannot vote usefull
    The writer goes through `ncps-redis-haproxy`, so the gap is what a client
    sees. It is Sentinel detection and promotion, plus a replica re-attaching to
    the new master (the check requires one), plus HAProxy's `rise 2` at a 1 s
-   interval. The measured gap is the number to know before Forgejo moves onto
-   Redis.
+   interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
+   numbers to know before Forgejo moves onto Redis.
 
 ## OpenTofu
 
