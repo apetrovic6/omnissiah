@@ -1114,6 +1114,19 @@ in
                 dns = [ guardAddress ];
                 networkConfig.IPv6AcceptRA = false;
               };
+              # Compressed swap in the guest's own RAM. Evaluating a large NixOS
+              # closure needs more than the slot has: on 2026-11-29 `nix` was
+              # OOM-killed at about 2.5 GB resident while evaluating enginseer in
+              # luna's 3 GiB guest (HOM-32 PR 13 canary). Evaluator heap compresses
+              # well, and zram needs no disk, no host change and nothing from the
+              # node, whose own memory and kubelet reservation stay as they are.
+              zramSwap = {
+                enable = true;
+                algorithm = "zstd";
+                memoryPercent = 100;
+              };
+              # zram is cheap to page to, so prefer it over dropping file pages.
+              boot.kernel.sysctl."vm.swappiness" = 180;
               microvm = {
                 hypervisor = "qemu";
                 inherit (spec) vcpu;
