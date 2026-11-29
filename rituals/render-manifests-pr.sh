@@ -45,7 +45,8 @@ base=$(git rev-parse --short HEAD)
 
 echo "::group::regenerate CRD option modules"
 nix run ".#gen-crd"
-# The generator writes nixfmt-style output; the repository is alejandra.
+# The generator writes nixfmt-style output, but not necessarily what this
+# nixfmt version prints; `nix fmt` keeps the committed files stable.
 nix fmt -- "$GENERATED" >/dev/null 2>&1
 echo "::endgroup::"
 

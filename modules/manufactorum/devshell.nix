@@ -7,7 +7,7 @@
   }: {
     treefmt = {
       projectRootFile = "flake.nix";
-      programs.alejandra.enable = true; # Nix formatter
+      programs.nixfmt.enable = true; # Nix formatter (the nixpkgs standard, RFC 166)
       # add more: programs.prettier.enable = true; etc.
     };
 

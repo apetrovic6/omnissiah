@@ -1,15 +1,8 @@
 # helix, in this repository: nixd evaluates our flake for option and package
 # completion, hover docs and go-to-definition (modules/manufactorum/_nixd.nix).
-# Merged over the user's languages.toml, which already selects nixd for Nix.
+# Merged over the user's languages.toml, which already selects nixd for Nix
+# and formats it with nixfmt, as `nix fmt` does here.
 # Paths are relative to the repository root, where helix starts nixd.
-
-# This repository formats with alejandra (treefmt, `nix fmt`), not the
-# nixfmt the magos helix uses elsewhere. `-` is its stdin->stdout mode; never
-# pass a path here (see magos modules/features/helix/_config/languages.nix).
-[[language]]
-name = "nix"
-formatter = { command = "alejandra", args = ["-q", "-"] }
-
 [language-server.nixd.config.nixd]
 nixpkgs.expr = "(import ./modules/manufactorum/_nixd.nix {}).nixpkgs"
 options.nixos.expr = "(import ./modules/manufactorum/_nixd.nix {}).options.nixos"
