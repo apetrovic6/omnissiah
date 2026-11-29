@@ -152,6 +152,20 @@
           exec ${ybWine}/bin/wine "$ilm" "$@"
         '';
       };
+
+      # CMake 4.5 rejects NeuralAudio's `source_group(<name>
+      # ${CMAKE_CURRENT_SOURCE_DIR} FILES ...)`: the directory is a stray
+      # argument that older CMake silently ignored. source_group only groups
+      # files in IDEs, so dropping it changes nothing in the build. The
+      # `source_group(TREE <dir> FILES ...)` form is valid and kept. Remove
+      # once nixpkgs' neural-amp-modeler-lv2 builds with its CMake again.
+      neural-amp-modeler-lv2 = pkgs.neural-amp-modeler-lv2.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          find . -name CMakeLists.txt -exec sed -i \
+            -e '/source_group(TREE/!s/source_group(\([^ ]*\) ''${CMAKE_CURRENT_SOURCE_DIR} FILES/source_group(\1 FILES/' \
+            {} +
+        '';
+      });
     in
     {
       # Inert until programs.craftapps.enable, so an unconditional import is
@@ -310,7 +324,7 @@
             calf
             airwindows-lv2
             x42-plugins
-            neural-amp-modeler-lv2
+            neural-amp-modeler-lv2 # patched for CMake 4.5, see the let above
             ir-lv2 # cabinet impulse responses, to pair with NAM
             gxplugins-lv2
 
