@@ -1739,6 +1739,49 @@ A later run's force-push replaces the commits of a pull request still open,
 but the manifests pull request keeps its first run's summary of apps and
 charts: read the commits, not the description.
 
+#### Workstations in Machines (nautili, HOM-46)
+
+phalanx and enginseer install nautili and nautili-desktop. magos pins the
+nautili flake as `git+ssh`, and CI has no SSH key (it must not get one), so
+from #99 their checks were variants without nautili. That repository turns
+out to be public, and so are the CLI (registry.npmjs.org) and the desktop app
+(releases.nautili.ai). So omnissiah now has its own
+`nautili = github:devzero-inc/nautili-harness-flake` input, and magos's
+`nautili` follows it. CI, untrusted jobs and `nix flake check` fetch it
+anonymously, and `checks.<machine>` is the real system again. The github:
+tarball has the same narHash as the git+ssh checkout, so the store path and
+the workstation toplevels did not change. The Machines cron moves the input
+like any other root input.
+
+**The token trap.** GitHub answers 403 to a fetch of a DevZero repository,
+public or not, that carries a fine-grained PAT living longer than 366 days
+(the enterprise's policy). That 403 is why magos went to SSH. Nix sends the
+workstations' `github-token` var (modules/rites/github-token.nix) with every
+github.com request, so that token must expire within 366 days:
+
+1. Create a fine-grained PAT with "Public repositories (read-only)", no
+   other permissions, and an expiry of at most 366 days.
+2. `clan vars generate phalanx --generator github-token --regenerate`
+   (shared: one prompt re-encrypts it for phalanx and enginseer). Check only
+   the prefix and length of what was stored.
+3. Deploy phalanx and enginseer, then on one of them run
+   `nix flake prefetch --refresh github:devzero-inc/nautili-harness-flake`;
+   it must not answer 403.
+4. Put the token's expiry in the calendar: once it lapses, every github:
+   fetch on the workstations fails until it is replaced.
+
+Until then, a workstation still evaluates while the nautili source path is
+in its store (it is the same path the git+ssh fetch made). A fresh fetch
+there (after a GC, or `nix flake update nautili`) 403s, and so does any
+github: fetch whose token is too long-lived; `--option access-tokens ""`
+works around it for one command. CI sends no GitHub token, so it is not
+affected.
+
+**ncps.** CI now builds nautili, so its binaries (about 1.5 GB) are in ncps,
+which anyone on the LAN or VPN and every CI job can read without
+credentials. That is fine: nautili is a public product, and nothing in the
+runtime closure is a source tree.
+
 #### Ryza one-job pilot (`nix-eph`)
 
 Ryza ships with one slot, `ryza-eph-1`, serving three pools on `nix-eph`:

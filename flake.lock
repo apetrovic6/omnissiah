@@ -2285,7 +2285,9 @@
         "import-tree": "import-tree_2",
         "inline-values-hx": "inline-values-hx",
         "llm-agents": "llm-agents",
-        "nautili": "nautili",
+        "nautili": [
+          "nautili"
+        ],
         "nixarchy": "nixarchy",
         "nixarchy-herdr": "nixarchy-herdr_2",
         "nixarchy-lofi-focus": "nixarchy-lofi-focus",
@@ -2413,22 +2415,21 @@
     "nautili": {
       "inputs": {
         "nixpkgs": [
-          "magos",
           "nixpkgs"
         ]
       },
       "locked": {
         "lastModified": 1794923052,
         "narHash": "sha256-zFZ106+TuHuh8zqEFLAQOP5z4uQI9qokcAYWR+WBREE=",
-        "ref": "refs/heads/main",
+        "owner": "devzero-inc",
+        "repo": "nautili-harness-flake",
         "rev": "a088d00a8151d5c6f40c02fba1f5b2fbb4ea504d",
-        "revCount": 15,
-        "type": "git",
-        "url": "ssh://git@github.com/devzero-inc/nautili-harness-flake"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "ssh://git@github.com/devzero-inc/nautili-harness-flake"
+        "owner": "devzero-inc",
+        "repo": "nautili-harness-flake",
+        "type": "github"
       }
     },
     "nix-craftapps": {
@@ -4128,6 +4129,7 @@
         "magos": "magos",
         "mcp-nixarchy": "mcp-nixarchy_2",
         "microvm": "microvm",
+        "nautili": "nautili",
         "nix-craftapps": "nix-craftapps",
         "nix-flatpak": "nix-flatpak",
         "nix-homebrew": "nix-homebrew",

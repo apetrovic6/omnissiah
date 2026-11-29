@@ -28,31 +28,6 @@
         self.nixosModules.bluetooth
         self.nixosModules.virtualisation
         self.inputs.nix-index-database.nixosModules.default
-        # Declared in an imported module so the rest of this one stays plain
-        # config. This module is per instance (today there is only one
-        # instance); the fixed `key` makes the module system import it once
-        # per machine, so a second `workstation` instance cannot declare the
-        # option twice.
-        {
-          key = "imperium-workstation-nautili-option";
-          options.services.imperium.workstation.nautili.enable = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = ''
-              Install nautili and nautili-desktop. Both come from magos's
-              `nautili` input, a private company GitHub repository fetched over
-              ssh. Only the Machines CI check variant
-              (modules/manufactorum/checks.nix) turns it off: CI has no access
-              to that repository and must not get any.
-
-              Every consumer of magos's `nautili` input (including magos
-              packages that wrap it, like `magos.packages.<system>.nautili`)
-              must sit behind this option. One outside it makes the
-              workstation checks fetch the private input again, and the
-              Machines workflow fails on phalanx and enginseer.
-            '';
-          };
-        }
       ];
 
       # AWS CLI profiles, one clan vars secret each (modules/rites/awscli.nix).
@@ -293,7 +268,6 @@
         with pkgs;
         let
           inherit (self.inputs.nix-jetbrains-plugins.lib) buildIdeWithPlugins;
-          nautili = config.services.imperium.workstation.nautili.enable;
 
           commonPlugins = [
             "IdeaVIM"
@@ -363,19 +337,12 @@
           herdr
           herdr-desktop
           (self.inputs.magos.packages.${system}.opencode)
-        ]
-        # Both nautili packages reach the private input (magos's `nautili` wraps
-        # it), so they sit behind services.imperium.workstation.nautili.enable.
-        # They keep their old places in the list: system-path's derivation
-        # depends on the order, and the real toplevels must not change.
-        ++ lib.optional nautili self.inputs.magos.packages.${system}.nautili
-        ++ [
+          (self.inputs.magos.packages.${system}.nautili)
           (self.inputs.magos.inputs.llm-agents.packages.${system}.hermes-desktop)
-        ]
-        # Not re-exported by magos (it only wraps the CLI), so straight from
-        # magos's own nautili input, which keeps the two on the same rev.
-        ++ lib.optional nautili self.inputs.magos.inputs.nautili.packages.${system}.nautili-desktop
-        ++ [
+          # Not re-exported by magos (it only wraps the CLI), so straight from
+          # the nautili input magos follows (flake.nix), which keeps the two on
+          # the same rev.
+          (self.inputs.nautili.packages.${system}.nautili-desktop)
           python3Packages.huggingface-hub
 
           # neomutt
