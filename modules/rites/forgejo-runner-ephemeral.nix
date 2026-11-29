@@ -596,10 +596,13 @@ in
       slotClasses = {
         std = {
           overlayGiB = 50;
+          # Disk swap behind zram, on the overlay volume (swapfile below).
+          swapGiB = 8;
           runnerMinutes = 180;
         };
         large = {
           overlayGiB = 150;
+          swapGiB = 16;
           runnerMinutes = 360;
         };
       };
@@ -1127,6 +1130,21 @@ in
               };
               # zram is cheap to page to, so prefer it over dropping file pages.
               boot.kernel.sysctl."vm.swappiness" = 180;
+              # Disk swap behind zram, for the rest. zram alone was not enough:
+              # on the second luna run (2026-11-29) `nix` evaluated enginseer for
+              # 28 minutes and was OOM-killed again with zram full. The old host
+              # runner had the same 3 GiB cgroup but could spill into the node's
+              # disk swap; a guest can't. The swapfile sits on the overlay
+              # volume, an image on the node's /mnt/storage (the second NVMe,
+              # not etcd's), recreated with the volume for every job. Its lower
+              # priority keeps zram the first tier (NixOS gives zram priority 5).
+              swapDevices = [
+                {
+                  device = "${overlay}/swapfile";
+                  size = class.swapGiB * 1024;
+                  priority = 1;
+                }
+              ];
               microvm = {
                 hypervisor = "qemu";
                 inherit (spec) vcpu;
