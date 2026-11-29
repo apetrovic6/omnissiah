@@ -1,8 +1,7 @@
 # The CI upload credentials: the key that signs what CI builds, and the netrc
 # for ncps' /upload. Declared only on machines that upload, because whatever
-# declares a generator gets its secret deployed: the persistent runners
-# (forgejo-runner.nix) and trusted nix-eph jobs (_forgejo-ephemeral-trusted.nix)
-# set `enable`.
+# declares a generator gets its secret deployed: the dispatcher host of trusted
+# nix-eph jobs (_forgejo-ephemeral-trusted.nix) sets `enable`.
 #
 # CI signing key, shared by every machine that uploads. ncps (taghmata nixidy
 # apps/scriptorium/ncps) accepts a PUT only when the narinfo carries this key's
@@ -23,9 +22,8 @@ let
 in
 {
   flake.nixosModules.ci-credentials = {
-    # More than one module imports this on the same machine (ryza: the
-    # persistent runner and nix-eph). With a key, the module system loads it
-    # once; without one, its options would be declared twice.
+    # With a key, the module system loads this once however many modules
+    # import it; without one, a second import would declare its options twice.
     key = "omnissiah#nixosModules.ci-credentials";
     imports = [
       self.nixosModules.reliquary-ncps-upload

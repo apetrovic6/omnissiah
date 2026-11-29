@@ -20,28 +20,13 @@
       historical = initial // {
         hosts = lib.recursiveUpdate initial.hosts { ryza.egress.trusted = null; };
       };
-      # Retirement deletes the real runner vars. Historical fixtures still
-      # evaluate those units, using public synthetic UUIDs only when absent.
-      runnerFixtureVars = machine: {
-        clan.core.vars.generators =
-          lib.genAttrs
-            (builtins.filter
-              (name: !builtins.pathExists "${self}/vars/per-machine/${machine}/${name}/uuid/value")
-              [
-                "forgejo-runner-ugalabugala"
-                "forgejo-runner-noosphere"
-              ]
-            )
-            (_: {
-              files.uuid.value = lib.mkForce "00000000-0000-4000-8000-000000000001";
-            });
-      };
+      # The pre-takeover fleet (one Ryza slot, nix-eph only). Since HOM-32 PR 14
+      # no persistent runner or nix-vm guest comes back with the gate off.
       fixtureRyza = self.nixosConfigurations.ryza.extendModules {
         specialArgs = {
           ciSlots = historical.hosts;
           ciNodes = historical.nodes;
         };
-        modules = [ (runnerFixtureVars "ryza") ];
       };
       nodeData =
         name: state:
@@ -64,14 +49,10 @@
             ciSlots = data.hosts;
             ciNodes = data.nodes;
           };
-          modules = lib.optional (data.nodes.${machine}.hostRunnerEnabled or false) (
-            runnerFixtureVars machine
-          );
         }).config;
       nodeOn =
         name:
         nodeData name {
-          hostRunnerEnabled = false;
           slotsEnabled = true;
           trustedEgress = true;
         };
@@ -536,15 +517,7 @@
                   specialArgs = {
                     ciDispatcher = fleet;
                     ciSlots = slots;
-                    # A bare-metal dispatcher still cannot keep its host runner.
-                    ciNodes =
-                      historical.nodes
-                      // lib.optionalAttrs (builtins.hasAttr host historical.nodes) {
-                        ${host} = historical.nodes.${host} // {
-                          hostRunnerEnabled = false;
-                          untrustedTakeover = true;
-                        };
-                      };
+                    ciNodes = historical.nodes;
                   };
                   egressOn = slots.ryza.egress.trusted != null;
                   # The guard's Caddy, wherever the dispatcher runs (README "Trusted slot egress").
@@ -635,10 +608,7 @@
                   public = self.lib.vars.machine host "openssh" "ssh.id_ed25519.pub";
                   server = ryza.extendModules {
                     inherit specialArgs;
-                    modules = [
-                      (runnerFixtureVars "ryza")
-                      { services.imperium.forgejoEphemeral.dispatcherPublicKeyFile = public; }
-                    ];
+                    modules = [ { services.imperium.forgejoEphemeral.dispatcherPublicKeyFile = public; } ];
                   };
                   cc = client.config;
                   sc = server.config;
@@ -649,11 +619,8 @@
                     "forgejo-slotctl-ssh"
                   ];
                   keys = lib.subtractLists local.config.users.users.root.openssh.authorizedKeys.keys sc.users.users.root.openssh.authorizedKeys.keys;
-                  vmCreds =
-                    cfg:
-                    lib.filterAttrs (name: _: lib.hasPrefix "microvm-credentials-ryza-ci-" name) cfg.systemd.services;
                   loads = lib.concatMap (unit: lib.toList (unit.serviceConfig.LoadCredential or [ ])) (
-                    builtins.attrValues (builtins.removeAttrs sc.systemd.services (builtins.attrNames (vmCreds sc)))
+                    builtins.attrValues sc.systemd.services
                   );
                   sopsNames = cfg: builtins.attrNames cfg.sops.secrets;
                   template = cc.systemd.services."forgejo-ephemeral-dispatcher@";
@@ -665,12 +632,17 @@
                   guest = sc.microvm.vms.ryza-eph-1.config.config;
                   trustShare = lib.findFirst (share: share.tag == "ci-trust") null guest.microvm.shares;
                 in
-                assert !cc.microvm.host.enable && !(cc.services.imperium.forgejoRunner.enable or false);
+                # The persistent runner options are gone everywhere (HOM-32 PR 14).
+                assert
+                  !cc.microvm.host.enable
+                  && lib.all (m: !(m.options.services.imperium ? forgejoRunner)) [
+                    client
+                    server
+                    (cerberus.extendModules { inherit specialArgs; })
+                  ];
                 assert builtins.isString cc.system.build.toplevel.drvPath;
                 assert cc.services.imperium.forgejoEphemeral.remoteDispatcher == fleet;
                 assert sc.services.imperium.forgejoEphemeral.remoteDispatcher == fleet;
-                assert
-                  !((cerberus.extendModules { inherit specialArgs; }).config.services.imperium.forgejoRunner.enable);
                 assert
                   (cerberus.extendModules { inherit specialArgs; }).config.clan.core.vars.generators
                     ? ncps-signing-key;
@@ -716,10 +688,8 @@
                 );
                 assert builtins.isString sc.system.build.toplevel.drvPath;
                 assert !(sc.systemd.services ? "forgejo-ephemeral-dispatcher@ryza-eph-1");
-                assert sc.services.imperium.forgejoRunner.enable && sc.services.imperium.sccache.enable;
+                assert !(sc.services.imperium.sccache.enable or false);
                 assert builtins.attrNames sc.microvm.vms == builtins.attrNames local.config.microvm.vms;
-                assert
-                  lib.mapAttrs (_: u: u.script) (vmCreds sc) == lib.mapAttrs (_: u: u.script) (vmCreds local.config);
                 assert lib.all (var: !(builtins.hasAttr var sc.clan.core.vars.generators)) dispatcherVars;
                 assert
                   sopsNames sc
@@ -840,7 +810,8 @@
                   ssh = lib.getExe' client.pkgs.openssh "ssh";
                   systemdRun = lib.getExe' server.pkgs.systemd "systemd-run";
                 };
-              # The nix-vm guests stay in every fixture here; the takeover has its own check.
+              # The pre-takeover fleet (one Ryza slot) in every fixture here; the
+              # takeover has its own check.
               cutover = ciDispatcher // {
                 remote = true;
                 trustedJobs = false;
@@ -1252,7 +1223,7 @@
                     ciSlots = slots;
                     ciNodes = historical.nodes;
                   };
-                  modules = modules ++ lib.optional (host == "ryza" && !fleet.takeover) (runnerFixtureVars host);
+                  inherit modules;
                 }).config;
               source = "/run/secrets/vars/${sccacheCiKey.generatorName}/credentials";
               cc = fixture fleet slots [
@@ -1474,8 +1445,6 @@
               # `nix` taken with trust, trusted egress, PR 11 and 3 slots.
               sc3 = eval "ryza" (trusted threeSlots.dispatcher) (egressOn threeSlots.hosts) pr11 [ ];
               cc3 = eval "cerberus" (trusted threeSlots.dispatcher) (egressOn threeSlots.hosts) pr11 [ ];
-              # The gate off, whatever the data file's defaults are.
-              before = eval "ryza" off.dispatcher off.hosts null [ (runnerFixtureVars "ryza") ];
               retiredVMs = [
                 "ryza-ci-ugalabugala"
                 "ryza-ci-noosphere"
@@ -1524,19 +1493,6 @@
                     "ryza-eph-1"
                     "ryza-eph-2"
                   ];
-              # A persistent nix-vm runner kept on ryza by hand.
-              kept = eval "ryza" on.dispatcher on.hosts machinesYml [
-                self.nixosModules.forgejo-runner-microvm
-                self.nixosModules.sccache
-                {
-                  services.imperium.forgejoRunner = {
-                    enable = true;
-                    isolation = "microvm";
-                    labels = [ "nix-vm:host" ];
-                    microvm.uplink = "ens18";
-                  };
-                }
-              ];
               machinesRefused = "so machines.yml must be readable and off";
               withMachines = fleet: workflow: eval "cerberus" fleet on.hosts workflow [ ];
               trustRefused = "taking `nix` requires dispatcher.trustedJobs";
@@ -1544,7 +1500,6 @@
               ryzaOk =
                 cfg: slots:
                 clean cfg
-                && !(cfg.services.imperium.forgejoRunner.enable or false)
                 && !(cfg.services.imperium.sccache.enable or false)
                 && builtins.attrNames cfg.microvm.vms == slots
                 && guestUnits cfg == [ ]
@@ -1597,21 +1552,16 @@
                 && lib.all (
                   pool: pool.maxSlots == lib.length slots && !(builtins.elem "nix-machines" pool.labels)
                 ) (builtins.attrValues (poolsOf cfg));
-              stage =
-                node:
-                nodeEval node (nodeData node {
-                  hostRunnerEnabled = false;
-                  trustedEgress = true;
-                }) true;
+              # A node with its slot off (no CI at all since HOM-32 PR 14) and on.
+              stage = node: nodeEval node (nodeData node { trustedEgress = true; }) true;
               nodeCutover =
                 node:
                 let
-                  beforeNode = nodeEval node (nodeData node { }) false;
                   staged = stage node;
                   enabled = nodeHosts.${node};
                   dispatcher = nodeDispatchers.${node};
                   slot = "${node}-eph-1";
-                  baseFlags = beforeNode.services.rke2.extraFlags;
+                  baseFlags = staged.services.rke2.extraFlags;
                   rke2 = cfg: {
                     units = lib.genAttrs [ "rke2-server.service" "rke2-agent.service" ] (
                       name: if cfg.systemd.units ? ${name} then toString cfg.systemd.units.${name}.unit else null
@@ -1630,21 +1580,16 @@
                       && toString from.systemd.units.${name}.unit != toString to.systemd.units.${name}.unit
                     ) (units from);
                   };
-                  cutover = serviceDelta beforeNode staged;
                   enrollment = serviceDelta staged enabled;
                   refused = nodeEval node (nodeOn node) false;
                   refusedOnDispatcher = nodeEval self.lib.ciDispatcher.host (nodeOn node) false;
-                  noEgress = nodeEval node (nodeData node {
-                    hostRunnerEnabled = false;
-                    slotsEnabled = true;
-                  }) true;
-                  stagedWithoutTrust = nodeEval node (nodeData node { hostRunnerEnabled = false; }) false;
+                  noEgress = nodeEval node (nodeData node { slotsEnabled = true; }) true;
+                  # No slot, no CI: nothing to protect, so no trust requirement.
+                  stagedWithoutTrust = nodeEval node (nodeData node { }) false;
                   ack = nodeEval node (nodeData node {
-                    hostRunnerEnabled = false;
                     slotsEnabled = true;
                     untrustedTakeover = true;
                   }) false;
-                  overlap = nodeEval node (nodeData node { slotsEnabled = true; }) true;
                   internal = dispatcher.services.imperium.forgejoEphemeral.internal;
                   load = path: builtins.fromJSON path.text;
                   exec =
@@ -1707,7 +1652,6 @@
                   memory = if node == "luna" then 3 else 4;
                   gc = cfg: {
                     inherit (cfg.nix.gc) automatic options;
-                    storeCache = cfg.services.imperium.forgejoRunner.storeCache;
                     minFree = cfg.nix.settings.min-free or null;
                     maxFree = cfg.nix.settings.max-free or null;
                   };
@@ -1717,29 +1661,27 @@
                   enabled
                   dispatcher
                   ack
+                  stagedWithoutTrust
                 ];
-                assert lib.all (refuses "retiring ${node}'s host runner requires") [
+                assert lib.all (refuses "${node}'s large slot requires") [
                   refused
                   refusedOnDispatcher
                   noEgress
-                  stagedWithoutTrust
                 ];
-                assert refuses "large slots require hostRunnerEnabled = false" overlap;
-                assert rke2 beforeNode == rke2 staged && rke2 staged == rke2 enabled;
+                # Toggling the slot never restarts rke2: same units, registries,
+                # kernel and flags, the kubelet reservation (nodeMemory) included.
+                assert rke2 staged == rke2 enabled;
                 assert lib.last baseFlags == "--kubelet-arg=system-reserved=memory=${toString memory}Gi";
-                assert !beforeNode.nix.gc.automatic && staged.nix.gc.automatic && gc staged == gc enabled;
-                assert staged.services.imperium.forgejoRunner.storeCache == null;
-                assert lib.all (name: builtins.elem name cutover.removed) [
-                  "forgejo-runner-ugalabugala.service"
-                  "forgejo-runner-noosphere.service"
-                  "nix-prune-generations.timer"
+                assert staged.nix.gc.automatic && gc staged == gc enabled;
+                assert lib.all (cfg: !(cfg.services.imperium ? forgejoRunner)) [
+                  staged
+                  enabled
                 ];
-                assert builtins.elem "nix-gc.timer" cutover.added;
                 assert !staged.microvm.host.enable && builtins.attrNames enabled.microvm.vms == [ slot ];
-                assert hasCiVar enabled == [ ] && !enabled.services.imperium.sccache.enable;
+                assert hasCiVar enabled == [ ] && !(enabled.services.imperium.sccache.enable or false);
                 # M3/M4: enp1s0's file (so its address list and order) never changes;
                 # both /32s go on a routeless, networkd-unmanaged dummy instead.
-                assert uplinkFile beforeNode == uplinkFile staged && uplinkFile staged == uplinkFile enabled;
+                assert uplinkFile staged == uplinkFile enabled;
                 assert enabled.systemd.network.networks."40-enp1s0".addresses == [ ];
                 assert dummy == "dummy-ci-snat" && lib.hasPrefix "dummy" dummy && lib.stringLength dummy <= 15;
                 assert enabled.systemd.network.networks."10-${dummy}".linkConfig.Unmanaged;
@@ -1796,8 +1738,8 @@
                 # throttled only in the last 256 MiB, and the first OOM victim on
                 # every slot unit.
                 assert enabled.microvm.vms.${slot}.config.config.microvm.mem == memory * 1024;
-                assert enabled.services.imperium.forgejoRunner.resources.memory == memory;
-                assert refuses "a node slot's memory is services.imperium.forgejoRunner.resources.memory" resized;
+                assert enabled.services.imperium.forgejoEphemeral.nodeMemory == memory;
+                assert refuses "a node slot's memory is services.imperium.forgejoEphemeral.nodeMemory" resized;
                 assert lib.all (unit: oom enabled unit == 1000) slotUnits;
                 # N1: MemoryHigh only throttles the overhead above the guest.
                 assert (sliceOf enabled "forgejo-ephemeral").MemoryHigh == "${toString (memory * 1024 + 768)}M";
@@ -1805,7 +1747,7 @@
                 # M5: images on the second NVMe, never on the etcd root device.
                 assert
                   enabled.microvm.stateDir == "/mnt/storage/microvms"
-                  && staged.microvm.stateDir == beforeNode.microvm.stateDir;
+                  && staged.microvm.stateDir == "/var/lib/microvms";
                 assert
                   enabled.systemd.services."install-microvm-${slot}".unitConfig.AssertPathIsMountPoint
                   == "/mnt/storage";
@@ -1821,12 +1763,8 @@
                   staged
                   enabled
                 ];
-                # H1: dangling RKE2 store links are cleaned from the stage on (when
-                # the automatic GC returns), never before, never touching rke2.
-                assert
-                  !(hasCleanup beforeNode)
-                  && !(beforeNode.systemd.services ? ${cleanupUnit})
-                  && !(beforeNode.systemd.services.nix-gc.unitConfig ? OnSuccess);
+                # H1: dangling RKE2 store links are cleaned whenever the automatic
+                # GC runs, slot on or off, never touching rke2.
                 assert hasCleanup staged && hasCleanup enabled;
                 assert !(lib.hasInfix "rke2-server" cleanupScript) && !(lib.hasInfix "systemctl" cleanupScript);
                 assert lib.all (dir: lib.hasInfix "$rke2/${dir}" cleanupScript) [
@@ -1859,7 +1797,7 @@
                   == lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) largePools;
                 assert largePools.ugalabugala.trust.repos."1".schedules;
                 {
-                  inherit cutover enrollment;
+                  inherit enrollment;
                   inherit (rke2 enabled)
                     units
                     registries
@@ -1867,17 +1805,14 @@
                     flags
                     ;
                   gc = map gc [
-                    beforeNode
                     staged
                     enabled
                   ];
                   uplink = map uplinkFile [
-                    beforeNode
                     staged
                     enabled
                   ];
                   toplevels = map (cfg: cfg.system.build.toplevel.drvPath) [
-                    beforeNode
                     staged
                     enabled
                   ];
@@ -1925,9 +1860,15 @@
             assert on.hosts.ryza.slots.ryza-eph-1 == off.hosts.ryza.slots.ryza-eph-1;
             assert on.hosts.ryza.legacyVMs == off.hosts.ryza.legacyVMs ++ retiredVMs;
             assert !(builtins.tryEval (data { ryzaSlots = 4; }).hosts.ryza.slots).success;
-            # Gate off: the guests and their credentials are there.
-            assert before.services.imperium.forgejoRunner.enable && before.services.imperium.sccache.enable;
-            assert hasCiVar before == ciVars && guestUnits before != [ ];
+            # Gate off: still no guest or CI credential on Ryza (HOM-32 PR 14).
+            assert
+              let
+                before = eval "ryza" off.dispatcher off.hosts null [ ];
+              in
+              clean before
+              && builtins.attrNames before.microvm.vms == [ "ryza-eph-1" ]
+              && guestUnits before == [ ]
+              && hasCiVar before == [ ];
             # Default flip with trust off: no trust requirement, PR 11 not needed.
             assert ryzaOk sc [
               "ryza-eph-1"
@@ -2041,7 +1982,6 @@
             assert refuses "takeoverLabels must be" (
               eval "cerberus" (on.dispatcher // { takeoverLabels = [ "nix" ]; }) on.hosts machinesYml [ ]
             );
-            assert refuses "retires ryza's persistent runner" kept;
             # machines.yml: on a served label, missing, or in a form the check can't read, is refused.
             assert refuses "it runs on nix" (withMachines withNixAck.dispatcher machinesYml);
             assert refuses "it runs on nix-vm" (

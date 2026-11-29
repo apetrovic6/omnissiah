@@ -36,11 +36,11 @@
 #   slots.<name>     one per throwaway VM, with globally unique names.
 #     index           1, 2, ...: tap `vm-eph-<index>`, MAC
 #                     02:00:00:c1:00:<index + 2, hex>, subnet
-#                     10.99.<index + 1>.0/24 (10.99.0 and 10.99.1 belong to the
-#                     persistent CI guests, forgejo-runner-microvm.nix)
+#                     10.99.<index + 1>.0/24 (10.99.0 and 10.99.1 belonged to the
+#                     retired persistent CI guests and stay unused)
 #     vcpu, memory    guest size, memory in GiB. A node slot leaves memory out:
-#                     it is the node's forgejoRunner.resources.memory
-#                     (asserted). The host slice allows one GiB
+#                     it is the node's forgejoEphemeral.nodeMemory
+#                     (taghmata/node.nix, asserted). The host slice allows one GiB
 #                     more for QEMU and virtiofsd.
 #     class           std (50 GiB overlay, 3 h runner) or large (150 GiB, 6 h).
 #                     The overlay also holds Nix's build dir.
@@ -52,12 +52,12 @@
 #   takeover          off: everything as before. On: the ugalabugala and
 #                     noosphere-user pools serve `takeoverLabels` for the
 #                     owner's whole queue with a trust allowlist, ryza runs
-#                     `ryzaSlots` std slots, and its persistent `nix-vm`
-#                     guests and their CI credentials are gone.
+#                     `ryzaSlots` std slots, and its retired `nix-vm`
+#                     guests are hidden from the slots (legacyVMs).
 #   takeoverLabels    ["nix-vm" "nix-eph"] (only the slots serve them), or
-#                     with "nix" as well, shared with the node host runners
-#                     until PR 13. Taking `nix` needs trustedJobs with
-#                     trusted egress, or `untrustedTakeover` (asserted).
+#                     with "nix" as well, beside the large node slots.
+#                     Taking `nix` needs trustedJobs with trusted egress, or
+#                     `untrustedTakeover` (asserted).
 #   untrustedTakeover the operator's acknowledgement that, with `nix` taken
 #                     and trust or trusted egress off, pilot's master publish
 #                     fails and slot-run master builds don't reach ncps.
@@ -68,8 +68,8 @@
 # The fleet module asserts the preconditions (forgejo-runner-ephemeral.nix).
 #
 # The three bare-metal nodes have independent operator gates (README "Large
-# slots on Luna, Sol and Terra"). An unlisted node keeps its host runner and
-# does not start a slot or claim either SNAT address.
+# slots on Luna, Sol and Terra"). An unlisted node runs no CI: no slot, no SNAT
+# address. Its kubelet reservation (nodeMemory) stays either way.
 {
   takeover ? true,
   # PR 13 prep (README "Large slots on Luna, Sol and Terra"): ryza's std slots
@@ -86,17 +86,14 @@
   # deploy: luna, sol and terra enabled (their large slots run CI).
   nodes ? {
     luna = {
-      hostRunnerEnabled = false;
       slotsEnabled = true;
       trustedEgress = true;
     };
     sol = {
-      hostRunnerEnabled = false;
       slotsEnabled = true;
       trustedEgress = true;
     };
     terra = {
-      hostRunnerEnabled = false;
       slotsEnabled = true;
       trustedEgress = true;
     };
@@ -117,18 +114,12 @@ let
   ];
   nodeState =
     {
-      hostRunnerEnabled ? true,
       slotsEnabled ? false,
       trustedEgress ? false,
       untrustedTakeover ? false,
     }:
     {
-      inherit
-        hostRunnerEnabled
-        slotsEnabled
-        trustedEgress
-        untrustedTakeover
-        ;
+      inherit slotsEnabled trustedEgress untrustedTakeover;
     };
   nodeStates =
     assert builtins.all (name: builtins.elem name nodeNames) (builtins.attrNames nodes);

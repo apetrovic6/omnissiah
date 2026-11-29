@@ -2,14 +2,35 @@
 {
   self,
   config,
+  lib,
   pkgs,
   ...
 }:
 let
   baseDomain = config.clan.core.vars.generators."caddy-env".files."domain".value;
+  fcfg = config.services.forgejo;
 in
 {
   users.users.forgejo.extraGroups = [ "git" ];
+
+  # `forgejo` as an admin, with the service's own environment, for the admin
+  # CLI by hand (`ssh root@cerberus forgejo-admin forgejo-cli actions ...`).
+  # Running the binary bare fails: it needs the work dir, the custom dir and
+  # the DB password, which the unit only hands the web process.
+  environment.systemPackages = [
+    (pkgs.writeShellScriptBin "forgejo-admin" ''
+      cd ${fcfg.stateDir}
+      exec ${pkgs.util-linux}/bin/runuser -u ${fcfg.user} -- env \
+        FORGEJO_WORK_DIR=${fcfg.stateDir} \
+        FORGEJO_CUSTOM=${fcfg.customDir} \
+        ${
+          lib.optionalString (
+            fcfg.database.passwordFile != null
+          ) "FORGEJO__DATABASE__PASSWD__FILE=${fcfg.database.passwordFile}"
+        } \
+        ${fcfg.package}/bin/forgejo "$@"
+    '')
+  ];
 
   users.groups.git = {
     gid = 65540;

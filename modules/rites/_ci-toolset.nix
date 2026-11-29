@@ -1,11 +1,13 @@
-# What every Forgejo CI job finds on its PATH, besides nix itself (each side
-# adds its own config.nix.package): the persistent host runners
-# (forgejo-runner.nix hostPackages) and the nix-eph slot guest
+# What every Forgejo CI job finds on its PATH, besides nix itself (the slot
+# adds its own config.nix.package): the nix-eph slot guest
 # (forgejo-runner-ephemeral.nix, which asserts its PATH carries all of these).
 #
-# EVERY RUNNER CARRYING A LABEL MUST BE ABLE TO RUN EVERY JOB ON IT (top of
-# forgejo-runner.nix), so the list lives in one place. The order is the PATH
-# order, which is part of every unit that uses it: append, don't sort.
+# EVERY SLOT CARRYING A LABEL MUST BE ABLE TO RUN EVERY JOB ON IT. Forgejo
+# hands a `runs-on: nix` job to whichever runner with that label asks first,
+# std slots on Ryza and the large node slots alike, so a tool in one slot
+# class's PATH but not another's fails at random. Hence one shared list, and
+# per-class extras are rare. The order is the PATH order, which is part of
+# every unit that uses it: append, don't sort.
 pkgs: with pkgs; [
   bash
   coreutils
@@ -14,9 +16,9 @@ pkgs: with pkgs; [
   git
   # Host steps outside a devenv shell had no `diff` (fishing's and
   # rust-app-template's reported `diff: command not found`), and
-  # rust-app-template ended up parsing JSON with grep. Shared list, not
-  # extraHostPackages: every runner carries `nix:host`, so a tool on one
-  # machine alone fails those jobs at random.
+  # rust-app-template ended up parsing JSON with grep. Shared list: every
+  # slot carries `nix`, so a tool in one slot alone fails those jobs at
+  # random.
   diffutils
   jq
   # actions/checkout runs on node.

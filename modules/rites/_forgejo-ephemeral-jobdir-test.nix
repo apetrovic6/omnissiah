@@ -116,7 +116,9 @@ let
   dispatcherCredentials =
     machine: machine.systemd.services.${dispatchTemplate}.serviceConfig.LoadCredential;
   multiPools = poolsFor multiPool;
-  persistent = local.extendModules {
+  # Slots off: no PAT, and with the persistent guests retired (HOM-32 PR 14)
+  # nothing else on ryza turns the microVM host on.
+  disabled = local.extendModules {
     modules = [ { services.imperium.forgejoEphemeral.enable = lib.mkForce false; } ];
   };
   split = enabled.extendModules {
@@ -582,8 +584,8 @@ let
     slot: egressed.systemd.services."forgejo-ephemeral-trusted-egress@${slot}"
   );
 in
-assert persistent.config.microvm.host.enable;
-assert patGenerators persistent.config == [ ];
+assert !disabled.config.microvm.host.enable;
+assert patGenerators disabled.config == [ ];
 assert
   poolsFor c == {
     ugalabugala = pilot // {

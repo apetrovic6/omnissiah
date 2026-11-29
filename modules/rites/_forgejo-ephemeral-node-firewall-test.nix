@@ -10,7 +10,6 @@
 let
   data = import ./_ci-slots.nix {
     nodes.luna = {
-      hostRunnerEnabled = false;
       slotsEnabled = true;
       trustedEgress = true;
     };
