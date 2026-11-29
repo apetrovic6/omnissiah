@@ -6,18 +6,40 @@
 # ISO; after that the machine is managed like any other clan machine.
 { config, ... }:
 let
-  # mars (VM 100, an etcd member) shares the `storage` thin pool with these
-  # VMs. Uncapped, ryza's CI writes (peaks of 180 MB/s, 700 IOPS) pushed
-  # mars's etcd WAL fsync p99 from <=8 ms to 16-32 ms on 2026-11-29 (HOM-50).
-  # Windows where ryza peaked at <=34 MB/s left it at <=8 ms. Step A of the
-  # README ladder ("Disk limits on pve2"); retune there, one apply each.
-  diskSpeed = {
-    write = 40;
-    writeBurst = 80;
-    iopsWrite = 400;
-    iopsWriteBurst = 800;
-    read = 150;
-    iopsRead = 1500;
+  # QEMU disk caps (MiB/s and ops/s), kept ready but OFF. mars (VM 100, an
+  # etcd member) shares the `storage` thin pool with these VMs, and ryza's CI
+  # pushed its WAL fsync p99 from <=8 ms to 16-32 ms on 2026-11-29 (HOM-50).
+  # Write throughput correlated weakly with that (a 29 MB/s peak gave 16 ms,
+  # so did 117); both 32 ms windows lined up with ryza discard bursts, which
+  # QEMU throttling does not touch. So the first fix is the discard limit in
+  # machines/ryza/discard.nix, and a cap is switched on (`diskSpeed =
+  # ladder.A;`) only if the README runbook ("Disk limits on pve2") still
+  # measures mars above 8 ms with it in place.
+  ladder = {
+    A = {
+      write = 40;
+      writeBurst = 80;
+      iopsWrite = 400;
+      iopsWriteBurst = 800;
+      read = 150;
+      iopsRead = 1500;
+    };
+    B = {
+      write = 25;
+      writeBurst = 50;
+      iopsWrite = 250;
+      iopsWriteBurst = 500;
+      read = 100;
+      iopsRead = 1000;
+    };
+    C = {
+      write = 60;
+      writeBurst = 120;
+      iopsWrite = 600;
+      iopsWriteBurst = 1200;
+      read = 200;
+      iopsRead = 2000;
+    };
   };
 in
 {
@@ -37,7 +59,7 @@ in
       cores = 8;
       memory = 24;
       disk = 200;
-      inherit diskSpeed;
+      diskSpeed = null; # ladder.A, only per the runbook
     };
 
     vms.stygies = {
@@ -47,7 +69,7 @@ in
       cores = 6;
       memory = 16;
       disk = 150;
-      inherit diskSpeed;
+      diskSpeed = null; # ladder.A, only per the runbook
     };
   };
 

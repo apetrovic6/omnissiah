@@ -48,6 +48,20 @@ in
   system.stateVersion = "26.05";
   services.qemuGuest.enable = true;
 
+  # The disk is a thin volume in pve2's `storage` pool, next to mars's etcd
+  # (HOM-50). ext4 here mounts without `discard`, so fstrim is the only thing
+  # that returns freed blocks to the pool, and it sends them all at once. Run
+  # it at a fixed quiet hour: no random delay, and no catch-up at boot, which
+  # could land in CI hours. 01:30, not 02:30: on the last Sunday of March
+  # 02:30 does not exist in Europe/Zagreb. ryza trims at 03:30
+  # (machines/ryza/discard.nix).
+  services.fstrim.interval = "Sun 01:30";
+  systemd.timers.fstrim.timerConfig = {
+    Persistent = false;
+    RandomizedDelaySec = 0;
+    AccuracySec = "1min";
+  };
+
   users.groups.hermes = { };
   users.users.hermes = {
     isNormalUser = true;

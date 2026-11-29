@@ -19,8 +19,10 @@
 #
 # `diskSpeed` becomes the disk's `speed` block (PVE `mbps_wr`, `iops_wr`, ...).
 # The provider re-sends only the drive's options, never its volume, and PVE
-# applies throttle changes to a running VM live; the limit covers everything
-# the guest writes, since the whole guest lives on this one disk.
+# applies throttle changes to a running VM live. The limit covers everything
+# the guest reads and writes, since the whole guest lives on this one disk;
+# discards and flushes pass unthrottled. Null leaves the keys out of `scsi0`,
+# and PVE drops the throttle.
 {
   config,
   lib,
@@ -44,6 +46,14 @@ let
     type = types.ints.unsigned;
     default = 0;
   };
+
+  # The provider drops an all-zero `speed` block on read, so one would diff
+  # forever; null is the way to say "no limits".
+  checkSpeed =
+    name: vm:
+    lib.throwIf (
+      vm.diskSpeed != null && lib.all (v: v == 0) (lib.attrValues vm.diskSpeed)
+    ) "manufactorum.vms.${name}.diskSpeed: every limit is 0; use null for no limits" vm;
 in
 {
   options.manufactorum = {
@@ -91,10 +101,13 @@ in
             diskSpeed = mkOption {
               default = null;
               description = ''
-                QEMU I/O limits on the disk, or null for none. MB/s and
-                operations per second; 0 leaves that one unlimited. A burst
-                value is allowed for about a second, then the plain one applies.
-                Flushes are never throttled.
+                QEMU I/O limits on the disk, or null for none. MiB/s (PVE
+                multiplies by 1024²) and operations per second, every request
+                counting as one; 0 leaves that one unlimited, and at least one
+                must be set. A burst rate drains a bucket of one second's burst
+                (QEMU's default `*_max_length`), so 40/80 holds 80 for about
+                2 s, then needs idle time to refill. Discards and flushes are
+                never throttled.
               '';
               type = types.nullOr (
                 types.submodule {
@@ -200,7 +213,11 @@ in
     # against the live PVE config, whether a change needs a restart (an `aio`
     # or `queues` mismatch on a disk, for one), and `tofu plan` cannot show
     # it. With this false such a change stays pending with a warning, and the
-    # reboot is the operator's, outside CI hours.
+    # reboot is the operator's, outside CI hours. Changes the provider can
+    # only make on a stopped VM fail the apply instead
+    # (rebootAfterUpdateDisabledError): moving disks between datastores, TPM
+    # changes, moving the cloud-init drive, converting to a template, and a
+    # resize while restart-needing changes are pending.
     reboot_after_update = false;
-  }) cfg.vms;
+  }) (lib.mapAttrs checkSpeed cfg.vms);
 }
