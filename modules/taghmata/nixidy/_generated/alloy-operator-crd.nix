@@ -5,7 +5,9 @@
   config,
   ...
 }:
+
 with lib;
+
 let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
@@ -65,6 +67,7 @@ let
                 in
                 assert finalType.check coerced;
                 coerced;
+
           in
           finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
         substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
@@ -221,26 +224,27 @@ let
 
   definitions = {
     "collectors.grafana.com.v1alpha1.Alloy" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "Spec defines the desired state of Alloy";
-          type = types.nullOr types.attrs;
+          type = (types.nullOr types.attrs);
         };
         "status" = mkOption {
           description = "Status defines the observed state of Alloy";
-          type = types.nullOr types.attrs;
+          type = (types.nullOr types.attrs);
         };
       };
 
@@ -251,7 +255,9 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
+
   };
 in
 {
@@ -269,6 +275,7 @@ in
         );
         default = { };
       };
+
     }
     // {
       "alloys" = mkOption {
@@ -282,6 +289,7 @@ in
         );
         default = { };
       };
+
     };
   };
 
@@ -302,6 +310,7 @@ in
 
     resources = {
       "collectors.grafana.com"."v1alpha1"."Alloy" = mkAliasDefinitions options.resources."alloys";
+
     };
 
     # make all namespaced resources default to the

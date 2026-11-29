@@ -5,7 +5,9 @@
   config,
   ...
 }:
+
 with lib;
+
 let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
@@ -65,6 +67,7 @@ let
                 in
                 assert finalType.check coerced;
                 coerced;
+
           in
           finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
         substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
@@ -220,14 +223,17 @@ let
     ));
 
   definitions = {
+
   };
 in
 {
   # all resource versions
   options = {
     resources = {
+
     }
     // {
+
     };
   };
 
@@ -239,6 +245,7 @@ in
     types = [ ];
 
     resources = {
+
     };
 
     # make all namespaced resources default to the
