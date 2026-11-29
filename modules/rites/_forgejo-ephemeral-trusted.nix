@@ -300,21 +300,70 @@ let
             # (small paths still upload) rather than skip the push.
             spool=${uploadSpool}
             tmp=
+            spoolKind=disk
             if [[ -d $spool && ! -L $spool && "$(${lib.getExe' pkgs.coreutils "stat"} -c '%u %a' "$spool")" == "0 700" ]] \
               && tmp=$(${lib.getExe' pkgs.coreutils "mktemp"} -d -p "$spool" push.XXXXXXXX); then
               export TMPDIR=$tmp
             else
               tmp=
+              spoolKind=tmp
               echo "push-to-ncps: warning: $spool is unusable, spooling in the default TMPDIR" >&2
             fi
-            # 1800 s like the persistent runners' hook (forgejo-runner.nix), sized for large dependency closures.
+            # One log line per push (HOM-28), built only from store paths and numbers: never
+            # the key, the netrc or the upload URL. Up to three paths are shown in full.
+            read -r -a paths <<<"''${OUT_PATHS-}"
+            count=''${#paths[@]}
+            if (( count <= 3 )); then
+              shown=''${paths[*]}
+            else
+              shown="''${paths[0]} +$((count - 1)) more"
+            fi
+            # Uncompressed NAR size of the outputs themselves, not their closure: the closure
+            # is mostly what ncps already has, and only ncps knows what it lacks. A lower bound
+            # of what is sent. Bounded, and `?` on any failure or odd output. Nix 2.35 prints
+            # one `<path, space-padded>\t<bytes, space-padded>` line per path; the upload-spool
+            # check pins the Nix version so a bump re-verifies this format.
             # shellcheck disable=SC2086 # OUT_PATHS is a space-separated list
-            "$t" 1800 \
+            sizes=$("$t" -k 2 10 ${config.nix.package}/bin/nix --extra-experimental-features nix-command \
+              path-info --size $OUT_PATHS 2>/dev/null) || sizes=
+            nar=$(printf '%s' "$sizes" | ${lib.getExe' pkgs.gawk "awk"} \
+              'NF != 2 || $2 !~ /^[0-9]+$/ { bad = 1 } { s += $2 } END { if (NR && !bad) printf "%.1fMiB", s / 1048576 }')
+            [[ -n $nar ]] || nar='?'
+            # 1800 s like the persistent runners' hook (forgejo-runner.nix), sized for large dependency closures.
+            limit=1800
+            start=$SECONDS
+            # shellcheck disable=SC2086 # OUT_PATHS is a space-separated list
+            "$t" -k 30 "$limit" \
               ${config.nix.package}/bin/nix --extra-experimental-features nix-command \
               copy --option connect-timeout 5 --option netrc-file "$netrc" \
-              --to "https://${cacheHost}/upload?compression=zstd&parallel-compression=true&secret-key=$key" $OUT_PATHS \
-              || echo "push-to-ncps: upload failed (exit $?), continuing" >&2
+              --to "https://${cacheHost}/upload?compression=zstd&parallel-compression=true&secret-key=$key" $OUT_PATHS
+            rc=$?
+            elapsed=$((SECONDS - start))
             [[ -z $tmp ]] || ${lib.getExe' pkgs.coreutils "rm"} -rf -- "$tmp"
+            # 137 past the limit is timeout's own KILL (-k) of a copy that ignored TERM; before
+            # the limit it is something else (the OOM killer) and stays FAILED.
+            if (( rc == 0 )); then
+              result="ok exit=0" end=
+            elif (( rc == 124 || (rc == 137 && elapsed >= limit) )); then
+              result="TIMEOUT after ''${limit}s exit=$rc" end=", continuing"
+            else
+              result="FAILED exit=$rc" end=", continuing"
+            fi
+            line="push-to-ncps: $result elapsed=''${elapsed}s paths=$count nar=$nar spool=$spoolKind $shown$end"
+            echo "$line" >&2
+            # Also on the serial console, which the node journals under microvm@<slot>
+            # (the guest journal dies with the VM). Best effort and bounded. Only a character
+            # device, appended to: never a regular file in its place. After one timeout (host
+            # not draining the UART) the rest of this boot, i.e. this job, skips it.
+            console=/dev/console
+            consoleOff=/run/push-to-ncps.console-off
+            if [[ ! -e $consoleOff ]]; then
+              "$t" -k 2 5 ${pkgs.runtimeShell} -c '[[ -c $1 ]] && printf "%s\n" "$2" >>"$1"' _ "$console" "$line" 2>/dev/null
+              crc=$?
+              if (( crc == 124 || crc == 137 )); then
+                ${lib.getExe' pkgs.coreutils "touch"} -- "$consoleOff" 2>/dev/null
+              fi
+            fi
             exit 0
           '';
           assertions = [

@@ -144,8 +144,23 @@
                 ) "${slot}: the overlay moved; update the spool path";
                 assert lib.assertMsg (builtins.elem "d ${spool} 0700 root root - -" guest.systemd.tmpfiles.rules)
                   "${slot}: no root-only upload spool directory";
-                guest.nix.settings.post-build-hook
+                {
+                  hook = guest.nix.settings.post-build-hook;
+                  nix = guest.nix.package;
+                }
               ) guests;
+              # Most slots share one hook store path: test each distinct hook once.
+              uniqueHooks =
+                lib.mapAttrsToList
+                  (_: group: {
+                    inherit (lib.head group) hook nix;
+                    slots = map (h: h.slot) group;
+                  })
+                  (
+                    lib.groupBy (h: builtins.unsafeDiscardStringContext h.hook) (
+                      lib.mapAttrsToList (slot: h: h // { inherit slot; }) hooks
+                    )
+                  );
               largeSlot = nodeHosts.luna.services.imperium.forgejoEphemeral.internal.slots.luna-eph-1;
               workflow = builtins.path {
                 path = self + "/.forgejo/workflows/machines.yml";
@@ -156,17 +171,32 @@
               "ryza-eph-1"
               "luna-eph-1"
             ]) "upload-spool: expected ryza-eph-1 and luna-eph-1 among the trusted guests";
+            # The hook parses `nix path-info --size` as verified on Nix 2.35 (one
+            # `<path>\t<bytes>` line per path, both space-padded). A Nix bump fails here:
+            # re-check that format against the real binary, then widen the prefix.
+            assert lib.all (
+              h:
+              lib.assertMsg (lib.hasPrefix "2.35." h.nix.version) "upload-spool: ${lib.concatStringsSep " " h.slots} run Nix ${h.nix.version}; re-verify the path-info --size format push-to-ncps parses"
+            ) uniqueHooks;
+            # Each hook also runs against a stub nix: one log line per push for success,
+            # failure and timeout, and never a secret (HOM-28).
             pkgs.runCommand "forgejo-ephemeral-upload-spool" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
               set -euo pipefail
-              ${lib.concatStrings (
-                lib.mapAttrsToList (slot: hook: ''
-                  echo "${slot}: ${hook}"
-                  grep -qxF 'spool=${spool}' ${hook}
-                  grep -qF 'export TMPDIR=$tmp' ${hook}
-                  grep -qF 'rm -rf -- "$tmp"' ${hook}
-                  grep -qF 'push-to-ncps: warning: $spool is unusable' ${hook}
-                '') hooks
-              )}
+              ${lib.concatMapStrings (h: ''
+                echo "${lib.concatStringsSep " " h.slots}: ${h.hook}"
+                grep -qxF 'spool=${spool}' ${h.hook}
+                grep -qF 'export TMPDIR=$tmp' ${h.hook}
+                grep -qF 'rm -rf -- "$tmp"' ${h.hook}
+                grep -qF 'push-to-ncps: warning: $spool is unusable' ${h.hook}
+                grep -qxF 'limit=1800' ${h.hook}
+                grep -qF 'sizes=$("$t" -k 2 10 ${h.nix}/bin/nix ' ${h.hook}
+                grep -qF '"$t" -k 30 "$limit" \' ${h.hook}
+                grep -qF 'upload?compression=zstd&parallel-compression=true&secret-key=$key' ${h.hook}
+                grep -qxF 'console=/dev/console' ${h.hook}
+                grep -qF '"$t" -k 2 5 ' ${h.hook}
+                grep -qF -e "-c '[[ -c \$1 ]] && printf \"%s\\n\" \"\$2\" >>\"\$1\"'" ${h.hook}
+                bash ${../rites/_forgejo-ephemeral-push-log-test.sh} ${h.hook} ${h.nix}
+              '') uniqueHooks}
               timeout=$(yq '.jobs.build."timeout-minutes"' ${workflow})
               runsOn=$(yq '.jobs.build."runs-on"' ${workflow})
               echo "machines.yml build: timeout-minutes=$timeout runs-on=$runsOn large runnerMinutes=${toString largeSlot.runnerMinutes}"
