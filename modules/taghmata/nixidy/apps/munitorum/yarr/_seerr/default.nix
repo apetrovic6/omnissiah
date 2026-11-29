@@ -1,6 +1,16 @@
+# Seerr from the official chart (seerr-team/seerr, seerr-chart), HOM-49.
+#
+# The chart deploys a StatefulSet, but it is given the existing config claim
+# (existingClaim), so it renders no PVC and no volumeClaimTemplates. seerr-pvc
+# below is the claim seerr has always had and must stay byte-for-byte: it holds
+# settings.json, and ArgoCD neither prunes nor deletes it.
+#
+# The chart is declared in ../default.nix until nixhelm has it.
 {
   yarr,
   config,
+  charts,
+  lib,
   ...
 }:
 let
@@ -23,103 +33,70 @@ in
       };
     };
 
-    resources.deployments.seerr = {
-      metadata = {
-        name = "seerr-deployment";
-        inherit (yarr) namespace;
-        labels = {
-          app = "seerr";
+    helm.releases.seerr = {
+      chart = charts.seerr-team.seerr;
+      inherit (yarr) namespace;
+      # helm template leaves metadata.namespace unset, and nixidy fills it with
+      # the application's namespace, which defaults to its name (seerr). Setting
+      # applications.seerr.namespace instead would also move the Application's
+      # destination, so the objects get yarr here, like the resources below.
+      transformer = map (lib.recursiveUpdate { metadata.namespace = yarr.namespace; });
+      # Drops the chart's test-connection Pod (a helm test hook).
+      extraOpts = [ "--skip-tests" ];
+
+      values = {
+        # Without these every object is named seerr-seerr-chart. The Service
+        # has to stay `seerr`: the ingress below and Glance point at it.
+        fullnameOverride = "seerr";
+        nameOverride = "seerr";
+
+        # docker.io goes through the Harbor mirror; ghcr.io, the chart default,
+        # does not (stc/taghmata.nix).
+        image = {
+          registry = "docker.io";
+          repository = "seerr/seerr";
+          tag = "v3.5.2";
         };
-      };
 
-      spec = {
-        replicas = 1;
-        selector = {
-          matchLabels = {
-            app = "seerr";
-          };
-        };
-        template = {
-          metadata.labels.app = "seerr";
-          spec.volumes = [
-            {
-              name = "config";
-              persistentVolumeClaim.claimName = "seerr-pvc";
-            }
-          ];
-          spec.containers = [
-            {
-              name = "seerr";
-              image = "seerr/seerr:v3.4.1";
-              volumeMounts = [
-                {
-                  name = "config";
-                  mountPath = "/app/config";
-                }
-              ];
+        # The chart's 20 s would restart a slow first start (the Next.js boot
+        # plus migrations) after about 65 s. Match the readiness delay instead.
+        probes.livenessProbe.initialDelaySeconds = 60;
 
-              env = [
-                {
-                  name = "DB_TYPE";
-                  value = "postgres";
-                }
+        # seerr does not talk to the Kubernetes API.
+        serviceAccount.automount = false;
 
-                {
-                  name = "DB_HOST";
-                  value = "${yarr.dbClusterName}-rw";
-                }
+        config.persistence.existingClaim = "seerr-pvc";
 
-                {
-                  name = "DB_PORT";
-                  value = "5432";
-                }
-
-                {
-                  name = "DB_USER";
-                  valueFrom.secretKeyRef = {
-                    name = "pg-seerr-password";
-                    key = "username";
-                  };
-                }
-
-                {
-                  name = "DB_PASS";
-                  valueFrom.secretKeyRef = {
-                    name = "pg-seerr-password";
-                    key = "password";
-                  };
-                }
-
-                {
-                  name = "DB_NAME";
-                  value = "seerr";
-                }
-              ];
-              ports = [
-                {
-                  containerPort = 5055;
-                }
-              ];
-            }
-          ];
-        };
-      };
-    };
-
-    resources.services.seerr = {
-      metadata = {
-        inherit (yarr) namespace;
-      };
-      spec = {
-        type = "ClusterIP";
-        selector = {
-          app = "seerr";
-        };
-        ports = [
+        extraEnv = [
           {
-            protocol = "TCP";
-            port = 80;
-            targetPort = 5055;
+            name = "DB_TYPE";
+            value = "postgres";
+          }
+          {
+            name = "DB_HOST";
+            value = "${yarr.dbClusterName}-rw";
+          }
+          {
+            name = "DB_PORT";
+            value = "5432";
+          }
+          {
+            name = "DB_USER";
+            valueFrom.secretKeyRef = {
+              name = "pg-seerr-password";
+              key = "username";
+            };
+          }
+          {
+            name = "DB_PASS";
+            valueFrom.secretKeyRef = {
+              name = "pg-seerr-password";
+              key = "password";
+            };
+          }
+          {
+            name = "DB_NAME";
+            value = "seerr";
           }
         ];
       };
