@@ -1055,9 +1055,10 @@ runs by hand; `--no-push` only makes the commits.
 `ot-container-kit/redis-operator`). The chart installs its four CRDs, with
 server-side apply because each is over the 256 KiB client-side limit. Each
 application declares its own `RedisReplication`. The operator builds the Redis
-and Sentinel StatefulSets and a `<name>-master` Service that follows the
-current master, so clients use plain `redis://<name>-master.<ns>:6379` and need
-no Sentinel support.
+and Sentinel StatefulSets, plus a `<name>-master` Service. Clients don't use
+that Service; they go through HAProxy (below). The operator relabels the master
+only once both StatefulSets are fully Ready, so with a node down and a Redis pod
+Pending, `-master` keeps pointing at the dead pod.
 
 The first instance is `ncps-redis` in the ncps app
 (`apps/scriptorium/ncps/_redis.nix`). It runs three Redis pods (a master and
@@ -1069,6 +1070,32 @@ AOF and RDB in the OT image. ncps does not need that; Forgejo's instance will.
 container limit, `noeviction`) comes from a ConfigMap, because in v0.27.0
 `maxMemoryPercentOfLimit` does nothing unless the init-container config feature
 gate is on. Redis and Sentinel share one password secret.
+
+Clients use `ncps-redis-haproxy.ncps:6379` (`apps/scriptorium/ncps/_redis-haproxy.nix`,
+haproxytech/haproxy chart 1.31.2, fetched in the app until nixhelm carries it).
+It runs two HAProxy pods that check each Redis by its pod DNS name. The check
+sends AUTH and PING, then INFO and QUIT in one send, and routes only to the
+Redis whose reply matches `role:master … connected_slaves:[1-9]`. When ncps is
+wired, it gets `addresses: [ "ncps-redis-haproxy:6379" ]` and the password from
+`ncps-redis-password`. HAProxy has its own exporter on :8404 (ServiceMonitor
+from the chart). The config and its check semantics were proven against the
+real image in a NixOS VM test (HOM-45).
+
+Split brain: a master that crashes comes back from its AOF as a master, and
+stays one until Sentinel demotes it. Checking `role:master` alone would let
+HAProxy send new connections to it as well. The writes that land there are lost
+when it resyncs. Requiring a connected replica keeps it out, since a rebooted
+ex-master has none. `on-marked-down shutdown-sessions` cuts open sessions to a
+server that goes down, so pooled clients reconnect to the current master. The
+cost: a few seconds after each promotion until Sentinel re-points a replica, and
+nothing is served if the master loses both replicas (two nodes down, which also
+loses Sentinel quorum). `min-replicas-to-write` would also cover a network
+partition. It is left for Forgejo's instance.
+
+Redis keeps required anti-affinity (one per node). With HAProxy in front, a
+Pending pod no longer freezes routing. The operator still stalls while any pod
+is Pending, so during a node outage a Sentinel that restarts is never pointed
+back at the master. Quorum then rests on the two that did not restart.
 
 One-time setup, before the first render that includes it:
 
@@ -1102,12 +1129,12 @@ timings at the operator's next full reconcile. Until then it cannot vote usefull
      --image=quay.io/opstree/redis:v8.10.1 --overrides='{
        "spec": {"containers": [{
          "name": "redis-probe", "image": "quay.io/opstree/redis:v8.10.1", "stdin": true, "tty": true,
-         "command": ["sh", "-c", "i=0; while :; do i=$((i+1)); printf \"%s %s\\n\" \"$(date +%T.%N)\" \"$(redis-cli -h ncps-redis-master SET probe $i 2>&1)\"; sleep 0.2; done"],
+         "command": ["sh", "-c", "i=0; while :; do i=$((i+1)); printf \"%s %s\\n\" \"$(date +%T.%N)\" \"$(redis-cli -h ncps-redis-haproxy SET probe $i 2>&1)\"; sleep 0.2; done"],
          "env": [{"name": "REDISCLI_AUTH", "valueFrom": {"secretKeyRef": {"name": "ncps-redis-password", "key": "password"}}}]
        }]}}'
    ```
-2. In a second shell, watch the Service and Sentinel:
-   `kubectl --context default -n ncps get endpoints ncps-redis-master -w`, and
+2. In a second shell, watch which Redis HAProxy routes to and what Sentinel says:
+   `kubectl --context default -n ncps logs -f deploy/ncps-redis-haproxy | grep -E "is (UP|DOWN)"`, and
    `SENTINEL get-master-addr-by-name mymaster` on a Sentinel
    (`kubectl --context default -n ncps exec ncps-redis-s-0 -- sh -c 'REDISCLI_AUTH=$REDIS_PASSWORD redis-cli -p 26379 SENTINEL get-master-addr-by-name mymaster'`).
 3. Run each of these and measure the write gap, the stretch of errors in the
@@ -1125,11 +1152,14 @@ timings at the operator's next full reconcile. Until then it cannot vote usefull
      the node is the harsher version of the same test.
    - **Hang**: `CLIENT PAUSE 30000 ALL` on the master. Sentinel's PINGs go
      unanswered and it fails over. After 30 s the old master answers again as a
-     master until Sentinel demotes it, so this also shows the split-brain window.
+     master until Sentinel demotes it. HAProxy must keep it DOWN throughout,
+     because it has no replicas. That is the split-brain check.
 
-   The operator watches only the RedisReplication, not Pods, so `-master` can
-   lag Sentinel by up to one 30 s requeue in any of these. The measured gap is
-   the number to know before Forgejo moves onto Redis.
+   The writer goes through `ncps-redis-haproxy`, so the gap is what a client
+   sees. It is Sentinel detection and promotion, plus a replica re-attaching to
+   the new master (the check requires one), plus HAProxy's `rise 2` at a 1 s
+   interval. The measured gap is the number to know before Forgejo moves onto
+   Redis.
 
 ## OpenTofu
 

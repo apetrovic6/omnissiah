@@ -25,10 +25,13 @@
 #
 # Images are quay.io, which is not behind the Harbor mirror (stc/taghmata.nix
 # mirrors docker.io only), so containerd pulls them directly.
-{ namespace }:
+{
+  namespace,
+  name,
+  clusterSize,
+  passwordSecret,
+}:
 let
-  name = "ncps-redis";
-  passwordSecret = "ncps-redis-password";
   redisConfig = "ncps-redis-config";
   redisVersion = "v8.10.1";
   redisMemoryLimit = "256Mi";
@@ -101,7 +104,7 @@ in
 
       spec = {
         # A master and two replicas.
-        clusterSize = 3;
+        inherit clusterSize;
 
         kubernetesConfig = {
           image = "quay.io/opstree/redis:${redisVersion}";

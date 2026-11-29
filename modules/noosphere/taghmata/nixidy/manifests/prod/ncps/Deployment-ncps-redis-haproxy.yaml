@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: ncps-redis-haproxy
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: haproxy
+    app.kubernetes.io/version: 3.4.9
+    helm.sh/chart: haproxy-1.31.2
+  name: ncps-redis-haproxy
+  namespace: ncps
+spec:
+  minReadySeconds: 0
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: ncps-redis-haproxy
+      app.kubernetes.io/name: haproxy
+  template:
+    metadata:
+      annotations:
+        checksum/environment: f4869c8676a45e78d36792a334b0bcb23ef22b5792e9c2579ee7e2eb3347e33b
+      labels:
+        app.kubernetes.io/instance: ncps-redis-haproxy
+        app.kubernetes.io/name: haproxy
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: ncps-redis-haproxy
+                    app.kubernetes.io/name: haproxy
+                topologyKey: kubernetes.io/hostname
+              weight: 100
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - -f
+            - /usr/local/etc/haproxy/haproxy.cfg
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: ncps-redis-password
+          image: docker.io/haproxytech/haproxy-alpine:3.4.9
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: prometheus
+          name: haproxy
+          ports:
+            - containerPort: 8404
+              name: prometheus
+              protocol: TCP
+            - containerPort: 6379
+              name: redis
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: prometheus
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /usr/local/etc/haproxy
+              name: haproxy-config
+      dnsPolicy: ClusterFirst
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ncps-redis-haproxy
+      terminationGracePeriodSeconds: 60
+      volumes:
+        - configMap:
+            name: ncps-redis-haproxy
+          name: haproxy-config
