@@ -130,6 +130,17 @@ in
           services.imperium.forgejoEphemeral.enable = true;
           services.imperium.forgejoEphemeral.trustedJobs.enable = lib.mkDefault fleet.trustedJobs;
         })
+        (lib.mkIf dispatches {
+          assertions = [
+            {
+              # Since HOM-32 PR 14 only the large node slots serve
+              # nix-machines; no host runner is left to. Without one, every
+              # Machines job waits until Forgejo cancels it after 24 h.
+              assertion = largeActive || !(builtins.elem "nix-machines" machinesLabels);
+              message = "forgejoEphemeral: machines.yml uses nix-machines but no node slot is enabled (_ci-slots.nix `nodes`): nothing serves it, and every Machines job would wait until Forgejo cancels it after 24 h.";
+            }
+          ];
+        })
         (lib.mkIf (fleet.remote && active) {
           assertions = [
             {
@@ -545,7 +556,7 @@ in
         LimitCORE = 0;
         NoNewPrivileges = true;
       };
-      # The job's PATH besides nix. A superset of the host runners' toolset
+      # The job's PATH besides nix. A superset of the shared CI toolset
       # (_ci-toolset.nix, asserted below) in its own order, which the unit
       # already has: reordering would change it for nothing.
       slotToolset =

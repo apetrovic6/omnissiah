@@ -16,9 +16,9 @@ pkgs: with pkgs; [
   git
   # Host steps outside a devenv shell had no `diff` (fishing's and
   # rust-app-template's reported `diff: command not found`), and
-  # rust-app-template ended up parsing JSON with grep. Shared list: every
-  # slot carries `nix`, so a tool in one slot alone fails those jobs at
-  # random.
+  # rust-app-template ended up parsing JSON with grep. Shared list: `nix`
+  # is on every user-pool slot, std and large, so a tool in one slot class
+  # alone fails those jobs at random.
   diffutils
   jq
   # actions/checkout runs on node.

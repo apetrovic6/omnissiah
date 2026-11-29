@@ -2967,12 +2967,12 @@ capacity; Ryza's `nix-vm` scheduling never changed.
 
 **Move the dispatcher role again.** Change only `dispatcher.host` in
 `modules/rites/_ci-slots.nix` to a base-tagged NixOS host with a chart
-address. Drain its persistent runners if present; they stop when it
-becomes the dispatcher. Cerberus's own runners stay off for good once
-`remote = true`, even when the dispatcher moves elsewhere, so moving the
-role to Terra requires explicitly staging its host runner off (with
-trust and trusted egress, or the per-node acknowledgement described
-below). A node hosting an active slot cannot be the dispatcher.
+address. The fleet refuses a dispatcher that is also a slot host
+(`forgejo-runner-ephemeral.nix`, "choose a base-tagged dispatcher with a
+chart address, separate from the slot hosts"). Since HOM-32 PR 14 every
+node hosts a large slot, so the role cannot move to Terra, Luna or Sol
+unless that node's slot is off (`slotsEnabled = false`). No persistent
+runner is left to drain on any candidate.
 Generate fresh PATs and a `forgejo-slotctl-ssh` key for the new
 dispatcher (do not copy the old private key). If trust is already
 enabled, ensure the shared CI credentials can deploy there.
@@ -4500,7 +4500,9 @@ No RKE2 restart is expected.
     `IP=192.168.1.251` (Traefik); `h2 … 1` for HTTP/2 with a second
     stream. Still open: Range support in ncps, a longer stat timeout.
 
-**Stage one node (no slot yet).**
+**Stage one node (no slot yet).** Valid only before HOM-32 PR 14: since then
+`hostRunnerEnabled` does not exist, and an absent entry runs no CI at all
+(see "Retire the persistent runners" below).
 
 1. In the `nodes` argument of `_ci-slots.nix`, commit the entry below,
    substituting the current node name. Keep the fleet's verified
@@ -4917,9 +4919,13 @@ and the dispatcher from the same pinned revision. This keeps general
 
 **Rollback one node.** Since HOM-32 PR 14, restoring a host runner needs
 PR 14 reverted first: it removed the runner module, `hostRunnerEnabled` and
-`forgejo-runner-register`. Without the revert, the rollback is
-`slotsEnabled = false` for the node, which leaves it with no CI and its
-kubelet reservation unchanged. Otherwise: pause immediately on the dispatcher, drain
+`forgejo-runner-register`. The revert must also re-add
+`hostRunnerEnabled = false;` to every other node that keeps its slot (see
+"Retire the persistent runners" below), or evaluation fails. Without the
+revert, the rollback is `slotsEnabled = false` for the node, which leaves it
+with no CI and its kubelet reservation unchanged; at least one node must keep
+its slot, or the dispatcher refuses machines.yml's `nix-machines`.
+Otherwise: pause immediately on the dispatcher, drain
 globally, and verify registration, VM/support, image, trust and PR 8 rule
 and flow cleanup **before** removing any units. Leave Caddy's matchers
 in place until both slot sources are gone from the node. Commit a
@@ -4970,21 +4976,26 @@ modules, `forgejo-runner-register`, Cerberus's runner, and the node gate
 slots (the rollout above), rebased onto those commits. The rebase drops
 `hostRunnerEnabled = false;` from each `nodes` entry in
 `modules/rites/_ci-slots.nix`; an unknown attribute there fails evaluation.
+Merged early, the dispatcher refuses to evaluate instead: machines.yml uses
+`nix-machines`, and no node slot would serve it.
 
-On the nodes and Ryza the system toplevels don't change. On Cerberus only
-the system packages' order changes, because `forgejo-admin` moved to
-`machines/cerberus/forgejo.nix`; the package set is the same. Cerberus's
-runner units have been off since the dispatcher moved there (PR 7), so no
-job runs on it.
+On the nodes and Ryza the system toplevels don't change. On Cerberus the
+system packages' order changes, because `forgejo-admin` moved to
+`machines/cerberus/forgejo.nix` (the package set is the same, so only
+`dbus-broker` and `polkit` change), and the dispatcher units change, because a
+comment in `_forgejo-ephemeral-dispatcher.py` did. Cerberus's runner units
+have been off since the dispatcher moved there (PR 7), so no job runs on it.
 
 **Delete, don't rotate.** Forgejo soft-deletes a deleted runner and
 rewrites its UUID, and from then on refuses its old token as an
 "unregistered runner" (Forgejo `models/actions/runner.go`,
 `routers/api/actions/runner/interceptor.go`). Nothing is left to rotate.
 
-1. Check that no CI job runs on Cerberus and that its runner units are gone
-   or inactive: `ssh root@<cerberus> systemctl list-units 'forgejo-runner*'`.
-   Deploy Cerberus.
+1. Check that Cerberus's runner units are gone or inactive:
+   `ssh root@<cerberus> systemctl list-units 'forgejo-runner*'`. The deploy
+   restarts the dispatchers: pause on Cerberus
+   (`sudo touch /run/forgejo-ephemeral/pause`), wait until no slot runs a job,
+   deploy Cerberus, then unpause (`sudo rm /run/forgejo-ephemeral/pause`).
 2. Delete the persistent row named `cerberus` on **each** forge, from
    manjo's **User settings → Actions → Runners** (or **Site Administration →
    Actions → Runners**). Match the UUID to
@@ -5032,9 +5043,14 @@ rewrites its UUID, and from then on refuses its old token as an
    Deleting a link or its ciphertext doesn't revoke a key a host already
    read; PR 15 rotates them.
 
-**Rollback.** Revert PR 14 and deploy Cerberus. The persistent runners
-stay off there regardless (remote dispatch), so a rollback only matters
-for restoring a node's host runner (see "Rollback one node" above).
+**Rollback.** Revert PR 14, and in the same commit re-add
+`hostRunnerEnabled = false;` to every `nodes` entry in `_ci-slots.nix` that
+keeps its slot. After the revert the attribute defaults to `true` again, and
+the fleet refuses a node slot beside its host runner ("large slots require
+hostRunnerEnabled = false"), so the revert alone fails evaluation. Then
+deploy Cerberus. Its persistent runners stay off regardless (remote
+dispatch), so a rollback only matters for restoring a node's host runner
+(see "Rollback one node" above).
 
 ### Hermes on Cerberus Forgejo
 

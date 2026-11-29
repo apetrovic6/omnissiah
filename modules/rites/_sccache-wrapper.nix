@@ -1,4 +1,4 @@
-# Shared by credentialed workstation, persistent CI and one-job CI runners.
+# Shared by credentialed workstations and the one-job CI slots.
 {
   lib,
   pkgs,
@@ -17,7 +17,7 @@ pkgs.writeShellScriptBin "sccache" (
     fi
     export AWS_SHARED_CREDENTIALS_FILE=${lib.escapeShellArg credentialsFile}
 
-    # Use a 45-second cooldown rather than the host runners' five minutes:
+    # Use a 45-second cooldown rather than the retired host runners' five minutes:
     # trusted slot egress can come up after the key arrives, so try again
     # after that short gap without hammering an unresponsive Garage.
   ''

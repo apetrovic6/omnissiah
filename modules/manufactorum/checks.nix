@@ -20,12 +20,21 @@
       historical = initial // {
         hosts = lib.recursiveUpdate initial.hosts { ryza.egress.trusted = null; };
       };
+      # machines.yml before PR 11 moved it to nix-machines. Fleets without a
+      # large node slot (the historical ones) use it: the dispatcher refuses
+      # nix-machines with no node slot to serve it.
+      machinesWorkflow = builtins.readFile ../../.forgejo/workflows/machines.yml;
+      preLargeMachines =
+        builtins.replaceStrings [ "runs-on: nix-machines\n" ] [ "runs-on: nix\n" ]
+          machinesWorkflow;
+      noLargeSlot = "machines.yml uses nix-machines but no node slot is enabled";
       # The pre-takeover fleet (one Ryza slot, nix-eph only). Since HOM-32 PR 14
       # no persistent runner or nix-vm guest comes back with the gate off.
       fixtureRyza = self.nixosConfigurations.ryza.extendModules {
         specialArgs = {
           ciSlots = historical.hosts;
           ciNodes = historical.nodes;
+          ciMachinesWorkflow = preLargeMachines;
         };
       };
       nodeData =
@@ -518,6 +527,7 @@
                     ciDispatcher = fleet;
                     ciSlots = slots;
                     ciNodes = historical.nodes;
+                    ciMachinesWorkflow = preLargeMachines;
                   };
                   egressOn = slots.ryza.egress.trusted != null;
                   # The guard's Caddy, wherever the dispatcher runs (README "Trusted slot egress").
@@ -1222,6 +1232,7 @@
                     ciDispatcher = fleet;
                     ciSlots = slots;
                     ciNodes = historical.nodes;
+                    ciMachinesWorkflow = preLargeMachines;
                   };
                   inherit modules;
                 }).config;
@@ -1422,8 +1433,8 @@
               off = data { takeover = false; };
               trusted = fleet: fleet // { trustedJobs = true; };
               egressOn = hosts: lib.recursiveUpdate hosts { ryza.egress.trusted = "ryza-eph-trusted"; };
-              pr11 = builtins.readFile ../../.forgejo/workflows/machines.yml;
-              machinesYml = builtins.replaceStrings [ "runs-on: nix-machines\n" ] [ "runs-on: nix\n" ] pr11;
+              pr11 = machinesWorkflow;
+              machinesYml = preLargeMachines;
               eval =
                 host: fleet: slots: workflow: modules:
                 (self.nixosConfigurations.${host}.extendModules {
@@ -1438,8 +1449,8 @@
               failures = cfg: map (a: a.message) (builtins.filter (a: !a.assertion) cfg.assertions);
               refuses = reason: cfg: lib.any (lib.hasInfix reason) (failures cfg);
               clean = cfg: failures cfg == [ ] && builtins.isString cfg.system.build.toplevel.drvPath;
-              # The PR 12 label flip leaves Machines on host runners even
-              # before PR 11, when the workflow still used `nix`.
+              # The PR 12 label flip on the pre-PR 11 workflow (Machines on `nix`,
+              # off the default takeover labels).
               sc = eval "ryza" on.dispatcher on.hosts machinesYml [ ];
               cc = eval "cerberus" on.dispatcher on.hosts machinesYml [ ];
               # `nix` taken with trust, trusted egress, PR 11 and 3 slots.
@@ -1533,10 +1544,15 @@
                     ]
                   ) retiredVMs
                 ) slots;
+              # This fixture fleet has no large node slot, so the dispatcher refuses
+              # a nix-machines workflow, and only for that reason.
+              onlyNoLarge = cfg: failures cfg != [ ] && lib.all (lib.hasInfix noLargeSlot) (failures cfg);
               cerberusOk =
                 cfg: slots: labels:
-                clean cfg
-                && lib.all (
+                clean cfg && cerberusShape cfg slots labels;
+              cerberusShape =
+                cfg: slots: labels:
+                lib.all (
                   slot:
                   cfg.systemd.services ? "forgejo-ephemeral-dispatcher@${slot}"
                   &&
@@ -1584,6 +1600,19 @@
                   refused = nodeEval node (nodeOn node) false;
                   refusedOnDispatcher = nodeEval self.lib.ciDispatcher.host (nodeOn node) false;
                   noEgress = nodeEval node (nodeData node { slotsEnabled = true; }) true;
+                  # A node slot outside the remote Ryza takeover fleet.
+                  noTakeover =
+                    let
+                      d = nodeOn node;
+                    in
+                    nodeEval node (
+                      d
+                      // {
+                        dispatcher = d.dispatcher // {
+                          takeover = false;
+                        };
+                      }
+                    ) true;
                   # No slot, no CI: nothing to protect, so no trust requirement.
                   stagedWithoutTrust = nodeEval node (nodeData node { }) false;
                   ack = nodeEval node (nodeData node {
@@ -1668,6 +1697,7 @@
                   refusedOnDispatcher
                   noEgress
                 ];
+                assert refuses "${node} large slots require the remote Ryza takeover fleet" noTakeover;
                 # Toggling the slot never restarts rke2: same units, registries,
                 # kernel and flags, the kubelet reservation (nodeMemory) included.
                 assert rke2 staged == rke2 enabled;
@@ -1948,11 +1978,12 @@
               "ryza-eph-2"
               "ryza-eph-3"
             ];
-            assert cerberusOk cc3 [ "ryza-eph-1" "ryza-eph-2" "ryza-eph-3" ] [ "nix" "nix-vm" "nix-eph" ];
-            assert lib.all (host: clean (eval host withNixAck.dispatcher withNixAck.hosts pr11 [ ])) [
-              "ryza"
-              "cerberus"
-            ];
+            assert
+              onlyNoLarge cc3
+              && cerberusShape cc3 [ "ryza-eph-1" "ryza-eph-2" "ryza-eph-3" ] [ "nix" "nix-vm" "nix-eph" ];
+            assert
+              clean (eval "ryza" withNixAck.dispatcher withNixAck.hosts pr11 [ ])
+              && onlyNoLarge (eval "cerberus" withNixAck.dispatcher withNixAck.hosts pr11 [ ]);
             assert lib.all (host: refuses trustRefused (eval host withNix.dispatcher withNix.hosts pr11 [ ])) [
               "ryza"
               "cerberus"
@@ -1969,12 +2000,9 @@
                 "ryza"
                 "cerberus"
               ];
-            assert lib.all
-              (host: clean (eval host (trusted withNix.dispatcher) (egressOn withNix.hosts) pr11 [ ]))
-              [
-                "ryza"
-                "cerberus"
-              ];
+            assert
+              clean (eval "ryza" (trusted withNix.dispatcher) (egressOn withNix.hosts) pr11 [ ])
+              && onlyNoLarge (eval "cerberus" (trusted withNix.dispatcher) (egressOn withNix.hosts) pr11 [ ]);
             # Other preconditions.
             assert refuses "needs the remote dispatcher" (
               eval "ryza" (on.dispatcher // { remote = false; }) on.hosts machinesYml [ ]
@@ -2002,11 +2030,14 @@
               "jobs:\n  build:\n    \"run\\x73-on\": nix\n"
               "jobs:\n  build:\n    runs-on: \${{ matrix.label }}\n"
             ];
-            assert clean (
+            # The parser accepts these forms; only the missing large slot refuses.
+            assert onlyNoLarge (
               withMachines withNixAck.dispatcher "jobs:\n  build:\n    runs-on: nix-machines # PR 11\n    steps:\n      - run: echo hello\n"
             );
-            assert clean (withMachines withNixAck.dispatcher "jobs:\n  build:\n    - runs-on: nix-machines\n");
-            assert clean (
+            assert onlyNoLarge (
+              withMachines withNixAck.dispatcher "jobs:\n  build:\n    - runs-on: nix-machines\n"
+            );
+            assert onlyNoLarge (
               withMachines withNixAck.dispatcher "jobs:\r\n  build:\r\n    runs-on: nix-machines\r\n"
             );
             pkgs.writeText "forgejo-ephemeral-takeover.json" (

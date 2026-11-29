@@ -208,6 +208,12 @@
       # never changes the flag and never restarts rke2. Changing the amount
       # does; roll that out one etcd member at a time.
       services.imperium.forgejoEphemeral.nodeMemory = lib.mkDefault 4;
+      assertions = [
+        {
+          assertion = slot.nodeMemory != null;
+          message = "taghmata-node: services.imperium.forgejoEphemeral.nodeMemory must be set; kubelet's system-reserved and the node's large slot use it.";
+        }
+      ];
 
       # mkAfter pins the flag to the end of the command line. Without it the
       # position follows module import order, and moving an import would

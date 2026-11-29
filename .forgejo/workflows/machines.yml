@@ -373,8 +373,9 @@ jobs:
 
           tmp="${RUNNER_TEMP:-$GITHUB_WORKSPACE}"
 
-          # The slots' shared toolset (modules/rites/_ci-toolset.nix) has nix, git,
-          # jq and nodejs, but no curl: ask node when curl is not installed.
+          # The slot PATH (slotToolset, forgejo-runner-ephemeral.nix) has curl;
+          # the shared minimum (_ci-toolset.nix) does not, so ask node when curl
+          # is not installed.
           http_code() {
             if command -v curl >/dev/null 2>&1; then
               curl -sSo "$tmp/narinfo" -w '%{http_code}' "$1"

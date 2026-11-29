@@ -72,9 +72,9 @@
 # address. Its kubelet reservation (nodeMemory) stays either way.
 {
   takeover ? true,
-  # PR 13 prep (README "Large slots on Luna, Sol and Terra"): ryza's std slots
-  # also take general `nix`, beside the node host runners, before any node
-  # retires its runner. Trusted, with trusted egress (asserted).
+  # Since PR 13 prep (README "Large slots on Luna, Sol and Terra"): ryza's std
+  # slots also take general `nix`, beside the large node slots. Trusted, with
+  # trusted egress (asserted).
   takeoverLabels ? [
     "nix"
     "nix-vm"

@@ -2125,7 +2125,7 @@ class TrustedJobTests(unittest.TestCase):
         self.assertFalse(self.credential_dir.exists())
 
     def test_a_job_taken_by_another_runner_gets_no_delivery_or_egress(self):
-        """`nix` is shared with the node host runners: the claimed job can run elsewhere (PR 12 review L1)."""
+        """A label shared with another runner (`nix` with the node host runners until PR 14): the claimed job can run elsewhere (PR 12 review L1)."""
         self.build(egress=True)
         self.boot()
         self.forge.runner_status = "idle"
