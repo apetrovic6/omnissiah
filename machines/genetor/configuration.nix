@@ -173,6 +173,10 @@
   # `substituters` as the fallback. ncps is LAN/VPN only, so the short
   # connect-timeout keeps fetches away from home from stalling on it. The
   # nix-daemon only reads this at start: restart it after a change.
+  #
+  # `pipe-operator` is Lix's name for what Nix calls `pipe-operators`
+  # (stc/base.nix): `|>` in this repository's Nix, which genetor evaluates
+  # too. The client reads it on every run, so it needs no daemon restart.
   environment.etc."nix/nix.custom.conf" = {
     # The installer's original file (a comment header only), so the first
     # activation may replace it.
@@ -181,6 +185,7 @@
       extra-substituters = https://ncps.noosphere.uk
       extra-trusted-public-keys = ${lib.removeSuffix "\n" (builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))}
       connect-timeout = 5
+      extra-experimental-features = pipe-operator
     '';
   };
 
