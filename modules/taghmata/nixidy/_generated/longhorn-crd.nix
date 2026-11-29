@@ -5,7 +5,9 @@
   config,
   ...
 }:
+
 with lib;
+
 let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
@@ -65,6 +67,7 @@ let
                 in
                 assert finalType.check coerced;
                 coerced;
+
           in
           finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
         substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
@@ -221,26 +224,27 @@ let
 
   definitions = {
     "longhorn.io.v1beta2.BackingImage" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackingImageSpec defines the desired state of the Longhorn backing image";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageSpec"));
         };
         "status" = mkOption {
           description = "BackingImageStatus defines the observed state of the Longhorn backing image status";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageStatus"));
         };
       };
 
@@ -251,28 +255,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageDataSource" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackingImageDataSourceSpec defines the desired state of the Longhorn backing image data source";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageDataSourceSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageDataSourceSpec"));
         };
         "status" = mkOption {
           description = "BackingImageDataSourceStatus defines the observed state of the Longhorn backing image data source";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageDataSourceStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageDataSourceStatus"));
         };
       };
 
@@ -283,32 +289,34 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageDataSourceSpec" = {
+
       options = {
         "checksum" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskPath" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskUUID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "fileTransferred" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "parameters" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "sourceType" = mkOption {
           description = "";
@@ -326,7 +334,7 @@ let
         };
         "uuid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -340,44 +348,46 @@ let
         "sourceType" = mkOverride 1002 null;
         "uuid" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageDataSourceStatus" = {
+
       options = {
         "checksum" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "progress" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "runningParameters" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "size" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "storageIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -392,28 +402,30 @@ let
         "size" = mkOverride 1002 null;
         "storageIP" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageManager" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackingImageManagerSpec defines the desired state of the Longhorn backing image manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageManagerSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageManagerSpec"));
         };
         "status" = mkOption {
           description = "BackingImageManagerStatus defines the observed state of the Longhorn backing image manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageManagerStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackingImageManagerStatus"));
         };
       };
 
@@ -424,28 +436,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageManagerSpec" = {
+
       options = {
         "backingImages" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "diskPath" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskUUID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -456,36 +470,38 @@ let
         "image" = mkOverride 1002 null;
         "nodeID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageManagerStatus" = {
+
       options = {
         "apiMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "apiVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "backingImageFileMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "storageIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -498,12 +514,14 @@ let
         "ownerID" = mkOverride 1002 null;
         "storageIP" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageSpec" = {
+
       options = {
         "checksum" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataEngine" = mkOption {
           description = "";
@@ -518,35 +536,35 @@ let
         };
         "diskFileSpecMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "diskSelector" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "disks" = mkOption {
           description = "Deprecated. We are now using DiskFileSpecMap to assign different spec to the file on different disks.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "minNumberOfCopies" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "nodeSelector" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "secret" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "secretNamespace" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "sourceParameters" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "sourceType" = mkOption {
           description = "";
@@ -577,48 +595,50 @@ let
         "sourceParameters" = mkOverride 1002 null;
         "sourceType" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackingImageStatus" = {
+
       options = {
         "checksum" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskFileStatusMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "diskLastRefAtMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "realSize" = mkOption {
           description = "Real size of image in bytes, which may be smaller than the size when the file is a sparse file. Will be zero until known (e.g. while a backing image is uploading)";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "size" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "uuid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "v2FirstCopyDisk" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "v2FirstCopyStatus" = mkOption {
           description = "It is pending -> in-progress -> ready/failed";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "virtualSize" = mkOption {
           description = "Virtual size of image in bytes, which may be larger than physical size. Will be zero until known (e.g. while a backing image is uploading)";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
       };
 
@@ -634,28 +654,30 @@ let
         "v2FirstCopyStatus" = mkOverride 1002 null;
         "virtualSize" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Backup" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackupSpec defines the desired state of the Longhorn backup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupSpec"));
         };
         "status" = mkOption {
           description = "BackupStatus defines the observed state of the Longhorn backup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupStatus"));
         };
       };
 
@@ -666,28 +688,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupBackingImage" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackupBackingImageSpec defines the desired state of the Longhorn backing image backup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupBackingImageSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupBackingImageSpec"));
         };
         "status" = mkOption {
           description = "BackupBackingImageStatus defines the observed state of the Longhorn backing image backup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupBackingImageStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupBackingImageStatus"));
         };
       };
 
@@ -698,8 +722,10 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupBackingImageSpec" = {
+
       options = {
         "backingImage" = mkOption {
           description = "The backing image name.";
@@ -707,15 +733,15 @@ let
         };
         "backupTargetName" = mkOption {
           description = "The backup target name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "labels" = mkOption {
           description = "The labels of backing image backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "syncRequestedAt" = mkOption {
           description = "The time to request run sync the remote backing image backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "userCreated" = mkOption {
           description = "Is this CR created by user through API or UI.";
@@ -728,72 +754,74 @@ let
         "labels" = mkOverride 1002 null;
         "syncRequestedAt" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupBackingImageStatus" = {
+
       options = {
         "backingImage" = mkOption {
           description = "The backing image name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "backupCreatedAt" = mkOption {
           description = "The backing image backup upload finished time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "checksum" = mkOption {
           description = "The checksum of the backing image.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "compressionMethod" = mkOption {
           description = "Compression method";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "error" = mkOption {
           description = "The error message when taking the backing image backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "labels" = mkOption {
           description = "The labels of backing image backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "lastSyncedAt" = mkOption {
           description = "The last time that the backing image backup was synced with the remote backup target.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "managerAddress" = mkOption {
           description = "The address of the backing image manager that runs backing image backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "messages" = mkOption {
           description = "The error messages when listing or inspecting backing image backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "ownerID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "progress" = mkOption {
           description = "The backing image backup progress.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "secret" = mkOption {
           description = "Record the secret if this backup backing image is encrypted";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "secretNamespace" = mkOption {
           description = "Record the secret namespace if this backup backing image is encrypted";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "size" = mkOption {
           description = "The backing image size.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "state" = mkOption {
           description = "The backing image backup creation state.\nCan be \"\", \"InProgress\", \"Completed\", \"Error\", \"Unknown\".";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "url" = mkOption {
           description = "The backing image backup URL.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -815,8 +843,10 @@ let
         "state" = mkOverride 1002 null;
         "url" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupSpec" = {
+
       options = {
         "backupBlockSize" = mkOption {
           description = "The backup block size. 0 means the legacy default size 2MiB, and -1 indicate the block size is invalid.";
@@ -843,15 +873,15 @@ let
         };
         "labels" = mkOption {
           description = "The labels of snapshot backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "snapshotName" = mkOption {
           description = "The snapshot name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "syncRequestedAt" = mkOption {
           description = "The time to request run sync the remote backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -862,92 +892,94 @@ let
         "snapshotName" = mkOverride 1002 null;
         "syncRequestedAt" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupStatus" = {
+
       options = {
         "backupCreatedAt" = mkOption {
           description = "The snapshot backup upload finished time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "backupTargetName" = mkOption {
           description = "The backup target name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "compressionMethod" = mkOption {
           description = "Compression method";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "error" = mkOption {
           description = "The error message when taking the snapshot backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "labels" = mkOption {
           description = "The labels of snapshot backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "lastSyncedAt" = mkOption {
           description = "The last time that the backup was synced with the remote backup target.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "messages" = mkOption {
           description = "The error messages when calling longhorn engine on listing or inspecting backups.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "newlyUploadDataSize" = mkOption {
           description = "Size in bytes of newly uploaded data";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this backup CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "progress" = mkOption {
           description = "The snapshot backup progress.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "reUploadedDataSize" = mkOption {
           description = "Size in bytes of reuploaded data";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "replicaAddress" = mkOption {
           description = "The address of the replica that runs snapshot backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "size" = mkOption {
           description = "The snapshot size.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshotCreatedAt" = mkOption {
           description = "The snapshot creation time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshotName" = mkOption {
           description = "The snapshot name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "The backup creation state.\nCan be \"\", \"InProgress\", \"Completed\", \"Error\", \"Unknown\".";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "url" = mkOption {
           description = "The snapshot backup URL.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeBackingImageName" = mkOption {
           description = "The volume's backing image name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeCreated" = mkOption {
           description = "The volume creation time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeName" = mkOption {
           description = "The volume name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeSize" = mkOption {
           description = "The volume size.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -974,28 +1006,30 @@ let
         "volumeName" = mkOverride 1002 null;
         "volumeSize" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupTarget" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackupTargetSpec defines the desired state of the Longhorn backup target";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupTargetSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupTargetSpec"));
         };
         "status" = mkOption {
           description = "BackupTargetStatus defines the observed state of the Longhorn backup target";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupTargetStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupTargetStatus"));
         };
       };
 
@@ -1006,24 +1040,26 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupTargetSpec" = {
+
       options = {
         "backupTargetURL" = mkOption {
           description = "The backup target URL.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "credentialSecret" = mkOption {
           description = "The backup target credential secret.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "pollInterval" = mkOption {
           description = "The interval that the cluster needs to run sync with the backup target.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "syncRequestedAt" = mkOption {
           description = "The time to request run sync the remote backup target.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1033,12 +1069,14 @@ let
         "pollInterval" = mkOverride 1002 null;
         "syncRequestedAt" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupTargetStatus" = {
+
       options = {
         "available" = mkOption {
           description = "Available indicates if the remote backup target is available or not.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "conditions" = mkOption {
           description = "Records the reason on why the backup target is unavailable.";
@@ -1048,11 +1086,11 @@ let
         };
         "lastSyncedAt" = mkOption {
           description = "The last time that the controller synced with the remote backup target.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this backup target CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1062,32 +1100,34 @@ let
         "lastSyncedAt" = mkOverride 1002 null;
         "ownerID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupTargetStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1099,28 +1139,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupVolume" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "BackupVolumeSpec defines the desired state of the Longhorn backup volume";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupVolumeSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupVolumeSpec"));
         };
         "status" = mkOption {
           description = "BackupVolumeStatus defines the observed state of the Longhorn backup volume";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupVolumeStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.BackupVolumeStatus"));
         };
       };
 
@@ -1131,20 +1173,22 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupVolumeSpec" = {
+
       options = {
         "backupTargetName" = mkOption {
           description = "The backup target name that the backup volume was synced.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "syncRequestedAt" = mkOption {
           description = "The time to request run sync the remote backup volume.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeName" = mkOption {
           description = "The volume name that the backup volume was used to backup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1153,68 +1197,70 @@ let
         "syncRequestedAt" = mkOverride 1002 null;
         "volumeName" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.BackupVolumeStatus" = {
+
       options = {
         "backingImageChecksum" = mkOption {
           description = "the backing image checksum.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "backingImageName" = mkOption {
           description = "The backing image name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "createdAt" = mkOption {
           description = "The backup volume creation time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataStored" = mkOption {
           description = "The backup volume block count.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "labels" = mkOption {
           description = "The backup volume labels.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "lastBackupAt" = mkOption {
           description = "The latest volume backup time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastBackupName" = mkOption {
           description = "The latest volume backup name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastModificationTime" = mkOption {
           description = "The backup volume config last modification time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastSyncedAt" = mkOption {
           description = "The last time that the backup volume was synced into the cluster.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "linkedCloneSourceSnapshot" = mkOption {
           description = "The source snapshot of the backed up volume, set only when it was a linked clone.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "linkedCloneSourceVolume" = mkOption {
           description = "The source volume of the backed up volume, set only when it was a linked clone.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "messages" = mkOption {
           description = "The error messages when call longhorn engine on list or inspect backup volumes.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "ownerID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this backup volume CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "size" = mkOption {
           description = "The backup volume size.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "storageClassName" = mkOption {
           description = "the storage class name of pv/pvc binding with the volume.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1235,28 +1281,30 @@ let
         "size" = mkOverride 1002 null;
         "storageClassName" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Engine" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "EngineSpec defines the desired state of the Longhorn engine";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineSpec"));
         };
         "status" = mkOption {
           description = "EngineStatus defines the observed state of the Longhorn engine";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineStatus"));
         };
       };
 
@@ -1267,28 +1315,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineFrontend" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "EngineFrontendSpec defines the desired state of the Longhorn engine frontend (v2 initiator)";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineFrontendSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineFrontendSpec"));
         };
         "status" = mkOption {
           description = "EngineFrontendStatus defines the observed state of the Longhorn engine frontend";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineFrontendStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineFrontendStatus"));
         };
       };
 
@@ -1299,12 +1349,14 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineFrontendSpec" = {
+
       options = {
         "active" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "dataEngine" = mkOption {
           description = "";
@@ -1319,15 +1371,15 @@ let
         };
         "desireState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "disableFrontend" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "engineName" = mkOption {
           description = "EngineName is the name of the v2 engine target (required for EngineFrontend instance creation)";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "frontend" = mkOption {
           description = "";
@@ -1345,51 +1397,51 @@ let
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nvmeTcpNrIoQueues" = mkOption {
           description = "nvmeTcpNrIoQueues limits the number of I/O queues the kernel initiator\ncreates when connecting the blockdev frontend over NVMe-TCP.\n0 means inheriting the global setting default-nvme-tcp-nr-io-queues.\nTakes effect on (re)attach.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "salvageRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "size" = mkOption {
           description = "Size is the desired size of the frontend device in bytes, as requested\nby the volume owner. The EngineFrontend controller drives the frontend\ndevice toward this size independently of the engine's target size.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetIP" = mkOption {
           description = "TargetIP is the IP address of the v2 engine target";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetPort" = mkOption {
           description = "TargetPort is the port of the v2 engine target";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ublkNumberOfQueue" = mkOption {
           description = "ublkNumberOfQueue controls the number of queues for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ublkQueueDepth" = mkOption {
           description = "ublkQueueDepth controls the depth of each queue for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "volumeName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1413,12 +1465,14 @@ let
         "volumeName" = mkOverride 1002 null;
         "volumeSize" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineFrontendStatus" = {
+
       options = {
         "activePath" = mkOption {
           description = "ActivePath is the currently active frontend path address.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "conditions" = mkOption {
           description = "";
@@ -1428,83 +1482,83 @@ let
         };
         "currentImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentSize" = mkOption {
           description = "CurrentSize is the current size of the frontend device in bytes, as\nobserved from the data plane. It is 0 while the engine frontend is not\nrunning.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "endpoint" = mkOption {
           description = "Endpoint is the initiator endpoint (e.g., /dev/longhorn/vol-name)";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "instanceManagerName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logFetched" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "paths" = mkOption {
           description = "Paths describes the currently known frontend multipath state.";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.EngineFrontendStatusPaths"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.EngineFrontendStatusPaths")));
         };
         "port" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "preferredPath" = mkOption {
           description = "PreferredPath is the preferred frontend path address.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "salvageExecuted" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "started" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "starting" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "storageIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "switchoverPhase" = mkOption {
           description = "SwitchoverPhase is the last completed switchover phase reported by the data plane.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetIP" = mkOption {
           description = "TargetIP is the currently connected IP address of the v2 engine target";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetPort" = mkOption {
           description = "TargetPort is the currently connected port of the v2 engine target";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ublkID" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "uuid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1532,32 +1586,34 @@ let
         "ublkID" = mkOverride 1002 null;
         "uuid" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineFrontendStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1569,32 +1625,34 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineFrontendStatusPaths" = {
+
       options = {
         "anaState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "engineName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nguid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nqn" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetPort" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
       };
 
@@ -1606,28 +1664,30 @@ let
         "targetIP" = mkOverride 1002 null;
         "targetPort" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineImage" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "EngineImageSpec defines the desired state of the Longhorn engine image";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineImageSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineImageSpec"));
         };
         "status" = mkOption {
           description = "EngineImageStatus defines the observed state of the Longhorn engine image";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineImageStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.EngineImageStatus"));
         };
       };
 
@@ -1638,30 +1698,34 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineImageSpec" = {
+
       options = {
         "image" = mkOption {
           description = "";
-          type = types.withMinLength 1 types.str;
+          type = (types.withMinLength 1 types.str);
         };
       };
 
       config = { };
+
     };
     "longhorn.io.v1beta2.EngineImageStatus" = {
+
       options = {
         "buildDate" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "cliAPIMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "cliAPIVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "conditions" = mkOption {
           description = "";
@@ -1671,51 +1735,51 @@ let
         };
         "controllerAPIMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "controllerAPIVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "dataFormatMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "dataFormatVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "gitCommit" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "incompatible" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "noRefSince" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeDeploymentMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.bool);
+          type = (types.nullOr (types.attrsOf types.bool));
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "refCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "state" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "version" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1737,32 +1801,34 @@ let
         "state" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineImageStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1774,16 +1840,18 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineSpec" = {
+
       options = {
         "active" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "backupVolume" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataEngine" = mkOption {
           description = "";
@@ -1798,11 +1866,11 @@ let
         };
         "desireState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "disableFrontend" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "frontend" = mkOption {
           description = "";
@@ -1820,71 +1888,71 @@ let
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "rebuildConcurrentSyncLimit" = mkOption {
           description = "RebuildConcurrentSyncLimit controls the maximum number of file synchronization operations that can run\nconcurrently during a single replica rebuild.\nIt is determined by the global setting or the volume spec field with the same name.";
-          type = types.nullOr (types.withMaximum 5 (types.withMinimum 0 types.int));
+          type = (types.nullOr (types.withMaximum 5 (types.withMinimum 0 types.int)));
         };
         "replicaAddressMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "requestedBackupRestore" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "requestedDataSource" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "revisionCounterDisabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "salvageRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "snapshotMaxCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "snapshotMaxSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ublkNumberOfQueue" = mkOption {
           description = "ublkNumberOfQueue controls the number of queues for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ublkQueueDepth" = mkOption {
           description = "ublkQueueDepth controls the depth of each queue for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "unmapMarkSnapChainRemovedEnabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "upgradedReplicaAddressMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "volumeName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -1913,144 +1981,146 @@ let
         "volumeName" = mkOverride 1002 null;
         "volumeSize" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineStatus" = {
+
       options = {
         "backupStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "cloneStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "conditions" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.EngineStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.EngineStatusConditions")));
         };
         "currentImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentReplicaAddressMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "currentSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "endpoint" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "instanceManagerName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "isExpanding" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "lastExpansionError" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastExpansionFailedAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastRestoredBackup" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logFetched" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "port" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "purgeStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "rebuildConcurrentSyncLimit" = mkOption {
           description = "RebuildConcurrentSyncLimit controls the maximum number of file synchronization operations that can run\nconcurrently during a single replica rebuild.\nIt is determined by the global setting or the volume spec field with the same name.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
         "rebuildStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "replicaModeMap" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "replicaTransitionTimeMap" = mkOption {
           description = "ReplicaTransitionTimeMap records the time a replica in ReplicaModeMap transitions from one mode to another (or\nfrom not being in the ReplicaModeMap to being in it). This information is sometimes required by other controllers\n(e.g. the volume controller uses it to determine the correct value for replica.Spec.lastHealthyAt).";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "restoreStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "salvageExecuted" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "snapshotMaxCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "snapshotMaxSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshots" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "snapshotsError" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "started" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "starting" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "storageIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ublkID" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "unmapMarkSnapChainRemovedEnabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "uuid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2090,32 +2160,34 @@ let
         "unmapMarkSnapChainRemovedEnabled" = mkOverride 1002 null;
         "uuid" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.EngineStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2127,28 +2199,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManager" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "InstanceManagerSpec defines the desired state of the Longhorn instance manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpec"));
         };
         "status" = mkOption {
           description = "InstanceManagerStatus defines the observed state of the Longhorn instance manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatus"));
         };
       };
 
@@ -2159,24 +2233,26 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerSpec" = {
+
       options = {
         "dataEngine" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataEngineSpec" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpec"));
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "";
@@ -2199,20 +2275,24 @@ let
         "nodeID" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpec" = {
+
       options = {
         "v2" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpecV2");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpecV2"));
         };
       };
 
       config = {
         "v2" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerSpecDataEngineSpecV2" = {
+
       options = {
         "cpuIsolationEnabled" = mkOption {
           description = "CPUIsolationEnabled overrides the cluster-wide\ndata-engine-cpu-isolation-enabled setting for this instance manager.\n\"true\"  -> pass --enable-irq-affinity and --enable-workqueue-affinity\n           to start-spdk-tgt (steer host IRQs and unbound kernel\n           workqueues away from the SPDK reactor CPUs).\n\"false\" -> do not pass the flags.\n\"\"      -> inherit the global setting value.\nThis field is ignored when interrupt mode is enabled, since the SPDK\nreactors no longer busy-poll and CPU isolation is always disabled.";
@@ -2228,7 +2308,7 @@ let
         };
         "cpuMask" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2236,20 +2316,22 @@ let
         "cpuIsolationEnabled" = mkOverride 1002 null;
         "cpuMask" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerStatus" = {
+
       options = {
         "apiMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "apiVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "backingImages" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "conditions" = mkOption {
           description = "";
@@ -2259,47 +2341,47 @@ let
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataEngineStatus" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatus"));
         };
         "instanceEngineFrontends" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "instanceEngines" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "instanceReplicas" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "instanceShardGroups" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "instanceShards" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "proxyApiMinVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "proxyApiVersion" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
       };
 
@@ -2320,32 +2402,34 @@ let
         "proxyApiMinVersion" = mkOverride 1002 null;
         "proxyApiVersion" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2357,28 +2441,32 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatus" = {
+
       options = {
         "v2" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatusV2");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatusV2"));
         };
       };
 
       config = {
         "v2" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerStatusDataEngineStatusV2" = {
+
       options = {
         "cpuCoreNumber" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "cpuMask" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "interruptModeEnabled" = mkOption {
           description = "InterruptModeEnabled indicates whether the V2 data engine is running in\ninterrupt mode (true) or polling mode (false). Set by Longhorn manager;\nread-only to users.";
@@ -2399,28 +2487,30 @@ let
         "cpuMask" = mkOverride 1002 null;
         "interruptModeEnabled" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgrade" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "InstanceManagerUpgradeSpec defines the desired state of the InstanceManagerUpgrade.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeSpec"));
         };
         "status" = mkOption {
           description = "InstanceManagerUpgradeStatus defines the observed state of the InstanceManagerUpgrade.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeStatus"));
         };
       };
 
@@ -2431,28 +2521,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeControl" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "InstanceManagerUpgradeControlSpec defines the desired state of the\nInstanceManagerUpgradeControl singleton.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeControlSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeControlSpec"));
         };
         "status" = mkOption {
           description = "InstanceManagerUpgradeControlStatus defines the observed state of the\nInstanceManagerUpgradeControl.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeControlStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.InstanceManagerUpgradeControlStatus"));
         };
       };
 
@@ -2463,16 +2555,18 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeControlSpec" = {
+
       options = {
         "startAt" = mkOption {
           description = "StartAt is the RFC3339 timestamp at which the upgrade cycle should begin.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "targetImage" = mkOption {
           description = "TargetImage is the desired instance manager image for all nodes.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2480,20 +2574,22 @@ let
         "startAt" = mkOverride 1002 null;
         "targetImage" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeControlStatus" = {
+
       options = {
         "currentNode" = mkOption {
           description = "CurrentNode is the name of the node that is actively being upgraded.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodes" = mkOption {
           description = "Nodes holds the upgrade status for nodes participating in the current or\nmost recent upgrade cycle.";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "ownerID" = mkOption {
           description = "OwnerID is the ID of the Longhorn manager pod that currently owns this CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2502,8 +2598,10 @@ let
         "nodes" = mkOverride 1002 null;
         "ownerID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeSpec" = {
+
       options = {
         "nodeID" = mkOption {
           description = "NodeID is the node where the source instance manager is running.";
@@ -2516,16 +2614,18 @@ let
       };
 
       config = { };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeStatus" = {
+
       options = {
         "abortReason" = mkOption {
           description = "AbortReason explains why AbortRequested was set.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "abortRequested" = mkOption {
           description = "AbortRequested is set by the controller when an abort condition is detected.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "conditions" = mkOption {
           description = "Conditions records the current conditions of the upgrade.";
@@ -2537,27 +2637,27 @@ let
         };
         "engines" = mkOption {
           description = "Engines records the relocation plan for each engine managed by the source\ninstance manager. The map key is the volume name.";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "errorMsg" = mkOption {
           description = "ErrorMsg records the terminal error encountered during the upgrade, if any.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "OwnerID is the owner node ID of this InstanceManagerUpgrade.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "plannedDetachedReplicas" = mkOption {
           description = "PlannedDetachedReplicas records the replicas that should be temporarily\ndetached from engines during the instance manager upgrade. The map key is\nthe volume name.";
-          type = types.nullOr (types.loaOf types.attrs);
+          type = (types.nullOr (types.loaOf types.attrs));
         };
         "startedAt" = mkOption {
           description = "StartedAt records when the timed or active portion of the upgrade began.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "State indicates the overall progress of the instance manager upgrade.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2572,32 +2672,34 @@ let
         "startedAt" = mkOverride 1002 null;
         "state" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.InstanceManagerUpgradeStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2609,28 +2711,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Node" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "NodeSpec defines the desired state of the Longhorn node";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeSpec"));
         };
         "status" = mkOption {
           description = "NodeStatus defines the observed state of the Longhorn node";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeStatus"));
         };
       };
 
@@ -2641,32 +2745,34 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.NodeSpec" = {
+
       options = {
         "allowScheduling" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "disks" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "evictionRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "instanceManagerCPURequest" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "name" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "tags" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
       };
 
@@ -2678,36 +2784,38 @@ let
         "name" = mkOverride 1002 null;
         "tags" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.NodeStatus" = {
+
       options = {
         "autoEvicting" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "conditions" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.NodeStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.NodeStatusConditions")));
         };
         "cpuPolicy" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskStatus" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "region" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshotCheckStatus" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeStatusSnapshotCheckStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.NodeStatusSnapshotCheckStatus"));
         };
         "zone" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2720,32 +2828,34 @@ let
         "snapshotCheckStatus" = mkOverride 1002 null;
         "zone" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.NodeStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2757,40 +2867,44 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.NodeStatusSnapshotCheckStatus" = {
+
       options = {
         "lastPeriodicCheckedAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
       config = {
         "lastPeriodicCheckedAt" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Orphan" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "OrphanSpec defines the desired state of the Longhorn orphaned data";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.OrphanSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.OrphanSpec"));
         };
         "status" = mkOption {
           description = "OrphanStatus defines the observed state of the Longhorn orphaned data";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.OrphanStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.OrphanStatus"));
         };
       };
 
@@ -2801,8 +2915,10 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.OrphanSpec" = {
+
       options = {
         "dataEngine" = mkOption {
           description = "The type of data engine for instance orphan.\nCan be \"v1\", \"v2\".";
@@ -2817,15 +2933,15 @@ let
         };
         "nodeID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this orphan CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "orphanType" = mkOption {
           description = "The type of the orphaned data.\nCan be \"replica\".";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "parameters" = mkOption {
           description = "The parameters of the orphaned data";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
       };
 
@@ -2835,16 +2951,18 @@ let
         "orphanType" = mkOverride 1002 null;
         "parameters" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.OrphanStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.OrphanStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.OrphanStatusConditions")));
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2852,32 +2970,34 @@ let
         "conditions" = mkOverride 1002 null;
         "ownerID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.OrphanStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -2889,28 +3009,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.RecurringJob" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "RecurringJobSpec defines the desired state of the Longhorn recurring job";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.RecurringJobSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.RecurringJobSpec"));
         };
         "status" = mkOption {
           description = "RecurringJobStatus defines the observed state of the Longhorn recurring job";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.RecurringJobStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.RecurringJobStatus"));
         };
       };
 
@@ -2921,40 +3043,42 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.RecurringJobSpec" = {
+
       options = {
         "concurrency" = mkOption {
           description = "The concurrency of taking the snapshot/backup.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "cron" = mkOption {
           description = "The cron setting.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "groups" = mkOption {
           description = "The recurring job group.";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "labels" = mkOption {
           description = "The label of the snapshot/backup.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "name" = mkOption {
           description = "The recurring job name.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "parameters" = mkOption {
           description = "The parameters of the snapshot/backup.\nSupport parameters: \"full-backup-interval\", \"volume-backup-policy\".";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "retain" = mkOption {
           description = "The retain count of the snapshot/backup.\nRetain represents the number of snapshots/backups to retain and only when the retention policy is \"count-based\".";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "retainAge" = mkOption {
           description = "The retention age of the snapshot/backup, specified as a Go duration string,\nsuch as \"10m\", \"24h\", or \"8760h\". Note that Go durations have no day or year unit,\nso a day is \"24h\". Snapshots/backups older than this are cleaned up by the recurring job.\nOnly takes effect when the retention policy is \"age-based\".\nIf the retention policy is \"age-based\", this value is 0s, the recurring job will not start.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "retentionPolicy" = mkOption {
           description = "The retention policy that determines whether the recurring job cleans up\nsnapshots/backups based on their count or age. Can be \"count-based\" or\n\"age-based\". The two policies work independently: \"count-based\" (the default)\nretains the configured number of newest snapshots/backups and ignores\nRetainAge, while \"age-based\" retains snapshots/backups no older than RetainAge\nand ignores Retain.";
@@ -2998,16 +3122,18 @@ let
         "retentionPolicy" = mkOverride 1002 null;
         "task" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.RecurringJobStatus" = {
+
       options = {
         "executionCount" = mkOption {
           description = "The number of jobs that have been triggered.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ownerID" = mkOption {
           description = "The owner ID which is responsible to reconcile this recurring job CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3015,28 +3141,30 @@ let
         "executionCount" = mkOverride 1002 null;
         "ownerID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Replica" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "ReplicaSpec defines the desired state of the Longhorn replica";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ReplicaSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ReplicaSpec"));
         };
         "status" = mkOption {
           description = "ReplicaStatus defines the observed state of the Longhorn replica";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ReplicaStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ReplicaStatus"));
         };
       };
 
@@ -3047,20 +3175,22 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ReplicaSpec" = {
+
       options = {
         "active" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "backingImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataDirectoryName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "dataEngine" = mkOption {
           description = "";
@@ -3075,95 +3205,95 @@ let
         };
         "desireState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskPath" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "engineName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "evictionRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "failedAt" = mkOption {
           description = "FailedAt is set when a running replica fails or when a running engine is unable to use a replica for any reason.\nFailedAt indicates the time the failure occurred. When FailedAt is set, a replica is likely to have useful\n(though possibly stale) data. A replica with FailedAt set must be rebuilt from a non-failed replica (or it can\nbe used in a salvage if all replicas are failed). FailedAt is cleared before a rebuild or salvage. FailedAt may\nbe later than the corresponding entry in an engine's replicaTransitionTimeMap because it is set when the volume\ncontroller acknowledges the change.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "hardNodeAffinity" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "healthyAt" = mkOption {
           description = "HealthyAt is set the first time a replica becomes read/write in an engine after creation or rebuild. HealthyAt\nindicates the time the last successful rebuild occurred. When HealthyAt is set, a replica is likely to have\nuseful (though possibly stale) data. HealthyAt is cleared before a rebuild. HealthyAt may be later than the\ncorresponding entry in an engine's replicaTransitionTimeMap because it is set when the volume controller\nacknowledges the change.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastFailedAt" = mkOption {
           description = "LastFailedAt is always set at the same time as FailedAt. Unlike FailedAt, LastFailedAt is never cleared.\nLastFailedAt is not a reliable indicator of the state of a replica's data. For example, a replica with\nLastFailedAt may already be healthy and in use again. However, because it is never cleared, it can be compared to\nLastHealthyAt to help prevent dangerous replica deletion in some corner cases. LastFailedAt may be later than the\ncorresponding entry in an engine's replicaTransitionTimeMap because it is set when the volume controller\nacknowledges the change.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastHealthyAt" = mkOption {
           description = "LastHealthyAt is set every time a replica becomes read/write in an engine. Unlike HealthyAt, LastHealthyAt is\nnever cleared. LastHealthyAt is not a reliable indicator of the state of a replica's data. For example, a\nreplica with LastHealthyAt set may be in the middle of a rebuild. However, because it is never cleared, it can be\ncompared to LastFailedAt to help prevent dangerous replica deletion in some corner cases. LastHealthyAt may be\nlater than the corresponding entry in an engine's replicaTransitionTimeMap because it is set when the volume\ncontroller acknowledges the change.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "linkedCloneSrcReplicaName" = mkOption {
           description = "LinkedCloneSrcReplicaName is the name of the src replica this clone replica is parented to.\nImmutable once set. Non-empty only for linked-clone replicas.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "migrationEngineName" = mkOption {
           description = "MigrationEngineName is indicating the migrating engine which current connected to this replica. This is only\nused for live migration of v2 data engine";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "rebuildRetryCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "revisionCounterDisabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "salvageRequested" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "snapshotMaxCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "snapshotMaxSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "unmapMarkDiskChainRemovedEnabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "volumeName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "volumeSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3196,64 +3326,66 @@ let
         "volumeName" = mkOverride 1002 null;
         "volumeSize" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ReplicaStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.ReplicaStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.ReplicaStatusConditions")));
         };
         "currentImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "instanceManagerName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ip" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "logFetched" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "port" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "salvageExecuted" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "started" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "starting" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "storageIP" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ublkID" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "uuid" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3273,32 +3405,34 @@ let
         "ublkID" = mkOverride 1002 null;
         "uuid" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ReplicaStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3310,24 +3444,26 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Setting" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "status" = mkOption {
           description = "The status of the setting.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SettingStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SettingStatus"));
         };
         "value" = mkOption {
           description = "The value of the setting.\n- It can be a non-JSON formatted string that is applied to all the applicable data engines listed in the setting definition.\n- It can be a JSON formatted string that contains values for applicable data engines listed in the setting definition's Default.";
@@ -3341,8 +3477,10 @@ let
         "metadata" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SettingStatus" = {
+
       options = {
         "applied" = mkOption {
           description = "The setting is applied.";
@@ -3351,28 +3489,30 @@ let
       };
 
       config = { };
+
     };
     "longhorn.io.v1beta2.Shard" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "ShardSpec defines the desired state of the Longhorn Shard";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardSpec"));
         };
         "status" = mkOption {
           description = "ShardStatus defines the observed state of the Longhorn Shard";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardStatus"));
         };
       };
 
@@ -3383,28 +3523,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardGroup" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "ShardGroupSpec defines the desired state of the Longhorn ShardGroup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardGroupSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardGroupSpec"));
         };
         "status" = mkOption {
           description = "ShardGroupStatus defines the observed state of the Longhorn ShardGroup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardGroupStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShardGroupStatus"));
         };
       };
 
@@ -3415,32 +3557,34 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardGroupSpec" = {
+
       options = {
         "creationSize" = mkOption {
           description = "CreationSize is the volume size in bytes when the lvstore is first\ncreated. The lvstore metadata region is sized from it and never grows,\nso in-place expansion is limited to EcLvstoreMaxGrowthFactor (10x) of\nthis size. Zero means the lvstore does not exist yet; the creation cap\napplies instead. Immutable once set.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "dataChunks" = mkOption {
           description = "DataChunks is the k parameter of the EC array. Immutable after creation.";
-          type = types.nullOr (types.withMinimum 1 types.int);
+          type = (types.nullOr (types.withMinimum 1 types.int));
         };
         "nodeID" = mkOption {
           description = "NodeID identifies the node hosting the long-lived ShardGroup process that owns the\nEC volume's bdev_ec, lvol store, head lvol, and NVMe-oF export. It is typically equal\nto Engine.Spec.NodeID for engine-process co-location. The Volume controller is the\nsole writer and sets this field at first attach. NodeID is NOT cleared on volume\ndetach (the ShardGroup process keeps running across detach to preserve the lvstore\nand head lvol on the encoded shard blocks for fast re-attach); it only changes on\nengine-node failover or volume deletion.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "parityChunks" = mkOption {
           description = "ParityChunks is the m parameter of the EC array. The ShardGroup tolerates up to m\nsimultaneous shard failures. Immutable after creation.";
-          type = types.nullOr (types.withMinimum 1 types.int);
+          type = (types.nullOr (types.withMinimum 1 types.int));
         };
         "stripSizeKB" = mkOption {
           description = "StripSizeKB is the EC chunk size in KiB. Must be a power of two in the range [4, 1024].\nImmutable after creation.";
-          type = types.nullOr (types.withMaximum 1024 (types.withMinimum 4 types.int));
+          type = (types.nullOr (types.withMaximum 1024 (types.withMinimum 4 types.int)));
         };
         "volumeName" = mkOption {
           description = "VolumeName is the name of the owning Volume CR. Immutable after creation.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3452,72 +3596,74 @@ let
         "stripSizeKB" = mkOverride 1002 null;
         "volumeName" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardGroupStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "Conditions holds the latest observations of the ShardGroup's state, such as a\ndegraded read that returned EIO.";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.ShardGroupStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.ShardGroupStatusConditions")));
         };
         "ecShardAddressMap" = mkOption {
           description = "ECShardAddressMap maps shard slot index (as string) to the NVMe-oF address (\"ip:port\")\nof each healthy shard instance (ShardStateNormal with a non-empty StorageIP and Port).\nIt is the base-bdev list for the ShardGroup process's EC array, and acts as the readiness\ngate (together with every Shard CR being in ShardStateNormal) before the ShardGroup\nprocess is provisioned.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "evictingSlots" = mkOption {
           description = "EvictingSlots is the ordered list of slot indices currently in the eviction\npipeline (old Shard CR deleted, replacement not yet rebuilt). Tracked in\nstatus so VolumeEvictionController can observe progress without annotation parsing.";
-          type = types.nullOr (types.listOf types.int);
+          type = (types.nullOr (types.listOf types.int));
         };
         "failedCount" = mkOption {
           description = "FailedCount is the number of slots currently in the failed state. Slots being replaced\n(ShardStateReplacing) are not counted; an active rebuild is tracked separately via\nRebuildInProgress.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "growInProgress" = mkOption {
           description = "GrowInProgress indicates whether a capacity expansion is currently running.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "headLvolUUID" = mkOption {
           description = "HeadLvolUUID is the UUID of the head lvol on the ShardGroup-process-owned lvol\nstore. Surfaced for observability and debugging only.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "instanceManagerName" = mkOption {
           description = "InstanceManagerName is the InstanceManager currently hosting the ShardGroup process,\nset during provisioning and cleared on teardown. During a re-bind to a new node it may\nstill reference the previous InstanceManager until teardown completes, so consumers must\nvalidate it against Spec.NodeID before trusting the endpoint above.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "intentionalDeleteSlots" = mkOption {
           description = "IntentionalDeleteSlots is the list of slot indices whose old Shard CR was\ndeleted intentionally (admin kubectl delete, eviction, drain). The replacement\nShard CR's failure-recovery debounce is bypassed for these slots so the\nreplace+rebuild sequence runs immediately rather than after the full\nreplica-replenishment-wait-interval. Cleared once the replacement reaches\nShardStateNormal with StorageIP set, and defensively cleared on ShardGroup\nprocess re-bind.";
-          type = types.nullOr (types.listOf types.int);
+          type = (types.nullOr (types.listOf types.int));
         };
         "lvstoreUUID" = mkOption {
           description = "LvstoreUUID is reserved for the UUID of the lvol store created on bdev_ec inside the\nShardGroup process. It is currently unpopulated: the ShardGroup instance does not surface\nthe lvstore UUID over the instance-manager proto yet. Kept for forward-compatible\nobservability; not on the engine data path.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nqn" = mkOption {
           description = "NQN is the NVMe-oF subsystem NQN of the ShardGroup process's exposed head lvol.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "OwnerID is the ID of the node that owns this ShardGroup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "port" = mkOption {
           description = "Port is the NVMe-oF port allocated for the ShardGroup process's exposed head lvol.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "processState" = mkOption {
           description = "ProcessState is the runtime state of the ShardGroup process owned by this CR.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "rebuildInProgress" = mkOption {
           description = "RebuildInProgress indicates whether a background shard rebuild is currently running.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "scrubInProgress" = mkOption {
           description = "ScrubInProgress indicates whether a background scrub is currently running.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "shardRefs" = mkOption {
           description = "ShardRefs is an ordered list of Shard CR names, where the list index equals the EC slot index.";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "state" = mkOption {
           description = "State is the aggregate health state of the EC array.";
@@ -3536,11 +3682,11 @@ let
         };
         "storageIP" = mkOption {
           description = "StorageIP is the storage-network IP of the InstanceManager pod hosting the ShardGroup\nprocess. Combined with Port and NQN, it forms the NVMe-oF endpoint that an EC volume's\nengine attaches to.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "wibDirtyRegion" = mkOption {
           description = "WIBDirtyRegion is the number of dirty WIB regions reported by the EC bdev.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
       };
 
@@ -3565,32 +3711,34 @@ let
         "storageIP" = mkOverride 1002 null;
         "wibDirtyRegion" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardGroupStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3602,36 +3750,38 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardSpec" = {
+
       options = {
         "diskPath" = mkOption {
           description = "DiskPath is the path of the disk that hosts the shard lvol.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "diskUUID" = mkOption {
           description = "DiskUUID is the UUID of the disk that hosts the shard lvol.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "evictionRequested" = mkOption {
           description = "EvictionRequested indicates this shard should be relocated to a different node or disk.\nSet by the node controller when the shard's node is being drained or its disk is evicted.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "nodeID" = mkOption {
           description = "NodeID is the node where this shard's lvol resides and its NVMe-oF target runs.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "shardGroupName" = mkOption {
           description = "ShardGroupName is the name of the owning ShardGroup CR. Immutable after creation.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "size" = mkOption {
           description = "Size is the shard lvol size in bytes. Set by the ShardGroup controller at creation time\nand used for idempotent reconciliation.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "slotIndex" = mkOption {
           description = "SlotIndex is the zero-based position of this shard in the EC base-bdev array.\nDetermines the shard's role: indices 0..k-1 are DATA, k..k+m-1 are PARITY.\nImmutable after creation.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
       };
 
@@ -3644,28 +3794,30 @@ let
         "size" = mkOverride 1002 null;
         "slotIndex" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShardStatus" = {
+
       options = {
         "lastFailureTimestamp" = mkOption {
           description = "LastFailureTimestamp is the RFC3339 timestamp of the most recent shard failure.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "OwnerID is the ID of the node that owns this Shard.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "port" = mkOption {
           description = "Port is the NVMe-oF port of the shard's target export.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "rebuildProgress" = mkOption {
           description = "RebuildProgress is the rebuild completion percentage (0-100).";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "replaceTriggered" = mkOption {
           description = "ReplaceTriggered is set to true after shard replacement has been initiated, to prevent\nre-issuing the replace command on subsequent cycles while SPDK advances the slot state.\nCleared when the slot state transitions away from Failed.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "role" = mkOption {
           description = "Role is the EC role of this slot (data or parity). Derived from SlotIndex and the parent\nShardGroup's DataChunks; stored here for informational purposes only.";
@@ -3694,7 +3846,7 @@ let
         };
         "storageIP" = mkOption {
           description = "StorageIP is the IP address of the NVMe-oF target exported by the shard's InstanceManager.\nPopulated after the shard instance is running.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3708,28 +3860,30 @@ let
         "state" = mkOverride 1002 null;
         "storageIP" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShareManager" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "ShareManagerSpec defines the desired state of the Longhorn share manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShareManagerSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShareManagerSpec"));
         };
         "status" = mkOption {
           description = "ShareManagerStatus defines the observed state of the Longhorn share manager";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.ShareManagerStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.ShareManagerStatus"));
         };
       };
 
@@ -3740,36 +3894,40 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShareManagerSpec" = {
+
       options = {
         "image" = mkOption {
           description = "Share manager image used for creating a share manager pod";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
       config = {
         "image" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.ShareManagerStatus" = {
+
       options = {
         "currentImage" = mkOption {
           description = "The image currently used by the share manager pod";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "endpoint" = mkOption {
           description = "NFS endpoint that can access the mounted filesystem of the volume";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "The node ID on which the controller is responsible to reconcile this share manager resource";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "The state of the share manager resource";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -3779,28 +3937,30 @@ let
         "ownerID" = mkOverride 1002 null;
         "state" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Snapshot" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "SnapshotSpec defines the desired state of Longhorn Snapshot";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotSpec"));
         };
         "status" = mkOption {
           description = "SnapshotStatus defines the observed state of Longhorn Snapshot";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotStatus"));
         };
       };
 
@@ -3811,28 +3971,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroup" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "SnapshotGroupSpec defines the desired state of the Longhorn SnapshotGroup.\nThe whole spec is immutable after creation: a group is a point-in-time\nrequest, so changing members later has no meaning.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpec"));
         };
         "status" = mkOption {
           description = "SnapshotGroupStatus defines the observed state of the Longhorn SnapshotGroup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupStatus"));
         };
       };
 
@@ -3843,28 +4005,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupSpec" = {
+
       options = {
         "deadlineSeconds" = mkOption {
           description = "DeadlineSeconds is the deadline for taking every member snapshot,\nmeasured from the group's metadata.creationTimestamp. When the field is\nomitted, the CRD default applies. Go clients cannot omit the field: an\nunset field arrives as 0, and the mutating webhook replaces the 0 with\nthe default.";
-          type = types.nullOr (types.withMaximum 3600 (types.withMinimum 10 types.int));
+          type = (types.nullOr (types.withMaximum 3600 (types.withMinimum 10 types.int)));
         };
         "labels" = mkOption {
           description = "Labels are engine snapshot labels applied to every member (Snapshot\nspec.labels). They are not visible to Kubernetes label selectors.\nReserved recurring-job label keys are rejected at admission.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "members" = mkOption {
           description = "Members is the fixed member set, resolved from Volumes or VolumeSelector\nand stamped by the mutating webhook at admission. It may not be set by\nthe user.";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpecMembers"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpecMembers")));
         };
         "volumeSelector" = mkOption {
           description = "VolumeSelector selects the member volumes by their labels. Exactly one of\nVolumes or VolumeSelector may be set at creation.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpecVolumeSelector");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SnapshotGroupSpecVolumeSelector"));
         };
         "volumes" = mkOption {
           description = "Volumes explicitly lists the member volumes. Exactly one of Volumes or\nVolumeSelector may be set at creation; the mutating webhook resolves the\nselection into Members at admission.";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
       };
 
@@ -3875,8 +4039,10 @@ let
         "volumeSelector" = mkOverride 1002 null;
         "volumes" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupSpecMembers" = {
+
       options = {
         "snapshotName" = mkOption {
           description = "";
@@ -3889,8 +4055,10 @@ let
       };
 
       config = { };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupSpecVolumeSelector" = {
+
       options = {
         "matchExpressions" = mkOption {
           description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
@@ -3902,7 +4070,7 @@ let
         };
         "matchLabels" = mkOption {
           description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
       };
 
@@ -3910,8 +4078,10 @@ let
         "matchExpressions" = mkOverride 1002 null;
         "matchLabels" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupSpecVolumeSelectorMatchExpressions" = {
+
       options = {
         "key" = mkOption {
           description = "key is the label key that the selector applies to.";
@@ -3923,15 +4093,17 @@ let
         };
         "values" = mkOption {
           description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
       };
 
       config = {
         "values" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "Conditions holds the latest observations of the SnapshotGroup's state,\nsuch as Degraded.";
@@ -3941,19 +4113,19 @@ let
         };
         "creationTime" = mkOption {
           description = "CreationTime is the latest member creation time, set when the group\nbecomes Ready.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "error" = mkOption {
           description = "Error is set when the group fails (deadline, name collision).";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "members" = mkOption {
           description = "Members is the observed state of every member, one entry per spec\nmember. It is the primary debugging signal: each entry carries the\nmember's last error and creation time.";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.SnapshotGroupStatusMembers"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.SnapshotGroupStatusMembers")));
         };
         "ownerID" = mkOption {
           description = "OwnerID is the ID of the node that owns this SnapshotGroup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "phase" = mkOption {
           description = "Phase is the lifecycle phase: empty until the first reconcile, then\nInProgress -> Ready | Failed.";
@@ -3970,7 +4142,7 @@ let
         };
         "readyToUse" = mkOption {
           description = "ReadyToUse is true when the group is Ready and every member snapshot\nis still individually ready: group readiness is the AND of member\nreadiness, following the Kubernetes VolumeGroupSnapshot convention. It\ndrops to false when a member is lost or unusable after Ready and\nrecovers once every member is whole again; the Degraded condition\ncarries the per-member detail. A failed, partial, or empty group is\nnever reported ready.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
       };
 
@@ -3983,32 +4155,34 @@ let
         "phase" = mkOverride 1002 null;
         "readyToUse" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4020,20 +4194,22 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotGroupStatusMembers" = {
+
       options = {
         "creationTime" = mkOption {
           description = "CreationTime is the engine snapshot creation time, mirrored from the\nmember Snapshot. It is kept when the member is later lost.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "error" = mkOption {
           description = "Error is the last member error. A member Snapshot CR that disappeared\nafter the group became Ready is recorded with the synthetic error\n\"member snapshot deleted\"; an unusable member keeps its own mirrored\nerror.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "readyToUse" = mkOption {
           description = "ReadyToUse mirrors the member Snapshot while the group is InProgress.\nAfter the group is Ready, a member later deleted or unusable is recorded\nhere as false: member entries always tell the per-member truth.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "snapshotName" = mkOption {
           description = "";
@@ -4050,16 +4226,18 @@ let
         "error" = mkOverride 1002 null;
         "readyToUse" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotSpec" = {
+
       options = {
         "createSnapshot" = mkOption {
           description = "require creating a new snapshot";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "labels" = mkOption {
           description = "The labels of snapshot";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "volume" = mkOption {
           description = "the volume that this snapshot belongs to.\nThis field is immutable after creation.";
@@ -4071,64 +4249,66 @@ let
         "createSnapshot" = mkOverride 1002 null;
         "labels" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SnapshotStatus" = {
+
       options = {
         "checksum" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "checksumCalculatedAt" = mkOption {
           description = "ChecksumCalculatedAt is the RFC3339 timestamp indicating when the checksum\nfor this snapshot was last calculated or updated.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "children" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.bool);
+          type = (types.nullOr (types.attrsOf types.bool));
         };
         "creationTime" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "error" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "labels" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "markRemoved" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "parent" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "readyToUse" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "requestedTime" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "restoreSize" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "size" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "userCreated" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
       };
 
@@ -4148,28 +4328,30 @@ let
         "size" = mkOverride 1002 null;
         "userCreated" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SupportBundle" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "SupportBundleSpec defines the desired state of the Longhorn SupportBundle";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SupportBundleSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SupportBundleSpec"));
         };
         "status" = mkOption {
           description = "SupportBundleStatus defines the observed state of the Longhorn SupportBundle";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SupportBundleStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SupportBundleStatus"));
         };
       };
 
@@ -4180,8 +4362,10 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SupportBundleSpec" = {
+
       options = {
         "description" = mkOption {
           description = "A brief description of the issue";
@@ -4189,11 +4373,11 @@ let
         };
         "issueURL" = mkOption {
           description = "The issue URL";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeID" = mkOption {
           description = "The preferred responsible controller node ID.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4201,8 +4385,10 @@ let
         "issueURL" = mkOverride 1002 null;
         "nodeID" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SupportBundleStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "";
@@ -4212,31 +4398,31 @@ let
         };
         "filename" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "filesize" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "image" = mkOption {
           description = "The support bundle manager image";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "managerIP" = mkOption {
           description = "The support bundle manager IP";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "The current responsible controller node ID";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "progress" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "state" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4250,32 +4436,34 @@ let
         "progress" = mkOverride 1002 null;
         "state" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SupportBundleStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4287,28 +4475,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemBackup" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "SystemBackupSpec defines the desired state of the Longhorn SystemBackup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemBackupSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemBackupSpec"));
         };
         "status" = mkOption {
           description = "SystemBackupStatus defines the observed state of the Longhorn SystemBackup";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemBackupStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemBackupStatus"));
         };
       };
 
@@ -4319,20 +4509,24 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemBackupSpec" = {
+
       options = {
         "volumeBackupPolicy" = mkOption {
           description = "The create volume backup policy\nCan be \"if-not-present\", \"always\" or \"disabled\"";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
       config = {
         "volumeBackupPolicy" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemBackupStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "";
@@ -4342,31 +4536,31 @@ let
         };
         "createdAt" = mkOption {
           description = "The system backup creation time.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "gitCommit" = mkOption {
           description = "The saved Longhorn manager git commit.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastSyncedAt" = mkOption {
           description = "The last time that the system backup was synced into the cluster.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "managerImage" = mkOption {
           description = "The saved manager image.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "The node ID of the responsible controller to reconcile this SystemBackup.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "The system backup state.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "version" = mkOption {
           description = "The saved Longhorn version.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4380,32 +4574,34 @@ let
         "state" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemBackupStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4417,28 +4613,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemRestore" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "SystemRestoreSpec defines the desired state of the Longhorn SystemRestore";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemRestoreSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemRestoreSpec"));
         };
         "status" = mkOption {
           description = "SystemRestoreStatus defines the observed state of the Longhorn SystemRestore";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemRestoreStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.SystemRestoreStatus"));
         };
       };
 
@@ -4449,8 +4647,10 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemRestoreSpec" = {
+
       options = {
         "systemBackup" = mkOption {
           description = "The system backup name in the object store.";
@@ -4459,8 +4659,10 @@ let
       };
 
       config = { };
+
     };
     "longhorn.io.v1beta2.SystemRestoreStatus" = {
+
       options = {
         "conditions" = mkOption {
           description = "";
@@ -4470,15 +4672,15 @@ let
         };
         "ownerID" = mkOption {
           description = "The node ID of the responsible controller to reconcile this SystemRestore.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "sourceURL" = mkOption {
           description = "The source system backup URL.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "The system restore state.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4488,32 +4690,34 @@ let
         "sourceURL" = mkOverride 1002 null;
         "state" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.SystemRestoreStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -4525,28 +4729,30 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.Volume" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "VolumeSpec defines the desired state of the Longhorn volume";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeSpec"));
         };
         "status" = mkOption {
           description = "VolumeStatus defines the observed state of the Longhorn volume";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatus"));
         };
       };
 
@@ -4557,28 +4763,30 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeAttachment" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "spec" = mkOption {
           description = "VolumeAttachmentSpec defines the desired state of Longhorn VolumeAttachment";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeAttachmentSpec");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeAttachmentSpec"));
         };
         "status" = mkOption {
           description = "VolumeAttachmentStatus defines the observed state of Longhorn VolumeAttachment";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeAttachmentStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeAttachmentStatus"));
         };
       };
 
@@ -4589,12 +4797,14 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeAttachmentSpec" = {
+
       options = {
         "attachmentTickets" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
         "volume" = mkOption {
           description = "The name of Longhorn volume of this VolumeAttachment";
@@ -4605,24 +4815,28 @@ let
       config = {
         "attachmentTickets" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeAttachmentStatus" = {
+
       options = {
         "attachmentTicketStatuses" = mkOption {
           description = "";
-          type = types.nullOr (types.attrsOf types.attrs);
+          type = (types.nullOr (types.attrsOf types.attrs));
         };
       };
 
       config = {
         "attachmentTicketStatuses" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeSpec" = {
+
       options = {
         "Standby" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "accessMode" = mkOption {
           description = "";
@@ -4638,7 +4852,7 @@ let
         };
         "backingImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "backupBlockSize" = mkOption {
           description = "BackupBlockSize indicate the block size to create backups. The block size is immutable.";
@@ -4665,7 +4879,7 @@ let
         };
         "backupTargetName" = mkOption {
           description = "The backup target name that the volume will be backed up to or is synced.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "cloneMode" = mkOption {
           description = "";
@@ -4692,7 +4906,7 @@ let
         };
         "dataLayout" = mkOption {
           description = "DataLayout declares the user's intended data layout (topology type, protection mode, and EC parameters).\nThe entire struct is immutable after creation.";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeSpecDataLayout");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeSpecDataLayout"));
         };
         "dataLocality" = mkOption {
           description = "";
@@ -4708,23 +4922,23 @@ let
         };
         "dataSource" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "disableFrontend" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "diskSelector" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "encrypted" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "engineNodeID" = mkOption {
           description = "engineNodeID defines the node where the backend engine (target) runs.\nIf empty, falls back to NodeID.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "freezeFilesystemForSnapshot" = mkOption {
           description = "Setting that freezes the filesystem on the root partition before a snapshot is created.";
@@ -4740,7 +4954,7 @@ let
         };
         "fromBackup" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "frontend" = mkOption {
           description = "";
@@ -4758,35 +4972,35 @@ let
         };
         "image" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastAttachedBy" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "migratable" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "migrationNodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeID" = mkOption {
           description = "nodeID defines the node where the volume is attached (where the frontend initiator runs).";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "nodeSelector" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf types.str);
+          type = (types.nullOr (types.listOf types.str));
         };
         "numberOfReplicas" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "nvmeTcpNrIoQueues" = mkOption {
           description = "nvmeTcpNrIoQueues limits the number of I/O queues the kernel initiator\ncreates when connecting the blockdev frontend over NVMe-TCP.\n0 means inheriting the global setting default-nvme-tcp-nr-io-queues.\nTakes effect on (re)attach.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "offlineRebuilding" = mkOption {
           description = "Specifies whether Longhorn should rebuild replicas while the detached volume is degraded.\n- ignored: Use the global setting for offline replica rebuilding.\n- enabled: Enable offline rebuilding for this volume, regardless of the global setting.\n- disabled: Disable offline rebuilding for this volume, regardless of the global setting";
@@ -4802,7 +5016,7 @@ let
         };
         "rebuildConcurrentSyncLimit" = mkOption {
           description = "RebuildConcurrentSyncLimit controls the maximum number of file synchronization operations that can run\nconcurrently during a single replica rebuild.\nWhen set to 0, it means following the global setting.";
-          type = types.nullOr (types.withMaximum 5 (types.withMinimum 0 types.int));
+          type = (types.nullOr (types.withMaximum 5 (types.withMinimum 0 types.int)));
         };
         "replicaAutoBalance" = mkOption {
           description = "";
@@ -4831,7 +5045,7 @@ let
         };
         "replicaRebuildingBandwidthLimit" = mkOption {
           description = "ReplicaRebuildingBandwidthLimit controls the maximum write bandwidth (in megabytes per second) allowed on the destination replica during the rebuilding process. Set this value to 0 to disable bandwidth limiting.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
         "replicaSoftAntiAffinity" = mkOption {
           description = "Replica soft anti affinity of the volume. Set enabled to allow replicas to be scheduled on the same node.";
@@ -4871,11 +5085,11 @@ let
         };
         "revisionCounterDisabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "size" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshotDataIntegrity" = mkOption {
           description = "";
@@ -4892,19 +5106,19 @@ let
         };
         "snapshotHashingRequestedAt" = mkOption {
           description = "SnapshotHashingRequestedAt is the RFC3339 timestamp (e.g., \"2026-03-16T10:30:00Z\") when an on-demand snapshot checksum calculation is requested.\nWhen this value is set and is later than LastOnDemandSnapshotHashingCompleteAt, the system will calculate checksums\nfor all user snapshots.\n\nIf SnapshotHashingRequestedAt differs from LastOnDemandSnapshotHashingCompleteAt, it indicates that a hashing request\nis still in progress, and a new request will be rejected.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshotMaxCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "snapshotMaxSize" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "staleReplicaTimeout" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "topologyRequirement" = mkOption {
           description = "TopologyRequirement lists the failure domains the volume's replicas must\nbe scheduled in, derived from the CSI accessible topology at creation —\nthe same failure domains as the PV nodeAffinity terms (a node must match\nat least one term). Empty means unconstrained.";
@@ -4914,11 +5128,11 @@ let
         };
         "ublkNumberOfQueue" = mkOption {
           description = "ublkNumberOfQueue controls the number of queues for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "ublkQueueDepth" = mkOption {
           description = "ublkQueueDepth controls the depth of each queue for ublk frontend.";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "unmapMarkSnapChainRemoved" = mkOption {
           description = "";
@@ -4981,12 +5195,14 @@ let
         "ublkQueueDepth" = mkOverride 1002 null;
         "unmapMarkSnapChainRemoved" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeSpecDataLayout" = {
+
       options = {
         "dataChunks" = mkOption {
           description = "DataChunks is the number of data chunks (k) in the EC array.\nRequired when Type is sharded; must be 0 for replicated volumes.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
         "mode" = mkOption {
           description = "Mode describes the specific data protection mechanism in use.\nEmpty for V1 volumes where no SPDK-level mode applies.";
@@ -5002,11 +5218,11 @@ let
         };
         "parityChunks" = mkOption {
           description = "ParityChunks is the number of parity chunks (m) in the EC array.\nThe volume tolerates up to m simultaneous disk failures.\nRequired when Type is sharded; must be 0 for replicated volumes.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
         "stripSizeKB" = mkOption {
           description = "StripSizeKB is the chunk size in KiB used by the EC bdev.\nMust be a power of two in the range [4, 1024].\nRequired when Type is sharded; must be 0 for replicated volumes.";
-          type = types.nullOr (types.withMinimum 0 types.int);
+          type = (types.nullOr (types.withMinimum 0 types.int));
         };
         "type" = mkOption {
           description = "Type describes how volume data is distributed across nodes.";
@@ -5029,16 +5245,18 @@ let
         "stripSizeKB" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeSpecTopologyRequirement" = {
+
       options = {
         "region" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "zone" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -5046,108 +5264,110 @@ let
         "region" = mkOverride 1002 null;
         "zone" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeStatus" = {
+
       options = {
         "actualSize" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "cloneStatus" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatusCloneStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatusCloneStatus"));
         };
         "conditions" = mkOption {
           description = "";
-          type = types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.VolumeStatusConditions"));
+          type = (types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.VolumeStatusConditions")));
         };
         "currentEngineNodeID" = mkOption {
           description = "the node that the engine (target) is currently running on.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentImage" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentMigrationNodeID" = mkOption {
           description = "the node that this volume is currently migrating to";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "currentNodeID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "expansionRequired" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "frontendDisabled" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "isStandby" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "kubernetesStatus" = mkOption {
           description = "";
-          type = types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatusKubernetesStatus");
+          type = (types.nullOr (submoduleOf "longhorn.io.v1beta2.VolumeStatusKubernetesStatus"));
         };
         "lastAutoSalvagedAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastBackup" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastBackupAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastDegradedAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastOnDemandSnapshotHashingCompleteAt" = mkOption {
           description = "LastOnDemandSnapshotHashingCompleteAt is the RFC3339 timestamp (e.g., \"2026-03-16T10:30:00Z\") when the\nmost recent on-demand snapshot checksum calculation completed.\nWhen this value matches SnapshotHashingRequestedAt, the requested on-demand checksum calculation is considered complete.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "ownerID" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "remountRequestedAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "restoreInitiated" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "restoreRequired" = mkOption {
           description = "";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "robustness" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "shareEndpoint" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "shareState" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "switchoverState" = mkOption {
           description = "SwitchoverState describes the current progress of a v2 engine live switchover.\nEmpty when no switchover is in progress.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -5178,28 +5398,30 @@ let
         "state" = mkOverride 1002 null;
         "switchoverState" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeStatusCloneStatus" = {
+
       options = {
         "attemptCount" = mkOption {
           description = "";
-          type = types.nullOr types.int;
+          type = (types.nullOr types.int);
         };
         "nextAllowedAttemptAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "snapshot" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "sourceVolume" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "state" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -5210,32 +5432,34 @@ let
         "sourceVolume" = mkOverride 1002 null;
         "state" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeStatusConditions" = {
+
       options = {
         "lastProbeTime" = mkOption {
           description = "Last time we probed the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastTransitionTime" = mkOption {
           description = "Last time the condition transitioned from one status to another.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "message" = mkOption {
           description = "Human-readable message indicating details about last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "reason" = mkOption {
           description = "Unique, one-word, CamelCase reason for the condition's last transition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "status" = mkOption {
           description = "Status is the status of the condition.\nCan be True, False, Unknown.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "type" = mkOption {
           description = "Type is the type of the condition.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -5247,32 +5471,34 @@ let
         "status" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeStatusKubernetesStatus" = {
+
       options = {
         "lastPVCRefAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "lastPodRefAt" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "namespace" = mkOption {
           description = "determine if PVC/Namespace is history or not";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "pvName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "pvStatus" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "pvcName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "workloadsStatus" = mkOption {
           description = "determine if Pod/Workload is history or not";
@@ -5293,24 +5519,26 @@ let
         "pvcName" = mkOverride 1002 null;
         "workloadsStatus" = mkOverride 1002 null;
       };
+
     };
     "longhorn.io.v1beta2.VolumeStatusKubernetesStatusWorkloadsStatus" = {
+
       options = {
         "podName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "podStatus" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "workloadName" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "workloadType" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -5320,7 +5548,9 @@ let
         "workloadName" = mkOverride 1002 null;
         "workloadType" = mkOverride 1002 null;
       };
+
     };
+
   };
 in
 {
@@ -5621,6 +5851,7 @@ in
         );
         default = { };
       };
+
     }
     // {
       "longhornBackingImages" = mkOption {
@@ -5917,6 +6148,7 @@ in
         );
         default = { };
       };
+
     };
   };
 
@@ -6187,6 +6419,7 @@ in
       "longhorn.io"."v1beta2"."VolumeAttachment" =
         mkAliasDefinitions
           options.resources."longhornVolumeAttachments";
+
     };
 
     # make all namespaced resources default to the

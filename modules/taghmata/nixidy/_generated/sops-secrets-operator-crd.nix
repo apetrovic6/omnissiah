@@ -5,7 +5,9 @@
   config,
   ...
 }:
+
 with lib;
+
 let
   hasAttrNotNull = attr: set: hasAttr attr set && set.${attr} != null;
 
@@ -65,6 +67,7 @@ let
                 in
                 assert finalType.check coerced;
                 coerced;
+
           in
           finalType.merge loc (map (def: def // { value = coerceVal def.value; }) defs);
         substSubModules = m: coercedTo coercedType coerceFunc (finalType.substSubModules m);
@@ -221,30 +224,31 @@ let
 
   definitions = {
     "isindir.github.com.v1alpha3.SopsSecret" = {
+
       options = {
         "apiVersion" = mkOption {
           description = "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "kind" = mkOption {
           description = "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "metadata" = mkOption {
           description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
-          type = types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta");
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
         };
         "sops" = mkOption {
           description = "SopsSecret metadata";
-          type = types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSops");
+          type = (types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSops"));
         };
         "spec" = mkOption {
           description = "SopsSecret Spec definition";
-          type = types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSpec");
+          type = (types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSpec"));
         };
         "status" = mkOption {
           description = "SopsSecret Status information";
-          type = types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretStatus");
+          type = (types.nullOr (submoduleOf "isindir.github.com.v1alpha3.SopsSecretStatus"));
         };
       };
 
@@ -256,12 +260,14 @@ let
         "spec" = mkOverride 1002 null;
         "status" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSops" = {
+
       options = {
         "age" = mkOption {
           description = "Age configuration";
-          type = types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsAge"));
+          type = (types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsAge")));
         };
         "azure_kv" = mkOption {
           description = "Azure KMS configuration";
@@ -274,11 +280,11 @@ let
         };
         "encrypted_regex" = mkOption {
           description = "Regex used to encrypt SopsSecret resource\nThis opstion should be used with more care, as it can make resource unapplicable to the cluster.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "encrypted_suffix" = mkOption {
           description = "Suffix used to encrypt SopsSecret resource";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "gcp_kms" = mkOption {
           description = "Gcp KMS configuration";
@@ -294,31 +300,31 @@ let
         };
         "kms" = mkOption {
           description = "Aws KMS configuration";
-          type = types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsKms"));
+          type = (types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsKms")));
         };
         "lastmodified" = mkOption {
           description = "LastModified date when SopsSecret was last modified";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "mac" = mkOption {
           description = "Mac - sops setting";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "mac_only_encrypted" = mkOption {
           description = "MacOnlyEncrypted - sops setting; when true the MAC is computed\nover values that end up encrypted only (sops --mac-only-encrypted).";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "pgp" = mkOption {
           description = "PGP configuration";
-          type = types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsPgp"));
+          type = (types.nullOr (types.listOf (submoduleOf "isindir.github.com.v1alpha3.SopsSecretSopsPgp")));
         };
         "unencrypted_regex" = mkOption {
           description = "Regex used to select the values which stay unencrypted in SopsSecret resource.\nAll the other values are encrypted. Use this option to keep non-secret\nconfiguration readable in git. The regex must also match apiVersion, kind,\nmetadata, status and name, because Kubernetes adds plain text fields to the\nresource, for example metadata.uid.";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "version" = mkOption {
           description = "Version of the sops tool used to encrypt SopsSecret";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -337,16 +343,18 @@ let
         "unencrypted_regex" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsAge" = {
+
       options = {
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "recipient" = mkOption {
           description = "Recipient which private key can be used for decription";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -354,28 +362,30 @@ let
         "enc" = mkOverride 1002 null;
         "recipient" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsAzure_kv" = {
+
       options = {
         "created_at" = mkOption {
           description = "Object creation date";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "name" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "vault_url" = mkOption {
           description = "Azure KMS vault URL";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "version" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -386,20 +396,22 @@ let
         "vault_url" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsGcp_kms" = {
+
       options = {
         "created_at" = mkOption {
           description = "Object creation date";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "resource_id" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -408,28 +420,30 @@ let
         "enc" = mkOverride 1002 null;
         "resource_id" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsHc_vault" = {
+
       options = {
         "created_at" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "engine_path" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "key_name" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "vault_address" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -440,28 +454,30 @@ let
         "key_name" = mkOverride 1002 null;
         "vault_address" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsKms" = {
+
       options = {
         "arn" = mkOption {
           description = "Arn - KMS key ARN to use";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "aws_profile" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "created_at" = mkOption {
           description = "Object creation date";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "role" = mkOption {
           description = "AWS Iam Role";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -472,20 +488,22 @@ let
         "enc" = mkOverride 1002 null;
         "role" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSopsPgp" = {
+
       options = {
         "created_at" = mkOption {
           description = "Object creation date";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "enc" = mkOption {
           description = "";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
         "fp" = mkOption {
           description = "PGP FingerPrint of the key which can be used for decryption";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -494,12 +512,14 @@ let
         "enc" = mkOverride 1002 null;
         "fp" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSpec" = {
+
       options = {
         "enforceOwnership" = mkOption {
           description = "EnforceOwnership tells the controller to take ownership of pre-existing secrets\nthat are not currently owned by this SopsSecret. This is useful after backup restore\noperations where the secret exists but has stale owner references.\nWhen set to true, the controller will update the secret's owner reference to point\nto this SopsSecret, effectively taking control of the secret.\nWhen not set, the global default (--default-enforce-ownership flag) is used.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
         "secretTemplates" = mkOption {
           description = "Secrets template is a list of definitions to create Kubernetes Secrets";
@@ -512,7 +532,7 @@ let
         };
         "suspend" = mkOption {
           description = "This flag tells the controller to suspend the reconciliation of this source.";
-          type = types.nullOr types.bool;
+          type = (types.nullOr types.bool);
         };
       };
 
@@ -520,20 +540,22 @@ let
         "enforceOwnership" = mkOverride 1002 null;
         "suspend" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretSpecSecretTemplates" = {
+
       options = {
         "annotations" = mkOption {
           description = "Annotations to apply to Kubernetes secret";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "data" = mkOption {
           description = "Data map to use in Kubernetes secret (equivalent to Kubernetes Secret object data, please see for more\ninformation: https://kubernetes.io/docs/concepts/configuration/secret/#overview-of-secrets)";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "labels" = mkOption {
           description = "Labels to apply to Kubernetes secret";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "name" = mkOption {
           description = "Name of the Kubernetes secret to create";
@@ -541,11 +563,11 @@ let
         };
         "stringData" = mkOption {
           description = "stringData map to use in Kubernetes secret (equivalent to Kubernetes Secret object stringData, please see for more\ninformation: https://kubernetes.io/docs/concepts/configuration/secret/#overview-of-secrets)";
-          type = types.nullOr (types.attrsOf types.str);
+          type = (types.nullOr (types.attrsOf types.str));
         };
         "type" = mkOption {
           description = "Kubernetes secret type. Default: Opaque. Possible values: Opaque,\nkubernetes.io/service-account-token, kubernetes.io/dockercfg,\nkubernetes.io/dockerconfigjson, kubernetes.io/basic-auth,\nkubernetes.io/ssh-auth, kubernetes.io/tls, bootstrap.kubernetes.io/token";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
@@ -556,19 +578,23 @@ let
         "stringData" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
       };
+
     };
     "isindir.github.com.v1alpha3.SopsSecretStatus" = {
+
       options = {
         "message" = mkOption {
           description = "SopsSecret status message";
-          type = types.nullOr types.str;
+          type = (types.nullOr types.str);
         };
       };
 
       config = {
         "message" = mkOverride 1002 null;
       };
+
     };
+
   };
 in
 {
@@ -586,6 +612,7 @@ in
         );
         default = { };
       };
+
     }
     // {
       "sopsSecrets" = mkOption {
@@ -599,6 +626,7 @@ in
         );
         default = { };
       };
+
     };
   };
 
@@ -619,6 +647,7 @@ in
 
     resources = {
       "isindir.github.com"."v1alpha3"."SopsSecret" = mkAliasDefinitions options.resources."sopsSecrets";
+
     };
 
     # make all namespaced resources default to the
