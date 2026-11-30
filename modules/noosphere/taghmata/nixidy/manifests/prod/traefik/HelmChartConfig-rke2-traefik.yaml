@@ -16,6 +16,15 @@ spec:
         metallb.io/allow-shared-ip: "noosphere"
         metallb.io/loadBalancerIPs: "192.168.1.251"
 
+    # BestEffort before HOM-52. Traefik is on the ncps data path
+    # (Garage -> ncps -> Traefik), so the CPU request is above p95
+    # for weight under contention. 14 days per pod: CPU p95 0.055,
+    # max 0.17; working set p95 90Mi, max 251Mi. No limits.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 160Mi
+
     providers:
       kubernetesGateway:
         enabled: true
