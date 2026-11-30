@@ -1298,42 +1298,182 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual([], self.forge.paths("DELETE"))
         self.assertTrue(self.credential_dir.exists())
 
-    def test_lost_pickup_releases_and_retries_then_retires_after_three_boots(self):
+    def miss_pickup(self):
+        """The booted guest powers off without a task while the forge still lists the job as waiting."""
+        self.system.set(active="active")
+        self.tick(D.POLL)
+        self.leave_images()
+        self.system.set()
+        self.tick(D.POLL)
+
+    def test_lost_pickup_backs_off_durably_up_to_the_cap_and_never_retires(self):
+        # HOM-51: Forgejo lists a job held behind a concurrency group as waiting, so the guest
+        # finds no task. Back off and keep trying; retiring would strand the job once unblocked.
         waiting = job()
+        handle = waiting["handle"]
         self.forge.jobs = [waiting]
         self.tick()
-        for attempt in range(1, D.REFUSAL_LIMIT + 1):
-            self.system.set(active="active")
-            self.tick(D.POLL)
-            self.leave_images()
-            self.system.set()
+        for attempt in range(1, 8):
             if attempt == 1:
+                self.system.set(active="active")
+                self.tick(D.POLL)
+                self.leave_images()
+                self.system.set()
                 self.forge.reply_once("GET", JOBS, 503)
                 self.tick(D.POLL)
-                self.assertTrue(self.claim_file(waiting["handle"]).exists())
+                self.assertTrue(self.claim_file(handle).exists())
                 self.assertFalse(self.forge.runners)
                 self.restart()  # Resume cleanup using a fresh queue snapshot.
-            self.tick(D.POLL)
-            self.assert_scrubbed()
-            self.assertFalse(self.claim_file(waiting["handle"]).exists())
-            self.assertIsNone(self.state()["active"])
-            self.assertIn(f"VM ended without pickup ({attempt}/{D.REFUSAL_LIMIT})", self.logs.getvalue())
-            self.assertEqual(attempt, len(self.system.mutations("start")))
-            if attempt < D.REFUSAL_LIMIT:
-                self.assertEqual([], self.state()["retired"])
-                self.assertEqual({waiting["handle"]: attempt}, self.state()["unpicked"])
-                delay = D.POLL * 2 ** (attempt - 1)
-                self.tick(delay - 1)
-                self.assertEqual(attempt, len(self.system.mutations("start")))
-                if attempt == 2:
-                    self.restart()  # Missed-boot count survives even when the slot-local backoff does not.
                 self.tick(D.POLL)
+            else:
+                self.miss_pickup()
+            self.assert_scrubbed()
+            self.assertFalse(self.claim_file(handle).exists())
+            self.assertFalse(self.forge.runners)
+            self.assertIsNone(self.state()["active"])
+            delay = min(D.UNPICKED_MAX_BACKOFF, D.UNPICKED_BACKOFF * 2 ** (attempt - 1))
+            self.assertIn(f"VM ended without pickup ({attempt}); job still waiting", self.logs.getvalue())
+            self.assertIn(f"retry in {delay}s", self.logs.getvalue())
+            self.assertEqual([], self.state()["retired"])
+            self.assertEqual({handle: {"count": attempt, "retry_at": self.clock.wall() + delay}}, self.state()["unpicked"])
+            self.assertEqual(attempt, len(self.system.mutations("start")))
+            self.tick(delay - 1)
+            if attempt == 2:
+                self.restart()  # The retry time is on disk, so a restart doesn't boot early.
+                self.tick()
+            self.assertEqual(attempt, len(self.system.mutations("start")))
+            self.tick(1)
+            self.assertEqual(attempt + 1, len(self.system.mutations("start")))
+        self.assertEqual(D.UNPICKED_MAX_BACKOFF, delay)
+        self.assertNotIn("retiring", self.logs.getvalue())
+        # One distinct line when the backoff first reaches the cap (count 6, after 1+2+4+8+16 min).
+        cap = f"job {D.handle_digest(handle)} held 6 boots over at least 31m; retrying every 30m"
+        self.assertEqual(1, self.logs.getvalue().count(cap))
+        self.assertEqual(1, self.logs.getvalue().count(" boots over at least "))
+
+    def test_missed_pickup_count_escalates_across_slots(self):
+        held = job(1, "held")
+        self.forge.jobs = [held]
+        self.tick()
+        self.miss_pickup()  # Slot 1: count 1, retry in one minute.
+        with self.second_slot() as (peer, system):
+            self.clock.now += D.UNPICKED_BACKOFF
+            peer.tick()
+            self.assertEqual("held", peer.queues[0].store.data["active"]["handle"])
+            system.set(active="active")
+            self.clock.now += D.POLL
+            peer.tick()
+            system.set()
+            self.clock.now += D.POLL
+            peer.tick()
+            data = peer.queues[0].store.data
+            self.assertIsNone(data["active"])
+            # The peer continues slot 1's count, not its own.
+            delay = 2 * D.UNPICKED_BACKOFF
+            self.assertEqual({"held": {"count": 2, "retry_at": self.clock.wall() + delay}}, data["unpicked"])
+        self.assertIn("VM ended without pickup (2)", self.logs.getvalue())
+        # Slot 1's own retry time passed long ago; the peer's later one holds it.
+        self.tick(delay - 1)
+        self.assertEqual(1, len(self.system.mutations("start")))
+        self.tick(1)
+        self.assertEqual(2, len(self.system.mutations("start")))
+        self.miss_pickup()
+        self.assertEqual(3, self.state()["unpicked"]["held"]["count"])
+        self.assertIn(f"retry in {4 * D.UNPICKED_BACKOFF}s", self.logs.getvalue())
+
+    def test_retry_time_beyond_the_cap_is_a_clock_step_and_does_not_hold_the_job(self):
+        waiting = job()
+        handle = waiting["handle"]
+        self.forge.jobs = [waiting]
+        self.tick()
+        self.miss_pickup()
+        # Recorded while the clock was a month ahead; NTP has since stepped it back.
+        stepped = {handle: {"count": 1, "retry_at": self.clock.wall() + 30 * 24 * 60 * 60}}
+        (self.state_dir / "state.json").write_text(json.dumps(self.state() | {"unpicked": stepped}))
         self.restart()
+        self.tick()
+        self.assertEqual(2, len(self.system.mutations("start")))
+        self.assertEqual(handle, self.state()["active"]["handle"])
+
+    def test_held_job_is_deferred_for_every_slot_while_other_jobs_run(self):
+        held, other = job(1, "held"), job(2, "other")
+        self.forge.jobs = [held]
+        self.tick()
+        self.miss_pickup()
+        self.assertEqual({"held"}, self.state()["unpicked"].keys())
+        self.forge.jobs = [held, other]
+        with self.second_slot() as (peer, system):
+            peer.tick()
+            # The peer skips the held job (lower ID) for the next eligible one.
+            self.assertEqual("other", peer.queues[0].store.data["active"]["handle"])
+            self.assertEqual(1, len(system.mutations("start")))
+        self.tick()
+        self.assertIsNone(self.state()["active"])
+        self.assertEqual(1, len(self.system.mutations("start")))
+        self.assertEqual(2, len(self.forge.paths("POST")))
+        self.tick(D.UNPICKED_BACKOFF - 1)
+        self.assertEqual(1, len(self.system.mutations("start")))
+        self.tick(1)
+        self.assertEqual("held", self.state()["active"]["handle"])
+        self.assertEqual(2, len(self.system.mutations("start")))
+
+    def test_unblocked_job_is_claimed_by_any_slot_and_runs(self):
+        held = job(1, "held")
+        self.forge.jobs = [held]
+        self.tick()
+        self.miss_pickup()
+        with self.second_slot() as (peer, system):
+            self.clock.now += D.UNPICKED_BACKOFF - 1
+            peer.tick()
+            self.assertIsNone(peer.queues[0].store.data["active"])
+            self.assertEqual([], system.mutations("start"))
+            # The concurrency group is released: the next boot, on whichever slot, picks it up.
+            self.clock.now += 1
+            peer.tick()
+            self.assertEqual("held", peer.queues[0].store.data["active"]["handle"])
+            self.assertEqual(1, len(system.mutations("start")))
+        # Back as slot 1 (outside second_slot, D.SLOT is slot 1 again): its backoff has passed, so
+        # only the peer's durable claim keeps it from booting the same job.
+        polls, posts = self.forge.paths("GET").count(JOBS), len(self.forge.paths("POST"))
         self.tick(D.POLL)
-        self.assertEqual([waiting["handle"]], self.state()["retired"])
+        self.assertEqual(polls + 1, self.forge.paths("GET").count(JOBS))
+        self.assertEqual(posts, len(self.forge.paths("POST")))
+        self.assertIsNone(self.state()["active"])
+        self.assertEqual(1, len(self.system.mutations("start")))
+        self.assertNotIn("slotctl observe failed", self.logs.getvalue())
+        self.assertEqual({"held"}, self.state()["unpicked"].keys())
+        self.forge.jobs = [job(1, "held", status="running", task_id=71)]
+        with self.second_slot() as (peer, system):
+            system.set(active="active")
+            self.clock.now += D.POLL
+            peer.tick()
+            self.forge.jobs = []
+            system.set()
+            self.clock.now += D.POLL
+            peer.tick()
+            self.assertIsNone(peer.queues[0].store.data["active"])
+            self.assertEqual([], system.mutations("start"))  # Resumed the picked-up run, no new boot.
+        self.assertEqual(1, self.logs.getvalue().count("VM ended without pickup"))
+        # Slot 1 keeps its entry while the job is queued and forgets it once the job leaves.
+        self.tick(D.POLL)
         self.assertNotIn("unpicked", self.state())
-        self.assertEqual(D.REFUSAL_LIMIT, len(self.system.mutations("start")))
-        self.assertFalse(self.forge.runners)
+        self.assertEqual(1, len(self.system.mutations("start")))
+
+    def test_missed_pickup_count_from_older_dispatcher_carries_over(self):
+        waiting = job()
+        handle = waiting["handle"]
+        self.forge.jobs = [waiting]
+        self.tick()
+        self.miss_pickup()
+        # The previous release stored only the count and backed off in memory.
+        (self.state_dir / "state.json").write_text(json.dumps(self.state() | {"unpicked": {handle: 2}}))
+        self.restart()
+        self.tick()
+        self.assertEqual(2, len(self.system.mutations("start")))
+        self.miss_pickup()
+        delay = D.UNPICKED_BACKOFF * 4
+        self.assertIn(f"VM ended without pickup (3); job still waiting", self.logs.getvalue())
+        self.assertEqual({handle: {"count": 3, "retry_at": self.clock.wall() + delay}}, self.state()["unpicked"])
 
     def test_leftover_support_units_stopped_before_scrub_and_delete(self):
         self.forge.jobs = [job()]
@@ -1851,6 +1991,11 @@ class DispatcherTests(unittest.TestCase):
             data | {"trust_ids": {"manjo": 0}},
             data | {"trust_ids": {"bad/login": OWNER}},
             data | {"trust_ids": {"manjo": True}},
+            data | {"unpicked": {job()["handle"]: True}},
+            data | {"unpicked": {job()["handle"]: {"count": 1}}},
+            data | {"unpicked": {job()["handle"]: {"count": 0, "retry_at": self.clock.wall()}}},
+            data | {"unpicked": {job()["handle"]: {"count": 1, "retry_at": False}}},
+            data | {"unpicked": {job()["handle"]: {"count": 1, "retry_at": -1}}},
         ):
             with self.subTest(invalid=invalid):
                 (self.state_dir / "state.json").write_text(json.dumps(invalid))

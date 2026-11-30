@@ -2007,8 +2007,11 @@ on a fresh context bounded to five seconds, to recover a task the forge
 may already have assigned. It powers off on completion or pickup expiry.
 If the handle is still waiting and unassigned after runner deletion, the
 dispatcher releases it with backoff.
-After three boots without pickup for the same attempt, it retires the
-handle and logs the reason; cancel and re-run that attempt to retry it.
+A boot that ends without pickup while the job still waits is never retired:
+the jobs API also lists jobs held behind a concurrency group as waiting, so
+every slot backs off that handle (1 min, doubling to 30 min, kept on disk)
+and the next free slot retries it, until pickup, cancel or Forgejo's
+abandoned-job timeout.
 Forgejo v15.0.12 deletes assigned ephemeral registrations on
 [`UpdateTask` completion](https://codeberg.org/forgejo/forgejo/src/tag/v15.0.12/routers/api/actions/runner/runner.go#L332-L339)
 and on [`StopTask`](https://codeberg.org/forgejo/forgejo/src/tag/v15.0.12/services/actions/task.go);
@@ -2076,8 +2079,8 @@ and **every pool's state file in every slot's state directory** has
 `active: null` and `ambiguous: {}`. The original `ugalabugala`/`manjo` user
 queue keeps `state.json`; other queues have identity-specific filenames.
 Before rolling back to an older dispatcher, also wait for any `unpicked`
-retry entries to clear (finish or cancel the associated queued attempts
-and allow another poll). The older dispatcher cannot read the new
+retry entries to clear (finish or cancel the associated queued attempts,
+including runs held by a concurrency group, and allow another poll). The older dispatcher cannot read the new
 in-flight trust fields or missed-pickup state. Do not edit state files.
 Find each state directory with
 `systemctl show -p StateDirectory --value forgejo-ephemeral-dispatcher@<slot>.service`;

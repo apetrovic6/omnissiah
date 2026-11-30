@@ -47,6 +47,10 @@ INTENT_EXPIRY = 24 * 60 * 60
 REFUSAL_LIMIT = 3
 REFUSAL_SPAN = 60 * 60
 PRE_START_MAX_BACKOFF = 60
+# A boot without pickup while the job still waits. Forgejo 15 lists a job held behind a
+# concurrency group as plain waiting, so back off (shared by all slots) and never retire it.
+UNPICKED_BACKOFF = 60
+UNPICKED_MAX_BACKOFF = 30 * 60
 START_MAX_BACKOFF = 10 * 60
 START_ESCALATE = 5
 PAUSE_FILE = Path("/run/forgejo-ephemeral-dispatcher/pause")
@@ -201,6 +205,16 @@ def nonnegative(value):
 
 def timestamp(value):
     return type(value) in (int, float) and 0 < value <= sys.float_info.max
+
+
+def unpicked_delay(count):
+    return min(UNPICKED_MAX_BACKOFF, UNPICKED_BACKOFF * 2 ** min(count - 1, 16))
+
+
+def deferring(entry, now):
+    # A retry time beyond the cap is a clock step (or a file written under a bad clock):
+    # don't let it hold the job, a backwards step then costs at most one cap interval.
+    return now < entry["retry_at"] <= now + UNPICKED_MAX_BACKOFF
 
 
 def matches(pattern, value):
@@ -957,6 +971,13 @@ class Store:
             raise StateError(f"cannot read {state_file}; reconcile persisted state before restarting") from None
         if not self._valid(self.data, slot):
             raise StateError(f"invalid {state_file}; reconcile persisted state before restarting")
+        unpicked = self.data.get("unpicked", {})
+        if any(type(entry) is int for entry in unpicked.values()):
+            # Older dispatchers stored only the count and kept the backoff in memory.
+            self.data = self.data | {"unpicked": {
+                handle: {"count": entry, "retry_at": 0} if type(entry) is int else entry
+                for handle, entry in unpicked.items()
+            }}
 
     @staticmethod
     def _valid(data, slot):
@@ -991,8 +1012,18 @@ class Store:
                 return False
         unpicked = data.get("unpicked", {})
         if not isinstance(unpicked, dict) or any(
-            not handle_ok(handle) or not positive(count) or count >= REFUSAL_LIMIT
-            for handle, count in unpicked.items()
+            not handle_ok(handle)
+            or not (
+                positive(entry)  # Older dispatchers: the count alone.
+                or (
+                    isinstance(entry, dict)
+                    and entry.keys() == {"count", "retry_at"}
+                    and positive(entry["count"])
+                    # 0 is a migrated count: due now.
+                    and (type(entry["retry_at"]) is int and entry["retry_at"] == 0 or timestamp(entry["retry_at"]))
+                )
+            )
+            for handle, entry in unpicked.items()
         ):
             return False
         for handle, intent in data["ambiguous"].items():
@@ -1088,7 +1119,7 @@ class Claims:
             raise StateError("cannot update the dispatcher claim directory; refusing dispatch") from None
 
     def _ledger(self, store):
-        claims, blocked = set(), set()
+        claims, blocked, missed = set(), set(), {}
         for slot, directory in self.states.items():
             data = store.data if slot == SLOT else Store(directory, self.pool.state_file, slot=slot).data
             handles = list(data["ambiguous"])
@@ -1100,11 +1131,16 @@ class Claims:
                     raise StateError("conflicting durable claims; reconcile dispatcher state before polling")
                 claims.add(digest)
             blocked.update(data["retired"])
-            # The slot that saw a definite refusal or missed pickup owns that handle's budget.
+            # The slot that saw a definite refusal owns that handle's budget.
             if slot != SLOT:
                 blocked.update(data["refusals"])
-                blocked.update(data.get("unpicked", {}))
-        return claims, blocked
+            # Missed pickups are shared: any slot may retry once every slot's backoff has passed.
+            for handle, entry in data.get("unpicked", {}).items():
+                seen = missed.get(handle, {"count": 0, "retry_at": 0})
+                missed[handle] = {
+                    "count": max(seen["count"], entry["count"]), "retry_at": max(seen["retry_at"], entry["retry_at"]),
+                }
+        return claims, blocked, missed
 
     @staticmethod
     def _create(fd, digest):
@@ -1118,7 +1154,7 @@ class Claims:
         # Rebuild before polling, even after a host reboot where /run is empty and
         # a peer with an active or ambiguous registration has not started yet.
         with self._locked() as fd:
-            claims, _ = self._ledger(store)
+            claims, _, _ = self._ledger(store)
             for digest in os.listdir(fd):
                 if CLAIM_NAME.fullmatch(digest) and digest not in claims:
                     os.unlink(digest, dir_fd=fd)
@@ -1147,9 +1183,29 @@ class Claims:
         account = reconcile()
         return account if account is not None else reconcile(lookup())
 
-    def reserve(self, store, jobs):
+    def deferred(self, store, now):
+        """Handles some slot booted without pickup whose shared retry time is still ahead."""
+        with self._locked():
+            _, _, shared = self._ledger(store)
+        return {handle for handle, entry in shared.items() if deferring(entry, now)}
+
+    def missed(self, store, handle, now):
+        """Record a boot without pickup and drop the claim; returns the shared count and delay."""
         with self._locked() as fd:
-            claims, blocked = self._ledger(store)
+            _, _, shared = self._ledger(store)
+            count = shared.get(handle, {"count": 0})["count"] + 1
+            delay = unpicked_delay(count)
+            unpicked = store.data.get("unpicked", {}) | {handle: {"count": count, "retry_at": now + delay}}
+            store.save(active=None, unpicked=unpicked)
+            try:
+                os.unlink(handle_digest(handle), dir_fd=fd)
+            except FileNotFoundError:
+                pass
+        return count, delay
+
+    def reserve(self, store, jobs, now):
+        with self._locked() as fd:
+            claims, blocked, missed = self._ledger(store)
             # Count durable claims under the same lock as O_EXCL. Stale marker files do not
             # consume capacity; unresolved registrations do, even before a peer restarts.
             if len(claims) >= self.pool.max_slots:
@@ -1157,7 +1213,7 @@ class Claims:
             for job in jobs:
                 handle = job["handle"]
                 digest = handle_digest(handle)
-                if handle in blocked or digest in claims:
+                if handle in blocked or digest in claims or (handle in missed and deferring(missed[handle], now)):
                     continue
                 if not self._create(fd, digest):
                     # A process may have died after O_EXCL but before saving
@@ -1247,7 +1303,7 @@ class Queue:
         self.deadline_logged = False
         # The durable proof only permits revalidation; credentials are withdrawn at startup.
         self.verdict = None  # {"name", "state": pending|delivered|untrusted, "since": first resolution attempt}
-        # Slot-local backoff for failed starts and missed pickups.
+        # Slot-local backoff for released registrations; missed pickups back off on disk (Claims.missed).
         self.pre_start_retries = {}
 
     def _log(self, message):
@@ -1483,12 +1539,17 @@ class Queue:
         data = self.store.data
         blocked = set(data["retired"]) | data["ambiguous"].keys()
         now = self.monotonic()
-        return [
+        eligible = [
             job for job in jobs
             if job["status"] == "waiting" and job["task_id"] == 0
             and len(job["runs_on"]) == 1 and job["runs_on"][0] in self.pool.labels
             and job["handle"] not in blocked and now >= self.pre_start_retries.get(job["handle"], (0, 0))[1]
         ]
+        if not eligible:
+            return eligible
+        # Keep jobs every slot is backing off from out of the queue, so they don't trigger slot checks.
+        deferred = self.claims.deferred(self.store, self.wall())
+        return [job for job in eligible if job["handle"] not in deferred]
 
     def _back_off_start(self, handle):
         previous, _ = self.pre_start_retries.get(handle, (0, 0))
@@ -1499,20 +1560,24 @@ class Queue:
     def _finish_started(self, active, jobs):
         handle = active["handle"]
         waiting = any(job["handle"] == handle and job["status"] == "waiting" and job["task_id"] == 0 for job in jobs)
-        data = self.store.data
-        unpicked = data.get("unpicked", {}).copy()
-        count = unpicked.pop(handle, 0) + 1
-        retired = data["retired"]
         if waiting:
-            if count < REFUSAL_LIMIT:
-                unpicked[handle] = count
-                delay = self._back_off_start(handle)
-                self._log(f"VM ended without pickup ({count}/{REFUSAL_LIMIT}); retry in {delay}s")
-            else:
-                self._log(f"VM ended without pickup ({count}/{REFUSAL_LIMIT}); retiring handle")
-        if not waiting or count >= REFUSAL_LIMIT:
-            retired = [*retired, handle]
-        self.claims.finish(self.store, (handle,), active=None, retired=retired, unpicked=unpicked)
+            # The jobs API can't tell a job held by a concurrency group from one that can run
+            # (Forgejo 15 applies the group only at pickup), so never retire it; back off instead.
+            count, delay = self.claims.missed(self.store, handle, self.wall())
+            self._log(
+                f"VM ended without pickup ({count}); job still waiting, maybe held by a concurrency group; retry in {delay}s"
+            )
+            if delay == UNPICKED_MAX_BACKOFF and (count == 1 or unpicked_delay(count - 1) < delay):
+                # Once per handle: from here on a broken guest or egress looks the same as a long hold.
+                waited = sum(unpicked_delay(previous) for previous in range(1, count)) // 60
+                self._log(
+                    f"job {handle_digest(handle)} held {count} boots over at least {waited}m; "
+                    f"retrying every {UNPICKED_MAX_BACKOFF // 60}m until pickup, cancel or Forgejo abandons it"
+                )
+            return
+        data = self.store.data
+        unpicked = {key: entry for key, entry in data.get("unpicked", {}).items() if key != handle}
+        self.claims.finish(self.store, (handle,), active=None, retired=[*data["retired"], handle], unpicked=unpicked)
 
     def _check_cancelled(self, seen):
         if self.store.data["active"]["handle"] in seen:
@@ -1924,7 +1989,7 @@ class Dispatcher:
                 if space_ready is None:
                     space_ready = self._space_ready(queue.slot)
                 if space_ready:
-                    reserved = queue.claims.reserve(queue.store, sorted(jobs, key=lambda job: job["id"]))
+                    reserved = queue.claims.reserve(queue.store, sorted(jobs, key=lambda job: job["id"]), queue.wall())
                     if reserved is not None:
                         self.next_pool = (index + 1) % len(self.queues)
                         self.local_queue = queue
