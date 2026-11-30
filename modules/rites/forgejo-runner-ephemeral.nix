@@ -593,13 +593,13 @@ in
       # The node SNAT unit's ARP table (taghmata/node.nix `arpTable`); the
       # node-firewall VM test runs the preflight against the real one.
       nodeArpTable = "ci-snat";
-      # Each slot's traffic limit, per class, in MB/s (10^6 bytes), both ways.
-      # Every slot download is relayed by ncps, which pulls it from Garage and
-      # hands it to Traefik, so all slots together load the node holding
-      # ncps-0. On 2026-11-30 three slots (ryza 43, sol 25, luna 20 MB/s) made
-      # 64 MB/s at ncps on luna, and luna starved (README "Lessons from the
-      # luna canary"). With these caps that peak is 41 MB/s, below the ~50 MB/s
-      # relay sol carried without trouble. A slot alone peaks at ~50 MB/s.
+      # Per class, in MB/s (10^6 bytes) (README "Lessons from the luna canary",
+      # 2026-11-30):
+      #   netMBps    each slot's tap, both ways. A relay guard: every slot
+      #              download is relayed by ncps (Garage in, Traefik out), so
+      #              all slots together load the node holding ncps-0. They
+      #              bound each slot's share; all five slots together can
+      #              still reach 3 x 30 + 2 x 20 = 130 MB/s there.
       slotClasses = {
         std = {
           overlayGiB = 50;
@@ -615,6 +615,17 @@ in
           netMBps = 30;
         };
       };
+      # A node slot's writes to the disk holding its images (io.max on the
+      # slot slice). Luna saturated while its own slot wrote ~70-110 MB/s
+      # (whole disk); host system time grows by ~0.01 core per MB/s, and 40
+      # leaves the node the headroom it had while only relaying. The
+      # incident's warm job (80 GB written in 50 min) would take <= 12 min
+      # longer. Node slots only, like cache=none: Ryza has no pods to protect,
+      # and there the cap would throttle buffered btrfs writeback under a slice
+      # that routinely sits at MemoryMax (reclaim stalls, shared-fs inversion),
+      # while the mars bursts it shares a disk with were discards, which wbps
+      # does not limit.
+      nodeWriteMBps = 40;
       tc = lib.getExe' pkgs.iproute2 "tc";
       # `ci-shape-tap <tap> <MB/s>`, root, from the slot's tap-up before every
       # boot: tbf (with fq_codel, so DNS and API calls don't queue behind NAR
@@ -645,14 +656,68 @@ in
       shapeCheck = pkgs.writeShellScript "ci-shape-check" ''
         set -euo pipefail
         dev=$1 mbps=$2
+        want=$((mbps * 1000000))
+        # tc's JSON leaves the police rate out (iproute2 7.3), so read the
+        # text token and convert it: tc scales to K/M/G/T only while the value
+        # divides exactly, so "240Mbit" and "1Gbit" are exact.
+        police_bytes() {
+          ${tc} filter show dev "$dev" ingress |
+            ${lib.getExe pkgs.gawk} '
+              $0 ~ / police / {
+                for (i = 1; i < NF; i++) if ($i == "rate") {
+                  r = $(i + 1)
+                  m = 1
+                  if (r ~ /Tbit$/) m = 1e12; else if (r ~ /Gbit$/) m = 1e9
+                  else if (r ~ /Mbit$/) m = 1e6; else if (r ~ /Kbit$/) m = 1e3
+                  else if (r !~ /^[0-9.]+bit$/) exit 1
+                  sub(/[KMGT]?bit$/, "", r)
+                  printf "%.0f\n", r * m / 8
+                  exit 0
+                }
+              }'
+        }
         if ! ${tc} -j qdisc show dev "$dev" |
-          ${lib.getExe pkgs.jq} -e --argjson rate $((mbps * 1000000)) \
+          ${lib.getExe pkgs.jq} -e --argjson rate "$want" \
             'any(.[]; .root == true and .kind == "tbf" and .options.rate == $rate)
              and any(.[]; .kind == "ingress")' >/dev/null ||
-          ! ${tc} filter show dev "$dev" ingress | grep -q " police .* rate $((mbps * 8))Mbit "; then
+          [[ $(police_bytes || true) != "$want" ]]; then
           echo "traffic shaping missing on $dev (want $mbps MB/s both ways)" >&2
           exit 1
         fi
+      '';
+      # `ci-io-check <dir> <slice> <MB/s>`: the VM's root preflight refuses to
+      # boot unless the slice's io.max caps writes to the whole disk holding
+      # <dir> (the slot images) at the class rate. systemd resolves
+      # IOWriteBandwidthMax's path itself (btrfs and partitions included) when
+      # it realizes the slice; this computes the disk independently, so a
+      # path resolved while /mnt/storage was not mounted, or not at all, fails.
+      # On dm/LVM, PKNAME is the dm's backing partition, not the disk systemd
+      # picks, so the check would refuse: fail-closed, and no node has dm.
+      ioCheck = pkgs.writeShellScript "ci-io-check" ''
+        set -euo pipefail
+        export PATH=${
+          lib.makeBinPath [
+            pkgs.util-linux
+            pkgs.coreutils
+            pkgs.gnugrep
+            pkgs.systemd
+          ]
+        }
+        dir=$1 slice=$2 mbps=$3
+        fail() {
+          echo "slot write limit: $1 (want $mbps MB/s on the disk under $dir)" >&2
+          exit 1
+        }
+        source=$(findmnt -no SOURCE -T "$dir") || fail "no mount for $dir"
+        part=''${source%%\[*}
+        [[ -b $part ]] || fail "$dir is on $source, not a block device"
+        disk=$(lsblk -no PKNAME "$part" | head -n 1)
+        [[ -n $disk ]] || disk=$(basename "$(realpath "$part")")
+        devno=$(<"/sys/class/block/$disk/dev") || fail "no device number for $disk"
+        cgroup=$(systemctl show -P ControlGroup "$slice")
+        [[ -n $cgroup ]] || fail "$slice is not realized"
+        grep -qxE "$devno( [a-z]+=[0-9a-z]+)* wbps=$((mbps * 1000000))( [a-z]+=[0-9a-z]+)*" \
+          "/sys/fs/cgroup$cgroup/io.max" || fail "io.max of $slice has no wbps for $disk ($devno)"
       '';
       pickupSeconds = 5 * 60;
       reportingMarginMinutes = 5;
@@ -821,6 +886,14 @@ in
                 'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
               apply iptables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
                 'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
+            }
+          '';
+          # Node slots only: refuse to boot unless the slice's io.max caps the
+          # image disk at nodeWriteMBps.
+          ioPreflight = pkgs.writeShellScript "${slot}-io-preflight" ''
+            ${ioCheck} ${config.microvm.stateDir} ${slice} ${toString nodeWriteMBps} || {
+              echo "slot ${slot}: refusing to boot without the ${toString nodeWriteMBps} MB/s write limit on its image disk" >&2
+              exit 1
             }
           '';
           # tap-up (microvm-tap-interfaces@, required by the VM) set the limits;
@@ -1249,7 +1322,16 @@ in
                   }
                 ];
                 writableStoreOverlay = overlay;
-                volumes = [
+                # Node slots open their images with O_DIRECT (cache=none): the
+                # write limit (io.max) then throttles QEMU's own submissions,
+                # and the host neither copies every guest write into its page
+                # cache nor writes it back from uncharged kworkers. Buffered,
+                # throttled writeback would pile dirty pages into the slice,
+                # which already lives at MemoryHigh. The guest keeps its own
+                # cache. Ryza stays buffered: O_DIRECT on btrfs with data
+                # checksums can fail checksums when the guest changes a buffer
+                # in flight. Node images are on ext4 (asserted).
+                volumes = map (volume: volume // { direct = nodeSlot; }) [
                   {
                     image = builtins.elemAt images 0;
                     mountPoint = overlay;
@@ -1404,7 +1486,8 @@ in
             egressPreflight
             ;
           inherit (class) runnerMinutes netMBps;
-          inherit tap shapePreflight;
+          inherit tap shapePreflight ioPreflight;
+          writeMBps = if nodeSlot then nodeWriteMBps else null;
           users.groups.${slotUser} = { };
           users.users.${slotUser} = {
             isSystemUser = true;
@@ -1449,6 +1532,13 @@ in
             MemoryMax = "${toString (spec.memory + 1)}G";
             MemorySwapMax = 0;
             IOWeight = 20;
+          }
+          // lib.optionalAttrs nodeSlot {
+            # The write limit on the disk holding the images (io.max works
+            # without an IO scheduler, unlike IOWeight). systemd resolves the
+            # path to its whole disk; the VM's io preflight checks the result.
+            # In bytes, so the limit is nodeWriteMBps exactly.
+            IOWriteBandwidthMax = "${config.microvm.stateDir} ${toString (nodeWriteMBps * 1000000)}";
           }
           // lib.optionalAttrs protectSlot {
             MemoryHigh = "${toString (spec.memory * 1024 + 768)}M";
@@ -1523,7 +1613,10 @@ in
                         preflight
                         "+${shapePreflight}"
                       ]
-                      ++ lib.optional nodeSlot "+${egressAddressPreflight}"
+                      ++ lib.optionals nodeSlot [
+                        "+${ioPreflight}"
+                        "+${egressAddressPreflight}"
+                      ]
                       ++ lib.optional (trustedEgress != null) "+${egressPreflight}";
                       ExecStopPost = [ "+${scrub}" ];
                       LimitCORE = 0;
@@ -1884,8 +1977,15 @@ in
                 netMBps
                 tap
                 shapePreflight
+                ioPreflight
+                writeMBps
                 ;
-              inherit pickupSeconds shapeTap shapeCheck;
+              inherit
+                pickupSeconds
+                shapeTap
+                shapeCheck
+                ioCheck
+                ;
             }) localSlots;
             remotePropertyNames = lib.mapAttrs (_: data: builtins.attrNames data.remoteProperties) localSlots;
             remoteActions = lib.mapAttrs (_: data: data.remoteAction) localSlots;
@@ -1993,6 +2093,11 @@ in
                   spec: !(spec ? memory) || spec.memory == config.services.imperium.forgejoRunner.resources.memory
                 ) (builtins.attrValues (host.slots or { }));
               message = "forgejoEphemeral: a node slot's memory is services.imperium.forgejoRunner.resources.memory (kubelet's system-reserved); leave it out of _ci-slots.nix.";
+            }
+            {
+              # Node slot images are opened with O_DIRECT (volumes.direct).
+              assertion = !nodeHost || (config.fileSystems."/mnt/storage".fsType or null) == "ext4";
+              message = "forgejoEphemeral: node slots open their images with O_DIRECT, which needs /mnt/storage on ext4 (not btrfs with data checksums).";
             }
             {
               # Caddy on the guard tells slot sources apart only by address.

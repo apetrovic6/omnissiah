@@ -3251,9 +3251,11 @@ slice's `high` events (below). **Follow-up, not in this rollout:** raise
 `system-reserved` by 1 GiB per node, as its own one-node-at-a-time RKE2
 change (it restarts `rke2-server`), so the extra GiB is reserved too.
 For CPU, the slice's `CPUQuota` (200 %) is only a ceiling. Under
-contention, pods are protected by `forgejo.slice`'s `CPUWeight=20`, and
-the slot's network by its per-class tap limits; see the 2026-11-30
-lesson below.
+contention, `forgejo.slice`'s `CPUWeight=20` protects pods. The slot's
+host-side I/O is capped by the node slot write limit
+(`IOWriteBandwidthMax`, 40 MB/s) on O_DIRECT images. Its share of
+the ncps relay is capped by its tap limits. See the 2026-11-30 lesson
+below.
 Large slots replace both user pools' (`ugalabugala` and `noosphere-user`)
 labels with `nix` and `nix-machines`, preserving both forges' former
 host-runner labels. The org pool keeps `nix-eph`. Std slots retain PR 12's
@@ -3609,47 +3611,159 @@ No RKE2 restart is expected.
   enginseer still runs out, raise large `runnerMinutes`, then
   `ENDLESS_TASK_TIMEOUT` (6 h) on both forges, then the job's timeout,
   together.
-- **Busy slots can starve the node that holds ncps-0 (2026-11-30, run
-  #44).** From 10:25 to 10:37 UTC, luna-eph-1 and sol-eph-1 substituted
-  large warm closures while ryza-eph-1 was still downloading. Luna (4
-  CPUs) reached 1.9 user, 1.5 system, 0.45 softirq and 0.17 irq cores,
-  with CPU pressure at 0.97. Its kubelet scrape failed from 10:29 to
-  10:35. Probes timed out for pg-ncps, ncps and ncps-redis-haproxy, CNPG
-  failed pg-ncps-rev1-2 over to terra, ncps returned 503, and both builds
-  failed on missing substitutes. Sol, which had its slot and the Traefik
-  relay but not ncps, stayed at about 2.6 cores.
-  - **The slot's own traffic was not the cause.** Luna's own tap carried
-    only 9–21 MB/s. Its enp1s0 carried about 95 MB/s each way, mostly
-    ncps-0 relaying Garage → Traefik for three slots at once (ryza 43,
-    sol 25, luna 20 MB/s; 64 MB/s together, the 4-day peak). Every slot
-    download crosses the ncps node twice over vxlan, wherever the slot
-    runs. That forwarding work is not charged to any cgroup.
-  - **Slot CPU weights only work on the parent slice.** systemd nests
-    every `forgejo-ephemeral*.slice` in `forgejo.slice`, and that parent
-    competes at the cgroup root with `kubepods.slice` (157) and
-    `system.slice` (100). It had weight 100. A weight on the slot slice
-    itself (or the old host runner's `forgejo-ci.slice`) only ranks it
-    against its siblings. ncps-0 and every `pg-ncps-rev1` pod are
-    BestEffort (in a weight-1 cgroup), so they starved first.
-  - **The fix.** `forgejo.slice` gets `CPUWeight=20` on every slot host.
-    It applies on daemon-reload, and a switch never restarts slices. The
-    slot's 200 % quota stays, because the guest used under 1.2 cores in
-    the incident; the weight only matters while the CPU is contended.
-    Each slot's tap-up limits its traffic per class: large 30 MB/s, std
-    20 MB/s, both ways. Downloads are capped by a `tbf` + `fq_codel` on
-    the tap's egress, uploads by a `police` on its ingress, and the VM's
-    root preflight refuses to boot without them. The incident's combined
-    64 MB/s becomes 41 MB/s; a 40 MB/s cap would have changed nothing,
-    since no slot went above 43 MB/s. No kubelet CPU reservation: it
-    lowers kubepods' own weight and restarts rke2. ncps/pg-ncps CPU
-    requests and a CNPG `failoverDelay` are a separate change.
-  - **Check:** `cat /sys/fs/cgroup/forgejo.slice/cpu.weight` (20, from
-    the deploy on), and while a slot runs, `tc -s qdisc show dev vm-eph-1`
-    (`tbf … rate 240Mbit` on a node, `160Mbit` on Ryza) and `tc -s filter
-    show dev vm-eph-1 ingress` (`police … rate`). The limits apply from
-    the first boot after the deploy; a running job keeps its unshaped tap.
-    `checks.forgejo-ephemeral-node-firewall` measures both directions and
-    asserts the settings on every slot host.
+- **A slot's own disk writes can starve its node (2026-11-30, run #44).**
+  Luna (4 CPUs) sat at 4.0 of 4 cores, with CPU pressure ~1.0, from 10:26
+  to 10:35 UTC. Its kubelet scrape failed from 10:29 to 10:35. Probes
+  timed out for pg-ncps, ncps and ncps-redis-haproxy, CNPG failed
+  pg-ncps-rev1-2 over to terra, ncps returned 503, and both Machines
+  builds failed on missing substitutes.
+  - **What saturated it:** luna's own slot wrote into its overlay image
+    on `/mnt/storage` while the disk took ~70–110 MB/s (1-min rates, whole
+    disk, other tenants included), and host system time rose from 0.7
+    to 1.5–1.8 cores.
+    - That came on top of ncps-0 (on luna) relaying for ryza and luna
+      (64 MB/s peak at 10:25: ryza 43 + luna 21; sol's slot only started
+      downloading at ~10:29, and while all three overlapped the sum stayed
+      at or below 37 MB/s).
+    - On top of that, ~0.6 core of softirq/irq that no cgroup is charged
+      for.
+    - At 10:40–10:42 the same relay without luna's slot (ncps-0 40–52
+      MB/s, 63 MB/s of slot downloads, enp1s0 ~100 MB/s each way) left
+      luna at 2.1–2.9 cores with pressure 0.2–0.4.
+    - The warm enginseer job wrote 80 GB in 50 minutes for ~10 GB
+      downloaded. Host system time grew by ~0.01 core per MB/s written,
+      up to ~80 MB/s.
+  - **Why the slot won over pods:**
+    - systemd nests every `forgejo-ephemeral*.slice` in `forgejo.slice`.
+      That parent competes at the cgroup root with `kubepods.slice` (157,
+      from 4 allocatable CPUs) and `system.slice` (100), and it had weight
+      100. A weight on the slot slice itself (or on the old host runner's
+      `forgejo-ci.slice`) only ranks it among its siblings.
+    - QEMU opened the images buffered, so every guest write was also
+      copied into the host page cache and written back by kworkers that
+      no cgroup is charged for. The slot slice's lifetime `high` counter
+      (since it started on 2026-11-28) passed 600 000 `MemoryHigh` events.
+    - ncps-0 and every `pg-ncps-rev1` pod are BestEffort (a weight-1
+      cgroup inside kubepods), so they lost first.
+  - **The fix:**
+    - **CPU weight.** `forgejo.slice` gets `CPUWeight=20` on every slot
+      host, so the slot's host-side work yields to pods and rke2 under
+      contention. The 200 % quota stays: over 7 days the weight rarely
+      binds (luna's non-guest load: p99 3.3 cores).
+    - **Write limit**, node slots only, through `IOWriteBandwidthMax`
+      (io.max, which works without an IO scheduler, unlike `IOWeight`): 40
+      MB/s on the disk holding the slot images.
+      - 40 leaves luna the headroom it had while only relaying. It adds at
+        most 12 minutes to a warm job like the incident's.
+      - systemd resolves `microvm.stateDir` to its whole disk (partitions
+        included). The VM's root preflight finds the disk itself and
+        refuses to boot unless the slice's `io.max` caps it at 40 MB/s.
+      - Ryza's slots get no limit. Ryza has no pods to protect, and its
+        images stay buffered on btrfs under a slice that routinely sits at
+        `MemoryMax`: capping that writeback risks reclaim stalls or an OOM
+        kill of QEMU, and btrfs commits from other writers waiting on the
+        throttled cgroup. The bursts it shares the Proxmox disk with mars
+        through were discards, which `wbps` doesn't limit.
+    - **cache=none.** Node slots open their images with O_DIRECT, so the
+      limit throttles QEMU's own submissions and the host page cache drops
+      out. Ryza stays buffered: O_DIRECT on btrfs with data checksums can
+      fail when the guest changes a buffer in flight.
+    - **Tap caps as a relay guard.** Each slot's tap is capped per class,
+      both ways: large 30 MB/s, std 20 MB/s. Downloads go through `tbf` +
+      `fq_codel` on the tap's egress, uploads through a `police` with 250
+      ms of burst on its ingress. The VM refuses to boot without them.
+      - They bound each slot's share of the ncps relay, not the total:
+        all five slots can still pull 3 × 30 + 2 × 20 = 130 MB/s through
+        ncps.
+      - They didn't decide the incident: luna's own tap peaked at 21.5
+        MB/s. At 10:25 they would have cut the relay from 64 to 41 MB/s.
+    - **No kubelet CPU reservation.** It lowers kubepods' own weight and
+      restarts rke2.
+    - **ncps/pg-ncps CPU requests, liveness tolerance and a CNPG
+      `failoverDelay`** are a separate change. Land it before the next
+      concurrent Machines run, and at the latest before terra's slot is
+      enabled.
+  - **Deploy only onto an idle slot.** Before switching a host, pause
+    its slots and wait until they are idle (no running VM, no staged
+    run). The limit applies on the switch's daemon-reload, but a running
+    VM keeps its buffered images until its next boot: capping its
+    writeback under `MemoryHigh` is the incident's thrash, only slower.
+    Use the global pause and the `observe` check as for the SNAT units
+    above, one host at a time.
+  - **Check after the deploy:**
+    - `cat /sys/fs/cgroup/forgejo.slice/cpu.weight` must read 20.
+    - On a node, `cat /sys/fs/cgroup/forgejo.slice/forgejo-ephemeral.slice/io.max`
+      must show `wbps=40000000` on the disk under `/mnt/storage` (`259:4`
+      on luna, sol and terra today; blkext minors follow probe order, so
+      check with `lsblk -dno MAJ:MIN "/dev/$(lsblk -no PKNAME "$(findmnt
+      -no SOURCE /mnt/storage)")"`). On Ryza both slot slices' `io.max`
+      stay empty.
+    - Both apply on the switch's daemon-reload, to a running slot too.
+      `checks.forgejo-ephemeral-slot-io` covers this. If either doesn't,
+      set it at runtime:
+
+      ```bash
+      systemctl set-property --runtime forgejo.slice CPUWeight=20
+      # Nodes only:
+      systemctl set-property --runtime forgejo-ephemeral.slice \
+        'IOWriteBandwidthMax=/mnt/storage/microvms 40000000'
+      ```
+
+      If neither works, the change takes effect at the next reboot.
+  - **Rollback: a revert doesn't lift the limits.** A daemon-reload
+    after the property is removed leaves a running slice's `io.max` at
+    `wbps=40000000`, while `systemctl show` reports no limit (seen in a
+    VM test). The same happens if the image path ever moves to another
+    disk. After deploying the revert, clear both settings at runtime on
+    each slot host. Ryza needs only the weight line.
+
+    ```bash
+    systemctl set-property --runtime forgejo-ephemeral.slice \
+      'IOWriteBandwidthMax=/mnt/storage/microvms infinity'
+    # Whether removing forgejo.slice restores weight 100 is untested:
+    systemctl set-property --runtime forgejo.slice CPUWeight=100
+    ```
+
+    Check that `io.max` no longer shows `wbps=40000000` and that
+    `forgejo.slice/cpu.weight` reads 100. A reboot also applies the
+    reverted config.
+    - The tap caps and cache=none come with the next boot of each slot.
+      While a slot runs, check `tc -s qdisc show dev vm-eph-1` (`tbf …
+      rate 240Mbit` on a node, `160Mbit` on Ryza), `tc -s filter show dev
+      vm-eph-1 ingress` (`police … rate`), and the slice's
+      `memory.events` `high` count, which should now barely move.
+    - On the first runs, compare job durations and the slice's `cpu.stat`
+      `throttled_usec` and `io.stat` `wbytes` with earlier runs.
+    - **Watch reads.** With cache=none, host reads aren't cached either:
+      every guest page-cache miss on the overlay reaches the NVMe. Over
+      its lifetime luna's slice has read 554 GB against 416 GB written.
+      Reads aren't throttled, so this is not a stall risk, but the 40 MB/s
+      cap bounds only about half of the slot's disk traffic.
+      - While luna was saturated (10:26–10:36, 2-min rates), nvme0n1 read
+        45–158 MB/s and wrote 52–88 MB/s. With the relay alone
+        (10:40–10:42) it read 9–21 MB/s.
+      - On the first node job, compare the slice's `io.stat`
+        `rios`/`rbytes` and the host's system time with those numbers, and
+        watch the job durations.
+      - If reads matter, the ready lever is `IOReadBandwidthMax` on the
+        same path (the io preflight's pattern already accepts extra
+        `io.max` keys). Nothing to change before then.
+    - **Watch the 350-minute budget: CPU is tighter than I/O.**
+      - At weight 100 the slot slice had already waited 3 377 s for CPU
+        (`cpu.pressure` some) against 43 407 s used, 7.8 %, plus 138 s of
+        quota throttling. With the slot idle, luna's CPU pressure is about
+        18 % (some avg300).
+      - Weight 20 turns contended time into slot waiting. A cold enginseer
+        has no proven run inside 350 minutes. The write limit adds at most
+        ~12 minutes to a warm job and little to a cold one.
+      - On the first cold run, record the slice's `cpu.pressure` some
+        `total` delta together with the job duration. Choose between the
+        weight and `runnerMinutes` on that data.
+    - `checks.forgejo-ephemeral-node-firewall` measures the tap caps and
+      asserts every setting on every slot host. It and the other NixOS VM
+      tests (checks.nix `vmChecks`) are out of the scheduled Machines
+      matrix: their timing bounds were never measured on a capped slot. Build
+      them locally before a deploy, or name them in a manual Machines run.
 
 **Stage one node (no slot yet).**
 

@@ -43,7 +43,9 @@ let
   # Every slot host (2026-11-30, README "Lessons from the luna canary"):
   # forgejo.slice, the slot slices' parent, has CPUWeight 20 against
   # kubepods/system at the cgroup root; each tap-up shapes its tap at the
-  # class rate (large 30, std 20 MB/s) and the VM's root preflight checks it.
+  # class rate (large 30, std 20 MB/s) and the VM's root preflight checks it;
+  # a node slot's slice caps writes to the image disk (40 MB/s, checked
+  # by a second preflight; none on Ryza); node images are O_DIRECT, Ryza's buffered.
   # Hosts without slots (cerberus, the dispatcher) get no forgejo.slice.
   slotHosts = nodeHosts // {
     ryza = self.nixosConfigurations.ryza.config;
@@ -52,6 +54,8 @@ let
     large = 30;
     std = 20;
   };
+  # Node slots only (none on Ryza): its buffered btrfs images stay uncapped.
+  nodeWriteMBps = 40;
   shapingProblems =
     lib.concatLists (
       lib.mapAttrsToList (
@@ -70,6 +74,11 @@ let
             let
               spec = inventory.slots.${slot};
               rate = classRates.${spec.class};
+              node = host != "ryza";
+              write = if node then nodeWriteMBps else null;
+              ioLimit = cfg.systemd.slices.${slice}.sliceConfig.IOWriteBandwidthMax or null;
+              guest = cfg.microvm.vms.${slot}.config.config;
+              preflights = cfg.systemd.services."microvm@${slot}".serviceConfig.ExecStartPre;
               slice = "forgejo-ephemeral${lib.optionalString (spec.index != 1) (toString spec.index)}";
               tapUp = cfg.microvm.vms.${slot}.config.config.microvm.binScripts.tap-up;
             in
@@ -88,6 +97,22 @@ let
             ++ lib.optional (
               cfg.systemd.slices.${slice}.sliceConfig.CPUQuota != "200%"
             ) "${slot}: ${slice} CPUQuota changed"
+            ++
+              lib.optional
+                (
+                  data.writeMBps != write
+                  || ioLimit != (if node then "${cfg.microvm.stateDir} ${toString (write * 1000000)}" else null)
+                )
+                "${slot}: ${slice} must cap writes under ${cfg.microvm.stateDir} at 40 MB/s on a node and not at all on Ryza"
+            ++ lib.optional (
+              builtins.elem "+${data.ioPreflight}" preflights != node
+            ) "${slot}: the VM must have the io preflight on a node and not on Ryza"
+            ++ lib.optional (
+              map (volume: volume.direct) guest.microvm.volumes != [
+                node
+                node
+              ]
+            ) "${slot}: images must be O_DIRECT on the nodes and buffered on Ryza"
           ) internal.slots
         )
       ) slotHosts
@@ -555,6 +580,8 @@ pkgs.testers.runNixOSTest {
         # Shaped at the class rate, a check for another rate refuses.
         status, output = firewall.execute(f"{ip} netns exec host shape-check {tap} {test_rate} 2>&1")
         assert status != 0 and f"traffic shaping missing on {tap}" in output, output
+        # tc prints 1000 Mbit as "1Gbit"; the check compares bytes (review m1).
+        run("host", f"shape-tap {tap} 125", f"shape-check {tap} 125")
         # The class rate, as tap-up applies it; re-running replaces both limits.
         run("host", f"shape-tap {tap} {class_rate}", f"shape-tap {tap} {class_rate}", "slot-shape-preflight")
         output = run("host", f"tc qdisc show dev {tap}", f"tc filter show dev {tap} ingress")

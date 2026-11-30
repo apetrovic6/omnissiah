@@ -96,11 +96,25 @@
           }).config.system.build.toplevel
         else
           machine.config.system.build.toplevel;
+      # The checks that boot NixOS VMs (testers.runNixOSTest). The Machines
+      # workflow's default matrix leaves them out: it runs on the large node
+      # slots, where the VM's disk and nested virtualisation sit under the
+      # slot's own caps (40 MB/s writes) and the timing tests' absolute bounds
+      # were never measured. Build them locally or name them in a manual
+      # Machines run. checks.ci-vm-checks keeps this list exact.
+      vmChecks = [
+        "forgejo-ephemeral-node-firewall"
+        "forgejo-ephemeral-sccache"
+        "forgejo-ephemeral-slot-io"
+      ];
     in
     {
+      # Read by the Machines workflow without evaluating any check.
+      legacyPackages.ciVmChecks = vmChecks;
       # Every NixOS machine built for this system, so a new machine is
       # covered without being listed here. The Machines workflow
-      # (.forgejo/workflows/machines.yml) builds `checks.x86_64-linux`.
+      # (.forgejo/workflows/machines.yml) builds `checks.x86_64-linux`, minus
+      # `vmChecks`.
       checks =
         lib.mapAttrs (_: machineCheck) (
           lib.filterAttrs (
@@ -213,6 +227,11 @@
               lib
               nodeHosts
               ;
+          };
+          # The node slot write limit (io.max) on a node's ext4 storage, and a
+          # live switch applying it and forgejo.slice's weight (none on Ryza).
+          forgejo-ephemeral-slot-io = import ../rites/_forgejo-ephemeral-slot-io-test.nix {
+            inherit self pkgs lib;
           };
           # The shared duplicate-address probe against scripted arping output
           # (iputils' format): only this host's physical NICs (luna's enp2s0,
@@ -1981,6 +2000,18 @@
                 python3 -B test.py
                 touch "$out"
               '';
+          # `vmChecks` names exactly the checks that are NixOS VM tests, so a
+          # new VM test can't slip into the Machines matrix unlisted.
+          ci-vm-checks =
+            let
+              actual = builtins.attrNames (
+                lib.filterAttrs (_: check: check ? driver) (builtins.removeAttrs self'.checks [ "ci-vm-checks" ])
+              );
+            in
+            assert lib.assertMsg (
+              actual == lib.sort lib.lessThan vmChecks
+            ) "checks.nix vmChecks must list exactly the VM tests: ${builtins.toJSON actual}";
+            pkgs.writeText "ci-vm-checks.json" (builtins.toJSON actual);
         };
 
       # One derivation that links every check, for building them all at once.
