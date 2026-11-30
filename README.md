@@ -1051,8 +1051,8 @@ runs by hand; `--no-push` only makes the commits.
 ### Redis (OT redis-operator)
 
 `apps/enginarium/redis-operator` runs the OT-CONTAINER-KIT redis-operator
-(chart 0.27.0, fetched in the app until nixhelm carries
-`ot-container-kit/redis-operator`). The chart installs its four CRDs, with
+(nixhelm's `ot-container-kit/redis-operator` chart 0.27.0, which also feeds the
+generated CRD options). The chart installs its four CRDs, with
 server-side apply because each is over the 256 KiB client-side limit. Each
 application declares its own `RedisReplication`. The operator builds the Redis
 and Sentinel StatefulSets, plus a `<name>-master` Service. Clients don't use
@@ -1072,7 +1072,7 @@ container limit, `noeviction`) comes from a ConfigMap, because in v0.27.0
 gate is on. Redis and Sentinel share one password secret.
 
 Clients use `ncps-redis-haproxy.ncps:6379` (`apps/scriptorium/ncps/_redis-haproxy.nix`,
-haproxytech/haproxy chart 1.31.2, fetched in the app until nixhelm carries it).
+nixhelm's haproxytech/haproxy chart 1.31.2).
 It runs two HAProxy pods that check each Redis by its pod DNS name. The check
 sends AUTH and PING, then INFO and QUIT in one send, and routes only to the
 Redis whose reply matches `role:master … connected_slaves:[1-9]`. ncps reaches

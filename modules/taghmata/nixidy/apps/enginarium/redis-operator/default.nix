@@ -6,7 +6,7 @@
 # The CRDs (Redis, RedisCluster, RedisReplication, RedisSentinel) ship with the
 # chart and are installed by this application, so it has to be synced before any
 # application that declares one of those resources.
-{ ... }:
+{ self, ... }:
 {
   nixidy.envs.prod.apps.redis-operator =
     { charts, ... }:
@@ -101,19 +101,9 @@
     };
 
   perSystem =
-    { pkgs, ... }:
-    let
-      # nixhelm has no ot-container-kit/redis-operator yet (a PR to
-      # nix-community/nixhelm is open). Switch to the nixhelm chart, and delete
-      # this, once it is upstream: the hash below is the same chartHash nixhelm
-      # records for 0.27.0, so the rendered output will not change.
-      redis-operator-chart = pkgs.fetchzip {
-        url = "https://github.com/OT-CONTAINER-KIT/helm-charts/releases/download/redis-operator-0.27.0/redis-operator-0.27.0.tgz";
-        hash = "sha256-ngNmB9+jZ/ABlgbMRA7P5EU/sw+fA1gbLFgXQZSZLb0=";
-      };
-    in
+    { system, ... }:
     {
-      nixidy.charts."ot-container-kit/redis-operator" = redis-operator-chart;
-      nixidy.crds.definitions.redis-operator.chart = redis-operator-chart;
+      nixidy.crds.definitions.redis-operator.chart =
+        self.inputs.nixhelm.chartsDerivations.${system}.ot-container-kit.redis-operator;
     };
 }
