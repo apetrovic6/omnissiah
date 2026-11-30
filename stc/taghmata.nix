@@ -202,6 +202,9 @@ in
                       issuer: https://${config.noosphere.sso.url}
                       clientID: $argo-oidc:client-id
                       clientSecret: $argo-oidc:client-secret
+                      # Public PKCE client for `argocd login --sso` and the
+                      # mobile app (pharos/clients.nix `argocd-cli`).
+                      cliClientID: argocd-cli
                       enablePKCEAuthentication: false
                       requestedScopes:
                         - openid

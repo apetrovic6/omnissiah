@@ -35,6 +35,21 @@ in
       };
     };
 
+    # The argocd CLI (`argocd login --sso`) and the Argo CD mobile app's
+    # native login: public PKCE, no secret on the laptop or phone. Argo CD
+    # accepts its tokens through `cliClientID` in stc/taghmata.nix.
+    argocd-cli = {
+      name = "ArgoCD CLI";
+      url = "https://argocd.${domain}";
+      callbacks = [
+        "http://localhost:8085/auth/callback"
+        "argocd://auth/callback"
+      ];
+      groups = [ "argocd_admins" ];
+      public = true;
+      clientId = "argocd-cli";
+    };
+
     vikunja = {
       name = "Vikunja";
       url = "https://vikunja.${domain}";
