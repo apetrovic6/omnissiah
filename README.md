@@ -3672,13 +3672,23 @@ No RKE2 restart is expected.
    kubectl --context default get addon -A \
        -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.source}|{.spec.checksum}{"\n"}{end}' |
      ssh "$target" 'while IFS="|" read -r n src ck; do
-       if [ -e "$src" ]; then a=$(sha256sum "$src" | cut -d" " -f1); else a=MISSING; fi
-       if [ "$a" = "$ck" ]; then echo "MATCH $n"; else echo "STALE $n"; fi
+       if [ ! -e "$src" ]; then echo "MISSING $n"
+       elif [ "$(sha256sum "$src" | cut -d" " -f1)" = "$ck" ]; then echo "MATCH $n"
+       else echo "STALE $n"; fi
      done'
    ```
 
-   Require every Addon `MATCH` and no `DANGLING` link. On a `DANGLING`
-   link or a `STALE`/`MISSING` Addon, **stop**: the controller is
+   `MISSING` means the Addon's file is gone from every server node: a
+   manifest removed from the config, whose Addon object RKE2 keeps. That
+   is an orphan, not a frozen controller, and expected for
+   `ingress-traefik-argocd`, `local-path-config` and `rke2-traefik-config`
+   (last applied Dec 2025 – Feb 2026; checked 2026-11-30). Leave those
+   objects alone: deleting an Addon can garbage-collect what it deployed.
+   A `MISSING` Addon whose file still exists on another server node is
+   different; compare the nodes before going on.
+
+   Require every Addon `MATCH` (or a known orphan `MISSING`) and no
+   `DANGLING` link. On a `DANGLING` link or a `STALE` Addon, **stop**: the controller is
    already frozen. Fix it as its own change (etcd snapshot first, remove
    the dangling link on every server node, expect the backlog to apply
    at once), then start over. Remove each `STALE` link (target alive
