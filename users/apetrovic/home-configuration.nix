@@ -19,6 +19,10 @@ let
   # deployed var file -- scoped to sccache's own process tree, so the aws
   # CLI and other AWS SDK tools in the session keep their own credentials.
   sccacheCfg = osConfig.services.imperium.sccache;
+
+  # The workstations do not import the noosphere NixOS module, so the domain
+  # comes from the data in cartographa, as in machines/ryza/hermes.nix.
+  inherit (import ../../modules/cartographa/_cartographa.nix) noosphere;
 in
 {
   imports = [
@@ -172,14 +176,14 @@ in
         url = "https://mcp.api.opsee.ai/mcp";
       };
 
-      # Kaneo task tracker on cerberus (machines/cerberus/kaneo.nix). Auth is
+      # Kaneo task tracker on the cluster (nixidy/apps/cogitator/kaneo). Auth is
       # OAuth 2.1 + PKCE with dynamic client registration, so there is no token
-      # to store here -- run `/mcp` once to authorise. LAN/VPN only: the vhost
-      # is deliberately not published through Pangolin, so this server shows as
+      # to store here -- run `/mcp` once to authorise. LAN/VPN only: it is
+      # deliberately not published through Pangolin, so this server shows as
       # failed when off-network.
       kaneo = {
         type = "http";
-        url = "https://kaneo.${self.lib.lab.domain}/api/mcp";
+        url = "https://kaneo.${noosphere.domain}/api/mcp";
       };
       # Code graph (tree-sitter + SQLite) of the repo Claude Code runs in:
       # calls, imports, Nix bindings, k8s resources; a watcher keeps it current.

@@ -453,7 +453,7 @@ in
         # Kaneo uses browser PKCE. Port 28431 is outside both hosts' ephemeral
         # ranges; keep it fixed for the phalanx-to-ryza SSH tunnel.
         settings.mcp_servers.kaneo = {
-          url = "https://kaneo.${self.lib.lab.domain}/api/mcp";
+          url = "https://kaneo.${noosphere.domain}/api/mcp";
           auth = "oauth";
           oauth.redirect_port = 28431;
         };
