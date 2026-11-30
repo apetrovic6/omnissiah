@@ -54,7 +54,50 @@
               defaultSettings = {
                 storageNetwork = "longhorn-system/longhorn-storage-network";
               };
+
+              # Both were BestEffort (cgroup weight 1, shared with ~150 pods);
+              # longhorn-manager stalled up to 36% on CPU pressure while CI
+              # slots saturated luna on 2026-11-30 (HOM-52). 14 days:
+              # longhorn-manager CPU p95 0.16, max 0.61, working set p95
+              # 306Mi, max 508Mi; global-manager CPU p95 0.043, working set
+              # max 100Mi. No limits: an OOM-killed manager stalls volume
+              # operations on its node. The manager's 150m is just below its
+              # p95 on purpose: it is enough for cgroup weight, and the HOM-52
+              # node budget (tightest on terra) has no room for more. Redo the
+              # budget before raising it. global-manager runs 3 replicas, all
+              # on luna today, so its request counts three times there.
+              longhornManager.resources.requests = {
+                cpu = "150m";
+                memory = "384Mi";
+              };
+              longhornGlobalManager.resources.requests = {
+                cpu = "50m";
+                memory = "96Mi";
+              };
             };
+          };
+
+          # Every other pod Longhorn creates itself (share-manager, engine-image,
+          # longhorn-csi-plugin, the CSI sidecars, ui, driver-deployer) has no
+          # requests and no chart knob for them in 1.13 (the
+          # systemManagedCSIComponentsResourceLimits setting covers only the CSI
+          # pods). A namespace default request makes them Burstable when they
+          # are next created, which is enough to leave the shared BestEffort
+          # slice; their usage is tiny (share-manager CPU p95 <= 0.017).
+          #
+          # CPU only, on purpose: instance-manager pods already carry a CPU
+          # request (guaranteed-instance-manager-cpu), so this LimitRange never
+          # touches them, and their spec can never drift from what
+          # longhorn-manager expects (a recreated instance manager restarts
+          # every engine on its node). No default limit.
+          resources.limitRanges.default-cpu-request = {
+            metadata.namespace = namespace;
+            spec.limits = [
+              {
+                type = "Container";
+                defaultRequest.cpu = "5m";
+              }
+            ];
           };
 
           yamls = [

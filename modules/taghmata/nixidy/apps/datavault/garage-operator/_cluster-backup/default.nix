@@ -65,6 +65,15 @@ in
           # Safe to fsync metadata now that it's on local SSD (crash durability).
           metadataFsync = true;
           metadataAutoSnapshotInterval = "6h";
+          # BestEffort before HOM-52 and stalled up to 30% on CPU pressure on
+          # 2026-11-30. CNPG WAL archiving and Longhorn-adjacent backups go
+          # through it. 14 days per pod: CPU p95 0.034, max 0.73; working set
+          # p95 41Mi, max 118Mi. No limits. Applies to the GarageNodes below
+          # too: none sets its own spec.resources, which would win.
+          resources.requests = {
+            cpu = "50m";
+            memory = "128Mi";
+          };
         };
 
         database = {

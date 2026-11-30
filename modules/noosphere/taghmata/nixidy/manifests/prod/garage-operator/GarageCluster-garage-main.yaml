@@ -50,4 +50,8 @@ spec:
     metadataAutoSnapshotInterval: 6h
     metadataFsync: true
     replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
   zone: main

@@ -66,6 +66,19 @@ in
           # two) under metadata_dir/snapshots, so a corrupted node can copy
           # the newest one back over db.sqlite instead of a full resync.
           metadataAutoSnapshotInterval = "6h";
+          # Without requests the storage pods were BestEffort (cgroup weight
+          # 1, shared with ~150 pods) and stalled up to 40% on CPU pressure
+          # while CI slots saturated luna on 2026-11-30 (HOM-52). They are on
+          # the ncps data path (Garage -> ncps -> Traefik), so the CPU request
+          # is above p95 for weight under contention. 14 days per pod: CPU
+          # p95 0.12, max 0.95; working set p95 155Mi, max 435Mi. No limits:
+          # throttling or an OOM kill would cost a quorum member. The
+          # operator copies this onto every per-node StatefulSet and restarts
+          # one pod at a time, gated on full cluster health.
+          resources.requests = {
+            cpu = "200m";
+            memory = "256Mi";
+          };
           # One storage node per machine, required. The nodes already sit on
           # luna, terra and sol, but only because their local-path volumes
           # happen to be pinned there. In Auto mode the operator-owned nodes
