@@ -204,8 +204,15 @@
               (( timeout <= ${toString largeSlot.runnerMinutes} - 10 ))
               touch "$out"
             '';
+          # Also: the slot traffic limits (tc on the tap, both ways) and
+          # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {
-            inherit self pkgs lib;
+            inherit
+              self
+              pkgs
+              lib
+              nodeHosts
+              ;
           };
           # The shared duplicate-address probe against scripted arping output
           # (iputils' format): only this host's physical NICs (luna's enp2s0,

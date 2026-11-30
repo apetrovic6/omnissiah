@@ -593,19 +593,67 @@ in
       # The node SNAT unit's ARP table (taghmata/node.nix `arpTable`); the
       # node-firewall VM test runs the preflight against the real one.
       nodeArpTable = "ci-snat";
+      # Each slot's traffic limit, per class, in MB/s (10^6 bytes), both ways.
+      # Every slot download is relayed by ncps, which pulls it from Garage and
+      # hands it to Traefik, so all slots together load the node holding
+      # ncps-0. On 2026-11-30 three slots (ryza 43, sol 25, luna 20 MB/s) made
+      # 64 MB/s at ncps on luna, and luna starved (README "Lessons from the
+      # luna canary"). With these caps that peak is 41 MB/s, below the ~50 MB/s
+      # relay sol carried without trouble. A slot alone peaks at ~50 MB/s.
       slotClasses = {
         std = {
           overlayGiB = 50;
           # Disk swap behind zram, on the overlay volume (swapfile below).
           swapGiB = 8;
           runnerMinutes = 180;
+          netMBps = 20;
         };
         large = {
           overlayGiB = 150;
           swapGiB = 16;
           runnerMinutes = 360;
+          netMBps = 30;
         };
       };
+      tc = lib.getExe' pkgs.iproute2 "tc";
+      # `ci-shape-tap <tap> <MB/s>`, root, from the slot's tap-up before every
+      # boot: tbf (with fq_codel, so DNS and API calls don't queue behind NAR
+      # streams) on the tap's egress caps downloads; a police on its ingress
+      # caps uploads, enforced by the host, not the guest. The qdiscs go with
+      # the tap: no unit, no iptables/nft rule, no extra link (Calico, the
+      # guard and the SNAT units never see them).
+      shapeTap = pkgs.writeShellScript "ci-shape-tap" ''
+        set -euo pipefail
+        dev=$1 mbps=$2
+        rate=$((mbps * 8))mbit
+        # tbf queues: 10 ms of traffic, at least 64 KiB so a GSO frame fits.
+        burst=$((mbps * 10000))
+        ((burst >= 65536)) || burst=65536
+        # A police drops instead, and on a LAN-short RTT each drop stalls TCP
+        # for an RTO: with 10 ms of burst a 30 MB/s police passed 1.6 MB/s,
+        # with 100 ms 14, with 250 ms 29.6 (veth, iperf3, 2026-11-30).
+        police_burst=$((mbps * 250000))
+        ${tc} qdisc replace dev "$dev" root handle 1: tbf rate "$rate" burst "$burst" latency 50ms
+        ${tc} qdisc replace dev "$dev" parent 1:1 handle 10: fq_codel
+        ${tc} qdisc del dev "$dev" ingress 2>/dev/null || true
+        ${tc} qdisc add dev "$dev" handle ffff: ingress
+        ${tc} filter add dev "$dev" parent ffff: protocol all prio 1 matchall \
+          action police rate "$rate" burst "$police_burst" mtu 64kb conform-exceed drop/ok
+      '';
+      # `ci-shape-check <tap> <MB/s>`: the VM's root preflight refuses to boot
+      # unless both limits are on the tap at the class rate.
+      shapeCheck = pkgs.writeShellScript "ci-shape-check" ''
+        set -euo pipefail
+        dev=$1 mbps=$2
+        if ! ${tc} -j qdisc show dev "$dev" |
+          ${lib.getExe pkgs.jq} -e --argjson rate $((mbps * 1000000)) \
+            'any(.[]; .root == true and .kind == "tbf" and .options.rate == $rate)
+             and any(.[]; .kind == "ingress")' >/dev/null ||
+          ! ${tc} filter show dev "$dev" ingress | grep -q " police .* rate $((mbps * 8))Mbit "; then
+          echo "traffic shaping missing on $dev (want $mbps MB/s both ways)" >&2
+          exit 1
+        fi
+      '';
       pickupSeconds = 5 * 60;
       reportingMarginMinutes = 5;
       untrustedLimitSeconds = 65 * 60;
@@ -773,6 +821,14 @@ in
                 'FORWARD -i ${tap} -j DROP' 'FORWARD -o ${tap} -j DROP'
               apply iptables filter 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
                 'FORWARD -i ${tap} -j ${outChain}' 'FORWARD -o ${tap} -j ${inChain}'
+            }
+          '';
+          # tap-up (microvm-tap-interfaces@, required by the VM) set the limits;
+          # refuse to boot if they are not on the tap.
+          shapePreflight = pkgs.writeShellScript "${slot}-shape-preflight" ''
+            ${shapeCheck} ${tap} ${toString class.netMBps} || {
+              echo "slot ${slot}: refusing to boot without the ${toString class.netMBps} MB/s limits on ${tap}" >&2
+              exit 1
             }
           '';
           egressAddressPreflight = pkgs.writeShellScript "${slot}-egress-address-preflight" ''
@@ -1180,6 +1236,7 @@ in
                   fi
                   ${lib.getExe' pkgs.iproute2 "ip"} tuntap add name ${tap} mode tap user ${slotUser} vnet_hdr multi_queue
                   ${lib.getExe' pkgs.iproute2 "ip"} link set ${tap} up
+                  ${shapeTap} ${tap} ${toString class.netMBps}
                 '';
                 shares = [
                   {
@@ -1346,7 +1403,8 @@ in
             egressCleanup
             egressPreflight
             ;
-          inherit (class) runnerMinutes;
+          inherit (class) runnerMinutes netMBps;
+          inherit tap shapePreflight;
           users.groups.${slotUser} = { };
           users.users.${slotUser} = {
             isSystemUser = true;
@@ -1463,6 +1521,7 @@ in
                       ExecStartPre = [
                         "+${prepareDirs}"
                         preflight
+                        "+${shapePreflight}"
                       ]
                       ++ lib.optional nodeSlot "+${egressAddressPreflight}"
                       ++ lib.optional (trustedEgress != null) "+${egressPreflight}";
@@ -1818,8 +1877,15 @@ in
           type = lib.types.attrs;
           default = {
             slots = lib.mapAttrs (_: data: {
-              inherit (data) slotDirs prepareDirs runnerMinutes;
-              inherit pickupSeconds;
+              inherit (data)
+                slotDirs
+                prepareDirs
+                runnerMinutes
+                netMBps
+                tap
+                shapePreflight
+                ;
+              inherit pickupSeconds shapeTap shapeCheck;
             }) localSlots;
             remotePropertyNames = lib.mapAttrs (_: data: builtins.attrNames data.remoteProperties) localSlots;
             remoteActions = lib.mapAttrs (_: data: data.remoteAction) localSlots;
@@ -1938,7 +2004,20 @@ in
           users = slotDefinitions (data: data.users);
           microvm.vms = slotDefinitions (data: data.microvm.vms);
           systemd.network.networks = slotDefinitions (data: data.systemd.network.networks);
-          systemd.slices = slotDefinitions (data: data.systemd.slices);
+          systemd.slices = lib.mkMerge [
+            (slotDefinitions (data: data.systemd.slices))
+            {
+              # systemd nests every forgejo-ephemeral*.slice in forgejo.slice,
+              # and that parent is what competes at the cgroup root with
+              # kubepods.slice (157 on a 4-CPU node) and system.slice (100).
+              # A weight on the slot slices would only rank them among
+              # themselves. 20 leaves pods and host services most of a
+              # contended CPU (2026-11-30: luna starved at 100); an idle CPU
+              # still lets a slot use its whole CPUQuota. Slices are never
+              # restarted on a switch, so a running VM keeps running.
+              forgejo.sliceConfig.CPUWeight = 20;
+            }
+          ];
           systemd.services = slotDefinitions (data: data.systemd.services);
           systemd.tmpfiles.settings."10-microvm" = slotDefinitions (
             data: data.systemd.tmpfiles.settings."10-microvm"

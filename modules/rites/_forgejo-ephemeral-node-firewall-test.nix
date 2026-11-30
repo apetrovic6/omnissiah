@@ -3,6 +3,9 @@
   self,
   pkgs,
   lib,
+  # Every node with its slot enabled (checks.nix), for the shaping and CPU
+  # weight assertions; ryza and cerberus come from the live configuration.
+  nodeHosts,
 }:
 let
   data = import ./_ci-slots.nix {
@@ -32,8 +35,71 @@ let
       (throw "microvm@luna-eph-1 has no egress address preflight")
       luna.config.systemd.services."microvm@luna-eph-1".serviceConfig.ExecStartPre
   );
+  lunaSlot = luna.config.services.imperium.forgejoEphemeral.internal.slots.luna-eph-1;
+  slotShapePreflight = lib.removePrefix "+" (
+    lib.findFirst (lib.hasInfix "shape-preflight") (throw "microvm@luna-eph-1 has no shape preflight")
+      luna.config.systemd.services."microvm@luna-eph-1".serviceConfig.ExecStartPre
+  );
+  # Every slot host (2026-11-30, README "Lessons from the luna canary"):
+  # forgejo.slice, the slot slices' parent, has CPUWeight 20 against
+  # kubepods/system at the cgroup root; each tap-up shapes its tap at the
+  # class rate (large 30, std 20 MB/s) and the VM's root preflight checks it.
+  # Hosts without slots (cerberus, the dispatcher) get no forgejo.slice.
+  slotHosts = nodeHosts // {
+    ryza = self.nixosConfigurations.ryza.config;
+  };
+  classRates = {
+    large = 30;
+    std = 20;
+  };
+  shapingProblems =
+    lib.concatLists (
+      lib.mapAttrsToList (
+        host: cfg:
+        let
+          internal = cfg.services.imperium.forgejoEphemeral.internal;
+          inventory = cfg.services.imperium.forgejoEphemeral.inventory.${host};
+        in
+        lib.optional (
+          (cfg.systemd.slices.forgejo.sliceConfig.CPUWeight or null) != 20
+        ) "${host}: forgejo.slice CPUWeight is not 20"
+        ++ lib.optional (internal.slots == { }) "${host}: no slots"
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            slot: data:
+            let
+              spec = inventory.slots.${slot};
+              rate = classRates.${spec.class};
+              slice = "forgejo-ephemeral${lib.optionalString (spec.index != 1) (toString spec.index)}";
+              tapUp = cfg.microvm.vms.${slot}.config.config.microvm.binScripts.tap-up;
+            in
+            lib.optional (
+              data.netMBps != rate
+            ) "${slot}: netMBps ${toString data.netMBps}, want ${toString rate}"
+            ++ lib.optional (
+              !lib.hasInfix (builtins.unsafeDiscardStringContext "${data.shapeTap} ${data.tap} ${toString rate}\n") (
+                builtins.unsafeDiscardStringContext tapUp
+              )
+            ) "${slot}: tap-up does not shape ${data.tap} at ${toString rate} MB/s"
+            ++ lib.optional (
+              !builtins.elem "+${data.shapePreflight}"
+                cfg.systemd.services."microvm@${slot}".serviceConfig.ExecStartPre
+            ) "${slot}: the VM has no shape preflight"
+            ++ lib.optional (
+              cfg.systemd.slices.${slice}.sliceConfig.CPUQuota != "200%"
+            ) "${slot}: ${slice} CPUQuota changed"
+          ) internal.slots
+        )
+      ) slotHosts
+    )
+    ++ lib.optional (
+      self.nixosConfigurations.cerberus.config.systemd.slices ? forgejo
+    ) "cerberus (no slots) declares forgejo.slice";
   # Take only the script options, not ExecStart or the production system closure.
   serviceCommands = [
+    (pkgs.writeShellScriptBin "shape-tap" "exec ${lunaSlot.shapeTap} \"$@\"")
+    (pkgs.writeShellScriptBin "shape-check" "exec ${lunaSlot.shapeCheck} \"$@\"")
+    (pkgs.writeShellScriptBin "slot-shape-preflight" "exec ${slotShapePreflight}")
     (pkgs.writeShellScriptBin "guard-start" guard.script)
     (pkgs.writeShellScriptBin "guard-reload" guard.reload)
     (pkgs.writeShellScriptBin "guard-stop" guard.preStop)
@@ -81,6 +147,10 @@ let
                         conn.sendall(f"{remote[0]} -> {local},{port}\n".encode())
   '';
 in
+assert lib.assertMsg (shapingProblems == [ ]) (
+  "forgejo-ephemeral-node-firewall: " + lib.concatStringsSep "; " shapingProblems
+);
+assert lib.assertMsg (lunaSlot.netMBps == 30) "luna-eph-1 is not a 30 MB/s large slot";
 pkgs.testers.runNixOSTest {
   name = "forgejo-ephemeral-node-firewall";
 
@@ -99,6 +169,7 @@ pkgs.testers.runNixOSTest {
       pkgs.iproute2
       pkgs.python3
       pkgs.nftables
+      pkgs.iperf3
     ]
     ++ serviceCommands;
     environment.etc."firewall-fixture.py".source = socketFixture;
@@ -447,6 +518,58 @@ pkgs.testers.runNixOSTest {
     # Cleanup only, after the assertions.
     run("host", f"ip link set {storage} down")
     run("lan", "ip neigh flush all")
+
+    # The slot's traffic limits (tap-up's ci-shape-tap): tbf on the tap's
+    # egress (downloads), a police on its ingress (uploads), both through
+    # the guard and SNAT. Measured at a low rate and at luna's class rate
+    # (${toString lunaSlot.netMBps} MB/s); the lower bound catches a police burst too small for
+    # TCP (at 10 ms of burst a 4 MB/s police passed 0.69 MB/s here).
+    test_rate = 4
+    class_rate = ${toString lunaSlot.netMBps}
+    iperf_host = "11.0.0.4"
+    iperf3 = "${lib.getExe pkgs.iperf3}"
+
+    def throughput(reverse):
+        flags = " -R" if reverse else ""
+        out = run("slot", f"{iperf3} -c {iperf_host} -p 443 -t 4 -O 1 -J{flags}")
+        return json.loads(out)["end"]["sum_received"]["bits_per_second"] / 8e6
+
+    with subtest("Shaping caps both directions on the tap and leaves the guard as it was"):
+        run("lan", f"ip addr add {iperf_host}/24 dev br-lan")
+        firewall.succeed(f"systemd-run --unit=iperf-lan {ip} netns exec lan {iperf3} -s -B {iperf_host} -p 443")
+        firewall.wait_until_succeeds(f"{ip} netns exec lan ss -ltnH | grep -qF {iperf_host}:443")
+        # Negative control: unshaped, both ways clear twice the class rate,
+        # so the upper bounds below can fail.
+        for reverse in (False, True):
+            got = throughput(reverse)
+            print(f"unshaped {'download' if reverse else 'upload'}: {got:.1f} MB/s")
+            assert got > 2 * class_rate, got
+        for rate in (test_rate, class_rate):
+            run("host", f"shape-tap {tap} {rate}")
+            for reverse in (False, True):
+                got = throughput(reverse)
+                print(f"shaped at {rate} MB/s, {'download' if reverse else 'upload'}: {got:.2f} MB/s")
+                assert 0.5 * rate <= got <= 1.15 * rate, (rate, reverse, got)
+        # Every guard verdict is unchanged with the qdiscs in place.
+        exercise(active=True)
+        # Shaped at the class rate, a check for another rate refuses.
+        status, output = firewall.execute(f"{ip} netns exec host shape-check {tap} {test_rate} 2>&1")
+        assert status != 0 and f"traffic shaping missing on {tap}" in output, output
+        # The class rate, as tap-up applies it; re-running replaces both limits.
+        run("host", f"shape-tap {tap} {class_rate}", f"shape-tap {tap} {class_rate}", "slot-shape-preflight")
+        output = run("host", f"tc qdisc show dev {tap}", f"tc filter show dev {tap} ingress")
+        print(output)
+        assert output.count("police") == 1, output
+        for missing in ("root", "ingress"):
+            run("host", f"tc qdisc del dev {tap} {missing}")
+            status, output = firewall.execute(f"{ip} netns exec host slot-shape-preflight 2>&1")
+            assert status != 0 and f"refusing to boot without the {class_rate} MB/s limits on {tap}" in output, output
+            run("host", f"shape-tap {tap} {class_rate}", "slot-shape-preflight")
+        check_egress(snat)
+    # Cleanup only.
+    firewall.succeed("systemctl stop iperf-lan")
+    run("lan", f"ip addr del {iperf_host}/24 dev br-lan")
+    run("host", f"tc qdisc del dev {tap} root", f"tc qdisc del dev {tap} ingress")
     with subtest("Stop removes the guard without touching kube-proxy or Calico rules"):
         run("host", "guard-stop")
         exercise(active=False)
