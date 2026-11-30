@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Projects and tasks
+    glance/icon: sh:kaneo
+    glance/name: Kaneo
+    glance/url: https://kaneo.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: kaneo
+  namespace: kaneo
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kaneo.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: kaneo-kaneo
+                port:
+                  number: 5173
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - kaneo.noosphere.uk
+      secretName: kaneo-tls
