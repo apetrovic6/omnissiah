@@ -390,8 +390,10 @@
         #
         # - requests make the pods Burstable with a real CPU weight. 14-day
         #   usage per instance: CPU p99 0.05, max 0.37; memory max 507Mi.
-        #   No CPU limit. The memory limit leaves room above shared_buffers
-        #   (1GB) because an OOM kill of the primary is a failover.
+        #   No CPU limit. CNPG's webhook rejects a memory request below
+        #   shared_buffers (1GB), so the request is 1280Mi. The memory limit
+        #   leaves room above it because an OOM kill of the primary is a
+        #   failover.
         # - liveness ~60 s (6 x 10 s, 10 s timeout) so a starved instance is
         #   not killed. CNPG applies probes.liveness before deriving the
         #   threshold from livenessProbeTimeout (pkg/specs/pods.go, v1.30.2).
@@ -414,7 +416,7 @@
           resources = {
             requests = {
               cpu = "100m";
-              memory = "512Mi";
+              memory = "1280Mi";
             };
             limits.memory = "2Gi";
           };

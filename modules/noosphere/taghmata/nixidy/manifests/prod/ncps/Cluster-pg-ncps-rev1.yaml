@@ -52,7 +52,7 @@ spec:
       memory: 2Gi
     requests:
       cpu: 100m
-      memory: 512Mi
+      memory: 1280Mi
   smartShutdownTimeout: 10
   storage:
     size: 10Gi
