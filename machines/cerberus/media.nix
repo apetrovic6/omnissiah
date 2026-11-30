@@ -102,30 +102,14 @@
 
   users.users.plex.extraGroups = [ "media" ];
 
+  # In the nightly borg backup (clan.nix `borgbackup`, README "Backups"): the zips
+  # of Audiobookshelf's own backup (on in its UI, 01:30, 7 kept, ~89 MB each),
+  # finished files that need no stop. cerberus's borg job starts at 02:30
+  # (modules/cartographa/_chart.nix `backup.clients`), after it.
   clan.core.state.audiobookshelf = {
     folders = [
       "/var/lib/audiobookshelf/metadata/backups"
     ];
-
-    preBackupScript = ''
-      export PATH=${
-        lib.makeBinPath [
-          config.systemd.package
-        ]
-      }
-
-        systemctl stop audiobookshelf.service
-    '';
-
-    postBackupScript = ''
-        export PATH=${
-          lib.makeBinPath [
-            config.systemd.package
-          ]
-        }
-
-      systemctl start audiobookshelf.service
-    '';
   };
 
   users.users.immich.extraGroups = [ "photos" ];

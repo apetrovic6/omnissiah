@@ -20,6 +20,8 @@
         self.nixosModules.forgejo-ephemeral-fleet
         # Tiles on the Glance Services page (modules/rites/dashboard.nix).
         self.nixosModules.dashboard
+        # Only active on backup.koofrStatus.reader (modules/rites/borg-nas.nix).
+        self.nixosModules.borg-nas-status
       ];
 
       nixpkgs.overlays = [

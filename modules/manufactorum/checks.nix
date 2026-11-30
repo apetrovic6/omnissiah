@@ -72,6 +72,7 @@
       # were never measured. Build them locally or name them in a manual
       # Machines run. checks.ci-vm-checks keeps this list exact.
       vmChecks = [
+        "borgbackup"
         "forgejo-ephemeral-node-firewall"
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
@@ -629,6 +630,9 @@
                   '.CORSRules | map(.AllowedOrigins) == [[$origin]]'
                 touch "$out"
               '';
+          # The backups (README "Backups"): client job, staging helpers, the NAS's
+          # forced command and the Koofr sync, in VMs.
+          borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
           # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {

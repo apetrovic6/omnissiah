@@ -36,6 +36,7 @@ in
       vars
       lab
       obsidian
+      backup
       ;
 
     # The nix-eph fleet settings and slot inventory.

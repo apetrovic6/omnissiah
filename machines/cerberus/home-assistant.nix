@@ -8,31 +8,35 @@
 }:
 let
   inherit (self.lib) mkRevProxyVHost mkDomain;
+  stoppedCopy = import ../../modules/rites/_stopped-copy.nix { inherit pkgs; };
+  hassStaging = "/var/lib/hass-backup-staging";
+  # Rebuilt by Home Assistant by itself (Python deps, caches, TTS output, logs):
+  # rsync excludes, anchored at /var/lib/hass.
+  hassRebuilt = [
+    "/deps"
+    "/.cache"
+    "/tts"
+    "/*.log*"
+  ];
 in
 {
+  # In the nightly borg backup (clan.nix `borgbackup`, README "Backups"). Its
+  # .storage JSON is only consistent at rest, so `stopped-copy` stops Home
+  # Assistant, copies /var/lib/hass into /var/lib/hass-backup-staging (seconds;
+  # it is ~11 MB), and starts it again, also after a failure or a timeout
+  # (modules/rites/_stopped-copy.nix). The backup reads the copy, so a slow or
+  # stalled NAS never keeps Home Assistant down. The post-backup start is a last
+  # resort for a pre-backup command killed outright; on a running service it does
+  # nothing. The recorder is in PostgreSQL, which has its own nightly pg_dump.
+  # Restore: README "Backups" > "Restore drill".
   clan.core.state.hass = {
-    folders = [
-      "/var/lib/hass"
-    ];
-
+    folders = [ hassStaging ];
     preBackupScript = ''
-      export PATH=${
-        lib.makeBinPath [
-          config.systemd.package
-        ]
-      }
-
-        systemctl stop home-assistant.service
+      ${stoppedCopy}/bin/stopped-copy home-assistant.service /var/lib/hass ${hassStaging} \
+        ${lib.concatMapStringsSep " " (p: "--exclude=${lib.escapeShellArg p}") hassRebuilt}
     '';
-
     postBackupScript = ''
-        export PATH=${
-          lib.makeBinPath [
-            config.systemd.package
-          ]
-        }
-
-      systemctl start home-assistant.service
+      ${config.systemd.package}/bin/systemctl start home-assistant.service
     '';
   };
 
