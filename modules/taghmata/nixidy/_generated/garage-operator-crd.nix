@@ -906,11 +906,11 @@ let
 
       options = {
         "maxObjects" = mkOption {
-          description = "MaxObjects is the maximum number of objects";
+          description = "MaxObjects is the maximum number of objects. Omit it for no object limit:\nGarage enforces 0 as a hard limit that rejects every new object.";
           type = (types.nullOr types.int);
         };
         "maxSize" = mkOption {
-          description = "MaxSize is the maximum bucket size in bytes";
+          description = "MaxSize is the maximum bucket size in bytes. Omit it for no size limit:\nGarage enforces 0 as a hard limit that rejects every write.";
           type = (types.nullOr (types.either types.int types.str));
         };
       };
@@ -1424,7 +1424,7 @@ let
           type = (types.nullOr types.int);
         };
         "objectLimit" = mkOption {
-          description = "ObjectLimit is the configured object limit (0 = unlimited)";
+          description = "ObjectLimit is the configured object limit. 0 means no object quota;\nan explicit spec.quotas.maxObjects of 0 (which blocks new objects) also reads 0.";
           type = (types.nullOr types.int);
         };
         "objectPercent" = mkOption {
@@ -1436,7 +1436,7 @@ let
           type = (types.nullOr types.int);
         };
         "sizeLimit" = mkOption {
-          description = "SizeLimit is the configured size limit in bytes (0 = unlimited)";
+          description = "SizeLimit is the configured size limit in bytes. 0 means no size quota;\nan explicit spec.quotas.maxSize of 0 (which blocks all writes) also reads 0.";
           type = (types.nullOr types.int);
         };
         "sizePercent" = mkOption {
@@ -1601,7 +1601,7 @@ let
           type = (submoduleOf "garage.rajsingh.info.v1beta1.GarageKeySpecClusterRef");
         };
         "expiresAt" = mkOption {
-          description = "ExpiresAt sets when this key expires.\nAfter this time Garage will reject requests using the key. The operator sets the\nKeyExpired condition when expired but does NOT automatically delete or rotate the key.\nMutually exclusive with neverExpires.";
+          description = "ExpiresAt sets when this key expires.\nAfter this time Garage will reject requests using the key. The operator reports\nstatus.phase Expired once the key has expired but does NOT automatically delete\nor rotate the key.\nMutually exclusive with neverExpires.";
           type = (types.nullOr types.str);
         };
         "importKey" = mkOption {
@@ -1613,7 +1613,7 @@ let
           type = (types.nullOr types.str);
         };
         "neverExpires" = mkOption {
-          description = "NeverExpires explicitly marks this key as having no expiration.\nSets the Garage key expiration to \"never\" rather than leaving it unset.\nMutually exclusive with expiresAt.";
+          description = "NeverExpires explicitly marks this key as having no expiration.\nWhen set, the operator clears any expiration on the Garage key. When neither\nexpiresAt nor neverExpires is set, an existing Garage expiration is left as is.\nMutually exclusive with expiresAt.";
           type = (types.nullOr types.bool);
         };
         "permissions" = mkOption {
