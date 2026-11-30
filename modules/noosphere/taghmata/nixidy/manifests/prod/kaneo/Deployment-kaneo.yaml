@@ -10,7 +10,7 @@ metadata:
   name: kaneo
   namespace: kaneo
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/instance: kaneo

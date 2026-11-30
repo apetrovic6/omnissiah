@@ -101,11 +101,11 @@
           values = {
             fullnameOverride = "kaneo";
 
-            # 0 until the database has been restored (the README runbook). The app would
-            # otherwise migrate the empty database first, and the restore would collide with that.
-            # The count only ever changes in Git, never with `kubectl scale`: the app auto-syncs
-            # every new master revision, so a manual scale does not hold.
-            replicaCount = 0;
+            # It was 0 until the database had been restored (README runbook), so the app would
+            # not migrate an empty database first. The count only ever changes in Git, never
+            # with `kubectl scale`: the app auto-syncs every new master revision, so a manual
+            # scale does not hold. A rollback reverts this commit.
+            replicaCount = 1;
 
             # Bundled postgres:16-alpine; CNPG instead.
             postgresql.enabled = false;
