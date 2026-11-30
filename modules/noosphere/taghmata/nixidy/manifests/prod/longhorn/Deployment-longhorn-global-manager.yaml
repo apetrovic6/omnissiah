@@ -67,5 +67,9 @@ spec:
             httpGet:
               path: /v1/healthz
               port: 9505
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
       priorityClassName: longhorn-critical
       serviceAccountName: longhorn-service-account
