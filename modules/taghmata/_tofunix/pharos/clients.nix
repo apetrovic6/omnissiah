@@ -22,7 +22,11 @@ in
     argocd = {
       name = "ArgoCD";
       url = "https://argocd.${domain}";
-      callbacks = [ "/auth/callback" ];
+      callbacks = [
+        "/auth/callback"
+        # The Argo CD app's SSO login returns here.
+        "argocd://auth/callback"
+      ];
       groups = [ "argocd_admins" ];
       secret = {
         name = "argo-oidc";
