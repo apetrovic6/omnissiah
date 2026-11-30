@@ -301,6 +301,46 @@
                   parameters.barmanObjectName = objectStoreName;
                 }
               ];
+
+              # The whole database is ~46 MB; postgres' working set peaked at
+              # 194 Mi over 14 days (RSS 70 Mi). The 1GB default only forced a
+              # 1Gi+ memory request on every node (CNPG's webhook wants request
+              # >= shared_buffers). The other two are the template defaults,
+              # restated because setting the attrset replaces them.
+              postgresql.parameters = {
+                shared_buffers = "256MB";
+                max_connections = "200";
+                log_statement = "ddl";
+              };
+
+              # Same treatment as pg-ncps-rev1 (see the ncps app for the 2026-11-30
+              # incident; HOM-52). pg-forgejo-12 on luna restarted in the same
+              # window (postgres terminated 10:37:33Z). BestEffort, the instances
+              # had cgroup weight 1 and stalled up to 23% on CPU pressure.
+              # - requests: 14-day CPU p95 0.036, max 0.058 per instance. 100m is
+              #   for weight under contention. Memory 384Mi covers shared_buffers
+              #   plus backends; the 1Gi limit is far above anything observed and
+              #   bounds a runaway query rather than the node.
+              # - liveness ~60 s, smartShutdownTimeout 10 s (Forgejo pools its
+              #   connections too), failoverDelay 30 s, switchover on rolling
+              #   updates. A shared_buffers change is not one of CNPG's
+              #   hot-standby-sensitive parameters (pkg/management/postgres/
+              #   probes.go), so it rolls replicas first, then switches over.
+              resources = {
+                requests = {
+                  cpu = "100m";
+                  memory = "384Mi";
+                };
+                limits.memory = "1Gi";
+              };
+              failoverDelay = 30;
+              smartShutdownTimeout = 10;
+              primaryUpdateMethod = "switchover";
+              probes.liveness = {
+                periodSeconds = 10;
+                timeoutSeconds = 10;
+                failureThreshold = 6;
+              };
             };
           };
 
