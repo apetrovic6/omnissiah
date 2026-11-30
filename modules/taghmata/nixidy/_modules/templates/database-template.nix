@@ -4,6 +4,67 @@ let
   barmanPluginName = "barman-cloud.cloudnative-pg.io";
   defaultStorageClass = "longhorn-cnpg-strict-local";
   defaultStorageSize = "1Gi";
+
+  # Optional spec fields left out of the Cluster when null.
+  nullableSpecFields = [
+    "resources"
+    "failoverDelay"
+    "smartShutdownTimeout"
+    "primaryUpdateMethod"
+    "probes"
+  ];
+
+  # Byte counts for the eval-time version of CNPG's admission check, which
+  # rejects a Cluster whose memory request is below shared_buffers (#126 got
+  # through render and review and only failed at the webhook). Both parsers
+  # return null for a form they do not know; once a memory request is set,
+  # the check below refuses such a form instead of skipping it, so a value it
+  # cannot compare never reaches the webhook unchecked. Every value in the repo
+  # is an integer form. Not mirrored: the webhook also accepts shared_buffers
+  # up to a hugepages request (none are used here).
+  #
+  # shared_buffers the way the webhook reads it (internal/webhook/v1/
+  # cluster_webhook.go parsePostgresQuantityValue, v1.30.2): a bare number is
+  # MB, and kB/MB/GB/TB are binary units.
+  postgresBytes =
+    value:
+    let
+      m = builtins.match "([0-9]+) ?(B|kB|MB|GB|TB)?" value;
+      unit = if m == null then null else builtins.elemAt m 1;
+      factor = {
+        B = 1;
+        kB = 1024;
+        MB = 1024 * 1024;
+        GB = 1024 * 1024 * 1024;
+        TB = 1024 * 1024 * 1024 * 1024;
+      };
+    in
+    if m == null then
+      null
+    else
+      lib.toInt (builtins.elemAt m 0) * factor.${if unit == null then "MB" else unit};
+
+  # A Kubernetes memory quantity in its integer forms.
+  quantityBytes =
+    value:
+    let
+      m = builtins.match "([0-9]+)(Ki|Mi|Gi|Ti|k|M|G|T)?" value;
+      unit = if m == null then null else builtins.elemAt m 1;
+      factor = {
+        Ki = 1024;
+        Mi = 1024 * 1024;
+        Gi = 1024 * 1024 * 1024;
+        Ti = 1024 * 1024 * 1024 * 1024;
+        k = 1000;
+        M = 1000 * 1000;
+        G = 1000 * 1000 * 1000;
+        T = 1000 * 1000 * 1000 * 1000;
+      };
+    in
+    if m == null then
+      null
+    else
+      lib.toInt (builtins.elemAt m 0) * (if unit == null then 1 else factor.${unit});
 in
 {
   templates.cnpg-database-cluster = {
@@ -282,6 +343,69 @@ in
             default = true;
             description = "Enable pod monitoring";
           };
+
+          # Availability settings (HOM-32, HOM-52). All default to null, which
+          # leaves the field out of the Cluster, so CNPG's own defaults apply and
+          # clusters that do not set them render unchanged.
+          resources = mkOption {
+            type = types.nullOr (types.attrsOf types.anything);
+            default = null;
+            example = {
+              requests = {
+                cpu = "100m";
+                memory = "384Mi";
+              };
+              limits.memory = "1Gi";
+            };
+            description = ''
+              Requests and limits for every instance pod. CNPG's admission webhook
+              rejects a memory request below shared_buffers; the template checks
+              that at evaluation time, and that the request is not above the
+              memory limit. Use integer quantities (384Mi, 1Gi): other forms fail
+              the check. A direct resources.clusters.<name>.spec.resources
+              override bypasses it, so set resources here. Leave out CPU limits:
+              throttling starves the instance on purpose.
+            '';
+          };
+
+          failoverDelay = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            description = "Seconds the operator waits after a primary failure is detected before failing over.";
+          };
+
+          smartShutdownTimeout = mkOption {
+            type = types.nullOr types.int;
+            default = null;
+            description = ''
+              Seconds of smart shutdown (waiting for clients to disconnect) before
+              the instance manager switches to a fast shutdown. CNPG's default is 180.
+            '';
+          };
+
+          primaryUpdateMethod = mkOption {
+            type = types.nullOr (
+              types.enum [
+                "restart"
+                "switchover"
+              ]
+            );
+            default = null;
+            description = "How a rolling update replaces the primary. CNPG's default is restart.";
+          };
+
+          probes = mkOption {
+            type = types.nullOr (types.attrsOf types.anything);
+            default = null;
+            example = {
+              liveness = {
+                periodSeconds = 10;
+                timeoutSeconds = 10;
+                failureThreshold = 6;
+              };
+            };
+            description = "Probe overrides (spec.probes).";
+          };
         };
       };
 
@@ -447,9 +571,42 @@ in
                 "extraPlugins"
                 "bootstrap"
               ]
-              ++ lib.optional (cfg.cluster.spec.managed.roles == null) "managed";
+              ++ lib.optional (cfg.cluster.spec.managed.roles == null) "managed"
+              ++ lib.filter (field: baseSpec.${field} == null) nullableSpecFields;
+
+              where = "templates.cnpg-database-cluster.${name}";
+              sharedBuffers = baseSpec.postgresql.parameters.shared_buffers or null;
+              memoryRequest =
+                if baseSpec.resources == null then null else baseSpec.resources.requests.memory or null;
+              memoryLimit = if baseSpec.resources == null then null else baseSpec.resources.limits.memory or null;
+              sharedBuffersBytes = if sharedBuffers == null then null else postgresBytes (toString sharedBuffers);
+              memoryRequestBytes = if memoryRequest == null then null else quantityBytes memoryRequest;
+              memoryLimitBytes = if memoryLimit == null then null else quantityBytes memoryLimit;
+
+              # Without a memory request the webhook has nothing to compare, and
+              # neither does this.
+              checkedSpec =
+                if memoryRequest == null then
+                  lib.removeAttrs baseSpec attrsToRemove
+                else if memoryRequestBytes == null then
+                  throw "${where}: cannot read the memory request \"${memoryRequest}\" to check it against shared_buffers; use an integer quantity such as 384Mi or 1Gi."
+                else if sharedBuffers != null && sharedBuffersBytes == null then
+                  throw "${where}: cannot read shared_buffers \"${toString sharedBuffers}\" to check it against the memory request; use an integer with B, kB, MB, GB or TB, or a bare number of MB."
+                else if memoryLimit != null && memoryLimitBytes == null then
+                  throw "${where}: cannot read the memory limit \"${memoryLimit}\" to check it against the request; use an integer quantity such as 1Gi."
+                else if sharedBuffersBytes != null && memoryRequestBytes < sharedBuffersBytes then
+                  throw ''
+                    ${where}: the memory request (${memoryRequest}) is below
+                    shared_buffers (${sharedBuffers}). CNPG's admission webhook rejects that Cluster, and ArgoCD
+                    would sync the rest of the app and leave it OutOfSync. Raise the request or lower
+                    shared_buffers.
+                  ''
+                else if memoryLimitBytes != null && memoryRequestBytes > memoryLimitBytes then
+                  throw "${where}: the memory request (${memoryRequest}) is above the memory limit (${memoryLimit}); the API server rejects that pod spec."
+                else
+                  lib.removeAttrs baseSpec attrsToRemove;
             in
-            (lib.removeAttrs baseSpec attrsToRemove)
+            checkedSpec
             // {
               plugins = basePlugins ++ extraPlugins;
 

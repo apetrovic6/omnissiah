@@ -378,58 +378,6 @@
         resources.cronJobs.ncps-fsck.spec.jobTemplate.spec.template.spec.containers.fsck.env.CACHE_DATABASE_URL =
           databaseURL;
 
-        # Set on the rendered Cluster rather than through the template, which
-        # has no options for these yet.
-        #
-        # On 2026-11-30 (HOM-32) CI slots saturated luna, and the BestEffort
-        # primary's instance manager stopped answering kubelet probes. Liveness
-        # failed after 30 s (3 x 10 s) and kubelet killed it at 10:31:26. CNPG
-        # began a failover at 10:31:34, but the old primary sat in a 180 s
-        # smart shutdown, refusing new connections, so -1 was promoted only at
-        # 10:35:27. ncps had no database (503) for ~4 min.
-        #
-        # - requests make the pods Burstable with a real CPU weight. 14-day
-        #   usage per instance: CPU p99 0.05, max 0.37; memory max 507Mi.
-        #   No CPU limit. CNPG's webhook rejects a memory request below
-        #   shared_buffers (1GB), so the request is 1280Mi. The memory limit
-        #   leaves room above it because an OOM kill of the primary is a
-        #   failover.
-        # - liveness ~60 s (6 x 10 s, 10 s timeout) so a starved instance is
-        #   not killed. CNPG applies probes.liveness before deriving the
-        #   threshold from livenessProbeTimeout (pkg/specs/pods.go, v1.30.2).
-        # - smartShutdownTimeout 10 s: on SIGTERM (liveness kill, drain, pod
-        #   delete) the smart phase waits for clients to disconnect, and ncps'
-        #   pooled connections never do, so it always ran the full 180 s.
-        #   After 10 s the instance manager goes to a fast shutdown.
-        # - failoverDelay 30 s so a short gap in the operator's status calls
-        #   is not a failover.
-        # - primaryUpdateMethod switchover: a rolling update promotes an
-        #   up-to-date replica, and the old primary gets a CHECKPOINT and a
-        #   fast shutdown at once (no smart phase). switchoverDelay (3600) only
-        #   bounds that fast shutdown, which waits for WAL archiving, so it
-        #   matters only when archiving to garage-backup is broken.
-        #
-        # Real primary loss now: a dead node is replaced after failoverDelay
-        # (30 s) plus promotion. A wedged primary is killed after ~60 s, takes
-        # up to 10 s more to shut down, then is replaced.
-        resources.clusters.${db-cluster-name}.spec = {
-          resources = {
-            requests = {
-              cpu = "100m";
-              memory = "1280Mi";
-            };
-            limits.memory = "2Gi";
-          };
-          failoverDelay = 30;
-          smartShutdownTimeout = 10;
-          primaryUpdateMethod = "switchover";
-          probes.liveness = {
-            periodSeconds = 10;
-            timeoutSeconds = 10;
-            failureThreshold = 6;
-          };
-        };
-
         templates.cnpg-database-cluster.${db-cluster-instance} = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
@@ -450,6 +398,53 @@
                   parameters.barmanObjectName = objectStoreName;
                 }
               ];
+
+              # On 2026-11-30 (HOM-32) CI slots saturated luna, and the BestEffort
+              # primary's instance manager stopped answering kubelet probes. Liveness
+              # failed after 30 s (3 x 10 s) and kubelet killed it at 10:31:26. CNPG
+              # began a failover at 10:31:34, but the old primary sat in a 180 s
+              # smart shutdown, refusing new connections, so -1 was promoted only at
+              # 10:35:27. ncps had no database (503) for ~4 min.
+              #
+              # - requests make the pods Burstable with a real CPU weight. 14-day
+              #   usage per instance: CPU p99 0.05, max 0.37; memory max 507Mi.
+              #   No CPU limit. CNPG's webhook rejects a memory request below
+              #   shared_buffers (1GB), so the request is 1280Mi. The memory limit
+              #   leaves room above it because an OOM kill of the primary is a
+              #   failover.
+              # - liveness ~60 s (6 x 10 s, 10 s timeout) so a starved instance is
+              #   not killed. CNPG applies probes.liveness before deriving the
+              #   threshold from livenessProbeTimeout (pkg/specs/pods.go, v1.30.2).
+              # - smartShutdownTimeout 10 s: on SIGTERM (liveness kill, drain, pod
+              #   delete) the smart phase waits for clients to disconnect, and ncps'
+              #   pooled connections never do, so it always ran the full 180 s.
+              #   After 10 s the instance manager goes to a fast shutdown.
+              # - failoverDelay 30 s so a short gap in the operator's status calls
+              #   is not a failover.
+              # - primaryUpdateMethod switchover: a rolling update promotes an
+              #   up-to-date replica, and the old primary gets a CHECKPOINT and a
+              #   fast shutdown at once (no smart phase). switchoverDelay (3600) only
+              #   bounds that fast shutdown, which waits for WAL archiving, so it
+              #   matters only when archiving to garage-backup is broken.
+              #
+              # Real primary loss now: a dead node is replaced after failoverDelay
+              # (30 s) plus promotion. A wedged primary is killed after ~60 s, takes
+              # up to 10 s more to shut down, then is replaced.
+              resources = {
+                requests = {
+                  cpu = "100m";
+                  memory = "1280Mi";
+                };
+                limits.memory = "2Gi";
+              };
+              failoverDelay = 30;
+              smartShutdownTimeout = 10;
+              primaryUpdateMethod = "switchover";
+              probes.liveness = {
+                periodSeconds = 10;
+                timeoutSeconds = 10;
+                failureThreshold = 6;
+              };
             };
           };
 
