@@ -75,13 +75,24 @@ in
 
       # Not tied to backend health on purpose: with no master, both pods going
       # unready together gains nothing.
-      readinessProbe.httpGet = {
-        path = "/healthz";
-        port = "prometheus";
+      #
+      # Timeouts above the 1 s default: on 2026-11-30 (HOM-32) a CPU-saturated
+      # node failed the liveness probe and restarted a healthy HAProxy, cutting
+      # every pooled connection through it. Liveness now needs ~60 s of failures.
+      readinessProbe = {
+        httpGet = {
+          path = "/healthz";
+          port = "prometheus";
+        };
+        timeoutSeconds = 3;
       };
-      livenessProbe.httpGet = {
-        path = "/healthz";
-        port = "prometheus";
+      livenessProbe = {
+        httpGet = {
+          path = "/healthz";
+          port = "prometheus";
+        };
+        timeoutSeconds = 3;
+        failureThreshold = 6;
       };
 
       PodDisruptionBudget = {

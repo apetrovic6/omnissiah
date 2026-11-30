@@ -12,6 +12,7 @@ spec:
   backup:
     retentionPolicy: 30d
     target: prefer-standby
+  failoverDelay: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
   instances: 3
   monitoring:
@@ -39,7 +40,20 @@ spec:
       log_statement: ddl
       max_connections: "200"
       shared_buffers: 1GB
+  primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
+  probes:
+    liveness:
+      failureThreshold: 6
+      periodSeconds: 10
+      timeoutSeconds: 10
+  resources:
+    limits:
+      memory: 2Gi
+    requests:
+      cpu: 100m
+      memory: 512Mi
+  smartShutdownTimeout: 10
   storage:
     size: 10Gi
     storageClass: longhorn-cnpg-strict-local

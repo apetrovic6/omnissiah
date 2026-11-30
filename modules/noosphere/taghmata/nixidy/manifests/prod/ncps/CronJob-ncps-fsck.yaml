@@ -60,6 +60,8 @@ spec:
                     secretKeyRef:
                       key: password
                       name: ncps-redis-password
+                - name: GOMEMLIMIT
+                  value: 900MiB
               image: ghcr.io/kalbasit/ncps:v0.10.0-rc18
               imagePullPolicy: IfNotPresent
               name: fsck

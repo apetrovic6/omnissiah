@@ -48,9 +48,11 @@ spec:
           image: docker.io/haproxytech/haproxy-alpine:3.4.9
           imagePullPolicy: IfNotPresent
           livenessProbe:
+            failureThreshold: 6
             httpGet:
               path: /healthz
               port: prometheus
+            timeoutSeconds: 3
           name: haproxy
           ports:
             - containerPort: 8404
@@ -63,6 +65,7 @@ spec:
             httpGet:
               path: /healthz
               port: prometheus
+            timeoutSeconds: 3
           resources:
             limits:
               memory: 64Mi
