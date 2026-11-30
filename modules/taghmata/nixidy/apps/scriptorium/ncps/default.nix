@@ -536,14 +536,5 @@
       nixidy.charts."kalbasit/ncps" = ncps-chart;
       # CRD options from the same chart the application deploys.
       nixidy.crds.definitions.ncps.chart = ncps-chart;
-
-      # HAProxy in front of ncps-redis (./_redis-haproxy.nix). nixhelm has no
-      # haproxytech/haproxy yet (a PR to nix-community/nixhelm is pending).
-      # Switch to the nixhelm chart, and delete this, once it is upstream: the
-      # hash is the chartHash nixhelm records for 1.31.2, so nothing will change.
-      nixidy.charts."haproxytech/haproxy" = pkgs.fetchzip {
-        url = "https://github.com/haproxytech/helm-charts/releases/download/haproxy-1.31.2/haproxy-1.31.2.tgz";
-        hash = "sha256-nuiWXi714M0TCdkRH1kbuMieCBQ21vk65TrnpsvMBNY=";
-      };
     };
 }

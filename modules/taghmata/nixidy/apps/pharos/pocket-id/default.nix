@@ -52,7 +52,7 @@
             host = "id.${domain}";
 
             pocketID.image = {
-              tag = "v2.19.2";
+              tag = "v2.19.3";
             };
 
             config = {
