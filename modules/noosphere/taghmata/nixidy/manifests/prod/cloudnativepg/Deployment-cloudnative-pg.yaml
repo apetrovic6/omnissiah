@@ -65,7 +65,10 @@ spec:
               port: webhook-server
               scheme: HTTPS
             initialDelaySeconds: 3
-          resources: {}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 160Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -62,6 +62,34 @@
                     # any new interface could do the same.
                     nodeAddressAutodetectionV4:
                       kubernetes: NodeInternalIP
+                  # BestEffort before HOM-52: calico-node stalled up to 25% on
+                  # CPU pressure while CI slots saturated luna on 2026-11-30,
+                  # and a starved Felix delays every pod's network setup. 14
+                  # days: calico-node CPU p95 0.027, max 0.042, working set
+                  # p95 107Mi, max 164Mi; typha CPU p95 0.002, working set max
+                  # 79Mi. No limits. The chart copies `installation` verbatim
+                  # into the Installation CR; componentResources is deprecated
+                  # (operator 1.42) in favour of these overrides.
+                  calicoNodeDaemonSet:
+                    spec:
+                      template:
+                        spec:
+                          containers:
+                            - name: calico-node
+                              resources:
+                                requests:
+                                  cpu: 50m
+                                  memory: 128Mi
+                  typhaDeployment:
+                    spec:
+                      template:
+                        spec:
+                          containers:
+                            - name: calico-typha
+                              resources:
+                                requests:
+                                  cpu: 10m
+                                  memory: 64Mi
           ''
         ];
       };
@@ -201,6 +229,15 @@
                   annotations:
                     metallb.io/allow-shared-ip: "noosphere"
                     metallb.io/loadBalancerIPs: "${cartographa.vips.traefik}"
+
+                # BestEffort before HOM-52. Traefik is on the ncps data path
+                # (Garage -> ncps -> Traefik), so the CPU request is above p95
+                # for weight under contention. 14 days per pod: CPU p95 0.055,
+                # max 0.17; working set p95 90Mi, max 251Mi. No limits.
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 160Mi
 
                 providers:
                   kubernetesGateway:

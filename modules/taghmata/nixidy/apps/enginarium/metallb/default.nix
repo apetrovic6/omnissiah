@@ -20,6 +20,21 @@
             chart = charts.metallb.metallb;
             values = {
               controller.replicas = 3;
+
+              # BestEffort before HOM-52. The speaker answers ARP for the
+              # Traefik VIP; starved, it is slow to take the VIP over. 14 days
+              # per pod: speaker CPU p95 0.005, working set max 77Mi; the
+              # frr-k8s controller container working set max 59Mi (it also
+              # sizes the status cleaner). One request per pod is enough to
+              # leave the BestEffort slice. No limits.
+              speaker.resources.requests = {
+                cpu = "10m";
+                memory = "80Mi";
+              };
+              frr-k8s.frrk8s.resources.requests = {
+                cpu = "10m";
+                memory = "64Mi";
+              };
             };
           };
 

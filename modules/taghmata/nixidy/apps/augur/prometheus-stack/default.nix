@@ -232,6 +232,15 @@
               retention = "30d";
               retentionSize = "45GB";
 
+              # BestEffort before HOM-52; the data needed to debug a starved node
+              # comes from here. 14 days: CPU p95 0.12, max 0.33; working set p95
+              # 1947Mi, max 2693Mi. No limits: an OOM kill loses the WAL replay
+              # time and the scrapes in between.
+              resources.requests = {
+                cpu = "150m";
+                memory = "2Gi";
+              };
+
               storageSpec.volumeClaimTemplate.spec = {
                 accessModes = [ "ReadWriteOnce" ];
                 storageClassName = "longhorn";
