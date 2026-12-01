@@ -4290,8 +4290,9 @@ same revision, now safe to remove this slot's matcher sources and
 dispatcher instance. Verify remaining sources, dispatchers and cluster
 health before unpausing. Persistent runner credentials are again
 available to jobs on that node: keep fork approvals manual and fully
-reviewed. If disabling trust separately while any other node runner is
-off, first restore those runners or explicitly acknowledge degradation
+reviewed, and first revoke Hermes's **Approve always** in each repo (see
+[Hermes on Cerberus Forgejo](#hermes-on-cerberus-forgejo)). If disabling
+trust separately while any other node runner is off, first restore those runners or explicitly acknowledge degradation
 with `untrustedTakeover = true` for each affected node.
 
 ### Hermes on Cerberus Forgejo
@@ -4303,17 +4304,44 @@ Direct pushes to `master` are allowed for `manjo` on `pilot` only;
 `rust-app-template` takes changes through PRs alone. OpenTofu manages the bot account, forks, grants,
 branch rules, and SSH key. Create both API tokens by hand.
 
-Forgejo requires approval for `pull_request` runs opened or updated by the
-untrusted bot and withholds Forgejo Actions secrets. `pull_request_target`
-runs base-branch workflows and can receive those secrets. **Keep the account
-restricted.** While it is restricted, **Always trust** has no effect.
+Forgejo holds the bot's `pull_request` runs for approval and gives them no
+Actions secrets and a read-only token. It does not withhold Actions
+**variables**: never put a credential in one. Some triggers run
+default-branch workflows with secrets and no approval: `pull_request_target`
+on a PR, and `issues`, `issue_comment` and `fork`. Unrestricted, Hermes can
+fire them on any public repo on either forge (an AGit PR needs only read;
+`fork` only within its fork cap), so keep these triggers out of every public repo with Actions, not
+just the Hermes repos. None exists today (all public repos checked
+2026-12-01).
 
-Approving a run executes the PR's code as that forge's runner, with its
-token and the shared sccache read-write key. Use the same review bar as
-for merging, including build scripts, tests, Nix code, and workflows.
-After any doubtful approval, revoke and rotate the affected registration;
-assess both forges if the host or the old shared runner was exposed. Rotate
-the sccache key if it may have been exposed.
+The account is **unrestricted** (HOM-32 step 17) so that **Approve always**
+works: Forgejo ignores it for restricted users. **Approve always** trusts
+Hermes in that repo only; its later pushes there run without a prompt. The
+trust changes when a run starts, not what it gets: the dispatcher treats
+every fork or AGit PR as untrusted, approved or not, so the run gets a
+throwaway slot, untrusted egress and no CI credentials. On Hermes's first PR
+on each forge, click **Approve** once and check that
+`journalctl -u 'forgejo-ephemeral-dispatcher@*'` on Cerberus logs
+`untrusted: run #N (fork or AGit pull request)` for it. Only then click
+**Approve always**, there and on the first PR in each other Hermes repo;
+the next push should start without a prompt. Click **Approve always**
+nowhere else. Revoke the trust in the same place in any Hermes PR of that
+repo, which also cancels its pending runs. Setting `restricted = true` again
+only suspends all trust: the rows stay and work again once it is
+unrestricted. Forgejo prunes a row after 90 days without a Hermes PR in that
+repo, after which the next one waits for approval again.
+
+Unrestricted, Hermes reads every public and limited-visibility repo, user and
+organisation on the forge (anonymous visitors already see the public ones),
+and its PAT can open issues, comment and open AGit PRs on all of them. Its
+forks are capped by `max_repo_creation` (one per Hermes repo in tofunix)
+because both forges set `repository.ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT` to
+false; by default Forgejo lets anyone fork without limit. Keep its
+upstream grants at **read**: write includes Actions write, which allows the
+workflow dispatch API, whose runs get secrets and a write token.
+
+Review a Hermes PR to the same bar as any merge, including build scripts,
+tests, Nix code, and workflows, before merging it.
 
 Never use **Update branch** or push to a Hermes PR branch. A trusted
 maintainer's push can run the PR head without approval; ask Hermes to
@@ -4353,8 +4381,8 @@ could pick up jobs from a Hermes-owned fork without upstream PR approval.
    If `hermes` already exists, import it with `nix run .#tofunix -- import
    gitea_user.hermes <numeric-user-id>` before planning. Import keeps the
    existing Forgejo password; the generated password is for a new account.
-   Review and apply the plan to create VM 121 on pve2, the restricted bot
-   account, the branch rules, and the upstream read grants.
+   Review and apply the plan to create VM 121 on pve2, the bot account
+   (unrestricted, see above), the branch rules, and the upstream read grants.
 3. Sign in as `hermes` and choose **Disable email notifications** in
    **Settings → Account**. For a new account, decrypt the password only
    when signing in:
@@ -4373,10 +4401,10 @@ could pick up jobs from a Hermes-owned fork without upstream PR approval.
    Commit the SOPS-encrypted var, then review and apply a new OpenTofu
    plan to create both forks. Do not put this token on Stygies.
 4. As `hermes`, open **Settings → Applications → Generate New Token** and
-   choose **All (public, private, and limited)**. The account is
-   restricted, so Forgejo lets it reach only its own forks and the repos it
-   was added to as a read collaborator, not even other public repos; the
-   account is the boundary, and the token keeps working when a repo is
+   choose **All (public, private, and limited)**. It can write only to the
+   bot's own forks: its upstream grants are read. The account is
+   unrestricted, so it also reads every public and limited repo and can
+   comment on them (see above). The token keeps working when a repo is
    added to `repos` in `forge-cerberus.nix`. (Forgejo tokens can't be
    edited, so a Specific-repositories token would have to be replaced for
    every new repo.) Give **repository** and
@@ -4468,7 +4496,8 @@ run still schedules. Do not revert to global while a Hermes fork exists.
 
 1. Run `clan vars generate terra --generator tofunix-hermes-noosphere-password`
    and commit the SOPS-encrypted var. Review the OpenTofu plan and apply the
-   restricted non-admin `hermes` account on noosphere. If the intended account
+   non-admin `hermes` account on noosphere (unrestricted, as on
+   [Cerberus](#hermes-on-cerberus-forgejo)). If the intended account
    already exists, import it as `gitea_user.hermes_noosphere` instead. Keep
    the var tracked after applying; removing it schedules the managed account
    for deletion. The operator password is also stored in OpenTofu state.
@@ -4507,9 +4536,9 @@ Deploy Stygies and then Ryza. The remotes are
 from the deployed secret file for this HTTPS host only. As `hermes`, check
 noninteractive `git ls-remote` on both, a fork-only dry-run push, and a repo
 read with `fj -H forge.noosphere.uk`. The first task should open its PR from
-the fork against the actual upstream default branch and confirm that
-untrusted PR CI waits for `manjo` approval. Use the same approval rules as
-on Cerberus.
+the fork against the actual upstream default branch and confirm that its
+PR CI waits for `manjo` approval; then click **Approve always** as on
+Cerberus.
 
 ## Addresses and secrets paths
 

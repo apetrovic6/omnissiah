@@ -22,6 +22,11 @@ let
     "mushroom-farmer"
     "tally"
     "haskell-course"
+    # The repo, its grant and the fork existed before they were declared;
+    # adopt them instead of recreating them (233 is hermes/vir's repo ID):
+    #   nix run .#tofunix -- import forgejo_repository.vir manjo/vir
+    #   nix run .#tofunix -- import gitea_repository_collaborator.vir-hermes-noosphere manjo/vir/hermes
+    #   nix run .#tofunix -- import gitea_fork.vir-noosphere 233
     "vir"
   ];
   forkCredential = "tofunix-hermes-noosphere-forks";
@@ -46,9 +51,12 @@ in
       login_name = bot;
       email = "hermes@forge.${noosphere.domain}";
       password = relic "hermes_noosphere_password" "password";
-      restricted = true;
+      # Unrestricted for "Approve always", as on cerberus (forge-cerberus.nix).
+      restricted = false;
       admin = false;
       active = true;
+      # Caps its forks too: the forge sets ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT =
+      # false (nixidy apps/scriptorium/forgejo).
       max_repo_creation = builtins.length hermesRepos;
       allow_create_organization = false;
       allow_git_hook = false;
