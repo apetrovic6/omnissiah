@@ -38,6 +38,14 @@ in
       spec = {
         zone = "main";
 
+        # Same pin and the same no-downgrade rule as garage-backup
+        # (_cluster-backup): the operator's default v2.6.0 by digest. Once a
+        # node has run 2.6.0 it must not go back to 2.3.0; fix forward.
+        # There is no per-node canary here: these GarageNodes belong to the
+        # operator (Auto layout), not to git. garage-backup's rollout and
+        # soak are the canary.
+        image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
+
         storage = {
           replicas = 3;
           data = {
@@ -120,12 +128,12 @@ in
           };
         };
 
-        # Off for the same reason as garage-backup: Garage v2.3.0 with
+        # Off. It was first turned off because Garage v2.3.0 with
         # [kubernetes_discovery] can panic at start (the operator's
-        # DiscoveryCompatible=False / GarageVersionCrashesAtStart), and the
-        # affinity above restarts every pod. Discovery never worked here
-        # anyway: the pods' ServiceAccount has no RBAC for it, so it 403'd
-        # every minute. Peering comes from the operator's connectNodes.
+        # DiscoveryCompatible=False / GarageVersionCrashesAtStart). 2.6.0
+        # fixes that, but discovery never worked here anyway: the pods'
+        # ServiceAccount has no RBAC for it, so it 403'd every minute.
+        # Peering comes from the operator's connectNodes.
         discovery.kubernetes = {
           enabled = false;
         };
