@@ -479,9 +479,11 @@
 
               # Its own parameters: the template default dropped to 128MB on
               # 2026-12-01, and the database (482 MB) is the one cluster that
-              # needs more. Setting this replaces the template's whole set.
+              # needs more. 512MB (was 1GB) still holds all of it; live postgres
+              # memory per instance was 278-368 Mi. Setting this replaces the
+              # template's whole set.
               postgresql.parameters = {
-                shared_buffers = "1GB";
+                shared_buffers = "512MB";
                 max_connections = "200";
                 log_statement = "ddl";
               };
@@ -496,9 +498,9 @@
               # - requests make the pods Burstable with a real CPU weight. 14-day
               #   usage per instance: CPU p99 0.05, max 0.37; memory max 507Mi.
               #   No CPU limit. CNPG's webhook rejects a memory request below
-              #   shared_buffers (1GB), so the request is 1280Mi. The memory limit
-              #   leaves room above it because an OOM kill of the primary is a
-              #   failover.
+              #   shared_buffers (512MB since 2026-12-01; it was 1GB with a 1280Mi
+              #   request), so the request is 640Mi. The memory limit leaves room
+              #   above it because an OOM kill of the primary is a failover.
               # - liveness ~60 s (6 x 10 s, 10 s timeout) so a starved instance is
               #   not killed. CNPG applies probes.liveness before deriving the
               #   threshold from livenessProbeTimeout (pkg/specs/pods.go, v1.30.2).
@@ -520,7 +522,7 @@
               resources = {
                 requests = {
                   cpu = "100m";
-                  memory = "1280Mi";
+                  memory = "640Mi";
                 };
                 limits.memory = "2Gi";
               };
