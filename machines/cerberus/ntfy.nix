@@ -47,6 +47,13 @@ in
     port = 102;
   };
 
+  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  imperium.dashboard.ntfy = {
+    title = "ntfy";
+    url = "https://${config.services.imperium.ntfy-sh.subdomain}.${self.lib.lab.domain}";
+    checkUrl = "https://${config.services.imperium.ntfy-sh.subdomain}.${self.lib.lab.domain}/v1/health";
+  };
+
   services.ntfy-sh = {
     settings = {
       # A fresh ntfy server is open: any visitor may read and write any topic.

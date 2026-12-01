@@ -86,10 +86,24 @@ in
     self.nixosModules.pharos
     self.nixosModules.vox-matrix
     self.nixosModules.vox-matrix-bots
+    # Not `base`, so the Homelab page entries below need it explicitly.
+    self.nixosModules.dashboard
   ];
 
   # Hermes on ryza (machines/ryza/hermes.nix).
   services.imperium.matrixBots.bots = [ "hermes" ];
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix). Both resolve
+  # publicly to this VPS (Blocky maps only cerberus's vhosts). Synapse's `/`
+  # redirects, so it is probed at the client versions endpoint.
+  imperium.dashboard = {
+    pangolin.url = "https://${domain}";
+    matrix = {
+      url = self.lib.lab.matrix.homeserver;
+      checkUrl = "${self.lib.lab.matrix.homeserver}/_matrix/client/versions";
+      icon = "di:matrix-synapse";
+    };
+  };
 
   disko.devices.disk.main.imageSize = "3500M"; # adjust as needed
   disko.imageBuilder.imageFormat = "qcow2"; # or "raw" (default)

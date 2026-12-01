@@ -1,4 +1,5 @@
-{ ... }: {
+{ self, config, ... }:
+{
   services.imperium.vaultwarden = {
     enable = true;
     port = 8222;
@@ -15,5 +16,11 @@
       ROCKET_ADDRESS = "127.0.0.1";
       ROCKET_LOG = "critical";
     };
+  };
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  imperium.dashboard.vaultwarden = {
+    url = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}";
+    checkUrl = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}/alive";
   };
 }

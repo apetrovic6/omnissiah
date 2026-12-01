@@ -55,4 +55,11 @@ in
       autoDiscoverUrl = "https://id.noosphere.uk/.well-known/openid-configuration";
     };
   };
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix). The cluster's
+  # forge.noosphere.uk is a different Forgejo, on the Services page.
+  imperium.dashboard.forgejo = {
+    url = "https://${config.services.imperium.forgejo.subdomain}.${self.lib.lab.domain}";
+    checkUrl = "https://${config.services.imperium.forgejo.subdomain}.${self.lib.lab.domain}/api/healthz";
+  };
 }

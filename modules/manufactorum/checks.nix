@@ -228,6 +228,53 @@
               jq -e '.apps.http.servers | length > 0 and all(.[]; .write_idle_timeout == ${toString nanoseconds})' adapted.json
               touch "$out"
             '';
+          # Every lab Caddy vhost (`<sub>.{$LAB_DOMAIN}`, on any machine) is on
+          # the Glance Homelab page: some machine's `imperium.dashboard` entry
+          # (modules/rites/dashboard.nix) or a device entry (glances/_devices.nix)
+          # links to that host, or it is listed in `ignoredVhosts`. Checked at
+          # eval; the derivation only marks success.
+          homelab-dashboard-coverage =
+            let
+              cartographa = import ../cartographa/_cartographa.nix;
+              labDomain = cartographa.lab.domain;
+              labPlaceholder = "{$LAB_DOMAIN}";
+
+              # Redirects or aliases with no page of their own.
+              ignoredVhosts = [
+                # 307 to kaneo.noosphere.uk, which the Services page lists.
+                "kaneo"
+              ];
+
+              machines = lib.attrValues self.nixosConfigurations;
+
+              # Same parsing as modules/rites/blocky.nix.
+              stripScheme = n: lib.removePrefix "https://" (lib.removePrefix "http://" n);
+              labVhosts = lib.unique (
+                map (n: lib.removeSuffix ".${labPlaceholder}" (stripScheme n)) (
+                  lib.filter (n: lib.hasSuffix ".${labPlaceholder}" (stripScheme n)) (
+                    lib.concatMap (m: lib.attrNames (m.config.services.caddy.virtualHosts or { })) machines
+                  )
+                )
+              );
+
+              urlHost = url: lib.head (builtins.match "https?://([^/:]+).*" url);
+              entries =
+                lib.concatMap (m: lib.attrValues (m.config.imperium.dashboard or { })) machines
+                ++ lib.attrValues (
+                  import ../taghmata/nixidy/apps/augur/glances/_devices.nix { inherit cartographa; }
+                );
+              covered = map (e: urlHost e.url) entries;
+
+              missing = lib.filter (
+                sub: !(lib.elem sub ignoredVhosts) && !(lib.elem "${sub}.${labDomain}" covered)
+              ) labVhosts;
+            in
+            assert lib.assertMsg (missing == [ ])
+              "homelab-dashboard-coverage: lab vhosts with no Homelab page entry: ${lib.concatStringsSep ", " missing}. Declare `imperium.dashboard.<name>` next to the vhost (modules/rites/dashboard.nix), or add it to ignoredVhosts here.";
+            pkgs.runCommand "homelab-dashboard-coverage" { } ''
+              echo "lab vhosts: ${lib.concatStringsSep " " labVhosts}"
+              touch "$out"
+            '';
           # Kaneo's attachments bucket: Garage answers a preflight with ALL of a
           # matching rule's AllowedOrigins comma-joined in one header, which
           # browsers reject. Both writers' policies (cerberus' kaneo-s3-cors
