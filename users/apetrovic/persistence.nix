@@ -41,6 +41,8 @@
         ".config/Vencord"
         ".config/vesktop"
         ".config/BraveSoftware"
+        # Google Chrome's profile (logins, extensions, settings).
+        ".config/google-chrome"
         ".config/teams-for-linux"
         ".config/obsidian"
         ".claude"
