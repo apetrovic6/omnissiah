@@ -67,6 +67,19 @@
           description = "Extra flags passed to the rke2-server process.";
         };
 
+        apiserverMemoryRequest = mkOption {
+          type = types.nullOr types.str;
+          # Used 2.4-2.7 GiB before GOMEMLIMIT (2026-12-01); 2Gi once nodes
+          # have room for it.
+          default = "1536Mi";
+          description = ''
+            Memory request of this node's kube-apiserver static pod, or null
+            for rke2's default (1Gi). A static pod is admitted at kubelet
+            restart like any pod: keep the node's summed requests under its
+            allocatable before raising it.
+          '';
+        };
+
         nodeLabels = mkOption {
           type = types.listOf types.str;
           default = [ ];
@@ -137,7 +150,13 @@
           nodeTaint = cfg.nodeTaints;
 
           tokenFile = cfg.tokenFile;
-          extraFlags = cfg.extraFlags ++ (lib.optional cfg.multus "--cni=multus,${cfg.cni}");
+          extraFlags =
+            cfg.extraFlags
+            # rke2 fills every key not given here from its defaults.
+            ++ lib.optional (
+              cfg.apiserverMemoryRequest != null
+            ) "--control-plane-resource-requests=kube-apiserver-memory=${cfg.apiserverMemoryRequest}"
+            ++ (lib.optional cfg.multus "--cni=multus,${cfg.cni}");
 
           manifests = cfg.manifests;
           gracefulNodeShutdown = {

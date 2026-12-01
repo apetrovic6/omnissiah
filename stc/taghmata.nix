@@ -243,6 +243,13 @@ in
 
               extraFlags = [
                 "--ingress-controller=traefik"
+                # kube-apiserver ran at 2.4-2.7 GiB RSS on every server
+                # (2026-12-01) with no Go memory limit: a ~1.0 GB live heap
+                # left to double under GOGC=100. The limit makes the GC run
+                # earlier. Watch go_memstats_heap_alloc_bytes after a change:
+                # a live heap near the limit costs GC CPU (mars has 2 vCPU).
+                # Its request: rke2.server.apiserverMemoryRequest, per node.
+                "--kube-apiserver-extra-env=GOMEMLIMIT=1800MiB"
               ];
 
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;
