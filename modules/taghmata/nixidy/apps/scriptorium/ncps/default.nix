@@ -165,6 +165,16 @@
                   url = "https://devenv.cachix.org";
                   publicKey = "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=";
                 }
+
+                # The NixOS CUDA team's cache (formerly cuda-maintainers.cachix.org):
+                # CUDA-enabled nixpkgs builds, which cache.nixos.org never has
+                # because CUDA is unfree. Key checked 2026-12-01 with
+                # `nix store verify --no-contents --store https://cache.nixos-cuda.org`
+                # against a real narinfo signature (a wrong key reports "untrusted").
+                {
+                  url = "https://cache.nixos-cuda.org";
+                  publicKey = "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=";
+                }
               ];
 
               hostname = "ncps.${domain}";
