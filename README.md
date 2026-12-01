@@ -3810,6 +3810,32 @@ No RKE2 restart is expected.
       tests (checks.nix `vmChecks`) are out of the scheduled Machines
       matrix: their timing bounds were never measured on a capped slot. Build
       them locally before a deploy, or name them in a manual Machines run.
+- **Slow readers lose NAR downloads from ncps (2026-11-30, HOM-32
+  acceptance).** Builds on enginseer and phalanx failed with `unable to
+  download '…/nar/….nar.zst': HTTP error 200 (curl error: Stream error in
+  the HTTP/2 framing layer)` on large NARs; over HTTP/1.1 the same cut
+  reads `Failure when receiving data from the peer`.
+  - **Cause:** Caddy on Cerberus aborts a response whose write to the
+    client stalls for its `write_idle` timeout, 1 minute by default. Nix
+    pauses a transfer when its download buffer is full and resumes only
+    after the store writer has drained it; with luna at ~99 % CPU and the
+    slot's volume write-capped, pauses passed a minute. ncps v0.10 sends no
+    `Accept-Ranges`, so Nix can't resume and the job fails. Measured with a
+    paused libcurl reader through Caddy: 60 s completes, 75/90/330 s are cut
+    on HTTP/1.1 and HTTP/2 alike; straight to Traefik, 330 s completes. Not
+    HTTP/2 (`http2 = false` doesn't help), not the tap shaping. A larger
+    `download-buffer-size` makes it worse: each pause lasts about buffer ÷
+    writer speed. ncps' HTTP 500s (its 5 s Garage stat probe) are retried
+    by Nix and harmless.
+  - **Fix:** `write_idle 30m` in Cerberus's Caddy global `servers` options
+    (`machines/cerberus/proxy.nix`), asserted by
+    `checks.cerberus-caddy-write-idle`. Slot guests keep Nix's default
+    buffer.
+  - **Next time:** test a paused reader against Caddy and against the
+    Traefik VIP before blaming the network or the protocol:
+    `rituals/ncps-pause-test.py h1 20 330 0` (Caddy) and the same with
+    `IP=192.168.1.251` (Traefik); `h2 … 1` for HTTP/2 with a second
+    stream. Still open: Range support in ncps, a longer stat timeout.
 
 **Stage one node (no slot yet).**
 
