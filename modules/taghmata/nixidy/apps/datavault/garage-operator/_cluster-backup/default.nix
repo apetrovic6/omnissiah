@@ -46,6 +46,16 @@ in
       spec = {
         zone = "main";
 
+        # The operator's own default (garagecluster_controller.go
+        # defaultGarageImage), pinned here: without it the live v2.3.0, which
+        # an old CRD schema default wrote and nothing owns, would never move.
+        # 2.6.0 serves the web admin UI on the admin port at /ui/.
+        # No downgrade: from Garage 2.5.0 on, a node that has run the newer
+        # version must not go back to an older one. Fix forward instead.
+        # garage-backup-storage-3 ran this as a one-node canary first and still
+        # carries the same value as its own override (see there).
+        image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
+
         storage = {
           replicas = 3;
           # Bulk data blocks stay on the NAS (immutable content-addressed files,
@@ -100,10 +110,11 @@ in
           };
         };
 
-        # Garage v2.3.0 + [kubernetes_discovery] is the operator's known
-        # rustls-panic combination (status condition DiscoveryCompatible=False /
-        # GarageVersionCrashesAtStart; upstream #1416, #1526, #1532, #1536, fixed
-        # in Garage v2.4.1). Discovery is also dead weight here: it is a
+        # Discovery was first turned off because Garage v2.3.0 with
+        # [kubernetes_discovery] is the operator's known rustls-panic combination
+        # (DiscoveryCompatible=False / GarageVersionCrashesAtStart; upstream
+        # #1416, #1526, #1532, #1536, fixed in v2.4.1). 2.6.0 removes that
+        # reason, but discovery stays off because it is dead weight here: it is a
         # garagenodes.deuxfleurs.fr CR round-trip, and the garage pods' ServiceAccount
         # has no RBAC for it, so the 60s publish fails with 403 and the discover
         # half never runs (Garage only runs it in its bootstrap branch). Peering
@@ -208,13 +219,11 @@ in
           "kubernetes.io/hostname" = "sol";
         };
         affinity = storageAntiAffinity;
-        # Canary for Garage 2.6.0: this node only, on sol (the least
-        # IO-starved worker). The other two stay on 2.3.0 and hold a write
-        # quorum with untouched metadata; mixed 2.x versions are supported
-        # upstream. The cluster-level spec.image follows after an overnight
-        # soak, and then this override goes. Overrides the GarageCluster's
-        # image (garagenode_controller.go mergeNodeImage). No downgrade: once
-        # this node has run 2.6.0 it must not run 2.3.0 again.
+        # The 2.6.0 canary override, now the same value as the cluster's
+        # image, so a no-op. It stays until the cluster image has converged:
+        # dropped in the same sync as the cluster change, ArgoCD could apply
+        # this GarageNode first, and the operator would roll the node back to
+        # 2.3.0, a downgrade Garage forbids. Drop it in a later change.
         image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
         # Pod-name tag only: the operator adds its own ownership/tier tags to the
         # layout role by itself (cluster:<name>/<ns>, cluster-uid, tier:storage,
