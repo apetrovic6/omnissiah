@@ -51,6 +51,10 @@ let
     haskell-course = {
       forge = "noosphere";
     };
+
+    vir = {
+      forge = "noosphere";
+    };
   };
 
   # A function, so checks can run it on other values (the `coderProjects`

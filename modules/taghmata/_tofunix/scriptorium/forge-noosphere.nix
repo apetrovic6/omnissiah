@@ -22,6 +22,7 @@ let
     "mushroom-farmer"
     "tally"
     "haskell-course"
+    "vir"
   ];
   forkCredential = "tofunix-hermes-noosphere-forks";
   manageForks = manageBot && builtins.pathExists (vars.shared forkCredential forkCredential);
@@ -131,6 +132,11 @@ in
     haskell-course = {
       defaultBranch = "master";
       description = "Haskell tutorials and excercises";
+    };
+
+    vir = {
+      defaultBranch = "master";
+      description = "Helix inspired window manager for wayland";
     };
 
     # A TUI that scans the Clan fleet (reachability, drift, deploys). A
