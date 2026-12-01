@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    app.kubernetes.io/instance: ncps
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: ncps
+    app.kubernetes.io/version: v0.10.0-rc18
+    helm.sh/chart: ncps-v0.10.0-rc18
+    release: kube-prometheus-stack
+  name: ncps
+  namespace: ncps
+spec:
+  endpoints:
+    - interval: 30s
+      path: /metrics
+      port: http
+      scrapeTimeout: 10s
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: ncps
+      app.kubernetes.io/name: ncps
