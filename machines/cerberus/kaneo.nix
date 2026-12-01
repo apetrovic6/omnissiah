@@ -47,30 +47,18 @@ let
   # Uploads are presigned PUTs issued to the browser, so the bucket must allow
   # Kaneo's origin. The GarageBucket CRD has no CORS field, so it is applied
   # over the S3 API instead (Garage implements PutBucketCors).
+  # Both hosts, one rule each (self.lib.mkKaneoCorsConfig): the same policy the
+  # cluster's kaneo-s3-cors Job applies. Each side replaces the whole policy,
+  # at every start here and every ArgoCD sync there, so both must agree from
+  # before the cluster app is staged until this file is removed. Otherwise
+  # whichever ran last breaks uploads on the other host.
   corsConfig = pkgs.writeText "kaneo-cors.json" (
-    builtins.toJSON {
-      CORSRules = [
-        {
-          AllowedHeaders = [ "*" ];
-          AllowedMethods = [
-            "GET"
-            "PUT"
-            "HEAD"
-          ];
-          # Both hosts: the same list the cluster's kaneo-s3-cors Job applies.
-          # Each side replaces the whole policy, at every start here and every
-          # ArgoCD sync there, so both must agree from before the cluster app is
-          # staged until this file is removed. Otherwise whichever ran last
-          # breaks uploads on the other host.
-          AllowedOrigins = [
-            clusterUrl
-            clientUrl
-          ];
-          ExposeHeaders = [ "ETag" ];
-          MaxAgeSeconds = 3000;
-        }
-      ];
-    }
+    builtins.toJSON (
+      self.lib.mkKaneoCorsConfig [
+        clusterUrl
+        clientUrl
+      ]
+    )
   );
 in
 {

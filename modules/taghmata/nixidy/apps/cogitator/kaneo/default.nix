@@ -66,26 +66,13 @@
       };
 
       # Uploads are presigned PUTs issued to the browser, so the bucket must allow Kaneo's
-      # origin. Both origins, the same list cerberus' kaneo-s3-cors.service applies: each side
-      # replaces the whole policy, so they must agree until cerberus' kaneo.nix goes.
-      corsConfig = {
-        CORSRules = [
-          {
-            AllowedHeaders = [ "*" ];
-            AllowedMethods = [
-              "GET"
-              "PUT"
-              "HEAD"
-            ];
-            AllowedOrigins = [
-              "https://${host}"
-              "https://kaneo.${cartographa.lab.domain}"
-            ];
-            ExposeHeaders = [ "ETag" ];
-            MaxAgeSeconds = 3000;
-          }
-        ];
-      };
+      # origin. Both origins, one rule each (self.lib.mkKaneoCorsConfig), the same policy
+      # cerberus' kaneo-s3-cors.service applies: each side replaces the whole policy, so they
+      # must agree until cerberus' kaneo.nix goes.
+      corsConfig = self.lib.mkKaneoCorsConfig [
+        "https://${host}"
+        "https://kaneo.${cartographa.lab.domain}"
+      ];
     in
     {
       imports = [
