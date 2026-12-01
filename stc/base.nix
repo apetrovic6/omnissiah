@@ -18,6 +18,8 @@
       imports = [
         self.nixosModules.node-exporter
         self.nixosModules.forgejo-ephemeral-fleet
+        # Entries on the Glance Homelab page (modules/rites/dashboard.nix).
+        self.nixosModules.dashboard
       ];
 
       nixpkgs.overlays = [

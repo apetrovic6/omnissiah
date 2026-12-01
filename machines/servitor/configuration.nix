@@ -101,6 +101,14 @@
     browsed.enable = false;
   };
 
+  # The CUPS web UI on the Glance Homelab page (modules/rites/dashboard.nix).
+  # The cluster nodes are in allowFrom above (the LAN CIDR), so the probe gets
+  # a real 200.
+  imperium.dashboard.cups = {
+    title = "CUPS";
+    url = "http://${self.lib.hosts.servitor}:631";
+  };
+
   # cupsd advertises its shared queues by registering them with avahi-daemon
   # over D-Bus; with no mDNS responder running, `browsing = true` advertises
   # to nobody and every client has to be pointed at

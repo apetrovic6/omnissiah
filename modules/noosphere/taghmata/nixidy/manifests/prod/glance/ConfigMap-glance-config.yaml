@@ -15,6 +15,7 @@ data:
       # put its contents here, though multiple pages are easier to manage when separated
       - $include: home.yml
       - $include: services.yml
+      - $include: homelab.yml
   home.yml: |
     - columns:
       - size: small
@@ -130,6 +131,133 @@ data:
           token: ${GLANCE_GITHUB_TOKEN}
           type: releases
       name: Home
+  homelab.yml: |
+    - center-vertically: true
+      columns:
+      - size: full
+        widgets:
+        - cache: 1m
+          sites:
+          - check-url: https://audiobookshelf.ugalabugala.org/healthcheck
+            icon: di:audiobookshelf
+            title: Audiobookshelf
+            url: https://audiobookshelf.ugalabugala.org
+          - icon: di:davical
+            title: DAViCal
+            url: https://dav.ugalabugala.org
+          - check-url: https://forge.ugalabugala.org/api/healthz
+            icon: di:forgejo
+            title: Forgejo
+            url: https://forge.ugalabugala.org
+          - icon: sh:home-assistant
+            title: Home Assistant
+            url: https://ha.ugalabugala.org
+          - check-url: https://immich.ugalabugala.org/api/server/ping
+            icon: sh:immich
+            timeout: 5s
+            title: Immich
+            url: https://immich.ugalabugala.org
+          - check-url: https://memos.ugalabugala.org/healthz
+            icon: di:memos
+            title: Memos
+            url: https://memos.ugalabugala.org
+          - icon: mdi:note-text-outline
+            title: Nopresh
+            url: https://nopresh.ugalabugala.org
+          - check-url: https://ntfy.ugalabugala.org/v1/health
+            icon: di:ntfy
+            title: ntfy
+            url: https://ntfy.ugalabugala.org
+          - check-url: https://pilot.ugalabugala.org/healthz
+            icon: mdi:airplane-takeoff
+            title: Pilot API
+            url: https://pilot.ugalabugala.org
+          - check-url: https://plex.ugalabugala.org/identity
+            icon: sh:plex
+            timeout: 5s
+            title: Plex
+            url: https://plex.ugalabugala.org
+          - icon: sh:tautulli
+            title: Tautulli
+            url: https://tautulli.ugalabugala.org
+          - check-url: https://vaultwarden.ugalabugala.org/alive
+            icon: di:vaultwarden
+            title: Vaultwarden
+            url: https://vaultwarden.ugalabugala.org
+          style: compact
+          title: cerberus
+          type: monitor
+      - size: full
+        widgets:
+        - cache: 1m
+          sites:
+          - check-url: https://matrix.ugalabugala.org/_matrix/client/versions
+            icon: di:matrix-synapse
+            title: Matrix
+            url: https://matrix.ugalabugala.org
+          - icon: di:pangolin
+            title: Pangolin
+            url: https://ugalabugala.org
+          style: compact
+          title: cypramundi (VPS)
+          type: monitor
+        - cache: 1m
+          sites:
+          - icon: di:openai
+            title: Hermes
+            url: https://hermes.noosphere.uk
+          style: compact
+          title: ryza
+          type: monitor
+        - cache: 1m
+          sites:
+          - icon: di:cups
+            title: CUPS
+            url: http://192.168.1.13:631
+          style: compact
+          title: servitor
+          type: monitor
+        - cache: 1m
+          sites:
+          - icon: di:proxmox
+            title: Proxmox pve
+            url: https://proxmox.ugalabugala.org
+          - allow-insecure: true
+            icon: di:proxmox
+            title: Proxmox pve2
+            url: https://192.168.1.11:8006
+          - icon: di:router
+            title: Router
+            url: http://192.168.1.1
+          - icon: di:synology
+            title: Synology NAS
+            url: https://syn.ugalabugala.org
+          style: compact
+          title: LAN devices
+          type: monitor
+      - size: small
+        widgets:
+        - cache: 1m
+          parameters:
+            query: up{job=~".+-node"}
+          subrequests:
+            disk:
+              parameters:
+                query: max by (instance) (100 * (1 - node_filesystem_avail_bytes{job=~".+-node",fstype=~"ext4|btrfs|xfs|zfs|vfat"} / node_filesystem_size_bytes{job=~".+-node",fstype=~"ext4|btrfs|xfs|zfs|vfat"}))
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            load:
+              parameters:
+                query: node_load1{job=~".+-node"}
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            mem:
+              parameters:
+                query: 100 * (1 - node_memory_MemAvailable_bytes{job=~".+-node"} / node_memory_MemTotal_bytes{job=~".+-node"})
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          template: "{{ $root := . }}\n<ul class=\"list list-gap-10\">\n{{ range sortByString \"metric.instance\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $host := .String \"metric.instance\" }}\n  <li>\n    <div class=\"size-h4 {{ if eq (.String \"value.1\") \"1\" }}color-positive{{ else }}color-negative{{ end }}\">● {{ $host }}</div>\n    <div class=\"size-h6 color-subdue flex justify-between\">\n      {{ with $root }}{{ range (.Subrequest \"load\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>load {{ printf \"%.2f\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"mem\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>mem {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"disk\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>disk {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ end }}\n    </div>\n  </li>\n{{ end }}\n</ul>\n"
+          title: Hosts
+          type: custom-api
+          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+      name: Homelab
   services.yml: |
     - center-vertically: true
       columns:
@@ -194,6 +322,13 @@ data:
           parameters:
             show-if: "namespace != \"kube-system\" and\n\"glance/name\" in annotations and\n (\"category\" in annotations && annotations[\"category\"] == \"utils\")\n"
           title: Utils
+          type: extension
+          url: http://glance-k8s/extension/apps
+        - allow-potentially-dangerous-html: true
+          cache: 1m
+          parameters:
+            show-if: "namespace != \"kube-system\" and\n\"glance/name\" in annotations and\n (\"category\" in annotations && annotations[\"category\"] == \"dev\")\n"
+          title: Dev
           type: extension
           url: http://glance-k8s/extension/apps
         - groups:

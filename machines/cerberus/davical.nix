@@ -238,4 +238,10 @@ in
   # https://dav.<lab-domain> -> the container. LAN/VPN only (not in the
   # Pangolin blueprint, like kaneo/nopresh).
   services.caddy.virtualHosts."${mkDomain "dav"}".extraConfig = mkRevProxyVHost { inherit port; };
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  imperium.dashboard.davical = {
+    title = "DAViCal";
+    url = "https://dav.${self.lib.lab.domain}";
+  };
 }

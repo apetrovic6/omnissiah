@@ -6,6 +6,7 @@
       pkgs,
       charts,
       vars,
+      cartographa,
       ...
     }:
     let
@@ -26,12 +27,79 @@
       githubTokenVarFile = vars.shared "glance-secrets" "glance-secrets";
       hasGithubToken = builtins.pathExists githubTokenVarFile;
 
+      # The Homelab page (./_config/homelab.nix): services outside the cluster,
+      # as { <group> = [ <monitor site> ... ]; }, each list sorted by title.
+      # Three sources, all typed as modules/rites/_dashboard-entry.nix:
+      #
+      # - `imperium.dashboard` of every NixOS machine, declared next to each
+      #   service (modules/rites/dashboard.nix). No machine reads nixidy output,
+      #   so reading them here cannot cycle; `or` covers machines without the
+      #   module (alfrost).
+      # - ./_devices.nix: devices with no NixOS config (router, NAS, Proxmox).
+      # - Every Ingress of this env that routes to a clan machine (`outside`,
+      #   _modules/ingress.nix) and carries glance annotations. glance-k8s lists
+      #   only workloads, so these never appear on the Services page (Hermes).
+      dashboardEntry = import ../../../../../rites/_dashboard-entry.nix { inherit lib; };
+
+      fromMachines = lib.concatLists (
+        lib.mapAttrsToList (
+          host: machine:
+          map (e: e // { group = if e.group != null then e.group else host; }) (
+            lib.attrValues (machine.config.imperium.dashboard or { })
+          )
+        ) self.nixosConfigurations
+      );
+
+      fromDevices =
+        lib.attrValues
+          (lib.evalModules {
+            modules = [
+              {
+                options.devices = lib.mkOption { type = lib.types.attrsOf dashboardEntry; };
+                config.devices = import ./_devices.nix { inherit cartographa; };
+              }
+            ];
+          }).config.devices;
+
+      fromOutsideIngresses = lib.concatLists (
+        lib.mapAttrsToList (
+          _: app:
+          lib.mapAttrsToList (_: ingress: {
+            title = ingress.glance.name;
+            url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
+            checkUrl = null;
+            inherit (ingress.glance) icon;
+            group = ingress.outside;
+            timeout = null;
+            allowInsecure = false;
+            altStatusCodes = [ ];
+          }) (lib.filterAttrs (_: i: i.outside != null && i.glance != null) (app.ingresses or { }))
+        ) config.applications
+      );
+
+      # Option names -> Glance's monitor site keys; unset ones are left out so
+      # Glance's own defaults apply.
+      toSite =
+        e:
+        lib.filterAttrs (_: v: v != null && v != false && v != [ ]) {
+          inherit (e) title url icon;
+          check-url = e.checkUrl;
+          inherit (e) timeout;
+          allow-insecure = e.allowInsecure;
+          alt-status-codes = e.altStatusCodes;
+        };
+
+      homelabSites = lib.mapAttrs (_: es: map toSite (lib.sortOn (e: lib.toLower e.title) es)) (
+        lib.groupBy (e: e.group) (fromMachines ++ fromDevices ++ fromOutsideIngresses)
+      );
+
       importConfig =
         name:
         (import ./_config/${name}.nix {
           inherit domain;
           inherit lib;
           inherit hasGithubToken;
+          inherit homelabSites;
         }).${name};
 
       mkConfigFile =
@@ -45,6 +113,7 @@
 
       servicesFile = mkConfigFile "services.yml" "services";
       homeFile = mkConfigFile "home.yml" "home";
+      homelabFile = mkConfigFile "homelab.yml" "homelab";
     in
     {
       applications.glance = {
@@ -63,6 +132,7 @@
             "glance.yml" = builtins.readFile (cfgDir + "/glance.yml");
             "home.yml" = readPage homeFile;
             "services.yml" = readPage servicesFile;
+            "homelab.yml" = readPage homelabFile;
           };
         };
 

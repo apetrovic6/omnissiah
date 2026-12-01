@@ -194,4 +194,11 @@ in
       extraConfig = mkRevProxyVHost { port = 8123; };
     };
   };
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix). No di: icon.
+  imperium.dashboard.home-assistant = {
+    title = "Home Assistant";
+    url = "https://ha.${self.lib.lab.domain}";
+    icon = "sh:home-assistant";
+  };
 }

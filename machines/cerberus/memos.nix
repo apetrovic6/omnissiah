@@ -221,4 +221,10 @@ in
 
   # https://memos.<lab-domain> -> the service. LAN/VPN only.
   services.caddy.virtualHosts."${mkDomain "memos"}".extraConfig = mkRevProxyVHost { inherit port; };
+
+  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  imperium.dashboard.memos = {
+    url = "https://memos.${self.lib.lab.domain}";
+    checkUrl = "https://memos.${self.lib.lab.domain}/healthz";
+  };
 }
