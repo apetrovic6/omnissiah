@@ -25,7 +25,7 @@ spec:
         helm.sh/chart: glance-k8s-v0.0.0
     spec:
       containers:
-        - image: ghcr.io/lukasdietrich/glance-k8s/glance-k8s:v0.4.3
+        - image: ghcr.io/lukasdietrich/glance-k8s/glance-k8s:v0.5.9
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
