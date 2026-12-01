@@ -70,6 +70,27 @@
         sops-nix.follows = "clan-core/sops-nix";
         microvm.follows = "microvm";
       };
+      inputs.nautili.follows = "nautili";
+    };
+
+    # Nautili (DevZero's opencode fork), for magos's nautili packages. magos
+    # pins it as git+ssh, which needs an SSH key, so CI (no key, and it must
+    # not get one) could not build the workstations (HOM-46). Everything
+    # about it is public: this repository, the CLI from registry.npmjs.org
+    # and the desktop app from releases.nautili.ai. So the github: tarball
+    # fetches anonymously, in CI and anywhere else, at the same narHash as
+    # the git+ssh checkout.
+    #
+    # The one trap: GitHub answers 403 when a request to the DevZero
+    # enterprise's repositories carries a fine-grained PAT that lives longer
+    # than 366 days, even though the repository is public. That is the 403
+    # magos's comment blames on "the work org rejects personal access
+    # tokens". Nix sends the workstations' github-token
+    # (modules/rites/github-token.nix) with every github.com fetch, so that
+    # token must have an expiry within 366 days.
+    nautili = {
+      url = "github:devzero-inc/nautili-harness-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     home-manager = {

@@ -4,9 +4,17 @@
 #
 # The token needs NO permissions: a fine-grained personal access token with
 # "Public repositories (read-only)" and nothing else is enough for every
-# github: input in this flake, and raises the limit to 5000 an hour. Create one
-# at https://github.com/settings/personal-access-tokens/new, then
-#   clan vars generate <machine> --generator github-token
+# github: input in this flake, and raises the limit to 5000 an hour.
+#
+# It MUST expire within 366 days. Nix sends it with every github.com fetch,
+# and the DevZero enterprise answers 403 to any fine-grained token that lives
+# longer, even for its public repositories. The nautili input
+# (github:devzero-inc/nautili-harness-flake, flake.nix) is one of those, so a
+# longer-lived token breaks every fresh fetch of it on the workstations.
+# Rotate the token before it expires.
+#
+# Create one at https://github.com/settings/personal-access-tokens/new, then
+#   clan vars generate <machine> --generator github-token --regenerate
 # (shared, so one prompt covers every machine that enables this module).
 #
 # The token never enters the Nix store or the world-readable /etc/nix/nix.conf:
