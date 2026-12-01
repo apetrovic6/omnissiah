@@ -208,8 +208,11 @@
           tlsSecret = "kaneo-tls";
           glance = {
             name = "Kaneo";
-            # dashboard-icons (di:) has no Kaneo; selfh.st (sh:) does.
-            icon = "sh:kaneo";
+            # dashboard-icons (di:) has no Kaneo; selfh.st does. glance-k8s
+            # (v0.4.3, and still v0.5.9) resolves only the si: and di:
+            # shorthands and renders `unknown icon shorthand "sh"` for sh:,
+            # so the icon is given as a full URL.
+            icon = "https://cdn.jsdelivr.net/gh/selfhst/icons/svg/kaneo.svg";
             description = "Projects and tasks";
             category = "productivity";
           };

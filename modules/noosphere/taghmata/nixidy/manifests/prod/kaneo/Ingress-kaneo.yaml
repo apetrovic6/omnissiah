@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Projects and tasks
-    glance/icon: sh:kaneo
+    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/kaneo.svg
     glance/name: Kaneo
     glance/url: https://kaneo.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
