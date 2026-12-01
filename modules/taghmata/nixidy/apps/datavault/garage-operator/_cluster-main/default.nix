@@ -245,17 +245,12 @@ in
   # secret-access-key from the Secret the SopsSecret materialises), so the
   # machine and Garage are fed from one source and nothing is copied by hand.
 
-  # Kaneo's uploads, on cerberus. See taghmata/reliquary/kaneo/default.nix.
-  # The key owns the bucket, which is what authorises PutBucketCors: uploads
-  # are presigned PUTs made by the browser.
-  garage.keys.kaneo = {
-    cluster = "main";
-    importSecret = "kaneo-s3-import";
-  };
+  # Kaneo's key (also imported) is declared with the app, in
+  # apps/cogitator/kaneo.
 
   # Memos' attachments, on cerberus. See taghmata/reliquary/memos/default.nix.
-  # Owner for the same reason as kaneo: attachment downloads are presigned
-  # GETs fetched by the browser cross-origin.
+  # The key owns the bucket, which is what authorises PutBucketCors: attachment
+  # downloads are presigned GETs fetched by the browser cross-origin.
   garage.keys.memos = {
     cluster = "main";
     importSecret = "memos-s3-import";

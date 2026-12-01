@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+  name: kaneo-s3-cors
+  namespace: kaneo
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --endpoint-url
+            - http://garage-main.garage-operator.svc.cluster.local:3900
+            - s3api
+            - put-bucket-cors
+            - --bucket
+            - kaneo
+            - --cors-configuration
+            - '{"CORSRules":[{"AllowedHeaders":["*"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedOrigins":["https://kaneo.noosphere.uk","https://kaneo.ugalabugala.org"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}'
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_ACCESS_KEY_ID
+                  name: kaneo-s3-secret-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_SECRET_ACCESS_KEY
+                  name: kaneo-s3-secret-key
+            - name: AWS_REGION
+              value: main
+            - name: AWS_REQUEST_CHECKSUM_CALCULATION
+              value: when_required
+            - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+              value: when_required
+          image: amazon/aws-cli:2.42.7
+          name: put-bucket-cors
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+      restartPolicy: OnFailure

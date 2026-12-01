@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: kaneo
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: kaneo
+    app.kubernetes.io/version: 2.50.0
+    helm.sh/chart: kaneo-2.50.0
+  name: kaneo
+  namespace: kaneo
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: kaneo
+      app.kubernetes.io/name: kaneo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: kaneo
+        app.kubernetes.io/instance: kaneo
+        app.kubernetes.io/name: kaneo
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: KANEO_CLIENT_URL
+              value: https://kaneo.noosphere.uk
+            - name: CORS_ORIGINS
+              value: https://kaneo.noosphere.uk
+            - name: AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: auth-secret
+                  name: kaneo-auth
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: pg-kaneo-app
+            - name: DISABLE_REGISTRATION
+              value: "false"
+            - name: DISABLE_PASSWORD_REGISTRATION
+              value: "false"
+            - name: DISABLE_EMAIL_OTP_SIGN_IN
+              value: "false"
+            - name: S3_ENDPOINT
+              value: https://s3.main.garage.noosphere.uk
+            - name: S3_BUCKET
+              value: kaneo
+            - name: S3_REGION
+              value: main
+            - name: S3_FORCE_PATH_STYLE
+              value: "true"
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_ACCESS_KEY_ID
+                  name: kaneo-s3-secret-key
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_SECRET_ACCESS_KEY
+                  name: kaneo-s3-secret-key
+            - name: DISABLE_GUEST_ACCESS
+              value: "true"
+            - name: KANEO_ALLOW_PRIVATE_WEBHOOK_DESTINATIONS
+              value: "true"
+            - name: AWS_REQUEST_CHECKSUM_CALCULATION
+              value: when_required
+            - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+              value: when_required
+          image: ghcr.io/usekaneo/kaneo:2.48.0
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: kaneo
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          name: kaneo
+          ports:
+            - containerPort: 5173
+              name: kaneo
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: kaneo
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 768Mi
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          securityContext: {}
+          volumeMounts:
+            - mountPath: /var/lib/kaneo
+              name: runtime
+      enableServiceLinks: false
+      securityContext: {}
+      serviceAccountName: kaneo
+      volumes:
+        - emptyDir: {}
+          name: runtime

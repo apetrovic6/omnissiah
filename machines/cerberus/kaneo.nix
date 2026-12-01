@@ -24,6 +24,8 @@ let
     lib.removeSuffix "\n"
       config.clan.core.vars.generators."caddy-env".files."domain".value;
   clientUrl = "https://kaneo.${baseDomain}";
+  # Kaneo on the cluster (modules/taghmata/nixidy/apps/cogitator/kaneo).
+  clusterUrl = "https://kaneo.${config.noosphere.domain}";
 
   # garage-main, reached over its Traefik ingress. Must be the PUBLIC hostname,
   # not the in-cluster Service: Kaneo hands out presigned URLs that the browser
@@ -48,7 +50,15 @@ let
             "PUT"
             "HEAD"
           ];
-          AllowedOrigins = [ clientUrl ];
+          # Both hosts: the same list the cluster's kaneo-s3-cors Job applies.
+          # Each side replaces the whole policy, at every start here and every
+          # ArgoCD sync there, so both must agree from before the cluster app is
+          # staged until this file is removed. Otherwise whichever ran last
+          # breaks uploads on the other host.
+          AllowedOrigins = [
+            clusterUrl
+            clientUrl
+          ];
           ExposeHeaders = [ "ETag" ];
           MaxAgeSeconds = 3000;
         }

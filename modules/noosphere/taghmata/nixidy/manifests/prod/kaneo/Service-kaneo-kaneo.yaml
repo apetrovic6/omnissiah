@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/component: kaneo
+    app.kubernetes.io/instance: kaneo
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: kaneo
+    app.kubernetes.io/version: 2.50.0
+    helm.sh/chart: kaneo-2.50.0
+  name: kaneo-kaneo
+  namespace: kaneo
+spec:
+  ports:
+    - name: http
+      port: 5173
+      protocol: TCP
+      targetPort: kaneo
+  selector:
+    app.kubernetes.io/component: kaneo
+    app.kubernetes.io/instance: kaneo
+    app.kubernetes.io/name: kaneo
+  type: ClusterIP
