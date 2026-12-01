@@ -215,12 +215,17 @@
         }
       ];
 
+      # system-reserved is the slot's whole cap: the guest (nodeMemory) plus
+      # the slice's extra GiB for QEMU and virtiofsd (its MemoryMax,
+      # forgejo-runner-ephemeral.nix). It also comes off kubepods.slice's
+      # memory.max, a real ceiling for the pods (taghmata/rke2/kubelet.nix).
+      #
       # mkAfter pins the flag to the end of the command line. Without it the
       # position follows module import order, and moving an import would
       # change the unit and restart rke2 for nothing.
       services.rke2.extraFlags = lib.mkIf config.services.rke2.enable (
         lib.mkAfter [
-          "--kubelet-arg=system-reserved=memory=${toString slot.nodeMemory}Gi"
+          "--kubelet-arg=system-reserved=memory=${toString (slot.nodeMemory + 1)}Gi"
         ]
       );
 

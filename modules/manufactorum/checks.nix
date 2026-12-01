@@ -1689,7 +1689,27 @@
                 # Toggling the slot never restarts rke2: same units, registries,
                 # kernel and flags, the kubelet reservation (nodeMemory) included.
                 assert rke2 staged == rke2 enabled;
-                assert lib.last baseFlags == "--kubelet-arg=system-reserved=memory=${toString memory}Gi";
+                # The guest plus the slice's extra GiB for QEMU and virtiofsd.
+                assert lib.last baseFlags == "--kubelet-arg=system-reserved=memory=${toString (memory + 1)}Gi";
+                # Both lower kubepods.slice's memory.max or its eviction line
+                # (taghmata/rke2/kubelet.nix): pin them per node, so a change
+                # shows up here. Memory eviction on, rke2's fs thresholds kept.
+                assert lib.all
+                  (
+                    cfg:
+                    cfg.services.rke2.extraKubeletConfig.evictionHard == {
+                      "memory.available" = "100Mi";
+                      "nodefs.available" = "5%";
+                      "imagefs.available" = "5%";
+                    }
+                    &&
+                      cfg.services.rke2.extraKubeletConfig.kubeReserved or null
+                      == (if node == "sol" then { memory = "1Gi"; } else null)
+                  )
+                  [
+                    staged
+                    enabled
+                  ];
                 assert staged.nix.gc.automatic && gc staged == gc enabled;
                 assert lib.all (cfg: !(cfg.services.imperium ? forgejoRunner)) [
                   staged
