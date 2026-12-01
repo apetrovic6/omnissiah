@@ -1028,22 +1028,6 @@
         "type": "gitlab"
       }
     },
-    "go-vikunja": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793983268,
-        "narHash": "sha256-/ACZcNIfwippOTgsiLpaYtVaNfxgtLd+zn71RKCD/wI=",
-        "owner": "go-vikunja",
-        "repo": "helm-chart",
-        "rev": "d4c2a92ee9faf26c24a835cc7103d251096c913d",
-        "type": "github"
-      },
-      "original": {
-        "owner": "go-vikunja",
-        "repo": "helm-chart",
-        "type": "github"
-      }
-    },
     "haumea": {
       "inputs": {
         "nixpkgs": [
@@ -4118,7 +4102,6 @@
         "flake-parts": "flake-parts_2",
         "garage-operator": "garage-operator",
         "glance-k8s": "glance-k8s",
-        "go-vikunja": "go-vikunja",
         "home-manager": "home-manager",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",

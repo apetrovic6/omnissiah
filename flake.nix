@@ -19,11 +19,6 @@
       flake = false;
     };
 
-    go-vikunja = {
-      url = "github:go-vikunja/helm-chart";
-      flake = false;
-    };
-
     nix-jetbrains-plugins.url = "github:nix-community/nix-jetbrains-plugins";
 
     # Code-graph MCP server (tree-sitter + SQLite). Runs on stygies for Hermes (machines/ryza/hermes.nix).

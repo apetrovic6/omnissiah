@@ -81,7 +81,6 @@ data:
           - glanceapp/glance
           - lukasdietrich/glance-k8s
           - dockerhub:seerr/seerr
-          - go-vikunja/vikunja
           - excalidraw/excalidraw
           - meilisearch/meilisearch
           - arnarg/nixidy

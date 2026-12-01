@@ -50,13 +50,6 @@ in
       clientId = "argocd-cli";
     };
 
-    vikunja = {
-      name = "Vikunja";
-      url = "https://vikunja.${domain}";
-      callbacks = [ "/auth/openid/pocketid" ];
-      secret.namespace = "vikunja";
-    };
-
     karakeep = {
       name = "karakeep";
       url = "https://karakeep.${domain}";

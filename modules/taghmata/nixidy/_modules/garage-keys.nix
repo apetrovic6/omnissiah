@@ -1,14 +1,14 @@
 # `garage.keys.<name>`: an S3 access key on one of the Garage clusters and the
 # buckets it may use, declared by whichever application needs them.
 #
-#   garage.keys.vikunja = {
+#   garage.keys.pocket-id = {
 #     cluster = "backup";
-#     secret.namespace = "vikunja";
+#     secret.namespace = "pocket-id";
 #   };
 #
-# creates the bucket `vikunja` and the key `vikunja` on garage-backup, and has
-# the operator write the credentials to the Secret `vikunja-s3-secret-key`,
-# which reflector copies into the vikunja namespace.
+# creates the bucket `pocket-id` and the key `pocket-id` on garage-backup, and has
+# the operator write the credentials to the Secret `pocket-id-s3-secret-key`,
+# which reflector copies into the pocket-id namespace.
 #
 # Wherever it is declared, the GarageKey and GarageBucket are rendered into the
 # garage-operator application, next to the clusters. That is also where they
