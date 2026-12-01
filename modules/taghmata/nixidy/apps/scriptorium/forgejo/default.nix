@@ -237,6 +237,13 @@
                   LFS_START_SERVER = true;
                 };
 
+                repository = {
+                  # Count forks against a user's max_repo_creation (default:
+                  # unlimited). It bounds the unrestricted Hermes account, whose
+                  # cap tofunix sets (scriptorium/forge-noosphere.nix).
+                  ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false;
+                };
+
                 lfs = {
                   STORAGE_TYPE = "minio";
                   SERVE_DIRECT = false;

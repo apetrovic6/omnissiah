@@ -21,6 +21,11 @@ in
   # Keep the Forgejo ceiling above the Machines workflow's five-hour build timeout.
   services.forgejo.settings.actions.ENDLESS_TASK_TIMEOUT = "6h";
 
+  # Count forks against a user's max_repo_creation. Forgejo's default (true)
+  # lets anyone fork without limit; Hermes is unrestricted and can see every
+  # public repo, so its tofunix cap is the bound (HOM-32 step 17).
+  services.forgejo.settings.repository.ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false;
+
   services.imperium.forgejo = {
     enable = true;
     package = pkgs.forgejo;

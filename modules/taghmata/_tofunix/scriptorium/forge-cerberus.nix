@@ -20,6 +20,9 @@ let
   # (All repositories) reaches the new pair without changes. Set
   # `protect = false` to skip the branch rule; `branch`, `directPush` and
   # `checks` are then unused.
+  # The grants are read-only: Hermes is unrestricted, so the account no
+  # longer bounds what it reads, but write here would also be Actions write,
+  # i.e. dispatching runs with secrets (HOM-32 D9).
   repos = {
     # omnissiah = {
     #   name = "omnissiah";
@@ -99,10 +102,16 @@ in
         login_name = bot;
         email = "hermes@forge.ugalabugala.org";
         password = relic "hermes_password" "password";
-        restricted = true;
+        # Unrestricted so "Approve always" can trust it per repo: Forgejo
+        # ignores that trust for restricted users (services/actions/trust.go).
+        # It still writes nothing upstream: its grants below stay at read, and
+        # its fork PR runs get no secrets either way (HOM-32 step 17).
+        restricted = false;
         admin = false;
         active = true;
         # One fork per repo in `repos`, so adding a repo there is all it takes.
+        # It caps forks only because cerberus sets
+        # ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false (machines/cerberus/forgejo.nix).
         max_repo_creation = builtins.length (builtins.attrNames repos);
         allow_create_organization = false;
         allow_git_hook = false;
