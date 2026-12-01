@@ -16,6 +16,7 @@ in
       vips
       vars
       lab
+      obsidian
       ;
 
     # The nix-eph fleet settings and slot inventory.

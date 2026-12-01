@@ -90,7 +90,7 @@ enables nothing. Three exports are different:
 | `workstation-host` | What phalanx and enginseer share as hosts: encrypted btrfs root, secure boot, impermanence, NVIDIA settings, NAS shares. The desktop and tooling come from the `workstation` role |
 | `taghmata-node` | What the bare-metal cluster machines share as hosts: static address, CI runner. `machines/{terra,luna,sol}` set only what differs; their disk layout is `taghmata/_node-disko.nix` |
 | `reliquary` | Generators for secrets that only the cluster consumes. Imported by the `taghmata` servers, so `clan vars generate terra` creates them |
-| `reliquary-kaneo`, `-memos`, `-ntfy`, `-ncps` | Generators for secrets shared between the cluster and a host. Each is imported by the module that consumes it on the host side |
+| `reliquary-kaneo`, `-memos`, `-ntfy`, `-ncps`, `-obsidian` | Generators for secrets shared between the cluster and a host. Each is imported by the module that consumes it on the host side |
 | `vox-matrix` | The Matrix homeserver. Not option-gated: importing it runs Synapse |
 
 ### Litanies
@@ -1600,6 +1600,170 @@ coordinate through the try-locks.
    the new master (the check requires one), plus HAProxy's `rise 2` at a 1 s
    interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
    numbers to know before Forgejo moves onto Redis.
+
+### Obsidian sync (HOM-53)
+
+Obsidian vaults sync between devices with the community plugin
+[Self-hosted LiveSync](https://github.com/vrtmrz/obsidian-livesync), through a
+CouchDB in the cluster (`apps/cogitator/obsidian`, chart `apache/couchdb`
+4.6.3 from nixhelm). Notes are end-to-end encrypted on the device, so CouchDB
+only holds ciphertext. Attachments stay in the vault and sync the same way.
+
+- **Server:** `https://couchdb.noosphere.uk`, served by the LAN's Traefik. It
+  is reachable on the LAN (Blocky) and through the Pangolin VPN (newt resource
+  `noosphere`).
+  - Public DNS answers the name too (Cloudflare's wildcard points at
+    cypramundi), but Pangolin has no public resource for it, so the VPS answers
+    404. A public Pangolin resource for it would publish it.
+  - It is one CouchDB node with a 10 Gi Longhorn volume, which gets the default
+    daily snapshot and the backup to the NAS.
+  - Every request needs a login, and CORS allows only the Obsidian apps.
+  - The Ingress routes only `/`, `/_up`, `/_session` and the vault databases.
+    Fauxton, `_node`, `_users`, `_replicate` and the rest of the admin surface
+    are reachable only through `kubectl port-forward`.
+- **Vaults** (`modules/cartographa/_obsidian.nix`): `personal`, `projects` and
+  `work`.
+  - Each has its own database (`vault-<name>`), its own CouchDB user
+    (`livesync-<name>`, which can reach only that database) and its own E2EE
+    passphrase.
+  - `personal` never leaves your devices. Its passphrase and ID code are only in
+    Bitwarden, no machine gets any of its secrets, and evaluation fails if it is
+    ever given an agent.
+  - `projects` and `work` are for Hermes' coder and work profiles; their sync
+    daemons on stygies come in a later change.
+- **Maximum file size:** 20 MB. Larger files are skipped in both directions and
+  stay on the device that has them.
+
+#### Setting it up (once)
+
+```sh
+clan vars generate stygies     # creates the obsidian-* generators (all shared)
+nix run .#render-prod          # the obsidian app renders only once the vars exist
+```
+
+Commit the new vars and the rendered `obsidian/` and `apps/Application-obsidian.yaml`
+manifests, then merge.
+- ArgoCD creates the namespace and CouchDB. After every sync it runs the
+  `couchdb-bootstrap` Job, which creates each vault's database and user,
+  re-applies a rotated password, and limits each database to its user.
+- The Job never deletes anything (see "Removing a vault").
+- When you add a vault, generate its vars before rendering: with some obsidian
+  vars present and others missing, evaluation stops with that hint. It does not
+  silently drop the app.
+
+Check from the LAN (`curl -u` without a password asks for it; the vault password is
+`clan vars get stygies obsidian-vault-<vault>/password`):
+
+```sh
+kubectl --context default -n obsidian logs job/couchdb-bootstrap   # "bootstrap done"
+curl -s -o /dev/null -w '%{http_code}\n' https://couchdb.noosphere.uk/_up          # 401: login required
+curl -s -o /dev/null -w '%{http_code}\n' -u livesync-projects https://couchdb.noosphere.uk/vault-projects   # 200
+curl -s -o /dev/null -w '%{http_code}\n' -u livesync-projects https://couchdb.noosphere.uk/vault-work      # 403
+curl -s -o /dev/null -w '%{http_code}\n' https://couchdb.noosphere.uk/_utils/      # 404: not routed
+# Not public: through the VPS's public address, Pangolin has no route for it.
+curl -s -o /dev/null -w '%{http_code}\n' --resolve couchdb.noosphere.uk:443:152.53.34.16 https://couchdb.noosphere.uk/   # 404
+```
+
+The server admin is in the cluster only. Fauxton through a port-forward:
+
+```sh
+kubectl --context default -n obsidian get secret couchdb-admin -o jsonpath='{.data.adminPassword}' | base64 -d
+kubectl --context default -n obsidian port-forward svc/obsidian-svc-couchdb 5984   # http://localhost:5984/_utils/
+```
+
+**Syncing the app** (to re-run the Job): `argocd app sync obsidian`, or the Sync
+button in Argo CD.
+
+**Rotating:**
+- **A vault's CouchDB password** (`obsidian-vault-<vault>`, safe to regenerate):
+  - `clan vars generate stygies --generator obsidian-vault-<vault> --regenerate`.
+  - Render, merge, and check that the Job log says `livesync-<vault>: user
+    written`. The Job can run before sops-secrets-operator has updated the
+    Secret; then it logs in with the old password, writes nothing, and you sync
+    again.
+  - Then give every device of that vault a new Setup URI.
+- **The admin** (`obsidian-couchdb-admin`): regenerate, render, merge. The pod
+  restarts by itself, because the StatefulSet carries a hash of the admin var.
+  The SopsSecrets sync one wave earlier, but ArgoCD does not wait for the
+  operator. If the Job then fails waiting for `/_up`, the pod came up with the
+  old password: run
+  `kubectl --context default -n obsidian rollout restart statefulset/obsidian-couchdb`
+  and sync the app again.
+- **Never regenerate `obsidian-vault-<vault>-e2ee`:** a new passphrase or ID key
+  cannot read the vault. It is a generator of its own so that rotating the
+  password can't touch it.
+
+**Removing a vault:** take it out of `_obsidian.nix`. Its database and login keep
+working until you delete them with the admin login through the port-forward:
+
+```sh
+curl -u admin -X DELETE http://localhost:5984/vault-<vault>
+rev=$(curl -s -u admin http://localhost:5984/_users/org.couchdb.user:livesync-<vault> | jq -r ._rev)
+curl -u admin -X DELETE "http://localhost:5984/_users/org.couchdb.user:livesync-<vault>?rev=$rev"
+```
+
+#### Adding a device
+
+1. **Bitwarden first**, one item per vault: the E2EE passphrase, the ID recovery
+   code and the CouchDB user name.
+   - `personal`: make up a strong passphrase in Bitwarden. It exists nowhere
+     else. The ID code comes in step 3.
+   - `projects` and `work`: copy them from
+     `clan vars get stygies obsidian-vault-<vault>-e2ee/passphrase` and
+     `.../id-key`.
+2. **Setup URIs** come from `nix run .#livesync-setup-uri -- [flags] <vault>`.
+   - Run it from the repository root, in your own terminal: the output holds
+     secrets.
+   - It prints the `obsidian://setuplivesync?...` URI, its one-time passphrase
+     and the vault's ID recovery code, and sets the 20 MB maximum file size.
+   - For `personal` it reads the passphrase and then the ID code, typed or piped
+     one per line. It fails without an ID code unless `--new-id` is given.
+   - The URI only opens until the end of the current fixed seven-day UTC window
+     (it prints the end time, which can be close). Set `uri_mode=persistent` in
+     the environment for one without a time limit.
+3. **The first device of a vault** sets up the remote, which needs the CouchDB
+   server admin: LiveSync's "rebuild" deletes and recreates the database, and a
+   vault user is refused that.
+   1. Get the admin URI:
+
+      ```sh
+      nix run .#livesync-setup-uri -- --first-device projects
+      nix run .#livesync-setup-uri -- --first-device --new-id personal   # personal's very first setup only
+      ```
+
+      For `personal`, save the printed ID recovery code in Bitwarden **now**.
+      Every later URI needs it.
+   2. On that device, install Self-hosted LiveSync (1.0.53 or later), open the
+      URI and enter its one-time passphrase.
+   3. Choose to set up the remote with this device's notes, and wait until the
+      upload is done.
+   4. **Sync the app** (above). The recreated database is admin-only until the
+      Job re-applies its `_security`.
+   5. **Replace the admin login on that device straight away:** open a normal
+      URI (`livesync-setup-uri <vault>`) on it and choose **fetch from the
+      remote**.
+   6. Check that the device's list of remotes in the LiveSync settings shows
+      only `livesync-<vault>`, with no admin entry left.
+   7. Once the first device of **all three vaults** is done, regenerate
+      `obsidian-couchdb-admin` (see "Rotating"): the old admin password has been
+      in Setup URIs and device settings.
+4. **Every other device** (desktop, Android or iOS):
+   - Open a normal URI (on a phone, paste it through a Bitwarden note), enter
+     its one-time passphrase, and choose **fetch from the remote**.
+   - On any device, check that Settings → Selector → Normal Files → **Maximum
+     file size** reads 20.
+   - Leave "Hidden file sync" and "Customization sync" off.
+   - The CouchDB configuration check in the plugin's settings can't read the
+     server's config (that is admin-only and not routed). The server is
+     configured from this repository, so ignore it.
+   - A phone syncs on the LAN or with the Pangolin VPN connected. Otherwise it
+     works offline and catches up later.
+
+Never give one vault's URI to another vault: each carries its vault's passphrase.
+
+**Rebuilding the remote later** (LiveSync's "Rebuild everything" or "Overwrite remote"),
+and its remote garbage collection and compaction, need the admin as well. Run step 3
+again on the device that should win, then refetch the others.
 
 ## OpenTofu
 

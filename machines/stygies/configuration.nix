@@ -41,6 +41,9 @@ in
     ./network.nix
     self.nixosModules.hermes-forgejo-bot
     self.nixosModules.hermes-work-coder
+    # Obsidian sync's secrets (HOM-53): `clan vars generate stygies` creates
+    # them, and the agent vaults' sync daemons here will read them.
+    self.nixosModules.reliquary-obsidian
   ];
   # The VM architecture is known before the installer writes its facter report.
   nixpkgs.hostPlatform = "x86_64-linux";
