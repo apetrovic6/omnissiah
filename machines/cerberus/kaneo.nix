@@ -3,6 +3,14 @@
 # Cerberus already runs Postgres (database.nix) and the k8s cluster already
 # runs Garage, so the whole compose file collapses to this one container.
 #
+# Kaneo now runs on the cluster (modules/taghmata/nixidy/apps/cogitator/kaneo,
+# https://kaneo.noosphere.uk; README "Kaneo on the cluster"). With `onCluster`
+# and `startContainer` below, this file keeps everything a rollback needs but
+# runs nothing: the container is defined but not started, the vhost answers
+# with an uncached 307 to the cluster, and the `kaneo` database, its nightly
+# pg_dump and the vars stay.
+# Delete this file only after the user confirms Kaneo works on the cluster.
+#
 # Reachable at https://kaneo.<lab-domain> via Caddy on the LAN/VPN only —
 # deliberately NOT added to the Pangolin blueprint in ./configuration.nix.
 {
@@ -21,6 +29,12 @@ let
   # dealt with the cluster's writes. A deploy does not stop a running
   # container; the runbook stops it by hand.
   startContainer = false;
+
+  # true: the vhost redirects to the cluster (cutover step 8). It only changes
+  # the vhost; startContainer above is what keeps the container down. A
+  # rollback reverts this together with the fence, as the last step
+  # (README "Rollback before the removal PR").
+  onCluster = true;
 
   port = 5173;
 
@@ -175,6 +189,21 @@ in
     '';
   };
 
-  # https://kaneo.<lab-domain> -> the container. LAN/VPN only.
-  services.caddy.virtualHosts."${mkDomain "kaneo"}".extraConfig = mkRevProxyVHost { inherit port; };
+  # https://kaneo.<lab-domain>: a redirect to the cluster, or the container.
+  # LAN/VPN only. The vhost stays either way, so the Blocky mapping set does not
+  # change. A 307, not a 308, and never cached: a 308 is cacheable, and a client
+  # that cached it would keep going to the cluster after a rollback without
+  # asking cerberus. `header` runs before `redir`, so the 307 carries it.
+  services.caddy.virtualHosts."${mkDomain "kaneo"}".extraConfig =
+    if onCluster then
+      ''
+        header Cache-Control "no-store"
+        redir ${clusterUrl}{uri} 307
+        tls {
+              dns cloudflare {$CLOUDFLARE_API_TOKEN}
+              resolvers 1.1.1.1 1.0.0.1
+        }
+      ''
+    else
+      mkRevProxyVHost { inherit port; };
 }
