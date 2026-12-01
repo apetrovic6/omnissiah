@@ -203,6 +203,31 @@
               (( timeout <= ${toString largeSlot.runnerMinutes} - 10 ))
               touch "$out"
             '';
+          # Slow slot readers vs. ncps (README "Lessons from the luna canary"):
+          # Cerberus's rendered Caddyfile, adapted by its own Caddy (with the
+          # DNS plugin), gives every HTTP server the write_idle set in
+          # machines/cerberus/proxy.nix (whole minutes, at least 30), not
+          # Caddy's 1-minute default. Dummy env values: adapt only parses.
+          cerberus-caddy-write-idle =
+            let
+              caddy = self.nixosConfigurations.cerberus.config.services.caddy;
+              minutes = builtins.match ".*write_idle ([0-9]+)m\n.*" caddy.globalConfig;
+              nanoseconds = lib.toInt (lib.head minutes) * 60 * 1000 * 1000 * 1000;
+            in
+            assert lib.assertMsg (
+              minutes != null
+            ) "cerberus-caddy-write-idle: no `write_idle <n>m` line in Cerberus's Caddy globalConfig";
+            assert lib.assertMsg (
+              lib.toInt (lib.head minutes) >= 30
+            ) "cerberus-caddy-write-idle: write_idle below 30m (README \"Lessons from the luna canary\")";
+            pkgs.runCommand "cerberus-caddy-write-idle" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              set -euo pipefail
+              export CLOUDFLARE_API_TOKEN=x CLOUDFLARE_API_TOKEN_KEKSIC=x LAB_DOMAIN=example.org
+              ${lib.getExe caddy.package} adapt --adapter caddyfile --config ${caddy.configFile} > adapted.json
+              jq -c '.apps.http.servers | map_values({listen, write_idle_timeout})' adapted.json
+              jq -e '.apps.http.servers | length > 0 and all(.[]; .write_idle_timeout == ${toString nanoseconds})' adapted.json
+              touch "$out"
+            '';
           # Also: the slot traffic limits (tc on the tap, both ways) and
           # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {

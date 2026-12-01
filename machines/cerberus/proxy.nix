@@ -85,7 +85,30 @@ in
 
   services.caddy = {
     # Check the socket peer before any site handler can proxy or respond.
-    globalConfig = "order invoke first";
+    #
+    # write_idle: how long a write to a client may stall before Caddy aborts
+    # the response (default 1 minute, HTTP/1.1 and HTTP/2 alike). Nix pauses a
+    # NAR transfer while its store writer drains the download buffer, and a
+    # slot guest's writer can stall longer than a minute (write-capped volume,
+    # host CPU at ~99 %); ncps has no Range support, so a cut NAR fails the job
+    # (README "Lessons from the luna canary", slow readers). 30 minutes
+    # outlasts any stall a job survives anyway, and still frees connections
+    # whose client is gone. Server-wide: Caddy has one server (:443) for every
+    # vhost, so a per-listener `servers :443` would cover the same set. The
+    # per-route `timeouts` directive could limit it to ncps, but it is marked
+    # experimental, and forge, Harbor and S3 serve the same slow guests.
+    # Traefik, ncps and Garage held a 330 s paused reader. Read timeouts are
+    # unchanged. checks.cerberus-caddy-write-idle reads the value from this
+    # line and asserts it on every server of the adapted config; the pause
+    # test is rituals/ncps-pause-test.py.
+    globalConfig = ''
+      order invoke first
+      servers {
+        timeouts {
+          write_idle 30m
+        }
+      }
+    '';
     # @blockedEphemeral matches every nix-eph slot host's untrusted source
     # address (modules/rites/_ci-slots.nix), @blockedEphemeralTrusted the
     # trusted ones, if any.
