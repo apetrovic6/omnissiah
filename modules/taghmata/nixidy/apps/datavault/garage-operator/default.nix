@@ -52,7 +52,16 @@
         helm.releases.garage-operator = {
           chart = charts.rajsinghtech.garage-operator;
           values = {
-            replicaCount = 3;
+            # One pod. The operator is leader-elected (chart default
+            # leaderElection.enabled), so the other two only waited for the
+            # lease: ~180Mi live and 384Mi/30m requested between them.
+            # A pod restart is back in under 30 s. If the pod's node dies, it
+            # is rescheduled only after the default 300 s toleration, so about
+            # 5 min. Meanwhile the webhooks (failurePolicy Fail) reject every
+            # Garage CR write, and a storage rollout in flight has nobody
+            # driving it: never reboot the operator's node during a Garage
+            # rollout. ArgoCD retries the rejected writes.
+            replicaCount = 1;
 
             # The chart can render a Grafana dashboard ConfigMap
             # (`<release>-garage-dashboard`, key `garage-prometheus.json`, with bucket size
