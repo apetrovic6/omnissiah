@@ -344,6 +344,16 @@
               };
 
               spec = {
+                # Two instances (was 3; user decision 2026-12-03). The DBs are
+                # small (app 8 MB, registry 28 MB), but Harbor also holds
+                # pilot's CI-published images, which nothing else can serve:
+                # with one instance on strict-local storage, losing its node
+                # would stop Harbor until the node returns or a barman
+                # restore. A standby on another node lets CNPG fail over
+                # within ~30 s. (The pull-through cache alone would not need
+                # it: containerd falls back to upstream when Harbor is down.)
+                instances = 2;
+
                 storage = {
                   size = "20Gi";
                 };

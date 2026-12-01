@@ -120,6 +120,13 @@
           overrideObjectStore = objectStoreName;
           cluster = {
             spec = {
+              # Two instances (was 3; user decision 2026-12-01): the *arr apps
+              # and seerr, 8 databases, 1.3 GB in total. primaryUpdateMethod
+              # stays at CNPG's default (restart): a rolling update restarts the
+              # primary in place, a few seconds for these databases, and it
+              # stays on its node instead of moving to the one standby.
+              instances = 2;
+
               # Previously unset, so these inherited the template's 1Gi default while
               # the live PVCs had been expanded to 10Gi out of band. Pinned to the
               # real sizes, with WAL raised to 20Gi: archiving to the dead `garage`

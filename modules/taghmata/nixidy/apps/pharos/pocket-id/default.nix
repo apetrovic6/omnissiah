@@ -130,6 +130,14 @@
             };
 
             spec = {
+              # Two instances (was 3; user decision 2026-12-01): every app's
+              # login goes through Pocket ID, so it keeps a standby, but the
+              # DB is 12 MB and one standby is enough. primaryUpdateMethod
+              # stays at CNPG's default (restart): a rolling update restarts the
+              # primary in place, a few seconds for 12 MB, and it stays on its
+              # node instead of moving to the one standby.
+              instances = 2;
+
               storage.size = "50Gi";
               walStorage.size = "50Gi";
               plugins = [
