@@ -38,6 +38,28 @@ in
 
     mkDomain = subdomain: "${subdomain}.{$LAB_DOMAIN}";
 
+    # The S3 CORS policy for Kaneo's attachments bucket (Garage `kaneo`), shared
+    # by both writers: cerberus' kaneo-s3-cors.service and the cluster's
+    # kaneo-s3-cors PostSync Job. Each replaces the whole policy, so they must
+    # agree. One rule PER ORIGIN: with several origins in one rule's
+    # AllowedOrigins, Garage answers a matching preflight with the whole list
+    # comma-joined in one Access-Control-Allow-Origin header, which browsers
+    # reject, so uploads and downloads break on every host.
+    # checks.kaneo-cors-one-origin-per-rule guards both rendered policies.
+    mkKaneoCorsConfig = origins: {
+      CORSRules = map (origin: {
+        AllowedHeaders = [ "*" ];
+        AllowedMethods = [
+          "GET"
+          "PUT"
+          "HEAD"
+        ];
+        AllowedOrigins = [ origin ];
+        ExposeHeaders = [ "ETag" ];
+        MaxAgeSeconds = 3000;
+      }) origins;
+    };
+
     # `resolvers` is not optional here. After writing the _acme-challenge TXT
     # to Cloudflare, certmagic looks up the zone's authoritative nameservers
     # through the *host* resolver and polls those for the record. On cerberus
