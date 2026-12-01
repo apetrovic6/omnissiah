@@ -15,6 +15,13 @@
 let
   inherit (self.lib) mkRevProxyVHost mkDomain;
 
+  # false from cutover step 1 (README "Kaneo on the cluster"): the container
+  # stays defined but nothing starts it, not even a reboot, while Kaneo on the
+  # cluster may be writing. Only a rollback sets it back to true, after it has
+  # dealt with the cluster's writes. A deploy does not stop a running
+  # container; the runbook stops it by hand.
+  startContainer = false;
+
   port = 5173;
 
   # The stored var keeps a trailing newline (caddy.nix writes it with `echo`),
@@ -107,7 +114,7 @@ in
 
   virtualisation.oci-containers.containers.kaneo = {
     image = "ghcr.io/usekaneo/kaneo:2.48.0";
-    autoStart = true;
+    autoStart = startContainer;
     # Host networking so the container reaches Postgres on 127.0.0.1:5432 — the
     # podman bridge (10.88.0.0/16) is not in pg_hba.conf, which only allows
     # 127.0.0.1/32 and 192.168.1.0/24. Port 5173 is not in the firewall
