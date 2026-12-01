@@ -158,7 +158,10 @@
           values = {
             image = {
               repository = "ghcr.io/lukasdietrich/glance-k8s/glance-k8s";
-              tag = "v0.4.3";
+              # The chart comes from the flake input (its Chart.yaml says
+              # v0.0.0), so the image tag is pinned here; keep it in step
+              # with the input's release.
+              tag = "v0.5.9";
             };
           };
         };
