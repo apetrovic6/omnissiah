@@ -23,8 +23,12 @@
         types
         ;
       cfg = config.services.imperium.strata;
+      # The engine is built by cuda-packages for this host's GPU
+      # (services.imperium.cuda.arch, ../cuda.nix), from the same Strata
+      # release as `src`.
       strata = pkgs.callPackage ./_package.nix {
-        src = self.inputs.strata;
+        src = self.inputs.cuda-packages.lib.strataSrc;
+        engine = config.services.imperium.cuda.packages.strata-engine;
       };
 
       # llama-swap runs as a DynamicUser with ProtectSystem=strict; its
@@ -185,6 +189,8 @@
       };
     in
     {
+      imports = [ self.nixosModules.cuda ];
+
       options.services.imperium.strata = {
         enable = mkEnableOption "Strata models as llama-swap entries";
         dataDir = mkOption {
@@ -197,7 +203,7 @@
         gpu = mkOption {
           type = types.ints.unsigned;
           default = 0;
-          description = "Physical NVIDIA GPU index. CUDA build targets come from nixpkgs.config.cudaCapabilities.";
+          description = "Physical NVIDIA GPU index. The engine's CUDA targets come from services.imperium.cuda.arch.";
         };
 
         qwen = {

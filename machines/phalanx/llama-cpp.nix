@@ -17,13 +17,12 @@
 # That extra headroom, plus GGUF's finer quant steps (Q3_K, IQ4_XS) versus AWQ's
 # fixed 4-bit, is what brings a 30B-A3B checkpoint back into range.
 #
-# Cost versus the container: this builds llama.cpp against CUDA locally (~17
-# derivations, ~690MB of CUDA fetched) and rebuilds on every nixpkgs bump that
-# touches the CUDA stack.
+# llama.cpp itself is the cuda-packages build for this host's cards
+# (modules/rites/cuda.nix), substituted from ncps, not compiled here.
 {
+  self,
   config,
   lib,
-  pkgs,
   ...
 }:
 let
@@ -59,9 +58,11 @@ let
   modelFile = "Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf";
 in
 {
+  imports = [ self.nixosModules.cuda ];
+
   services.llama-cpp = {
     enable = true;
-    package = pkgs.llama-cpp.override { cudaSupport = true; };
+    package = config.services.imperium.cuda.packages.llama-cpp;
 
     settings = {
       model = "${sandboxModelsDir}/${modelFile}";

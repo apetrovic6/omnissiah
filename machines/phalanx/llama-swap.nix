@@ -21,24 +21,17 @@
 # 3.7 tok/s decode against 67 for a 35B-A3B MoE of similar file size, and was
 # dropped for it.
 {
+  self,
   config,
   lib,
-  pkgs,
   ...
 }:
 let
-  # doCheck = false because nixpkgs enables the test suite unconditionally,
-  # including for cudaSupport builds, and the sandbox has no GPU:
-  #
-  #   ggml_cuda_init: failed to initialize CUDA: CUDA driver is a stub library
-  #   28 - test-recurrent-state-rollback (Timeout)
-  #   29 - test-save-load-state (Timeout)
-  #
-  # Both fall back to CPU and walk ~100 model architectures, so they blow
-  # ctest's 1500s per-test cap -- they cannot pass here, GPU or not. Upstream
-  # already disables a sibling (test-state-restore-fragmented). This also sets
-  # LLAMA_BUILD_TESTS false, so the test binaries are never compiled.
-  llamaCpp = (pkgs.llama-cpp.override { cudaSupport = true; }).overrideAttrs { doCheck = false; };
+  # llama.cpp with CUDA for this host's cards (services.imperium.cuda.arch in
+  # ./configuration.nix), built by cuda-packages' CI and substituted from ncps
+  # (modules/rites/cuda.nix). Its test suite is off there: it cannot pass
+  # without a GPU in the sandbox (the details are in cuda-packages' flake.nix).
+  llamaCpp = config.services.imperium.cuda.packages.llama-cpp;
   llamaServer = lib.getExe' llamaCpp "llama-server";
 
   # Models live in the user's home so they can be fetched without sudo,
@@ -103,6 +96,8 @@ let
     };
 in
 {
+  imports = [ self.nixosModules.cuda ];
+
   services.llama-swap = {
     enable = true;
     listenAddress = "127.0.0.1";

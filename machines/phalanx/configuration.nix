@@ -26,7 +26,9 @@ in
     ./llama-swap.nix
   ];
 
-  nixpkgs.config.cudaCapabilities = [ "8.6" ];
+  # 2x RTX 3080 (Ampere, 8.6): the cuda-packages set llama.cpp and Strata come
+  # from (modules/rites/cuda.nix). Built in that flake's CI, never here.
+  services.imperium.cuda.arch = "sm86";
 
   # Lets phalanx build the aarch64 closure for servitor (Banana Pi BPI-M5)
   # without a native aarch64 builder. The signed U-Boot is unaffected -- it is
