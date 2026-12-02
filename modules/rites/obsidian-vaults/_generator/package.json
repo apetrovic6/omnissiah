@@ -1,0 +1,8 @@
+{
+  "name": "livesync-setup-uri-generator-test",
+  "private": true,
+  "description": "The Commonlib that PR 1's livesync-setup-uri resolves (utils/setup/livesync-commonlib.ts at plugin 1.0.53), for checks.obsidian-vaults.",
+  "dependencies": {
+    "@vrtmrz/livesync-commonlib": "0.2.0"
+  }
+}
