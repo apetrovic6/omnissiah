@@ -10,7 +10,7 @@ metadata:
   name: alloy-alloy-operator
   namespace: alloy
 spec:
-  replicas: 3
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/instance: alloy

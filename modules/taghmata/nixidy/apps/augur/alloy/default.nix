@@ -18,7 +18,9 @@
           includeCRDs = true;
 
           values = {
-            replicaCount = 3;
+            # Leader-elected operator: extra replicas only shorten failover,
+            # and all three ran on luna. HA decision 2026-12-01.
+            replicaCount = 1;
           };
         };
 

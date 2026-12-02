@@ -53,6 +53,21 @@
               };
               defaultSettings = {
                 storageNetwork = "longhorn-system/longhorn-storage-network";
+
+                # Was do-nothing (the default). With that, when a node dies a
+                # StatefulSet pod on it with a Longhorn volume stays
+                # Terminating forever, and a Deployment's replacement pod waits
+                # on a volume still attached to the dead node. With this,
+                # Longhorn force-deletes those pods so the volume detaches and
+                # reattaches on another node from a surviving replica. That
+                # needs a second replica: app volumes use the `longhorn` class
+                # (2 replicas; gitea-shared-storage 3), but searxng's two
+                # volumes have 1, so searxng still waits for the node. CNPG
+                # instance pods are owned by their Cluster, not a StatefulSet
+                # or Deployment, so this does not touch them; CNPG handles its
+                # own failover. Applied through the longhorn-default-setting
+                # ConfigMap, which drives the live setting.
+                nodeDownPodDeletionPolicy = "delete-both-statefulset-and-deployment-pod";
               };
 
               # Both were BestEffort (cgroup weight 1, shared with ~150 pods);
@@ -74,6 +89,30 @@
                 cpu = "50m";
                 memory = "96Mi";
               };
+
+              # Replica counts, HA decision 2026-12-01 (chart default 3 each,
+              # UI 2). The CSI sidecars are leader-elected. attacher and
+              # provisioner stay at 2 because pods wait on them to start;
+              # resize and snapshot can wait for a restarted pod. These are
+              # env vars on longhorn-driver-deployer, which applies a count
+              # change as an in-place Deployment update; longhorn-manager is
+              # not touched.
+              #
+              # Hard anti-affinity (required, by hostname, per sidecar): with
+              # the default soft preset all 12 sidecar pods ran on luna on
+              # 2026-12-01, so the second attacher/provisioner protected
+              # nothing. It is the chart's only placement knob for the
+              # sidecars and covers all four; driver-deployer applies a preset
+              # change by deleting and recreating the Deployments, a short gap
+              # in attach/provision.
+              csi = {
+                podAntiAffinityPreset = "hard";
+                attacherReplicaCount = 2;
+                provisionerReplicaCount = 2;
+                resizerReplicaCount = 1;
+                snapshotterReplicaCount = 1;
+              };
+              longhornUI.replicas = 1;
             };
           };
 

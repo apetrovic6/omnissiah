@@ -19,8 +19,6 @@
           helm.releases.metallb = {
             chart = charts.metallb.metallb;
             values = {
-              controller.replicas = 3;
-
               # BestEffort before HOM-52. The speaker answers ARP for the
               # Traefik VIP; starved, it is slow to take the VIP over. 14 days
               # per pod: speaker CPU p95 0.005, working set max 77Mi; the
@@ -39,6 +37,14 @@
           };
 
           resources = {
+            # The chart (0.16.2) renders no replicas field, so the old
+            # `controller.replicas = 3` value did nothing and ArgoCD never
+            # managed the live count (3). Setting it here does. One
+            # controller: it has no leader election, and it only assigns
+            # LoadBalancer IPs (the speakers announce them), so a restart
+            # delays only new assignments. HA decision 2026-12-01.
+            deployments.metallb-controller.spec.replicas = 1;
+
             ipAddressPools.lan-pool = {
               metadata = {
                 inherit namespace;

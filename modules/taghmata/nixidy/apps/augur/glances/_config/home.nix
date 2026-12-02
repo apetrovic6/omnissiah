@@ -83,7 +83,6 @@ let
     "glanceapp/glance" # docker.io/glanceapp/glance
     "lukasdietrich/glance-k8s" # ghcr.io/lukasdietrich/glance-k8s/glance-k8s
     "dockerhub:seerr/seerr" # docker.io/seerr/seerr
-    "go-vikunja/vikunja" # docker.io/vikunja/vikunja (canonical: code.vikunja.io)
     "excalidraw/excalidraw" # excalidraw/excalidraw
     "meilisearch/meilisearch" # getmeili/meilisearch
 

@@ -31,7 +31,36 @@
             chart = charts.cloudnative-pg.cloudnative-pg;
 
             values = {
+              # One operator per worker (luna, terra, sol; mars is a tainted
+              # control plane and takes none). Every Postgres failover needs a
+              # running operator: the leader decides it. With one replica on
+              # each worker, losing any node leaves two, one of which takes
+              # the lease at once. On 2026-12-01 two of the three pods sat on
+              # luna, so the hostname anti-affinity is required, not
+              # preferred. HA decision 2026-12-02.
+              #
+              # Three replicas on three schedulable nodes leave no free node
+              # for a surge pod, so a rolling update replaces one pod at a
+              # time instead (maxSurge 0, maxUnavailable 1): two operators
+              # stay up throughout. With a worker down the third pod stays
+              # Pending until it is back; the other two keep working.
               replicaCount = 3;
+              updateStrategy = {
+                type = "RollingUpdate";
+                rollingUpdate = {
+                  maxSurge = 0;
+                  maxUnavailable = 1;
+                };
+              };
+              affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution = [
+                {
+                  topologyKey = "kubernetes.io/hostname";
+                  labelSelector.matchLabels = {
+                    "app.kubernetes.io/name" = "cloudnative-pg";
+                    "app.kubernetes.io/instance" = "cloudnative-pg";
+                  };
+                }
+              ];
 
               # BestEffort before HOM-52. The leader runs the instance status
               # checks that decide failovers; starved, it reports healthy
