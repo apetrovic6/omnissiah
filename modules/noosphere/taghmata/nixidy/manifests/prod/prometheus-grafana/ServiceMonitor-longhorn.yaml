@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: longhorn
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 2m
+      metricRelabelings:
+        - action: keep
+          regex: longhorn_volume_robustness|longhorn_node_storage_usage_bytes|longhorn_node_storage_capacity_bytes
+          sourceLabels:
+            - __name__
+      port: manager
+      scrapeTimeout: 60s
+  namespaceSelector:
+    matchNames:
+      - longhorn-system
+  selector:
+    matchLabels:
+      app: longhorn-manager

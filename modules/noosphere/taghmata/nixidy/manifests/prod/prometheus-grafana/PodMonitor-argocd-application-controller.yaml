@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: argocd-application-controller
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - argocd
+  podMetricsEndpoints:
+    - interval: 1m
+      metricRelabelings:
+        - action: keep
+          regex: argocd_app_info
+          sourceLabels:
+            - __name__
+      port: metrics
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller
