@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: glance-pangolin
+    namespace: glance
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:W1Xnt/7S3uVE5Hr0xQIt,iv:6RHxe/dcl875hV8txJeSEVPlJfJWDj+f05e1lnwnu/0=,tag:ZJqmZzkocXlvJJzTgDD0OA==,type:str]
+          stringData:
+            GLANCE_PANGOLIN_API_KEY: ENC[AES256_GCM,data:m4/ij3Rrj1uirdovkoxsa5Fmx70O4/Jfeg6corOSIorViF4JApotu2066NNe7oB6FGJUEZ4yhIo=,iv:W23r5FJ0iYUMvqwdQy4YWtslEaasIGkapZorRXG1C9Q=,tag:loWrRX6kq+DJRYeL61P25w==,type:str]
+          type: ENC[AES256_GCM,data:XLk8EEgb,iv:YCiCkeIly6J2HDw6dGavrvoOvWmrSiZ4POtDljDhsaE=,tag:fNIfVBMfZrM9InLUgyzvtw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA3dk4yV2F5cXAweVRGQW5C
+            T3duZGl1TDFWbDZuc3NuOUgvQnp5UzY1UlhNCnMvN3NZb0lKbzlMSko0NmJvaWtO
+            OUY3MFpEU0hHVkFnSEdFTTFBOW5LTG8KLS0tIC9ORW90WFU5azJ6QTFkSFdyeEtF
+            UlVDRkZWbFh1Ti9QK3NCYm9XVnkyZDgKctWQoF+vlm9z9s2G4rHruoaZPO6VxNRh
+            e2s2PgTPOpTr5IWJnCxw6ziSAHCMCONhWLAmx/HQ7nGmqUxPaRrShg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-02T19:40:36Z"
+    mac: ENC[AES256_GCM,data:tnTQyB2UKjA33ZWBfwpYr+Cjk8WAIuoyMBBCPNjIMo7BwjHbh5olmQu7+BFH5GKFsJWhhD2Uw1c8U7ogccceH87yHGnNcrKkzqznKO/l0+L19Z6bM6/1xxyUYJk9aRlTIx15vxbdve69R4niIPdXlXmClqLyOkd9gwo+kkzFoVg=,iv:xROjNNUuhek2gZX5b5O0sgZVKOuaSu+F9RvLOndwrQ0=,tag:qPHzG994EelR+n5V5A24Fw==,type:str]
+    version: 3.13.3
