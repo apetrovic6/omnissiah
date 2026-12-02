@@ -19,13 +19,30 @@
 
       yaml = pkgs.formats.yaml { };
 
-      # Produced by the clan vars generator in
-      # modules/taghmata/reliquary/glance/default.nix.
-      # Absent until `clan vars generate` has been run, so every consumer below is
-      # guarded by pathExists: without the secret the deployment renders exactly as
-      # it did before (unauthenticated GitHub calls) rather than failing to eval.
-      githubTokenVarFile = vars.shared "glance-secrets" "glance-secrets";
-      hasGithubToken = builtins.pathExists githubTokenVarFile;
+      # SopsSecrets produced by the clan vars generators in
+      # modules/taghmata/reliquary/glance/default.nix, one per token. Each is
+      # absent until `clan vars generate` has run for it, so only the ones whose
+      # var exists are applied and mounted (envFrom), and a page emits a widget
+      # that interpolates one of these variables only when `secrets.<name>` is
+      # true. A missing variable would abort the whole Glance config; a missing
+      # var instead renders exactly as before.
+      #   glance-secrets            GLANCE_GITHUB_TOKEN (home.yml releases)
+      #   glance-pangolin           GLANCE_PANGOLIN_API_KEY
+      #   glance-homeassistant      GLANCE_HOMEASSISTANT_TOKEN
+      #   glance-forgejo-noosphere  GLANCE_NOOSPHERE_FORGE_TOKEN
+      widgetSecrets = lib.filter (name: builtins.pathExists (vars.shared name name)) [
+        "glance-secrets"
+        "glance-pangolin"
+        "glance-homeassistant"
+        "glance-forgejo-noosphere"
+      ];
+      hasSecret = name: lib.elem name widgetSecrets;
+      hasGithubToken = hasSecret "glance-secrets";
+      secrets = {
+        pangolin = hasSecret "glance-pangolin";
+        homeassistant = hasSecret "glance-homeassistant";
+        noosphereForge = hasSecret "glance-forgejo-noosphere";
+      };
 
       # Tiles for the services outside the cluster, on the Services page
       # (./_config/services.nix), as { <category> = [ <tile> ... ]; }, each list
@@ -173,6 +190,7 @@
           inherit domain;
           inherit lib;
           inherit hasGithubToken;
+          inherit secrets;
           inherit serviceTiles;
         }).${name};
 
@@ -195,11 +213,9 @@
 
         createNamespace = true;
 
-        # The age-encrypted SopsSecret the sops-secrets-operator turns into the
-        # in-cluster `glance-secrets` Secret. Only emitted once the var exists.
-        yamls = lib.optionals hasGithubToken [
-          (builtins.readFile githubTokenVarFile)
-        ];
+        # The age-encrypted SopsSecrets the sops-secrets-operator turns into
+        # in-cluster Secrets of the same names. Only those whose var exists.
+        yamls = map (name: builtins.readFile (vars.shared name name)) widgetSecrets;
 
         resources.configMaps.glance-config = {
           data = {
@@ -264,14 +280,9 @@
                         mountPath = "/app/assets";
                       }
                     ];
-                    # Materialised from the glance-secrets SopsSecret by the
-                    # sops-secrets-operator. Exposes GLANCE_GITHUB_TOKEN, which
-                    # home.yml interpolates into the releases widget's `token`.
-                    envFrom = lib.optionals hasGithubToken [
-                      {
-                        secretRef.name = "glance-secrets";
-                      }
-                    ];
+                    # Each existing token Secret, as environment variables
+                    # (see widgetSecrets above).
+                    envFrom = map (name: { secretRef.name = name; }) widgetSecrets;
                   }
                 ];
               };
