@@ -40,6 +40,9 @@
       # - Every Ingress of this env that routes to a clan machine (`outside`,
       #   _modules/ingress.nix) and carries glance annotations. glance-k8s lists
       #   only workloads, so these would otherwise never appear (Hermes).
+      # - `glance.tiles` (declared below): cluster services an app draws as a
+      #   tile here rather than through glance-k8s, so they can share a card
+      #   with outside services (Forgejo (Noosphere) next to Forgejo (Cerberus)).
       dashboardEntry = import ../../../../../rites/_dashboard-entry.nix { inherit lib; };
 
       typed =
@@ -63,6 +66,8 @@
       fromDevices = map (e: e // { host = "LAN"; }) (
         lib.attrValues (typed (import ./_devices.nix { inherit cartographa; }))
       );
+
+      fromClusterTiles = map (e: e // { host = "cluster"; }) (lib.attrValues config.glance.tiles);
 
       fromOutsideIngresses = lib.concatLists (
         lib.mapAttrsToList (
@@ -157,7 +162,9 @@
         };
 
       serviceTiles = lib.mapAttrs (_: es: map toTile (lib.sortOn (e: lib.toLower e.title) es)) (
-        lib.groupBy (e: e.category) (fromMachines ++ fromDevices ++ fromOutsideIngresses)
+        lib.groupBy (e: e.category) (
+          fromMachines ++ fromDevices ++ fromOutsideIngresses ++ fromClusterTiles
+        )
       );
 
       importConfig =
@@ -304,6 +311,23 @@
         };
       };
     };
+
+  # `glance.tiles.<name>`, an option of the whole env: a cluster app declares
+  # its Services tile here (same fields as modules/rites/_dashboard-entry.nix)
+  # to have it drawn by the tile template instead of glance-k8s. Such an app
+  # leaves the glance annotations off its Ingress, or it would show twice.
+  nixidy.envs.prod.modules = [
+    (
+      { lib, ... }:
+      {
+        options.glance.tiles = lib.mkOption {
+          type = lib.types.attrsOf (import ../../../../../rites/_dashboard-entry.nix { inherit lib; });
+          default = { };
+          description = "Cluster services drawn as tiles on the Glance Services page.";
+        };
+      }
+    )
+  ];
 
   perSystem = { ... }: {
     nixidy.charts."lukasdietrich/glance-k8s" = "${self.inputs.glance-k8s}/charts/glance-k8s";

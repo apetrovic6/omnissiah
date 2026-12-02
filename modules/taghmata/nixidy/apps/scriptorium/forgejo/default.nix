@@ -19,6 +19,18 @@
       forgejo-keycloak-oauth-secret = "forgejo-keycloak-oauth-secret";
     in
     {
+      # Its tile on the Glance Services page, drawn by the same template as
+      # the cerberus Forgejo (apps/augur/glances), so the two sort together in
+      # Platform instead of landing in two cards (glance-k8s renders its own).
+      glance.tiles.forgejo-noosphere = {
+        title = "Forgejo (Noosphere)";
+        description = "Git forge in the cluster";
+        category = "platform";
+        icon = "di:forgejo";
+        url = "https://${url}";
+        checkUrl = "https://${url}/api/healthz";
+      };
+
       imports = [
         ../../../_modules/templates/garage-object-store.nix
         ../../../_modules/templates/database-template.nix
@@ -78,17 +90,10 @@
             ingress = {
               enabled = true;
               className = "traefik";
+              # No glance annotations: its Services tile is `glance.tiles` below,
+              # so it sits next to Forgejo (Cerberus) in one card.
               annotations = ingressAnnotations {
                 entrypoints = "web,websecure";
-                glance = {
-                  name = "Forgejo (Noosphere)";
-                  icon = "di:forgejo";
-                  url = "https://${url}";
-                  description = "Git Forge";
-                  id = name;
-                  parent = name;
-                  category = "platform";
-                };
               };
               hosts = [
                 {
