@@ -603,6 +603,56 @@
 
             kube-state-metrics = {
               fullnameOverride = "kube-state-metrics";
+
+              # Metrics from custom resources' status, for the Glance Homelab
+              # page. Longhorn exports backups only per Backup CR; its
+              # BackupVolume (one per volume ever backed up, including deleted
+              # ones) carries the newest backup's time. KSM parses the RFC3339
+              # string into a unix timestamp (tested with v2.20.0, 2026-12-02).
+              # The chart grants list/watch through rbac.extraRules.
+              customResourceState = {
+                enabled = true;
+                config = {
+                  kind = "CustomResourceStateMetrics";
+                  spec.resources = [
+                    {
+                      groupVersionKind = {
+                        group = "longhorn.io";
+                        version = "v1beta2";
+                        kind = "BackupVolume";
+                      };
+                      metricNamePrefix = "longhorn_backupvolume";
+                      labelsFromPath.volume = [
+                        "spec"
+                        "volumeName"
+                      ];
+                      metrics = [
+                        {
+                          name = "last_backup_timestamp_seconds";
+                          help = "When the newest backup of the volume was taken.";
+                          each = {
+                            type = "Gauge";
+                            gauge.path = [
+                              "status"
+                              "lastBackupAt"
+                            ];
+                          };
+                        }
+                      ];
+                    }
+                  ];
+                };
+              };
+              rbac.extraRules = [
+                {
+                  apiGroups = [ "longhorn.io" ];
+                  resources = [ "backupvolumes" ];
+                  verbs = [
+                    "list"
+                    "watch"
+                  ];
+                }
+              ];
             };
 
             # ingress = {

@@ -130,6 +130,11 @@ data:
       columns:
       - size: small
         widgets:
+        - allow-potentially-dangerous-html: true
+          cache: 1m
+          title: Cluster nodes
+          type: extension
+          url: http://glance-k8s/extension/nodes
         - cache: 1m
           parameters:
             query: up{job=~".+-node"}
@@ -164,6 +169,18 @@ data:
               url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
           template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.garage_cluster\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $c := .String \"metric.garage_cluster\" }}\n  {{ $healthy := eq (.String \"value.1\") \"1\" }}\n  {{ $available := false }}\n  {{ with $root }}{{ range (.Subrequest \"available\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ if eq (.String \"value.1\") \"1\" }}{{ $available = true }}{{ end }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between\">\n    <span class=\"{{ if $healthy }}color-positive{{ else if $available }}color-highlight{{ else }}color-negative{{ end }}\">● {{ $c }}</span>\n    <span class=\"size-h6 color-subdue\">{{ if $healthy }}healthy{{ else if $available }}degraded{{ else }}unavailable{{ end }}{{ with $root }}{{ range (.Subrequest \"nodes\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ printf \" · %.0f nodes\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
           title: Garage
+          type: custom-api
+          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+        - cache: 1m
+          parameters:
+            query: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400
+          subrequests:
+            notReady:
+              parameters:
+                query: certmanager_certificate_ready_status{condition="True"} == 0
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          template: "{{ $root := . }}\n<ul class=\"list list-gap-4 collapsible-container\" data-collapse-after=\"6\">\n{{ range sortByFloat \"value.1\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $name := .String \"metric.name\" }}\n  {{ $days := .Float \"value.1\" }}\n  {{ $ready := true }}\n  {{ with $root }}{{ range (.Subrequest \"notReady\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.name\") $name }}{{ $ready = false }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between size-h6\">\n    <span class=\"text-truncate\"><span class=\"{{ if and $ready (ge $days 14.0) }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ .String \"metric.namespace\" }}/{{ $name }}</span>\n    <span class=\"color-subdue shrink-0\">{{ printf \"%.0fd\" $days }}{{ if not $ready }} · not ready{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
+          title: Certificates
           type: custom-api
           url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
         - cache: 1m
@@ -287,33 +304,129 @@ data:
             title-url: https://grafana.noosphere.uk/d/blocky-dns
             type: custom-api
             url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
-        - cache: 1m
-          parameters:
-            query: (time() - max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)) / 3600
-          subrequests:
-            failed:
-              parameters:
-                query: max by (job) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp) > max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
-            wal:
-              parameters:
-                query: min by (job) (cnpg_pg_stat_archiver_seconds_since_last_archival) / 3600
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
-          template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.job\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $job := .String \"metric.job\" }}\n  {{ $age := .Float \"value.1\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"failed\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  {{ $ok := and (not $failed) (le $age 26.0) }}\n  <li class=\"flex justify-between\">\n    <span class=\"text-truncate\"><span class=\"{{ if $ok }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ $job }}</span>\n    <span class=\"size-h6 color-subdue shrink-0\" title=\"time since the last successful base backup\">{{ if gt $age 100000.0 }}never{{ else }}{{ printf \"%.0fh\" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}{{ range (.Subrequest \"wal\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ printf \" · WAL %.0fh\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
-          title: Postgres backups
-          type: custom-api
-          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+        - max-columns: 3
+          type: split-column
+          widgets:
+          - cache: 1m
+            parameters:
+              query: node_uname_info{job="node-exporter"}
+            subrequests:
+              psiIo:
+                parameters:
+                  query: 100 * sum by (nodename) (rate(node_pressure_io_stalled_seconds_total{job="node-exporter"}[5m]) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"})
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              psiMem:
+                parameters:
+                  query: 100 * sum by (nodename) (rate(node_pressure_memory_waiting_seconds_total{job="node-exporter"}[5m]) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"})
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              requested:
+                parameters:
+                  query: 100 * sum by (nodename) (label_replace(kube_pod_container_resource_requests{resource="memory"} * on(namespace, pod) group_left() (kube_pod_status_phase{phase=~"Pending|Running"} == 1), "nodename", "$1", "node", "(.+)")) / sum by (nodename) (label_replace(kube_node_status_allocatable{resource="memory"}, "nodename", "$1", "node", "(.+)"))
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              used:
+                parameters:
+                  query: 100 * sum by (nodename) ((node_memory_MemTotal_bytes{job="node-exporter"} - node_memory_MemAvailable_bytes{job="node-exporter"}) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"}) / sum by (nodename) (label_replace(kube_node_status_allocatable{resource="memory"}, "nodename", "$1", "node", "(.+)"))
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "{{ $root := . }}\n<ul class=\"list list-gap-10\">\n{{ range sortByString \"metric.nodename\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $n := .String \"metric.nodename\" }}\n  {{ $used := 0.0 }}{{ $req := 0.0 }}{{ $mem := 0.0 }}{{ $io := 0.0 }}\n  {{ with $root }}{{ range (.Subrequest \"used\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $used = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"requested\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $req = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"psiMem\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $mem = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"psiIo\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $io = .Float \"value.1\" }}{{ end }}{{ end }}{{ end }}\n  <li>\n    <div class=\"size-h4 {{ if or (gt $used 90.0) (gt $mem 10.0) (gt $io 10.0) }}color-negative{{ else }}color-positive{{ end }}\">● {{ $n }}</div>\n    <div class=\"size-h6 color-subdue flex justify-between\"><span>mem {{ printf \"%.0f%%\" $used }} of alloc</span><span>req {{ printf \"%.0f%%\" $req }}</span></div>\n    <div class=\"size-h6 color-subdue flex justify-between\"><span>PSI mem {{ printf \"%.1f%%\" $mem }}</span><span>io {{ printf \"%.1f%%\" $io }}</span></div>\n  </li>\n{{ end }}\n</ul>\n"
+            title: Node pressure
+            type: custom-api
+            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          - cache: 1m
+            parameters:
+              query: count(argocd_app_info)
+            subrequests:
+              unwell:
+                parameters:
+                  query: argocd_app_info{sync_status!="Synced"} or argocd_app_info{health_status!="Healthy"}
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "{{ $unwell := (.Subrequest \"unwell\").JSON.Array \"data.result\" }}\n{{ if not (.JSON.Exists \"data.result.0\") }}\n<p class=\"color-subdue\">No data yet</p>\n{{ else if eq (len $unwell) 0 }}\n<p class=\"color-positive\">● All {{ printf \"%.0f\" (.JSON.Float \"data.result.0.value.1\") }} apps synced and healthy</p>\n{{ else }}\n<div class=\"size-h6 color-subdue\">{{ len $unwell }} of {{ printf \"%.0f\" (.JSON.Float \"data.result.0.value.1\") }} apps need attention</div>\n<ul class=\"list list-gap-4 margin-top-10 collapsible-container\" data-collapse-after=\"6\">\n{{ range sortByString \"metric.name\" \"asc\" $unwell }}\n  <li class=\"flex justify-between size-h6\">\n    <span class=\"text-truncate\"><span class=\"{{ if eq (.String \"metric.health_status\") \"Degraded\" \"Missing\" }}color-negative{{ else }}color-highlight{{ end }}\">●</span> {{ .String \"metric.name\" }}</span>\n    <span class=\"color-subdue shrink-0\">{{ .String \"metric.sync_status\" }} · {{ .String \"metric.health_status\" }}</span>\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n"
+            title: ArgoCD
+            title-url: https://argocd.noosphere.uk
+            type: custom-api
+            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          - cache: 1m
+            parameters:
+              limit: '8'
+            subrequests:
+              slots:
+                parameters:
+                  query: node_systemd_unit_state{instance="cerberus", name=~"forgejo-ephemeral-dispatcher@.+", state="active"}
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "<div class=\"flex flex-wrap gap-10 size-h6\">\n{{ range sortByString \"metric.name\" \"asc\" ((.Subrequest \"slots\").JSON.Array \"data.result\") }}\n  <span><span class=\"{{ if eq (.String \"value.1\") \"1\" }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ trimSuffix \".service\" (trimPrefix \"forgejo-ephemeral-dispatcher@\" (.String \"metric.name\")) }}</span>\n{{ end }}\n</div>\n<ul class=\"list list-gap-4 margin-top-10\">\n{{ range .JSON.Array \"workflow_runs\" }}\n  {{ $s := .String \"status\" }}\n  <li class=\"flex justify-between size-h6\">\n    <a class=\"text-truncate\" href=\"https://forge.ugalabugala.org/manjo/omnissiah/actions/runs/{{ .Int \"run_number\" }}\" target=\"_blank\" rel=\"noreferrer\"><span class=\"{{ if eq $s \"success\" }}color-positive{{ else if eq $s \"failure\" \"cancelled\" }}color-negative{{ else }}color-highlight{{ end }}\">●</span> {{ .String \"name\" }}</a>\n    <span class=\"color-subdue shrink-0\">{{ .String \"head_branch\" }} · <span {{ parseRelativeTime \"rfc3339\" (.String \"updated_at\") }}></span></span>\n  </li>\n{{ end }}\n</ul>\n"
+            title: CI
+            title-url: https://forge.ugalabugala.org/manjo/omnissiah/actions
+            type: custom-api
+            url: https://forge.ugalabugala.org/api/v1/repos/manjo/omnissiah/actions/tasks
+        - max-columns: 3
+          type: split-column
+          widgets:
+          - cache: 1m
+            parameters:
+              query: (time() - max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)) / 3600
+            subrequests:
+              failed:
+                parameters:
+                  query: max by (job) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp) > max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              wal:
+                parameters:
+                  query: min by (job) (cnpg_pg_stat_archiver_seconds_since_last_archival) / 3600
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.job\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $job := .String \"metric.job\" }}\n  {{ $age := .Float \"value.1\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"failed\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  {{ $ok := and (not $failed) (le $age 26.0) }}\n  <li class=\"flex justify-between\">\n    <span class=\"text-truncate\"><span class=\"{{ if $ok }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ $job }}</span>\n    <span class=\"size-h6 color-subdue shrink-0\" title=\"time since the last successful base backup\">{{ if gt $age 100000.0 }}never{{ else }}{{ printf \"%.0fh\" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}{{ range (.Subrequest \"wal\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ printf \" · WAL %.0fh\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
+            title: Postgres backups
+            type: custom-api
+            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          - cache: 1m
+            parameters:
+              query: ((time() - max by (volume) (longhorn_backupvolume_last_backup_timestamp_seconds)) / 3600) * on(volume) group_left(pvc_namespace, pvc) max by (volume, pvc_namespace, pvc) (longhorn_volume_robustness * 0 + 1) > 26
+            subrequests:
+              borg:
+                parameters:
+                  query: (time() - borgbackup_last_success_timestamp_seconds) / 3600
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              borgFailed:
+                parameters:
+                  query: borgbackup_last_exit_status != 0
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              fresh:
+                parameters:
+                  query: count(((time() - max by (volume) (longhorn_backupvolume_last_backup_timestamp_seconds)) / 3600) * on(volume) group_left(pvc_namespace, pvc) max by (volume, pvc_namespace, pvc) (longhorn_volume_robustness * 0 + 1) <= 26)
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              koofr:
+                parameters:
+                  query: koofr_sync_last_exit_status
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              never:
+                parameters:
+                  query: count(max by (volume) (longhorn_volume_robustness) unless on(volume) longhorn_backupvolume_last_backup_timestamp_seconds)
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "{{ $root := . }}\n{{ $stale := .JSON.Array \"data.result\" }}\n<div class=\"size-h5\">Longhorn volumes</div>\n<div class=\"size-h6 {{ if eq (len $stale) 0 }}color-positive{{ else }}color-negative{{ end }}\">● {{ printf \"%.0f\" ((.Subrequest \"fresh\").JSON.Float \"data.result.0.value.1\") }} backed up in 26 h{{ if gt (len $stale) 0 }} · {{ len $stale }} stale{{ end }}{{ with (.Subrequest \"never\").JSON.Float \"data.result.0.value.1\" }} · {{ printf \"%.0f\" . }} never{{ end }}</div>\n{{ if gt (len $stale) 0 }}\n<ul class=\"list list-gap-4 collapsible-container\" data-collapse-after=\"4\">\n{{ range sortByFloat \"value.1\" \"desc\" $stale }}\n  <li class=\"flex justify-between size-h6\"><span class=\"text-truncate\">{{ .String \"metric.pvc_namespace\" }}/{{ .String \"metric.pvc\" }}</span><span class=\"color-negative shrink-0\">{{ printf \"%.0fh\" (.Float \"value.1\") }}</span></li>\n{{ end }}\n</ul>\n{{ end }}\n<div class=\"size-h5 margin-top-10\">Borg (HOM-24)</div>\n{{ $borg := (.Subrequest \"borg\").JSON.Array \"data.result\" }}\n{{ if eq (len $borg) 0 }}\n<div class=\"size-h6 color-subdue\">Not reporting yet</div>\n{{ else }}\n<ul class=\"list list-gap-4\">\n{{ range sortByString \"metric.instance\" \"asc\" $borg }}\n  {{ $host := .String \"metric.instance\" }}{{ $job := .String \"metric.borg_job\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"borgFailed\").JSON.Array \"data.result\" }}{{ if and (eq (.String \"metric.instance\") $host) (eq (.String \"metric.borg_job\") $job) }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between size-h6\">\n    <span><span class=\"{{ if or $failed (gt (.Float \"value.1\") 30.0) }}color-negative{{ else }}color-positive{{ end }}\">●</span> {{ $host }} · {{ $job }}</span>\n    <span class=\"color-subdue\">{{ printf \"%.0fh\" (.Float \"value.1\") }}{{ if $failed }} · failed{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n{{ range (.Subrequest \"koofr\").JSON.Array \"data.result\" }}\n<div class=\"size-h6 margin-top-4\"><span class=\"{{ if eq (.String \"value.1\") \"0\" }}color-positive{{ else }}color-negative{{ end }}\">●</span> Koofr sync · {{ .String \"metric.instance\" }}{{ if ne (.String \"value.1\") \"0\" }} · failed{{ end }}</div>\n{{ end }}\n"
+            title: Volume & host backups
+            type: custom-api
+            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          - cache: 1m
+            parameters:
+              query: longhorn_volume_robustness > 1
+            subrequests:
+              byState:
+                parameters:
+                  query: count_values("state", longhorn_volume_robustness)
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              disk:
+                parameters:
+                  query: 100 * sum by (node) (longhorn_node_storage_usage_bytes) / sum by (node) (longhorn_node_storage_capacity_bytes)
+                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            template: "{{ $healthy := 0.0 }}{{ $unknown := 0.0 }}\n{{ range (.Subrequest \"byState\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.state\") \"1\" }}{{ $healthy = .Float \"value.1\" }}{{ else if eq (.String \"metric.state\") \"0\" }}{{ $unknown = .Float \"value.1\" }}{{ end }}{{ end }}\n{{ $bad := .JSON.Array \"data.result\" }}\n<div class=\"{{ if eq (len $bad) 0 }}color-positive{{ else }}color-negative{{ end }}\">● {{ printf \"%.0f\" $healthy }} healthy{{ if gt $unknown 0.0 }} · {{ printf \"%.0f\" $unknown }} detached/unknown{{ end }}{{ if gt (len $bad) 0 }} · {{ len $bad }} degraded/faulted{{ end }}</div>\n{{ if gt (len $bad) 0 }}\n<ul class=\"list list-gap-4 margin-top-10\">\n{{ range $bad }}\n  <li class=\"flex justify-between size-h6\"><span class=\"text-truncate\">{{ .String \"metric.pvc_namespace\" }}/{{ .String \"metric.pvc\" }}</span><span class=\"color-negative shrink-0\">{{ if eq (.String \"value.1\") \"3\" }}faulted{{ else }}degraded{{ end }}</span></li>\n{{ end }}\n</ul>\n{{ end }}\n<div class=\"size-h6 color-subdue margin-top-10\">Disk used per node</div>\n<ul class=\"list list-gap-4\">\n{{ range sortByString \"metric.node\" \"asc\" ((.Subrequest \"disk\").JSON.Array \"data.result\") }}\n  <li class=\"flex justify-between size-h6\"><span>{{ .String \"metric.node\" }}</span><span class=\"{{ if gt (.Float \"value.1\") 85.0 }}color-negative{{ else }}color-highlight{{ end }}\">{{ printf \"%.0f%%\" (.Float \"value.1\") }}</span></li>\n{{ end }}\n</ul>\n"
+            title: Longhorn
+            title-url: https://longhorn.noosphere.uk
+            type: custom-api
+            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
       name: Homelab
   services.yml: |
     - center-vertically: true
       columns:
       - size: full
         widgets:
-        - allow-potentially-dangerous-html: true
-          cache: 1m
-          title: Nodes
-          type: extension
-          url: http://glance-k8s/extension/nodes
         - cache: 1m
           options:
             sites:
@@ -379,6 +492,23 @@ data:
           title: Platform
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://forge.ugalabugala.org/api/healthz
+              description: Main forge and Actions runners
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/forgejo.svg
+              insecure: false
+              name: Forgejo (Cerberus)
+              url: https://forge.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Platform
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -400,6 +530,16 @@ data:
               insecure: false
               name: DAViCal
               url: https://dav.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://hermes.noosphere.uk
+              description: Always-on agent on ryza
+              flat: false
+              host: ryza
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/openai.svg
+              insecure: false
+              name: Hermes
+              url: https://hermes.noosphere.uk
             - acceptjson: false
               alt: []
               check: https://matrix.ugalabugala.org/_matrix/client/versions
@@ -551,26 +691,6 @@ data:
           hide-header: true
           options:
             sites:
-            - acceptjson: false
-              alt: []
-              check: https://forge.ugalabugala.org/api/healthz
-              description: Main forge and Actions runners
-              flat: false
-              host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/forgejo.svg
-              insecure: false
-              name: Forgejo (Cerberus)
-              url: https://forge.ugalabugala.org
-            - acceptjson: false
-              alt: []
-              check: https://hermes.noosphere.uk
-              description: Always-on agent on ryza
-              flat: false
-              host: ryza
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/openai.svg
-              insecure: false
-              name: Hermes
-              url: https://hermes.noosphere.uk
             - acceptjson: false
               alt: []
               check: https://pilot.ugalabugala.org/healthz

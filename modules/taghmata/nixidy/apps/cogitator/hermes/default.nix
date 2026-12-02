@@ -27,7 +27,7 @@
             name = "Hermes";
             icon = "di:openai";
             description = "Always-on agent on ryza";
-            category = "dev";
+            category = "productivity";
           };
         };
       };

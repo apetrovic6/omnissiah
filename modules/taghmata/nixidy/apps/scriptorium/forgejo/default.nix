@@ -87,7 +87,7 @@
                   description = "Git Forge";
                   id = name;
                   parent = name;
-                  category = "dev";
+                  category = "platform";
                 };
               };
               hosts = [

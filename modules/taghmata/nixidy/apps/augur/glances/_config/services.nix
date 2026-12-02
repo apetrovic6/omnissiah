@@ -137,14 +137,6 @@ let
     ++ lib.optional (serviceTiles ? ${c.id}) (tileWidget c)
   ) categories;
 
-  nodes = {
-    type = "extension";
-    title = "Nodes";
-    url = "http://glance-k8s/extension/nodes";
-    allow-potentially-dangerous-html = true;
-    inherit cache;
-  };
-
   mkLink = site: separator: lib.join "" (lib.splitString separator (lib.toLower site));
 
   k8s = [
@@ -179,11 +171,7 @@ assert lib.assertMsg (unknown == [ ])
         {
           width = "slim";
           size = "full";
-          widgets = [
-            nodes
-          ]
-          ++ categoryWidgets
-          ++ [
+          widgets = categoryWidgets ++ [
             {
               type = "bookmarks";
               groups = [

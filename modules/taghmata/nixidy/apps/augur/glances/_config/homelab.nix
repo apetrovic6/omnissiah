@@ -1,6 +1,7 @@
-# The "Homelab" page: the infrastructure view. Hosts, DNS, alerts, database
-# backups and object storage, read from the cluster's Prometheus and
-# Alertmanager. The web services themselves are tiles on the Services page.
+# The "Homelab" page: the infrastructure view. Machines and node pressure, DNS,
+# alerts, CI, certificates, ArgoCD, storage and backups, mostly read from the
+# cluster's Prometheus and Alertmanager. The web services themselves are
+# tiles on the Services page.
 #
 # Every Prometheus query is an instant query (rate windows inside are fine);
 # each widget is cached for a minute. Edit `layout` to rearrange.
@@ -14,13 +15,17 @@ let
   grafana = "https://grafana.${domain}";
 
   # Columns left to right: at most 3, one or two `full`. Two here, so the full
-  # column is wide enough for the three Blocky cards in one row.
+  # column is wide enough for three cards in one row (`split`: masonry columns
+  # are at least 330 px). The small column stacks the machines first: the
+  # cluster nodes, then the hosts outside it.
   layout = [
     {
       size = "small";
       widgets = [
+        clusterNodes
         hosts
         garage
+        certificates
         dnsClients
       ];
     }
@@ -29,7 +34,16 @@ let
       widgets = [
         alerts
         blocky
-        cnpg
+        (split [
+          nodePressure
+          argocd
+          ci
+        ])
+        (split [
+          cnpg
+          otherBackups
+          longhorn
+        ])
       ];
     }
   ];
@@ -287,6 +301,246 @@ let
       </ul>
     '';
   };
+  # The cluster's own nodes (glance-k8s), moved here from the Services page;
+  # stacked above Hosts, the machines outside the cluster.
+  clusterNodes = {
+    type = "extension";
+    title = "Cluster nodes";
+    url = "http://glance-k8s/extension/nodes";
+    allow-potentially-dangerous-html = true;
+    inherit cache;
+  };
+
+  # Template snippet: set the template variable `var` to the value of the
+  # series of subrequest `sub` whose label `key` equals `$<key var>`.
+  assign =
+    sub: key: var: target:
+    joined sub key var "{{ ${target} = .Float \"value.1\" }}";
+
+  # Memory and pressure on the RKE2 nodes, from the chart's node-exporter
+  # (`instance` is IP:port there, so node_uname_info supplies the name) and
+  # kube-state-metrics. "of alloc" is memory in use against what the kubelet
+  # may hand to pods (allocatable), "req" the memory pods have requested. PSI:
+  # share of the last 5 min some task waited for memory / was stalled on IO.
+  # Red when either PSI passes 10 % or memory use passes 90 % of allocatable.
+  nodeJob = ''job="node-exporter"'';
+  byNode =
+    expr: "sum by (nodename) (${expr} * on(instance) group_left(nodename) node_uname_info{${nodeJob}})";
+  allocatable = ''sum by (nodename) (label_replace(kube_node_status_allocatable{resource="memory"}, "nodename", "$1", "node", "(.+)"))'';
+  nodePressure = {
+    type = "custom-api";
+    title = "Node pressure";
+    inherit cache;
+    inherit (query "node_uname_info{${nodeJob}}") url parameters;
+    subrequests = {
+      used = query "100 * ${byNode "(node_memory_MemTotal_bytes{${nodeJob}} - node_memory_MemAvailable_bytes{${nodeJob}})"} / ${allocatable}";
+      requested = query ''100 * sum by (nodename) (label_replace(kube_pod_container_resource_requests{resource="memory"} * on(namespace, pod) group_left() (kube_pod_status_phase{phase=~"Pending|Running"} == 1), "nodename", "$1", "node", "(.+)")) / ${allocatable}'';
+      psiMem = query "100 * ${byNode "rate(node_pressure_memory_waiting_seconds_total{${nodeJob}}[5m])"}";
+      psiIo = query "100 * ${byNode "rate(node_pressure_io_stalled_seconds_total{${nodeJob}}[5m])"}";
+    };
+    template = ''
+      {{ $root := . }}
+      <ul class="list list-gap-10">
+      {{ range sortByString "metric.nodename" "asc" (.JSON.Array "data.result") }}
+        {{ $n := .String "metric.nodename" }}
+        {{ $used := 0.0 }}{{ $req := 0.0 }}{{ $mem := 0.0 }}{{ $io := 0.0 }}
+        {{ with $root }}${assign "used" "nodename" "$n" "$used"}${
+          assign "requested" "nodename" "$n" "$req"
+        }${assign "psiMem" "nodename" "$n" "$mem"}${assign "psiIo" "nodename" "$n" "$io"}{{ end }}
+        <li>
+          <div class="size-h4 {{ if or (gt $used 90.0) (gt $mem 10.0) (gt $io 10.0) }}color-negative{{ else }}color-positive{{ end }}">● {{ $n }}</div>
+          <div class="size-h6 color-subdue flex justify-between"><span>mem {{ printf "%.0f%%" $used }} of alloc</span><span>req {{ printf "%.0f%%" $req }}</span></div>
+          <div class="size-h6 color-subdue flex justify-between"><span>PSI mem {{ printf "%.1f%%" $mem }}</span><span>io {{ printf "%.1f%%" $io }}</span></div>
+        </li>
+      {{ end }}
+      </ul>
+    '';
+  };
+
+  # cert-manager's Certificates, soonest expiry first (prometheus-stack/
+  # dashboard-sources.nix). Red under 14 days or when not Ready.
+  certificates = {
+    type = "custom-api";
+    title = "Certificates";
+    inherit cache;
+    inherit (query "(certmanager_certificate_expiration_timestamp_seconds - time()) / 86400")
+      url
+      parameters
+      ;
+    subrequests.notReady = query ''certmanager_certificate_ready_status{condition="True"} == 0'';
+    template = ''
+      {{ $root := . }}
+      <ul class="list list-gap-4 collapsible-container" data-collapse-after="6">
+      {{ range sortByFloat "value.1" "asc" (.JSON.Array "data.result") }}
+        {{ $name := .String "metric.name" }}
+        {{ $days := .Float "value.1" }}
+        {{ $ready := true }}
+        {{ with $root }}${joined "notReady" "name" "$name" "{{ $ready = false }}"}{{ end }}
+        <li class="flex justify-between size-h6">
+          <span class="text-truncate"><span class="{{ if and $ready (ge $days 14.0) }}color-positive{{ else }}color-negative{{ end }}">●</span> {{ .String "metric.namespace" }}/{{ $name }}</span>
+          <span class="color-subdue shrink-0">{{ printf "%.0fd" $days }}{{ if not $ready }} · not ready{{ end }}</span>
+        </li>
+      {{ end }}
+      </ul>
+    '';
+  };
+
+  # ArgoCD apps that are not Synced and Healthy (`argocd_app_info`, scraped
+  # by a PodMonitor in prometheus-stack/dashboard-sources.nix).
+  argocd = {
+    type = "custom-api";
+    title = "ArgoCD";
+    title-url = "https://argocd.${domain}";
+    inherit cache;
+    inherit (query "count(argocd_app_info)") url parameters;
+    subrequests.unwell = query ''argocd_app_info{sync_status!="Synced"} or argocd_app_info{health_status!="Healthy"}'';
+    template = ''
+      {{ $unwell := (.Subrequest "unwell").JSON.Array "data.result" }}
+      {{ if not (.JSON.Exists "data.result.0") }}
+      <p class="color-subdue">No data yet</p>
+      {{ else if eq (len $unwell) 0 }}
+      <p class="color-positive">● All {{ printf "%.0f" (.JSON.Float "data.result.0.value.1") }} apps synced and healthy</p>
+      {{ else }}
+      <div class="size-h6 color-subdue">{{ len $unwell }} of {{ printf "%.0f" (.JSON.Float "data.result.0.value.1") }} apps need attention</div>
+      <ul class="list list-gap-4 margin-top-10 collapsible-container" data-collapse-after="6">
+      {{ range sortByString "metric.name" "asc" $unwell }}
+        <li class="flex justify-between size-h6">
+          <span class="text-truncate"><span class="{{ if eq (.String "metric.health_status") "Degraded" "Missing" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "metric.name" }}</span>
+          <span class="color-subdue shrink-0">{{ .String "metric.sync_status" }} · {{ .String "metric.health_status" }}</span>
+        </li>
+      {{ end }}
+      </ul>
+      {{ end }}
+    '';
+  };
+
+  # Longhorn volume robustness (0 unknown, which includes detached volumes; 1
+  # healthy; 2 degraded; 3 faulted) and disk use per node.
+  longhorn = {
+    type = "custom-api";
+    title = "Longhorn";
+    title-url = "https://longhorn.${domain}";
+    inherit cache;
+    inherit (query "longhorn_volume_robustness > 1") url parameters;
+    subrequests = {
+      byState = query "count_values(\"state\", longhorn_volume_robustness)";
+      disk = query "100 * sum by (node) (longhorn_node_storage_usage_bytes) / sum by (node) (longhorn_node_storage_capacity_bytes)";
+    };
+    template = ''
+      {{ $healthy := 0.0 }}{{ $unknown := 0.0 }}
+      {{ range (.Subrequest "byState").JSON.Array "data.result" }}{{ if eq (.String "metric.state") "1" }}{{ $healthy = .Float "value.1" }}{{ else if eq (.String "metric.state") "0" }}{{ $unknown = .Float "value.1" }}{{ end }}{{ end }}
+      {{ $bad := .JSON.Array "data.result" }}
+      <div class="{{ if eq (len $bad) 0 }}color-positive{{ else }}color-negative{{ end }}">● {{ printf "%.0f" $healthy }} healthy{{ if gt $unknown 0.0 }} · {{ printf "%.0f" $unknown }} detached/unknown{{ end }}{{ if gt (len $bad) 0 }} · {{ len $bad }} degraded/faulted{{ end }}</div>
+      {{ if gt (len $bad) 0 }}
+      <ul class="list list-gap-4 margin-top-10">
+      {{ range $bad }}
+        <li class="flex justify-between size-h6"><span class="text-truncate">{{ .String "metric.pvc_namespace" }}/{{ .String "metric.pvc" }}</span><span class="color-negative shrink-0">{{ if eq (.String "value.1") "3" }}faulted{{ else }}degraded{{ end }}</span></li>
+      {{ end }}
+      </ul>
+      {{ end }}
+      <div class="size-h6 color-subdue margin-top-10">Disk used per node</div>
+      <ul class="list list-gap-4">
+      {{ range sortByString "metric.node" "asc" ((.Subrequest "disk").JSON.Array "data.result") }}
+        <li class="flex justify-between size-h6"><span>{{ .String "metric.node" }}</span><span class="{{ if gt (.Float "value.1") 85.0 }}color-negative{{ else }}color-highlight{{ end }}">{{ printf "%.0f%%" (.Float "value.1") }}</span></li>
+      {{ end }}
+      </ul>
+    '';
+  };
+
+  # Backups other than Postgres:
+  # - Longhorn volumes (recurring job backup-daily, 02:00): the newest backup
+  #   per existing volume, from kube-state-metrics' BackupVolume metric
+  #   (prometheus-stack/default.nix). Stale after 26 h. Volumes that were
+  #   never backed up are counted, not flagged: not every volume is in the job.
+  # - HOM-24's borg jobs and Koofr sync (modules/rites/_borgbackup-client.nix,
+  #   node_exporter textfiles), stale after 30 h like its BorgBackupStale alert.
+  #   Until HOM-24 is deployed they show "not reporting yet".
+  lbAge = "((time() - max by (volume) (longhorn_backupvolume_last_backup_timestamp_seconds)) / 3600) * on(volume) group_left(pvc_namespace, pvc) max by (volume, pvc_namespace, pvc) (longhorn_volume_robustness * 0 + 1)";
+  otherBackups = {
+    type = "custom-api";
+    title = "Volume & host backups";
+    inherit cache;
+    inherit (query "${lbAge} > 26") url parameters;
+    subrequests = {
+      fresh = query "count(${lbAge} <= 26)";
+      never = query "count(max by (volume) (longhorn_volume_robustness) unless on(volume) longhorn_backupvolume_last_backup_timestamp_seconds)";
+      borg = query "(time() - borgbackup_last_success_timestamp_seconds) / 3600";
+      borgFailed = query "borgbackup_last_exit_status != 0";
+      koofr = query "koofr_sync_last_exit_status";
+    };
+    template = ''
+      {{ $root := . }}
+      {{ $stale := .JSON.Array "data.result" }}
+      <div class="size-h5">Longhorn volumes</div>
+      <div class="size-h6 {{ if eq (len $stale) 0 }}color-positive{{ else }}color-negative{{ end }}">● {{ printf "%.0f" ((.Subrequest "fresh").JSON.Float "data.result.0.value.1") }} backed up in 26 h{{ if gt (len $stale) 0 }} · {{ len $stale }} stale{{ end }}{{ with (.Subrequest "never").JSON.Float "data.result.0.value.1" }} · {{ printf "%.0f" . }} never{{ end }}</div>
+      {{ if gt (len $stale) 0 }}
+      <ul class="list list-gap-4 collapsible-container" data-collapse-after="4">
+      {{ range sortByFloat "value.1" "desc" $stale }}
+        <li class="flex justify-between size-h6"><span class="text-truncate">{{ .String "metric.pvc_namespace" }}/{{ .String "metric.pvc" }}</span><span class="color-negative shrink-0">{{ printf "%.0fh" (.Float "value.1") }}</span></li>
+      {{ end }}
+      </ul>
+      {{ end }}
+      <div class="size-h5 margin-top-10">Borg (HOM-24)</div>
+      {{ $borg := (.Subrequest "borg").JSON.Array "data.result" }}
+      {{ if eq (len $borg) 0 }}
+      <div class="size-h6 color-subdue">Not reporting yet</div>
+      {{ else }}
+      <ul class="list list-gap-4">
+      {{ range sortByString "metric.instance" "asc" $borg }}
+        {{ $host := .String "metric.instance" }}{{ $job := .String "metric.borg_job" }}
+        {{ $failed := false }}
+        {{ with $root }}{{ range (.Subrequest "borgFailed").JSON.Array "data.result" }}{{ if and (eq (.String "metric.instance") $host) (eq (.String "metric.borg_job") $job) }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}
+        <li class="flex justify-between size-h6">
+          <span><span class="{{ if or $failed (gt (.Float "value.1") 30.0) }}color-negative{{ else }}color-positive{{ end }}">●</span> {{ $host }} · {{ $job }}</span>
+          <span class="color-subdue">{{ printf "%.0fh" (.Float "value.1") }}{{ if $failed }} · failed{{ end }}</span>
+        </li>
+      {{ end }}
+      </ul>
+      {{ end }}
+      {{ range (.Subrequest "koofr").JSON.Array "data.result" }}
+      <div class="size-h6 margin-top-4"><span class="{{ if eq (.String "value.1") "0" }}color-positive{{ else }}color-negative{{ end }}">●</span> Koofr sync · {{ .String "metric.instance" }}{{ if ne (.String "value.1") "0" }} · failed{{ end }}</div>
+      {{ end }}
+    '';
+  };
+
+  # CI: the Forgejo Actions runs of manjo/omnissiah, newest first, from the
+  # forge's public API (anonymous, no token), and the nix-eph slot
+  # dispatchers on cerberus (systemd state via node_exporter). Per-slot busy
+  # / queue data needs the dispatcher to export it (follow-up after HOM-24's
+  # textfile collector lands).
+  forge = "https://forge.ugalabugala.org";
+  ci = {
+    type = "custom-api";
+    title = "CI";
+    title-url = "${forge}/manjo/omnissiah/actions";
+    inherit cache;
+    url = "${forge}/api/v1/repos/manjo/omnissiah/actions/tasks";
+    parameters.limit = "8";
+    subrequests.slots = query ''node_systemd_unit_state{instance="cerberus", name=~"forgejo-ephemeral-dispatcher@.+", state="active"}'';
+    template = ''
+      <div class="flex flex-wrap gap-10 size-h6">
+      {{ range sortByString "metric.name" "asc" ((.Subrequest "slots").JSON.Array "data.result") }}
+        <span><span class="{{ if eq (.String "value.1") "1" }}color-positive{{ else }}color-negative{{ end }}">●</span> {{ trimSuffix ".service" (trimPrefix "forgejo-ephemeral-dispatcher@" (.String "metric.name")) }}</span>
+      {{ end }}
+      </div>
+      <ul class="list list-gap-4 margin-top-10">
+      {{ range .JSON.Array "workflow_runs" }}
+        {{ $s := .String "status" }}
+        <li class="flex justify-between size-h6">
+          <a class="text-truncate" href="${forge}/manjo/omnissiah/actions/runs/{{ .Int "run_number" }}" target="_blank" rel="noreferrer"><span class="{{ if eq $s "success" }}color-positive{{ else if eq $s "failure" "cancelled" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "name" }}</a>
+          <span class="color-subdue shrink-0">{{ .String "head_branch" }} · <span {{ parseRelativeTime "rfc3339" (.String "updated_at") }}></span></span>
+        </li>
+      {{ end }}
+      </ul>
+    '';
+  };
+
+  split = widgets: {
+    type = "split-column";
+    max-columns = 3;
+    inherit widgets;
+  };
+
 in
 {
   homelab = [

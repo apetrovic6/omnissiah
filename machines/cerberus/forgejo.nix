@@ -60,7 +60,7 @@ in
   # "(Cerberus)" because the cluster's forge.noosphere.uk is a different
   # Forgejo, with its own tile "Forgejo (Noosphere)" in the same section.
   imperium.dashboard.forgejo = {
-    category = "dev";
+    category = "platform";
     description = "Main forge and Actions runners";
     title = "Forgejo (Cerberus)";
     url = "https://${config.services.imperium.forgejo.subdomain}.${self.lib.lab.domain}";
