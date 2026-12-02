@@ -100,6 +100,22 @@ in
       };
     };
 
+    # Single sign-on for web apps through oauth2-proxy (nixidy app sso). No
+    # `groups` here on purpose: every Pocket ID user may get a session, and
+    # each Ingress decides who gets in (`sso.groups` in the ingress helper,
+    # required there). A client-level group would lock everyone else out of
+    # every app. Its Secret lands in namespace sso: apply after ArgoCD has
+    # created it.
+    sso = {
+      name = "SSO";
+      url = "https://auth.${domain}";
+      callbacks = [ "/oauth2/callback" ];
+      secret = {
+        name = "sso-oidc";
+        namespace = "sso";
+      };
+    };
+
     # The SSO trial (nixidy app sso-trial): one client per forward-auth service
     # under test, admins only. Throwaway: both go once one tool is chosen. Their
     # Secrets land in the sso-trial namespace, so apply only after ArgoCD has

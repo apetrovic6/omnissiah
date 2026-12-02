@@ -11,6 +11,7 @@ metadata:
     glance/parent: longhorn
     glance/url: https://longhorn.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: longhorn-system-sso-admin@kubernetescrd
   name: longhorn-ip-root
   namespace: longhorn-system
 spec:

@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: sso-sso-auth-root@kubernetescrd
+  name: sso-auth-root
+  namespace: sso
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: auth.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 80
+            path: /
+            pathType: Exact
+  tls:
+    - hosts:
+        - auth.noosphere.uk
+      secretName: sso-auth-tls

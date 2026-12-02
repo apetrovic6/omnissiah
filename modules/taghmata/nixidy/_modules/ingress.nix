@@ -17,8 +17,22 @@
 #     };
 #   };
 #
-# It becomes `resources.ingresses.<name>`. Anything it cannot express (several
-# hosts or paths) is still written as `resources.ingresses` directly.
+# It becomes `resources.ingresses.<name>`. Several paths on the one host go in
+# `paths`; anything else it cannot express (several hosts) is still written as
+# `resources.ingresses` directly.
+#
+# Pocket ID single sign-on in front of the app (oauth2-proxy, apps/pharos/sso;
+# see its README): `sso.groups` lists the Pocket ID groups (keys of
+# ../../_pocketid-groups.nix) allowed in. There is no default, so an Ingress is
+# never opened to every Pocket ID user by accident.
+#
+#   applications.longhorn.ingresses.longhorn-ip-root = {
+#     ...
+#     sso.groups = [ "admin" ];
+#   };
+#
+# adds a forwardAuth Middleware `sso-admin` in the Ingress's namespace and the
+# Traefik router annotation that uses it.
 #
 # `ingressAnnotations`, a module argument, builds the same annotations for a
 # chart that renders its own Ingress and only takes annotations as a value.
@@ -34,6 +48,61 @@ let
     ;
 
   issuerName = "letsencrypt-cloudflare";
+
+  # --- Single sign-on (oauth2-proxy in namespace `sso`, apps/pharos/sso).
+
+  pocketIdGroups = import ../../_pocketid-groups.nix;
+
+  # oauth2-proxy in forward-auth mode: every path answers 202 with a session
+  # and redirects to Pocket ID without one. allowed_groups is checked against
+  # the `groups` claim (group names; any one of them is enough), and a
+  # logged-in user outside them gets 403.
+  ssoAuthAddress = "http://oauth2-proxy.sso.svc.cluster.local/";
+
+  # Identity handed to the app. Traefik replaces any client-sent header of
+  # the same name. Never `Authorization`: Traefik would overwrite the client's
+  # own (the Garage web admin sends its token there).
+  ssoAuthResponseHeaders = [
+    "X-Auth-Request-User"
+    "X-Auth-Request-Email"
+    "X-Auth-Request-Groups"
+    "X-Auth-Request-Preferred-Username"
+  ];
+
+  # The group set in one order, duplicates dropped.
+  ssoGroupSet = groups: lib.sort lib.lessThan (lib.unique groups);
+
+  # The claim name goes into the query unescaped, so it must be plain: an
+  # empty name would give `allowed_groups=`, which oauth2-proxy reads as no
+  # restriction at all, and `,` `&` `#` would split or cut the list.
+  ssoClaimName =
+    group:
+    let
+      name = pocketIdGroups.${group}.name;
+    in
+    if builtins.match "[A-Za-z0-9_.-]+" name != null then
+      name
+    else
+      throw "ingresses: Pocket ID group ${group} has name \"${name}\", which can't go into allowed_groups as is";
+
+  # One Middleware per namespace and group set: sso-admin, sso-admin-users, ...
+  # (keys may hold `_`, Kubernetes names may not).
+  ssoMiddlewareName =
+    groups: "sso-${lib.replaceStrings [ "_" ] [ "-" ] (lib.concatStringsSep "-" (ssoGroupSet groups))}";
+
+  ssoMiddleware = groups: {
+    forwardAuth = {
+      address = "${ssoAuthAddress}?allowed_groups=${
+        lib.concatMapStringsSep "," ssoClaimName (ssoGroupSet groups)
+      }";
+      # Off: the X-Forwarded-* oauth2-proxy uses (the host and path to come
+      # back to) are Traefik's own, never the client's. Today Traefik strips
+      # client values at the entrypoint anyway; this keeps it so if trusted
+      # IPs are ever added there.
+      trustForwardHeader = false;
+      authResponseHeaders = ssoAuthResponseHeaders;
+    };
+  };
 
   # The Glance dashboard discovers services from these annotations
   # (apps/augur/glances): `category` is the group, `id` and `parent` build the tree.
@@ -96,6 +165,40 @@ let
       path = mkOption {
         type = types.str;
         default = "/";
+      };
+      paths = mkOption {
+        type = types.nullOr (
+          types.listOf (
+            types.submodule {
+              options = {
+                path = mkOption { type = types.str; };
+                pathType = mkOption {
+                  type = types.enum [
+                    "Prefix"
+                    "Exact"
+                  ];
+                  default = "Prefix";
+                };
+              };
+            }
+          )
+        );
+        default = null;
+        description = "Several paths on the host, all to `service`. Replaces `path` when set.";
+      };
+      sso = mkOption {
+        default = null;
+        description = "Pocket ID single sign-on in front of the Ingress (oauth2-proxy).";
+        type = types.nullOr (
+          types.submodule {
+            options.groups = mkOption {
+              # Required, no default: "everyone with a Pocket ID account" has
+              # to be written out as groups too.
+              type = types.nonEmptyListOf (types.enum (builtins.attrNames pocketIdGroups));
+              description = "Pocket ID groups (keys of _pocketid-groups.nix) allowed in; any one is enough.";
+            };
+          }
+        );
       };
       service = mkOption {
         type = types.str;
@@ -171,7 +274,17 @@ let
               // {
                 url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
               };
-          extra = ingress.annotations;
+          extra =
+            ingress.annotations
+            // optionalAttrs (ingress.sso != null) {
+              # In front of any middlewares the Ingress already names.
+              "traefik.ingress.kubernetes.io/router.middlewares" = lib.concatStringsSep "," (
+                [ "${ingress.namespace}-${ssoMiddlewareName ingress.sso.groups}@kubernetescrd" ]
+                ++ lib.optional (
+                  ingress.annotations ? "traefik.ingress.kubernetes.io/router.middlewares"
+                ) ingress.annotations."traefik.ingress.kubernetes.io/router.middlewares"
+              );
+            };
         };
       };
 
@@ -188,20 +301,57 @@ let
         rules = [
           {
             inherit (ingress) host;
-            http.paths = [
-              {
-                inherit (ingress) path;
-                pathType = "Prefix";
-                backend.service = {
-                  name = ingress.service;
-                  port = if builtins.isInt ingress.port then { number = ingress.port; } else { name = ingress.port; };
-                };
-              }
-            ];
+            http.paths =
+              map
+                (p: {
+                  inherit (p) path pathType;
+                  backend.service = {
+                    name = ingress.service;
+                    port = if builtins.isInt ingress.port then { number = ingress.port; } else { name = ingress.port; };
+                  };
+                })
+                (
+                  if ingress.paths != null then
+                    ingress.paths
+                  else
+                    [
+                      {
+                        inherit (ingress) path;
+                        pathType = "Prefix";
+                      }
+                    ]
+                );
           }
         ];
       };
     }) config.ingresses;
+
+    # The SSO Middlewares, one per group set, in the namespace of the Ingresses
+    # that use them (a Traefik router may only use a Middleware of its own
+    # namespace here: allowCrossNamespace is off). Ingresses with the same
+    # group set share one. The same set in two namespaces of one app would
+    # need two objects of one name, which nixidy can't hold, so it is an error.
+    config.resources.middlewares = lib.foldl' (
+      acc: ingress:
+      let
+        name = ssoMiddlewareName ingress.sso.groups;
+        spec = ssoMiddleware ingress.sso.groups;
+      in
+      if acc ? ${name} && acc.${name}.metadata.namespace != ingress.namespace then
+        throw "ingresses: SSO Middleware ${name} is needed in both ${acc.${name}.metadata.namespace} and ${ingress.namespace}; give them different group sets or apps"
+      # Two different group sets can map to one name ([ "a_b" ] and
+      # [ "a" "b" ]); the second would silently get the first's groups.
+      else if acc ? ${name} && acc.${name}.spec != spec then
+        throw "ingresses: two different SSO group sets map to Middleware ${name}; rename a group key"
+      else
+        acc
+        // {
+          ${name} = {
+            metadata = { inherit (ingress) namespace; };
+            inherit spec;
+          };
+        }
+    ) { } (builtins.filter (ingress: ingress.sso != null) (builtins.attrValues config.ingresses));
 
     config.resources.services = lib.mapAttrs' (
       _: ingress:

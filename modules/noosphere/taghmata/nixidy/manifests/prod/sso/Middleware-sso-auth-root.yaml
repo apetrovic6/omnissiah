@@ -1,0 +1,10 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: sso-auth-root
+  namespace: sso
+spec:
+  redirectRegex:
+    permanent: false
+    regex: ^https?://[^/]+/?(\?.*)?$
+    replacement: https://id.noosphere.uk/
