@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: sso-trial-oauth2-proxy-cookie
+    namespace: sso-trial
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:P5mkzkNFyvhQEBdLjqLYhpuVDL9MkjLx5D4fwNg=,iv:qYlMphSmX7KYeUobDslm4PBNaM4IjV5M8+H7GaMRcBc=,tag:jjN4W/gGF2z3/mbYyflw5g==,type:str]
+          stringData:
+            cookie-secret: ENC[AES256_GCM,data:+8IXdrokkUabnqWaJbsMSgi8R2W6INDS1BdRhDP9o7oHpUtWjRN3ZLRY/B0=,iv:AAYGT9peom30zusGpQKniZ0pZED31b7nvniiU1RRMiE=,tag:ChSOVWFuOcRmjBT1iLHsVw==,type:str]
+          type: ENC[AES256_GCM,data:EGgPf6nj,iv:7dFsGkQpyQsMQbdRsWLaTnZui9FHg7+aPRN1SxCT7S4=,tag:X1AfzmF3cLTtayU78kx46w==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLcTNPZzhTZGRJZTQ0WGxi
+            b25IQUR2VFlKNXZVRG8xZHY1RXpUTVIrMGlJCkIxNkd2RWVxQ0g0NEZNcHVUMWF6
+            ODREYU56MUFpRkFDOXdocm44ckJxMmMKLS0tIDV1SHp5V1g5NlA3N2VkQ2VPYXZS
+            WCtvZHU0YmdDN3F3cTB6Q0tzTWk1NTQKPmqAL+tvOFm0RnZKY1dUsOx2WsoGaAz2
+            5E8qQMzO2pQaehOeyGP3hwVhrxit6Nump3xZFs3uJ5iER9kGBvApbA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-02T13:11:55Z"
+    mac: ENC[AES256_GCM,data:XnCQzba9ISYZBmEoFCnZwitkHKkS4aL03EuqHwCUX3F9EtdqU/DMNf8WUZhju+Mq1gnsd2FeAswGApfoOUTinSIv4VeN5MQkEEcOj7aZZtWFstXoRVEpmfFC5RK6GBY75TLORSoHYWvm3A+lP+nhFyvuxlHmUauWhJW8oAnfX7I=,iv:g5mhjl+GJabUvWo0wcbps/Mw/KMQQn/KtQl89YMDouc=,tag:uxBCKmXTp4+LoPEzD7cNuA==,type:str]
+    version: 3.13.3
