@@ -117,6 +117,46 @@
           };
         };
 
+        # /metrics is for the in-cluster Prometheus scrape (ServiceMonitor →
+        # ClusterIP Service), not for the public: ncps registers it on the same
+        # :8501 listener the chart's `/` Ingress routes to, and its GET-token
+        # middleware exempts it. Like /upload above, this longer-path Ingress
+        # wins over the chart's `/`, and the middleware rewrites the path to
+        # one ncps has no route for, so the public gets ncps' own 404. An
+        # ipAllowList cannot express "deny all": Traefik v3.8 refuses to build
+        # one with an empty sourceRange, and any non-empty range invites
+        # X-Forwarded-For games. The ClusterIP scrape never passes Traefik.
+        resources.middlewares.ncps-metrics-deny.spec.replacePath.path = "/metrics-not-public";
+
+        resources.ingresses.ncps-metrics = {
+          metadata.annotations."traefik.ingress.kubernetes.io/router.middlewares" =
+            "${namespace}-ncps-metrics-deny@kubernetescrd";
+          spec = {
+            ingressClassName = "traefik";
+            rules = [
+              {
+                host = "ncps.${domain}";
+                http.paths = [
+                  {
+                    path = "/metrics";
+                    pathType = "Prefix";
+                    backend.service = {
+                      name = "ncps";
+                      port.number = 8501;
+                    };
+                  }
+                ];
+              }
+            ];
+            tls = [
+              {
+                secretName = "ncps-tls";
+                hosts = [ "ncps.${domain}" ];
+              }
+            ];
+          };
+        };
+
         # CNPG backups and WAL archiving for the cluster below. Without this the
         # `barman-cloud.cloudnative-pg.io` plugin has no ObjectStore to write to,
         # WAL is never recycled and the WAL volume fills until Postgres won't start.
@@ -261,8 +301,25 @@
                 allowDegradedMode = true;
               };
 
-              observability.opentelemetry = {
-                enabled = true;
+              observability = {
+                # With no collector (grpcURL ""), enabled=true dumps traces,
+                # metrics and logs to stdout as pretty-printed JSON at ~1 MB/s;
+                # kubelet's 10 MiB x 5 rotation then keeps only ~1 minute of
+                # logs, and the HOM-32 incident lost all relevant ncps logs.
+                # Disabled, the OTel exporters write to io.Discard; the normal
+                # zerolog log lines are a separate pipeline and stay.
+                opentelemetry.enabled = false;
+                # /metrics on the main :8501 server. Caveat (rc18 upstream
+                # bug): SetupOTelSDK installs the discard meter provider
+                # before the Prometheus one, and the OTel global delegates
+                # init-time meters only to the FIRST provider — so every
+                # ncps_* counter (created in package init() in pkg/cache,
+                # pkg/lock, pkg/ncps) stays on the discard exporter and never
+                # reaches /metrics. Only the otelchi HTTP metrics, created
+                # later in server.New, appear. The counters return once
+                # upstream fixes the provider order; the ServiceMonitor below
+                # is kept for them.
+                prometheus.enabled = true;
               };
             };
 
@@ -326,6 +383,17 @@
               port = 8501;
               portName = "http";
               annotations = { };
+            };
+
+            # The chart's ServiceMonitor scrapes /metrics on the `http` port
+            # above (the Service already exposes it). The release label is the
+            # observability Prometheus' serviceMonitorSelector, as for the
+            # other monitors. Top-level chart value, NOT under `config`.
+            # Today it carries the otelchi HTTP metrics; the ncps_* counters
+            # join once upstream fixes the meter-provider order (see above).
+            serviceMonitor = {
+              enabled = true;
+              labels.release = "kube-prometheus-stack";
             };
 
             ingress = {

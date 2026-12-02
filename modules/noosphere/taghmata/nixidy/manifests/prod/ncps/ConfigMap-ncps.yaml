@@ -66,9 +66,8 @@ data:
 
     log:
       level: "info"
-    opentelemetry:
+    prometheus:
       enabled: true
-      grpc-url: ""
 kind: ConfigMap
 metadata:
   labels:
