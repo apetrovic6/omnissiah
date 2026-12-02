@@ -85,7 +85,7 @@ in
 
   # A tile on the Glance Services page (modules/rites/dashboard.nix).
   imperium.dashboard.nopresh = {
-    category = "home";
+    category = "utils";
     description = "Medication tracker";
     url = "https://nopresh.${self.lib.lab.domain}";
     icon = "mdi:note-text-outline";

@@ -13,25 +13,22 @@
 let
   cache = "1m";
 
-  # Every category, in page order. `id` is the Ingress `category` annotation
-  # and the dashboard entries' `category`.
+  # Every category, in page order, grouped by what a tile is for, whether it
+  # runs in the cluster or not. `id` is the Ingress `category` annotation and
+  # the dashboard entries' `category`.
   categories = [
     {
-      id = "gitops";
-      title = "GitOps";
+      id = "infra";
+      title = "Infra";
+      cluster = false;
     }
     {
-      id = "storage";
-      title = "Storage";
-      hideable = true;
+      id = "platform";
+      title = "Platform";
     }
     {
-      id = "monitoring";
-      title = "Monitoring";
-    }
-    {
-      id = "yarr";
-      title = "Yarr";
+      id = "productivity";
+      title = "Productivity";
     }
     {
       id = "media";
@@ -39,21 +36,8 @@ let
       cluster = false;
     }
     {
-      id = "security";
-      title = "Security";
-    }
-    {
-      id = "search";
-      title = "Search";
-    }
-    {
-      id = "productivity";
-      title = "Productivity";
-    }
-    {
-      id = "home";
-      title = "Home";
-      cluster = false;
+      id = "yarr";
+      title = "Yarr";
     }
     {
       id = "utils";
@@ -63,18 +47,13 @@ let
       id = "dev";
       title = "Dev";
     }
-    {
-      id = "infra";
-      title = "Infra";
-      cluster = false;
-    }
   ];
 
   # A tile whose category is not listed above would silently never render.
   unknown = lib.subtractLists (map (c: c.id) categories) (lib.attrNames serviceTiles);
 
-  # The cluster apps of one category. Only Storage honours `glance/hide`, as
-  # it always has.
+  # The cluster apps of one category, minus workloads annotated
+  # `glance/hide` (Harbor's secondary ones).
   clusterWidget = c: {
     type = "extension";
     inherit (c) title;
@@ -82,20 +61,12 @@ let
     allow-potentially-dangerous-html = true;
     inherit cache;
 
-    parameters.show-if =
-      if c.hideable or false then
-        ''
-          namespace != "kube-system" and
-          "glance/name" in annotations and
-          annotations["glance/hide"] != "true" and
-          ("category" in annotations && annotations["category"] == "${c.id}")
-        ''
-      else
-        ''
-          namespace != "kube-system" and
-          "glance/name" in annotations and
-           ("category" in annotations && annotations["category"] == "${c.id}")
-        '';
+    parameters.show-if = ''
+      namespace != "kube-system" and
+      "glance/name" in annotations and
+      annotations["glance/hide"] != "true" and
+      ("category" in annotations && annotations["category"] == "${c.id}")
+    '';
   };
 
   # The outside services of one category, drawn with glance-k8s's own markup

@@ -187,7 +187,7 @@
             description = "Private Meta Search Engine";
             id = "searxng";
             parent = "searxng";
-            category = "search";
+            category = "utils";
           };
         };
       };

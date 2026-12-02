@@ -57,12 +57,12 @@ in
   };
 
   # A tile on the Glance Services page (modules/rites/dashboard.nix), titled
-  # "(main)" because the cluster's forge.noosphere.uk is a different Forgejo
-  # with its own tile there.
+  # "(Cerberus)" because the cluster's forge.noosphere.uk is a different
+  # Forgejo, with its own tile "Forgejo (Noosphere)" in the same section.
   imperium.dashboard.forgejo = {
-    category = "gitops";
+    category = "dev";
     description = "Main forge and Actions runners";
-    title = "Forgejo (main)";
+    title = "Forgejo (Cerberus)";
     url = "https://${config.services.imperium.forgejo.subdomain}.${self.lib.lab.domain}";
     checkUrl = "https://${config.services.imperium.forgejo.subdomain}.${self.lib.lab.domain}/api/healthz";
   };

@@ -60,7 +60,7 @@
                   glance/description: Registry
                   glance/id: harbor
                   glance/parent: harbor
-                  category: storage
+                  category: platform
               spec:
                 ingressClassName: traefik
                 tls:

@@ -81,13 +81,13 @@
               annotations = ingressAnnotations {
                 entrypoints = "web,websecure";
                 glance = {
-                  name = "Forgejo";
+                  name = "Forgejo (Noosphere)";
                   icon = "di:forgejo";
                   url = "https://${url}";
                   description = "Git Forge";
                   id = name;
                   parent = name;
-                  category = "gitops";
+                  category = "dev";
                 };
               };
               hosts = [

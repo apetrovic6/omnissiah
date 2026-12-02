@@ -13,24 +13,23 @@ let
   cache = "1m";
   grafana = "https://grafana.${domain}";
 
-  # Columns left to right: at most 3, one or two `full`.
+  # Columns left to right: at most 3, one or two `full`. Two here, so the full
+  # column is wide enough for the three Blocky cards in one row.
   layout = [
     {
       size = "small";
-      widgets = [ hosts ];
+      widgets = [
+        hosts
+        garage
+        dnsClients
+      ];
     }
     {
       size = "full";
       widgets = [
         alerts
         blocky
-      ];
-    }
-    {
-      size = "small";
-      widgets = [
         cnpg
-        garage
       ];
     }
   ];
@@ -89,53 +88,93 @@ let
   };
 
   # Blocky, the LAN's three resolvers (modules/rites/blocky.nix), scraped as
-  # `<host>-blocky` (prometheus-stack/blocky.nix). Glance's dns-stats widget
-  # speaks only AdGuard, Pi-hole and Technitium, hence Prometheus. The metrics
-  # carry clients but no domains: top domains are in the Postgres query log,
-  # which Grafana shows (dashboard AVmWSVWgz).
-  blockyJobs = ''job=~".+-blocky"'';
-  blocky = {
-    type = "custom-api";
-    title = "DNS · Blocky";
-    title-url = "${grafana}/d/blocky-dns";
-    inherit cache;
-    inherit (query "up{${blockyJobs}}") url parameters;
-    subrequests = {
-      qpm = query "sum by (instance) (rate(blocky_query_total{${blockyJobs}}[5m])) * 60";
-      blocked = query ''100 * sum by (instance) (rate(blocky_response_total{${blockyJobs},response_type="BLOCKED"}[1h])) / sum by (instance) (rate(blocky_response_total{${blockyJobs}}[1h]))'';
-      cached = query "100 * sum by (instance) (rate(blocky_cache_hits_total{${blockyJobs}}[1h])) / (sum by (instance) (rate(blocky_cache_hits_total{${blockyJobs}}[1h])) + sum by (instance) (rate(blocky_cache_misses_total{${blockyJobs}}[1h])))";
-      enabled = query "blocky_blocking_enabled{${blockyJobs}}";
-      entries = query "sum by (instance) (blocky_denylist_cache_entries{${blockyJobs}}) / 1000";
-      age = query "(time() - max by (instance) (blocky_last_list_group_refresh_timestamp_seconds{${blockyJobs}})) / 3600";
-      top = query "topk(5, sum by (client) (increase(blocky_query_total{${blockyJobs}}[1h])))";
+  # `<host>-blocky` (prometheus-stack/blocky.nix): one small card each, side by
+  # side in a split-column. Glance's dns-stats widget speaks only AdGuard,
+  # Pi-hole and Technitium, hence Prometheus. The metrics carry clients but no
+  # domains: top domains are in the Postgres query log, which Grafana shows
+  # (dashboard AVmWSVWgz), linked from the DNS clients card.
+  #
+  # Names, not cartographa's lan.resolvers: those are addresses, and the jobs
+  # and `instance` labels are host names.
+  resolvers = [
+    "cerberus"
+    "ryza"
+    "servitor"
+  ];
+
+  blockyCard =
+    host:
+    let
+      job = ''job="${host}-blocky"'';
+      # The single series of a subrequest, formatted; 0 when it has none.
+      value =
+        sub: format:
+        ''{{ printf "${format}" ((.Subrequest "${sub}").JSON.Float "data.result.0.value.1") }}'';
+      stat =
+        label: sub: format:
+        ''<li class="flex justify-between"><span>${label}</span><span class="color-highlight">${value sub format}</span></li>'';
+    in
+    {
+      type = "custom-api";
+      title = "DNS · ${host}";
+      title-url = "${grafana}/d/blocky-dns";
+      inherit cache;
+      inherit (query "up{${job}}") url parameters;
+      subrequests = {
+        qpm = query "sum(rate(blocky_query_total{${job}}[5m])) * 60";
+        blocked = query ''100 * sum(rate(blocky_response_total{${job},response_type="BLOCKED"}[1h])) / sum(rate(blocky_response_total{${job}}[1h]))'';
+        cached = query "100 * sum(rate(blocky_cache_hits_total{${job}}[1h])) / (sum(rate(blocky_cache_hits_total{${job}}[1h])) + sum(rate(blocky_cache_misses_total{${job}}[1h])))";
+        enabled = query "blocky_blocking_enabled{${job}}";
+        entries = query "sum(blocky_denylist_cache_entries{${job}}) / 1000";
+        age = query "(time() - max(blocky_last_list_group_refresh_timestamp_seconds{${job}})) / 3600";
+      };
+      template = ''
+        {{ $up := eq (.JSON.String "data.result.0.value.1") "1" }}
+        <div class="flex justify-between">
+          <span class="size-h4 {{ if $up }}color-positive{{ else }}color-negative{{ end }}">● {{ if $up }}up{{ else }}down{{ end }}</span>
+          {{ if and $up (ne ((.Subrequest "enabled").JSON.String "data.result.0.value.1") "1") }}<span class="color-negative">blocking off</span>{{ end }}
+        </div>
+        {{ if $up }}
+        <ul class="list list-gap-4 margin-top-10 size-h6">
+          ${stat "queries/min" "qpm" "%.0f"}
+          ${stat "blocked" "blocked" "%.0f%%"}
+          ${stat "cached" "cached" "%.0f%%"}
+          ${stat "block lists" "entries" "%.0fk"}
+          ${stat "lists updated" "age" "%.0fh ago"}
+        </ul>
+        {{ end }}
+      '';
     };
+
+  # Glance's split-column is a masonry with columns at least 330 px wide
+  # (static/js/masonry.js), so three cards in one row need a full column of
+  # about 1000 px: hence two page columns, not three. On a narrower screen the
+  # cards wrap.
+  blocky = {
+    type = "split-column";
+    max-columns = 3;
+    widgets = map blockyCard resolvers;
+  };
+
+  # The busiest DNS clients across all three resolvers, last hour.
+  dnsClients = {
+    type = "custom-api";
+    title = "DNS clients";
+    title-url = "${grafana}/d/AVmWSVWgz";
+    inherit cache;
+    inherit (query ''topk(8, sum by (client) (increase(blocky_query_total{job=~".+-blocky"}[1h])))'')
+      url
+      parameters
+      ;
     template = ''
-      {{ $root := . }}
-      <ul class="list list-gap-10">
-      {{ range sortByString "metric.instance" "asc" (.JSON.Array "data.result") }}
-        {{ $host := .String "metric.instance" }}
-        <li>
-          <div class="flex justify-between">
-            <span class="size-h4 {{ if eq (.String "value.1") "1" }}color-positive{{ else }}color-negative{{ end }}">● {{ $host }}</span>
-            {{ with $root }}${
-              joined "enabled" "instance" "$host"
-                ''{{ if ne (.String "value.1") "1" }}<span class="color-negative">blocking off</span>{{ end }}''
-            }{{ end }}
-          </div>
-          <div class="size-h6 color-subdue flex justify-between">
-            {{ with $root }}${figure "qpm" "q/min" "%.0f"}${figure "blocked" "blocked" "%.0f%%"}${
-              figure "cached" "cached" "%.0f%%"
-            }${figure "entries" "lists" "%.0fk"}${figure "age" "updated" "%.0fh ago"}{{ end }}
-          </div>
-        </li>
-      {{ end }}
-      </ul>
-      <div class="size-h5 margin-top-15">Top clients, last hour</div>
-      <ul class="list list-gap-4">
-      {{ range sortByFloat "value.1" "desc" ((.Subrequest "top").JSON.Array "data.result") }}
+      <div class="size-h6 color-subdue">Queries, last hour</div>
+      <ul class="list list-gap-4 margin-top-10">
+      {{ range sortByFloat "value.1" "desc" (.JSON.Array "data.result") }}
         <li class="flex justify-between size-h6">
-          <span class="text-truncate">{{ trimSuffix ".omnissiah.internal" (.String "metric.client") }}</span>
-          <span class="color-subdue">{{ printf "%.0f" (.Float "value.1") }}</span>
+          {{- /* A client with several PTR names (cerberus: every vhost) shows one: its omnissiah.internal name, else the first. */ -}}
+          {{ $c := .String "metric.client" }}{{ $n := findMatch "[^,]*\\.omnissiah\\.internal" $c }}{{ if not $n }}{{ $n = findMatch "^[^,]*" $c }}{{ end }}
+          <span class="text-truncate">{{ trimSuffix ".omnissiah.internal" $n }}</span>
+          <span class="color-highlight">{{ printf "%.0f" (.Float "value.1") }}</span>
         </li>
       {{ end }}
       </ul>
@@ -179,8 +218,9 @@ let
   # CloudNativePG base backups, per cluster (`job` is <namespace>/<cluster>).
   # The Barman Cloud plugin's metrics: the operator's own
   # cnpg_collector_last_available_backup_timestamp stays 0 with the plugin.
-  # Red when the newest backup is older than 26 h (daily schedule plus slack),
-  # missing, or older than the newest failed one.
+  # Green dot: the newest backup is at most 26 h old (daily schedule plus
+  # slack) and newer than the newest failed one; red otherwise (stale, failed
+  # or never). The figure is the time since the last successful backup.
   barman = "barman_cloud_cloudnative_pg_io";
   cnpg = {
     type = "custom-api";
@@ -202,9 +242,10 @@ let
         {{ $age := .Float "value.1" }}
         {{ $failed := false }}
         {{ with $root }}${joined "failed" "job" "$job" "{{ $failed = true }}"}{{ end }}
+        {{ $ok := and (not $failed) (le $age 26.0) }}
         <li class="flex justify-between">
-          <span class="text-truncate {{ if or $failed (gt $age 26.0) }}color-negative{{ else }}color-highlight{{ end }}">{{ $job }}</span>
-          <span class="size-h6 color-subdue shrink-0">{{ if gt $age 100000.0 }}never{{ else }}{{ printf "%.0fh" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}${
+          <span class="text-truncate"><span class="{{ if $ok }}color-positive{{ else }}color-negative{{ end }}">●</span> {{ $job }}</span>
+          <span class="size-h6 color-subdue shrink-0" title="time since the last successful base backup">{{ if gt $age 100000.0 }}never{{ else }}{{ printf "%.0fh" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}${
             joined "wal" "job" "$job" ''{{ printf " · WAL %.0fh" (.Float "value.1") }}''
           }{{ end }}</span>
         </li>

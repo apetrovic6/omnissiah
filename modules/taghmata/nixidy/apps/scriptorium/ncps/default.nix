@@ -339,7 +339,7 @@
                   description = "Nix Binary Cache";
                   id = "ncps";
                   parent = "ncps";
-                  category = "storage";
+                  category = "platform";
                 };
               };
 

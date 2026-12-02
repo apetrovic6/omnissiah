@@ -78,12 +78,12 @@
                 protect = true;
                 glance = {
                   name = "Pocket ID";
-                  icon = "di:pocket-id";
+                  icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/pocket-id.svg";
                   url = "https://id.${domain}";
                   description = "Identity Provider";
                   id = "pocket-id";
                   parent = "pocket-id";
-                  category = "security";
+                  category = "platform";
                 };
               };
 

@@ -30,7 +30,7 @@ in
   nas = {
     title = "Synology NAS";
     description = "NAS (DSM)";
-    category = "storage";
+    category = "infra";
     url = "https://syn.${lab}";
     # Unauthenticated JSON: the API index.
     checkUrl = "https://syn.${lab}/webapi/query.cgi?api=SYNO.API.Info&version=1&method=query";

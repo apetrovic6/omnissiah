@@ -5,7 +5,7 @@ metadata:
     category: utils
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Draw diagrams
-    glance/icon: di:excalidraw
+    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/excalidraw.svg
     glance/id: excalidraw
     glance/name: Excalidraw
     glance/parent: excalidraw

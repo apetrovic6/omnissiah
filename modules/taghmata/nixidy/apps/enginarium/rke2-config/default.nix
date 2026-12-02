@@ -265,7 +265,7 @@
                 glance/description: "CD Tool"
                 glance/id: argocd
                 glance/parent: argocd
-                category: gitops
+                category: platform
             spec:
               ingressClassName: traefik
               tls:

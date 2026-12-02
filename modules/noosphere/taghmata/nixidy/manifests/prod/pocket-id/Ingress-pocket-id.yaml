@@ -3,10 +3,10 @@ kind: Ingress
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    category: security
+    category: platform
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Identity Provider
-    glance/icon: di:pocket-id
+    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/pocket-id.svg
     glance/id: pocket-id
     glance/name: Pocket ID
     glance/parent: pocket-id
