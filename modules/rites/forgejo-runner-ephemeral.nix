@@ -245,6 +245,14 @@ in
                   "7" = repo "manjo" "nopresh";
                   # The default-branch cron updates the lock and needs uploads.
                   "1" = repo "manjo" "omnissiah" // lib.optionalAttrs largeActive { schedules = true; };
+                  # The workstations' CUDA builds (tofunix
+                  # scriptorium/forge-cerberus.nix), built on the large slots
+                  # like omnissiah's Machines jobs. Its weekly schedule
+                  # re-uploads CUDA paths ncps evicted, which only a trusted
+                  # run can do; its master rule (pushes and merges by manjo
+                  # alone, like omnissiah's) is what makes trusting
+                  # forgejo-actions' schedules safe here.
+                  "39" = repo "manjo" "cuda-packages" // lib.optionalAttrs largeActive { schedules = true; };
                 };
                 users = [ "manjo" ];
               };
