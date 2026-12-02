@@ -1,0 +1,84 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+  name: couchdb-bootstrap
+  namespace: obsidian
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - sh
+            - /scripts/bootstrap.sh
+          env:
+            - name: COUCHDB_USER
+              valueFrom:
+                secretKeyRef:
+                  key: adminUsername
+                  name: couchdb-admin
+            - name: COUCHDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: adminPassword
+                  name: couchdb-admin
+          image: curlimages/curl:8.23.0
+          name: bootstrap
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /scripts
+              name: scripts
+              readOnly: true
+            - mountPath: /vaults
+              name: vaults
+              readOnly: true
+      restartPolicy: OnFailure
+      volumes:
+        - configMap:
+            name: couchdb-bootstrap
+          name: scripts
+        - name: vaults
+          projected:
+            sources:
+              - secret:
+                  items:
+                    - key: username
+                      path: personal/username
+                    - key: password
+                      path: personal/password
+                    - key: database
+                      path: personal/database
+                  name: couchdb-vault-personal
+              - secret:
+                  items:
+                    - key: username
+                      path: projects/username
+                    - key: password
+                      path: projects/password
+                    - key: database
+                      path: projects/database
+                  name: couchdb-vault-projects
+              - secret:
+                  items:
+                    - key: username
+                      path: work/username
+                    - key: password
+                      path: work/password
+                    - key: database
+                      path: work/database
+                  name: couchdb-vault-work

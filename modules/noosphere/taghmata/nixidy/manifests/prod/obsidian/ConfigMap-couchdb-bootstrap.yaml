@@ -1,0 +1,50 @@
+apiVersion: v1
+data:
+  bootstrap.sh: |
+    set -eu
+    base=http://obsidian-svc-couchdb:5984
+    admin="$COUCHDB_USER:$COUCHDB_PASSWORD"
+
+    i=0
+    until curl -fsS -o /dev/null -u "$admin" "$base/_up"; do
+      i=$((i + 1))
+      [ "$i" -lt 60 ] || { echo "CouchDB did not come up" >&2; exit 1; }
+      sleep 5
+    done
+
+    for dir in /vaults/*/; do
+      user=$(cat "$dir/username")
+      pass=$(cat "$dir/password")
+      db=$(cat "$dir/database")
+
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$admin" -X PUT "$base/$db")
+      case "$code" in
+        201 | 202) echo "$db: created" ;;
+        412) ;;
+        *) echo "$db: create failed, HTTP $code" >&2; exit 1 ;;
+      esac
+
+      code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$user:$pass" "$base/_session")
+      if [ "$code" != 200 ]; then
+        doc="$base/_users/org.couchdb.user:$user"
+        rev=$(curl -sS -u "$admin" "$doc" | sed -n 's/.*"_rev":"\([^"]*\)".*/\1/p')
+        code=$(printf '{"name":"%s","password":"%s","roles":[],"type":"user"%s}' \
+            "$user" "$pass" "${rev:+,\"_rev\":\"$rev\"}" \
+          | curl -sS -o /dev/null -w '%{http_code}' -u "$admin" -X PUT \
+              -H 'Content-Type: application/json' --data-binary @- "$doc")
+        case "$code" in
+          201 | 202) echo "$user: user written" ;;
+          *) echo "$user: user write failed, HTTP $code" >&2; exit 1 ;;
+        esac
+      fi
+
+      code=$(printf '{"admins":{"names":[],"roles":[]},"members":{"names":["%s"],"roles":[]}}' "$user" \
+        | curl -sS -o /dev/null -w '%{http_code}' -u "$admin" -X PUT \
+            -H 'Content-Type: application/json' --data-binary @- "$base/$db/_security")
+      [ "$code" = 200 ] || { echo "$db: _security failed, HTTP $code" >&2; exit 1; }
+    done
+    echo "bootstrap done"
+kind: ConfigMap
+metadata:
+  name: couchdb-bootstrap
+  namespace: obsidian

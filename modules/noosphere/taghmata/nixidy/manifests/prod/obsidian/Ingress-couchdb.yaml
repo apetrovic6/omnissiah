@@ -1,0 +1,81 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: couchdb
+  namespace: obsidian
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: couchdb.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /_up
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /_session
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-personal
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-personal/
+            pathType: Prefix
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-projects
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-projects/
+            pathType: Prefix
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-work
+            pathType: Exact
+          - backend:
+              service:
+                name: obsidian-svc-couchdb
+                port:
+                  number: 5984
+            path: /vault-work/
+            pathType: Prefix
+  tls:
+    - hosts:
+        - couchdb.noosphere.uk
+      secretName: couchdb-tls

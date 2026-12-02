@@ -1,0 +1,138 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app: couchdb
+    chart: couchdb-4.6.3
+    heritage: Helm
+    release: obsidian
+  name: obsidian-couchdb
+  namespace: obsidian
+spec:
+  podManagementPolicy: Parallel
+  replicas: 1
+  selector:
+    matchLabels:
+      app: couchdb
+      release: obsidian
+  serviceName: obsidian-couchdb
+  template:
+    metadata:
+      annotations:
+        checksum/config: 387de6f6d6e42f9e59ee91de094da300207e7d3ba05a600cb412634ae796091d
+        checksum/couchdb-admin: 9e12ad6ab575c3e9c8ea1fe14c2719ce33860277ebda40d8054a62c76c27a3ef
+        checksum/secret: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+      labels:
+        app: couchdb
+        release: obsidian
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: COUCHDB_USER
+              valueFrom:
+                secretKeyRef:
+                  key: adminUsername
+                  name: couchdb-admin
+            - name: COUCHDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: adminPassword
+                  name: couchdb-admin
+            - name: COUCHDB_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: cookieAuthSecret
+                  name: couchdb-admin
+            - name: COUCHDB_ERLANG_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  key: erlangCookie
+                  name: couchdb-admin
+            - name: ERL_FLAGS
+              value: ' -name couchdb '
+          image: couchdb:3.5.3
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -G --silent --fail -u ${COUCHDB_USER}:${COUCHDB_PASSWORD} http://localhost:5984/_up
+            failureThreshold: 6
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          name: couchdb
+          ports:
+            - containerPort: 5984
+              name: couchdb
+            - containerPort: 4369
+              name: epmd
+            - containerPort: 9100
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -G --silent --fail -u ${COUCHDB_USER}:${COUCHDB_PASSWORD} http://localhost:5984/_up
+            failureThreshold: 3
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          volumeMounts:
+            - mountPath: /opt/couchdb/etc/default.d
+              name: config-storage
+            - mountPath: /opt/couchdb/data
+              name: database-storage
+      initContainers:
+        - command:
+            - sh
+            - -c
+            - cp /tmp/chart.ini /default.d; cp /tmp/seedlist.ini /default.d; ls -lrt /default.d;
+          image: busybox:1.38.0
+          imagePullPolicy: IfNotPresent
+          name: init-copy
+          resources:
+            limits:
+              memory: 32Mi
+            requests:
+              cpu: 5m
+              memory: 8Mi
+          volumeMounts:
+            - mountPath: /tmp/
+              name: config
+            - mountPath: /default.d
+              name: config-storage
+      volumes:
+        - emptyDir: {}
+          name: config-storage
+        - configMap:
+            items:
+              - key: inifile
+                path: chart.ini
+              - key: seedlistinifile
+                path: seedlist.ini
+            name: obsidian-couchdb
+          name: config
+  volumeClaimTemplates:
+    - metadata:
+        labels:
+          app: couchdb
+          release: obsidian
+        name: database-storage
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: longhorn
