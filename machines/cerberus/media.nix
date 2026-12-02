@@ -72,32 +72,39 @@
     port = 8181;
   };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix). Plex, Tautulli
-  # and Immich have no di: icon, hence sh:. Plex answers 401 at / without a
-  # token, so it is probed at /identity. Plex and Immich get 5s: a busy
-  # transcode on cerberus can slow them past Glance's 3s default.
+  # Tiles on the Glance Services page (modules/rites/dashboard.nix). Plex,
+  # Tautulli and Immich have no di: icon, hence sh:. Plex answers 401 at /
+  # without a token, so it is probed at /identity, as JSON (XML otherwise).
   imperium.dashboard =
     let
       labUrl = name: "https://${config.services.imperium.${name}.subdomain}.${self.lib.lab.domain}";
     in
     {
       immich = {
+        category = "media";
+        description = "Photos and videos";
         url = labUrl "immich";
         checkUrl = "${labUrl "immich"}/api/server/ping";
         icon = "sh:immich";
-        timeout = "5s";
       };
       plex = {
+        category = "media";
+        description = "Movies and shows";
         url = labUrl "plex";
         checkUrl = "${labUrl "plex"}/identity";
+        acceptJson = true;
         icon = "sh:plex";
-        timeout = "5s";
       };
       tautulli = {
+        category = "media";
+        description = "Plex statistics";
         url = labUrl "tautulli";
+        checkUrl = "${labUrl "tautulli"}/status";
         icon = "sh:tautulli";
       };
       audiobookshelf = {
+        category = "media";
+        description = "Audiobooks and podcasts";
         url = labUrl "audiobookshelf";
         checkUrl = "${labUrl "audiobookshelf"}/healthcheck";
       };

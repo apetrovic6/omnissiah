@@ -47,8 +47,10 @@ in
     port = 102;
   };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  # A tile on the Glance Services page (modules/rites/dashboard.nix).
   imperium.dashboard.ntfy = {
+    category = "utils";
+    description = "Push notifications";
     title = "ntfy";
     url = "https://${config.services.imperium.ntfy-sh.subdomain}.${self.lib.lab.domain}";
     checkUrl = "https://${config.services.imperium.ntfy-sh.subdomain}.${self.lib.lab.domain}/v1/health";

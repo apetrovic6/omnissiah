@@ -195,8 +195,11 @@ in
     };
   };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix). No di: icon.
+  # A tile on the Glance Services page (modules/rites/dashboard.nix). No di: icon.
   imperium.dashboard.home-assistant = {
+    category = "home";
+    description = "Home automation";
+    checkUrl = "https://ha.${self.lib.lab.domain}/manifest.json";
     title = "Home Assistant";
     url = "https://ha.${self.lib.lab.domain}";
     icon = "sh:home-assistant";

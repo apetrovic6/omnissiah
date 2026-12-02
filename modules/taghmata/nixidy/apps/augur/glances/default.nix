@@ -27,9 +27,10 @@
       githubTokenVarFile = vars.shared "glance-secrets" "glance-secrets";
       hasGithubToken = builtins.pathExists githubTokenVarFile;
 
-      # The Homelab page (./_config/homelab.nix): services outside the cluster,
-      # as { <group> = [ <monitor site> ... ]; }, each list sorted by title.
-      # Three sources, all typed as modules/rites/_dashboard-entry.nix:
+      # Tiles for the services outside the cluster, on the Services page
+      # (./_config/services.nix), as { <category> = [ <tile> ... ]; }, each list
+      # sorted by name. Three sources, all typed as
+      # modules/rites/_dashboard-entry.nix, each entry tagged with its host:
       #
       # - `imperium.dashboard` of every NixOS machine, declared next to each
       #   service (modules/rites/dashboard.nix). No machine reads nixidy output,
@@ -38,59 +39,125 @@
       # - ./_devices.nix: devices with no NixOS config (router, NAS, Proxmox).
       # - Every Ingress of this env that routes to a clan machine (`outside`,
       #   _modules/ingress.nix) and carries glance annotations. glance-k8s lists
-      #   only workloads, so these never appear on the Services page (Hermes).
+      #   only workloads, so these would otherwise never appear (Hermes).
       dashboardEntry = import ../../../../../rites/_dashboard-entry.nix { inherit lib; };
+
+      typed =
+        entries:
+        (lib.evalModules {
+          modules = [
+            {
+              options.entries = lib.mkOption { type = lib.types.attrsOf dashboardEntry; };
+              config.entries = entries;
+            }
+          ];
+        }).config.entries;
 
       fromMachines = lib.concatLists (
         lib.mapAttrsToList (
           host: machine:
-          map (e: e // { group = if e.group != null then e.group else host; }) (
-            lib.attrValues (machine.config.imperium.dashboard or { })
-          )
+          map (e: e // { inherit host; }) (lib.attrValues (machine.config.imperium.dashboard or { }))
         ) self.nixosConfigurations
       );
 
-      fromDevices =
-        lib.attrValues
-          (lib.evalModules {
-            modules = [
-              {
-                options.devices = lib.mkOption { type = lib.types.attrsOf dashboardEntry; };
-                config.devices = import ./_devices.nix { inherit cartographa; };
-              }
-            ];
-          }).config.devices;
+      fromDevices = map (e: e // { host = "LAN"; }) (
+        lib.attrValues (typed (import ./_devices.nix { inherit cartographa; }))
+      );
 
       fromOutsideIngresses = lib.concatLists (
         lib.mapAttrsToList (
           _: app:
-          lib.mapAttrsToList (_: ingress: {
-            title = ingress.glance.name;
-            url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
-            checkUrl = null;
-            inherit (ingress.glance) icon;
-            group = ingress.outside;
-            timeout = null;
-            allowInsecure = false;
-            altStatusCodes = [ ];
-          }) (lib.filterAttrs (_: i: i.outside != null && i.glance != null) (app.ingresses or { }))
+          lib.mapAttrsToList (
+            n: ingress:
+            (typed {
+              ${n} = {
+                title = ingress.glance.name;
+                inherit (ingress.glance) icon description category;
+                url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
+              };
+            }).${n}
+            // {
+              host = ingress.outside;
+            }
+          ) (lib.filterAttrs (_: i: i.outside != null && i.glance != null) (app.ingresses or { }))
         ) config.applications
       );
 
-      # Option names -> Glance's monitor site keys; unset ones are left out so
-      # Glance's own defaults apply.
-      toSite =
+      # Glance's own icon shorthands (internal/glance/config-fields.go,
+      # v0.8.8), resolved here because a custom-api template has no icon
+      # helper. si: and mdi: are monochrome, so they get Glance's flat-icon
+      # (auto-invert) class.
+      resolveIcon =
+        value:
+        let
+          autoInvert = lib.hasPrefix "auto-invert " value;
+          v = lib.removePrefix "auto-invert " value;
+          parts = builtins.match "([a-z]+):([^.]+)(\\.([a-z]+))?" v;
+          prefix = lib.elemAt parts 0;
+          base = lib.elemAt parts 1;
+          ext =
+            let
+              e = lib.elemAt parts 3;
+            in
+            if
+              lib.elem e [
+                "png"
+                "webp"
+              ]
+            then
+              e
+            else
+              "svg";
+          cdn = "https://cdn.jsdelivr.net";
+          byPrefix = {
+            si = {
+              url = "${cdn}/npm/simple-icons@latest/icons/${base}.svg";
+              flat = true;
+            };
+            di = {
+              url = "${cdn}/gh/homarr-labs/dashboard-icons/${ext}/${base}.${ext}";
+              flat = false;
+            };
+            mdi = {
+              url = "${cdn}/npm/@mdi/svg@latest/svg/${base}.svg";
+              flat = true;
+            };
+            sh = {
+              url = "${cdn}/gh/selfhst/icons@main/${ext}/${base}.${ext}";
+              flat = false;
+            };
+          };
+          resolved =
+            if parts != null && byPrefix ? ${prefix} then
+              byPrefix.${prefix}
+            else
+              {
+                url = v;
+                flat = false;
+              };
+        in
+        resolved // { flat = resolved.flat || autoInvert; };
+
+      # Entry -> the item the tile template (services.nix) reads. Plain keys:
+      # a Go template cannot address map keys with dashes.
+      toTile =
         e:
-        lib.filterAttrs (_: v: v != null && v != false && v != [ ]) {
-          inherit (e) title url icon;
-          check-url = e.checkUrl;
-          inherit (e) timeout;
-          allow-insecure = e.allowInsecure;
-          alt-status-codes = e.altStatusCodes;
+        let
+          icon = resolveIcon e.icon;
+        in
+        {
+          name = e.title;
+          inherit (e) url description host;
+          check = if e.checkUrl != null then e.checkUrl else e.url;
+          insecure = e.allowInsecure;
+          acceptjson = e.acceptJson;
+          alt = e.altStatusCodes;
+          icon = icon.url;
+          inherit (icon) flat;
         };
 
-      homelabSites = lib.mapAttrs (_: es: map toSite (lib.sortOn (e: lib.toLower e.title) es)) (
-        lib.groupBy (e: e.group) (fromMachines ++ fromDevices ++ fromOutsideIngresses)
+      serviceTiles = lib.mapAttrs (_: es: map toTile (lib.sortOn (e: lib.toLower e.title) es)) (
+        lib.groupBy (e: e.category) (fromMachines ++ fromDevices ++ fromOutsideIngresses)
       );
 
       importConfig =
@@ -99,7 +166,7 @@
           inherit domain;
           inherit lib;
           inherit hasGithubToken;
-          inherit homelabSites;
+          inherit serviceTiles;
         }).${name};
 
       mkConfigFile =

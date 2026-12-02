@@ -1,4 +1,4 @@
-# `imperium.dashboard.<name>`: a service's entry on the Glance "Homelab" page,
+# `imperium.dashboard.<name>`: a service's tile on the Glance "Services" page,
 # declared next to the service itself (see the machines/cerberus/*.nix files).
 #
 # The Glance app (modules/taghmata/nixidy/apps/augur/glances) reads it from
