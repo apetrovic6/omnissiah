@@ -239,8 +239,10 @@ in
   # Pangolin blueprint, like kaneo/nopresh).
   services.caddy.virtualHosts."${mkDomain "dav"}".extraConfig = mkRevProxyVHost { inherit port; };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  # A tile on the Glance Services page (modules/rites/dashboard.nix).
   imperium.dashboard.davical = {
+    category = "productivity";
+    description = "Calendars and contacts";
     title = "DAViCal";
     url = "https://dav.${self.lib.lab.domain}";
   };

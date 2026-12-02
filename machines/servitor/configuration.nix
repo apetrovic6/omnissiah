@@ -101,10 +101,12 @@
     browsed.enable = false;
   };
 
-  # The CUPS web UI on the Glance Homelab page (modules/rites/dashboard.nix).
+  # The CUPS web UI as a tile on the Glance Services page (modules/rites/dashboard.nix).
   # The cluster nodes are in allowFrom above (the LAN CIDR), so the probe gets
   # a real 200.
   imperium.dashboard.cups = {
+    category = "home";
+    description = "Print server";
     title = "CUPS";
     url = "http://${self.lib.hosts.servitor}:631";
   };

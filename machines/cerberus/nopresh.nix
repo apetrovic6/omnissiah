@@ -83,8 +83,10 @@ in
   # https://nopresh.<lab-domain> -> the container.
   services.caddy.virtualHosts."${mkDomain "nopresh"}".extraConfig = mkRevProxyVHost { inherit port; };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix).
+  # A tile on the Glance Services page (modules/rites/dashboard.nix).
   imperium.dashboard.nopresh = {
+    category = "home";
+    description = "Medication tracker";
     url = "https://nopresh.${self.lib.lab.domain}";
     icon = "mdi:note-text-outline";
   };

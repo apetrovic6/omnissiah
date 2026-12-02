@@ -79,9 +79,11 @@ in
 
   services.caddy.virtualHosts."${mkDomain "pilot"}".extraConfig = mkRevProxyVHost { inherit port; };
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix). /healthz is the
-  # template's liveness endpoint; the cluster deployment is on the Services page.
+  # A tile on the Glance Services page (modules/rites/dashboard.nix). /healthz is the
+  # template's liveness endpoint; the cluster deployment has its own tile.
   imperium.dashboard.pilot = {
+    category = "dev";
+    description = "Pilot API on cerberus";
     title = "Pilot API";
     url = "https://pilot.${self.lib.lab.domain}";
     checkUrl = "https://pilot.${self.lib.lab.domain}/healthz";

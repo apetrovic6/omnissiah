@@ -229,7 +229,7 @@
               touch "$out"
             '';
           # Every lab Caddy vhost (`<sub>.{$LAB_DOMAIN}`, on any machine) is on
-          # the Glance Homelab page: some machine's `imperium.dashboard` entry
+          # a tile on the Glance Services page: some machine's `imperium.dashboard` entry
           # (modules/rites/dashboard.nix) or a device entry (glances/_devices.nix)
           # links to that host, or it is listed in `ignoredVhosts`. Checked at
           # eval; the derivation only marks success.
@@ -270,7 +270,7 @@
               ) labVhosts;
             in
             assert lib.assertMsg (missing == [ ])
-              "homelab-dashboard-coverage: lab vhosts with no Homelab page entry: ${lib.concatStringsSep ", " missing}. Declare `imperium.dashboard.<name>` next to the vhost (modules/rites/dashboard.nix), or add it to ignoredVhosts here.";
+              "homelab-dashboard-coverage: lab vhosts with no Glance Services tile: ${lib.concatStringsSep ", " missing}. Declare `imperium.dashboard.<name>` next to the vhost (modules/rites/dashboard.nix), or add it to ignoredVhosts here.";
             pkgs.runCommand "homelab-dashboard-coverage" { } ''
               echo "lab vhosts: ${lib.concatStringsSep " " labVhosts}"
               touch "$out"

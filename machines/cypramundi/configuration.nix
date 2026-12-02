@@ -86,19 +86,26 @@ in
     self.nixosModules.pharos
     self.nixosModules.vox-matrix
     self.nixosModules.vox-matrix-bots
-    # Not `base`, so the Homelab page entries below need it explicitly.
+    # Not `base`, so the Glance tile entries below need it explicitly.
     self.nixosModules.dashboard
   ];
 
   # Hermes on ryza (machines/ryza/hermes.nix).
   services.imperium.matrixBots.bots = [ "hermes" ];
 
-  # On the Glance Homelab page (modules/rites/dashboard.nix). Both resolve
-  # publicly to this VPS (Blocky maps only cerberus's vhosts). Synapse's `/`
-  # redirects, so it is probed at the client versions endpoint.
+  # Tiles on the Glance Services page (modules/rites/dashboard.nix). Both
+  # resolve publicly to this VPS (Blocky maps only cerberus's vhosts). Both are
+  # probed at a JSON endpoint: Pangolin's API root, Synapse's client versions.
   imperium.dashboard = {
-    pangolin.url = "https://${domain}";
+    pangolin = {
+      category = "infra";
+      description = "Tunnels and VPN (VPS)";
+      url = "https://${domain}";
+      checkUrl = "https://${domain}/api/v1/";
+    };
     matrix = {
+      category = "productivity";
+      description = "Chat homeserver (VPS)";
       url = self.lib.lab.matrix.homeserver;
       checkUrl = "${self.lib.lab.matrix.homeserver}/_matrix/client/versions";
       icon = "di:matrix-synapse";

@@ -5,11 +5,6 @@ data:
       assets-path: /app/assets
       proxied: true
 
-    theme:
-      # Note: assets are cached by the browser, changes to the CSS file
-      # will not be reflected until the browser cache is cleared (Ctrl+F5)
-      custom-css-file: /assets/user.css
-
     pages:
       # It's not necessary to create a new file for each page and include it, you can simply
       # put its contents here, though multiple pages are easier to manage when separated
@@ -133,107 +128,6 @@ data:
   homelab.yml: |
     - center-vertically: true
       columns:
-      - size: full
-        widgets:
-        - cache: 1m
-          sites:
-          - check-url: https://audiobookshelf.ugalabugala.org/healthcheck
-            icon: di:audiobookshelf
-            title: Audiobookshelf
-            url: https://audiobookshelf.ugalabugala.org
-          - icon: di:davical
-            title: DAViCal
-            url: https://dav.ugalabugala.org
-          - check-url: https://forge.ugalabugala.org/api/healthz
-            icon: di:forgejo
-            title: Forgejo
-            url: https://forge.ugalabugala.org
-          - icon: sh:home-assistant
-            title: Home Assistant
-            url: https://ha.ugalabugala.org
-          - check-url: https://immich.ugalabugala.org/api/server/ping
-            icon: sh:immich
-            timeout: 5s
-            title: Immich
-            url: https://immich.ugalabugala.org
-          - check-url: https://memos.ugalabugala.org/healthz
-            icon: di:memos
-            title: Memos
-            url: https://memos.ugalabugala.org
-          - icon: mdi:note-text-outline
-            title: Nopresh
-            url: https://nopresh.ugalabugala.org
-          - check-url: https://ntfy.ugalabugala.org/v1/health
-            icon: di:ntfy
-            title: ntfy
-            url: https://ntfy.ugalabugala.org
-          - check-url: https://pilot.ugalabugala.org/healthz
-            icon: mdi:airplane-takeoff
-            title: Pilot API
-            url: https://pilot.ugalabugala.org
-          - check-url: https://plex.ugalabugala.org/identity
-            icon: sh:plex
-            timeout: 5s
-            title: Plex
-            url: https://plex.ugalabugala.org
-          - icon: sh:tautulli
-            title: Tautulli
-            url: https://tautulli.ugalabugala.org
-          - check-url: https://vaultwarden.ugalabugala.org/alive
-            icon: di:vaultwarden
-            title: Vaultwarden
-            url: https://vaultwarden.ugalabugala.org
-          style: compact
-          title: cerberus
-          type: monitor
-      - size: full
-        widgets:
-        - cache: 1m
-          sites:
-          - check-url: https://matrix.ugalabugala.org/_matrix/client/versions
-            icon: di:matrix-synapse
-            title: Matrix
-            url: https://matrix.ugalabugala.org
-          - icon: di:pangolin
-            title: Pangolin
-            url: https://ugalabugala.org
-          style: compact
-          title: cypramundi (VPS)
-          type: monitor
-        - cache: 1m
-          sites:
-          - icon: di:openai
-            title: Hermes
-            url: https://hermes.noosphere.uk
-          style: compact
-          title: ryza
-          type: monitor
-        - cache: 1m
-          sites:
-          - icon: di:cups
-            title: CUPS
-            url: http://192.168.1.13:631
-          style: compact
-          title: servitor
-          type: monitor
-        - cache: 1m
-          sites:
-          - icon: di:proxmox
-            title: Proxmox pve
-            url: https://proxmox.ugalabugala.org
-          - allow-insecure: true
-            icon: di:proxmox
-            title: Proxmox pve2
-            url: https://192.168.1.11:8006
-          - icon: di:router
-            title: Router
-            url: http://192.168.1.1
-          - icon: di:synology
-            title: Synology NAS
-            url: https://syn.ugalabugala.org
-          style: compact
-          title: LAN devices
-          type: monitor
       - size: small
         widgets:
         - cache: 1m
@@ -256,6 +150,88 @@ data:
           title: Hosts
           type: custom-api
           url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+      - size: full
+        widgets:
+        - cache: 1m
+          parameters:
+            active: 'true'
+            inhibited: 'false'
+            silenced: 'false'
+          template: "{{ $alerts := .JSON.Array \"#(labels.alertname!=\\\"Watchdog\\\")#\" }}\n{{ if eq (len $alerts) 0 }}\n<p class=\"color-positive\">Nothing firing</p>\n{{ else }}\n<ul class=\"list list-gap-10 collapsible-container\" data-collapse-after=\"6\">\n{{ range $alerts }}\n  <li>\n    <div class=\"flex justify-between\">\n      <span class=\"size-h4 text-truncate {{ if eq (.String \"labels.severity\") \"critical\" }}color-negative{{ else }}color-highlight{{ end }}\">{{ .String \"labels.alertname\" }}</span>\n      <span class=\"size-h6 color-subdue shrink-0\" {{ parseRelativeTime \"rfc3339\" (.String \"startsAt\") }}></span>\n    </div>\n    <div class=\"size-h6 color-subdue text-truncate\">{{ .String \"labels.severity\" }}{{ with .String \"labels.instance\" }} · {{ . }}{{ else }}{{ with .String \"labels.namespace\" }} · {{ . }}{{ end }}{{ end }}</div>\n    {{ with .String \"annotations.summary\" }}<div class=\"size-h6 text-truncate\">{{ . }}</div>{{ end }}\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n"
+          title: Alerts
+          type: custom-api
+          url: http://prometheus-alertmanager.observability.svc:9093/api/v2/alerts
+        - cache: 1m
+          parameters:
+            query: up{job=~".+-blocky"}
+          subrequests:
+            age:
+              parameters:
+                query: (time() - max by (instance) (blocky_last_list_group_refresh_timestamp_seconds{job=~".+-blocky"})) / 3600
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            blocked:
+              parameters:
+                query: 100 * sum by (instance) (rate(blocky_response_total{job=~".+-blocky",response_type="BLOCKED"}[1h])) / sum by (instance) (rate(blocky_response_total{job=~".+-blocky"}[1h]))
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            cached:
+              parameters:
+                query: 100 * sum by (instance) (rate(blocky_cache_hits_total{job=~".+-blocky"}[1h])) / (sum by (instance) (rate(blocky_cache_hits_total{job=~".+-blocky"}[1h])) + sum by (instance) (rate(blocky_cache_misses_total{job=~".+-blocky"}[1h])))
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            enabled:
+              parameters:
+                query: blocky_blocking_enabled{job=~".+-blocky"}
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            entries:
+              parameters:
+                query: sum by (instance) (blocky_denylist_cache_entries{job=~".+-blocky"}) / 1000
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            qpm:
+              parameters:
+                query: sum by (instance) (rate(blocky_query_total{job=~".+-blocky"}[5m])) * 60
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            top:
+              parameters:
+                query: topk(5, sum by (client) (increase(blocky_query_total{job=~".+-blocky"}[1h])))
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          template: "{{ $root := . }}\n<ul class=\"list list-gap-10\">\n{{ range sortByString \"metric.instance\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $host := .String \"metric.instance\" }}\n  <li>\n    <div class=\"flex justify-between\">\n      <span class=\"size-h4 {{ if eq (.String \"value.1\") \"1\" }}color-positive{{ else }}color-negative{{ end }}\">● {{ $host }}</span>\n      {{ with $root }}{{ range (.Subrequest \"enabled\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}{{ if ne (.String \"value.1\") \"1\" }}<span class=\"color-negative\">blocking off</span>{{ end }}{{ end }}{{ end }}{{ end }}\n    </div>\n    <div class=\"size-h6 color-subdue flex justify-between\">\n      {{ with $root }}{{ range (.Subrequest \"qpm\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>q/min {{ printf \"%.0f\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"blocked\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>blocked {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"cached\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>cached {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"entries\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>lists {{ printf \"%.0fk\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"age\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>updated {{ printf \"%.0fh ago\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ end }}\n    </div>\n  </li>\n{{ end }}\n</ul>\n<div class=\"size-h5 margin-top-15\">Top clients, last hour</div>\n<ul class=\"list list-gap-4\">\n{{ range sortByFloat \"value.1\" \"desc\" ((.Subrequest \"top\").JSON.Array \"data.result\") }}\n  <li class=\"flex justify-between size-h6\">\n    <span class=\"text-truncate\">{{ trimSuffix \".omnissiah.internal\" (.String \"metric.client\") }}</span>\n    <span class=\"color-subdue\">{{ printf \"%.0f\" (.Float \"value.1\") }}</span>\n  </li>\n{{ end }}\n</ul>\n<a class=\"size-h6 color-primary block margin-top-10\" href=\"https://grafana.noosphere.uk/d/AVmWSVWgz\" target=\"_blank\" rel=\"noreferrer\">Top domains: query log →</a>\n"
+          title: DNS · Blocky
+          title-url: https://grafana.noosphere.uk/d/blocky-dns
+          type: custom-api
+          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+      - size: small
+        widgets:
+        - cache: 1m
+          parameters:
+            query: (time() - max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)) / 3600
+          subrequests:
+            failed:
+              parameters:
+                query: max by (job) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp) > max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            wal:
+              parameters:
+                query: min by (job) (cnpg_pg_stat_archiver_seconds_since_last_archival) / 3600
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.job\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $job := .String \"metric.job\" }}\n  {{ $age := .Float \"value.1\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"failed\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between\">\n    <span class=\"text-truncate {{ if or $failed (gt $age 26.0) }}color-negative{{ else }}color-highlight{{ end }}\">{{ $job }}</span>\n    <span class=\"size-h6 color-subdue shrink-0\">{{ if gt $age 100000.0 }}never{{ else }}{{ printf \"%.0fh\" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}{{ range (.Subrequest \"wal\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ printf \" · WAL %.0fh\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
+          title: Postgres backups
+          type: custom-api
+          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+        - cache: 1m
+          parameters:
+            query: min by (garage_cluster) (cluster_healthy)
+          subrequests:
+            available:
+              parameters:
+                query: min by (garage_cluster) (cluster_available)
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            nodes:
+              parameters:
+                query: count by (garage_cluster) (cluster_healthy)
+              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.garage_cluster\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $c := .String \"metric.garage_cluster\" }}\n  {{ $healthy := eq (.String \"value.1\") \"1\" }}\n  {{ $available := false }}\n  {{ with $root }}{{ range (.Subrequest \"available\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ if eq (.String \"value.1\") \"1\" }}{{ $available = true }}{{ end }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between\">\n    <span class=\"{{ if $healthy }}color-positive{{ else if $available }}color-highlight{{ else }}color-negative{{ end }}\">● {{ $c }}</span>\n    <span class=\"size-h6 color-subdue\">{{ if $healthy }}healthy{{ else if $available }}degraded{{ else }}unavailable{{ end }}{{ with $root }}{{ range (.Subrequest \"nodes\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ printf \" · %.0f nodes\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
+          title: Garage
+          type: custom-api
+          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
       name: Homelab
   services.yml: |
     - center-vertically: true
@@ -274,6 +250,23 @@ data:
           title: GitOps
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://forge.ugalabugala.org/api/healthz
+              description: Main forge and Actions runners
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/forgejo.svg
+              insecure: false
+              name: Forgejo (main)
+              url: https://forge.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: GitOps
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -281,6 +274,23 @@ data:
           title: Storage
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://syn.ugalabugala.org/webapi/query.cgi?api=SYNO.API.Info&version=1&method=query
+              description: NAS (DSM)
+              flat: false
+              host: LAN
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/synology.svg
+              insecure: false
+              name: Synology NAS
+              url: https://syn.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Storage
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -295,6 +305,52 @@ data:
           title: Yarr
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://audiobookshelf.ugalabugala.org/healthcheck
+              description: Audiobooks and podcasts
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/audiobookshelf.svg
+              insecure: false
+              name: Audiobookshelf
+              url: https://audiobookshelf.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://immich.ugalabugala.org/api/server/ping
+              description: Photos and videos
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/immich.svg
+              insecure: false
+              name: Immich
+              url: https://immich.ugalabugala.org
+            - acceptjson: true
+              alt: []
+              check: https://plex.ugalabugala.org/identity
+              description: Movies and shows
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/plex.svg
+              insecure: false
+              name: Plex
+              url: https://plex.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://tautulli.ugalabugala.org/status
+              description: Plex statistics
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/tautulli.svg
+              insecure: false
+              name: Tautulli
+              url: https://tautulli.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Media
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -302,6 +358,23 @@ data:
           title: Security
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://vaultwarden.ugalabugala.org/alive
+              description: Password manager
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden.svg
+              insecure: false
+              name: Vaultwarden
+              url: https://vaultwarden.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Security
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -316,6 +389,79 @@ data:
           title: Productivity
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://dav.ugalabugala.org
+              description: Calendars and contacts
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/davical.svg
+              insecure: false
+              name: DAViCal
+              url: https://dav.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://matrix.ugalabugala.org/_matrix/client/versions
+              description: Chat homeserver (VPS)
+              flat: false
+              host: cypramundi
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/matrix-synapse.svg
+              insecure: false
+              name: Matrix
+              url: https://matrix.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://memos.ugalabugala.org/healthz
+              description: Notes
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/memos.svg
+              insecure: false
+              name: Memos
+              url: https://memos.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Productivity
+          type: custom-api
+        - cache: 1m
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: http://192.168.1.13:631
+              description: Print server
+              flat: false
+              host: servitor
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/cups.svg
+              insecure: false
+              name: CUPS
+              url: http://192.168.1.13:631
+            - acceptjson: false
+              alt: []
+              check: https://ha.ugalabugala.org/manifest.json
+              description: Home automation
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/home-assistant.svg
+              insecure: false
+              name: Home Assistant
+              url: https://ha.ugalabugala.org
+            - acceptjson: false
+              alt: []
+              check: https://nopresh.ugalabugala.org
+              description: Medication tracker
+              flat: true
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/npm/@mdi/svg@latest/svg/note-text-outline.svg
+              insecure: false
+              name: Nopresh
+              url: https://nopresh.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Home
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -323,6 +469,33 @@ data:
           title: Utils
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://hermes.noosphere.uk
+              description: Always-on agent on ryza
+              flat: false
+              host: ryza
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/openai.svg
+              insecure: false
+              name: Hermes
+              url: https://hermes.noosphere.uk
+            - acceptjson: false
+              alt: []
+              check: https://ntfy.ugalabugala.org/v1/health
+              description: Push notifications
+              flat: false
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ntfy.svg
+              insecure: false
+              name: ntfy
+              url: https://ntfy.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Utils
+          type: custom-api
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
@@ -330,6 +503,71 @@ data:
           title: Dev
           type: extension
           url: http://glance-k8s/extension/apps
+        - cache: 1m
+          hide-header: true
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://pilot.ugalabugala.org/healthz
+              description: Pilot API on cerberus
+              flat: true
+              host: cerberus
+              icon: https://cdn.jsdelivr.net/npm/@mdi/svg@latest/svg/airplane-takeoff.svg
+              insecure: false
+              name: Pilot API
+              url: https://pilot.ugalabugala.org
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Dev
+          type: custom-api
+        - cache: 1m
+          options:
+            sites:
+            - acceptjson: false
+              alt: []
+              check: https://ugalabugala.org/api/v1/
+              description: Tunnels and VPN (VPS)
+              flat: false
+              host: cypramundi
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/pangolin.svg
+              insecure: false
+              name: Pangolin
+              url: https://ugalabugala.org
+            - acceptjson: false
+              alt:
+              - 401
+              check: https://proxmox.ugalabugala.org/api2/json/version
+              description: 'Hypervisor: cerberus'
+              flat: false
+              host: LAN
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/proxmox.svg
+              insecure: false
+              name: Proxmox pve
+              url: https://proxmox.ugalabugala.org
+            - acceptjson: false
+              alt:
+              - 401
+              check: https://192.168.1.11:8006/api2/json/version
+              description: 'Hypervisor: mars, ryza, stygies'
+              flat: false
+              host: LAN
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/proxmox.svg
+              insecure: true
+              name: Proxmox pve2
+              url: https://192.168.1.11:8006
+            - acceptjson: false
+              alt: []
+              check: http://192.168.1.1
+              description: LAN gateway
+              flat: false
+              host: LAN
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/router.svg
+              insecure: false
+              name: Router
+              url: http://192.168.1.1
+          template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
+          title: Infra
+          type: custom-api
         - groups:
           - hide-arrow: true
             links:
