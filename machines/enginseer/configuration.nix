@@ -74,9 +74,10 @@ in
 
   nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
 
-  # RTX 4070 Laptop (Ada). Build CUDA packages (llama.cpp in ./llama-swap.nix)
-  # for this card only, not nixpkgs' every-generation default.
-  nixpkgs.config.cudaCapabilities = [ "8.9" ];
+  # RTX 4070 Laptop (Ada, 8.9): the cuda-packages set llama.cpp and Strata come
+  # from (modules/rites/cuda.nix), built for this card only and in that
+  # flake's CI, never here.
+  services.imperium.cuda.arch = "sm89";
 
   boot.loader.grub.devices = [ diskId ];
 

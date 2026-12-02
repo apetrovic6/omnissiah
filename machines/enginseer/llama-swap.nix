@@ -14,15 +14,15 @@
 # Inkling 2 Mini (SQ-10) runs beside it as a Strata entry; see ./strata.nix.
 # Strata's Qwen/Coder pack is not used here (never prepared).
 {
+  self,
   config,
   lib,
-  pkgs,
   ...
 }:
 let
-  # Tests off: nixpkgs runs them for CUDA builds too, and they time out without
-  # a GPU in the sandbox (details in ../phalanx/llama-swap.nix).
-  llamaCpp = (pkgs.llama-cpp.override { cudaSupport = true; }).overrideAttrs { doCheck = false; };
+  # This laptop's llama.cpp build (sm89, ./configuration.nix) from
+  # cuda-packages, substituted from ncps (modules/rites/cuda.nix).
+  llamaCpp = config.services.imperium.cuda.packages.llama-cpp;
 
   # In the user's home so models are fetched without sudo; bound read-only into
   # the service's namespace because ProtectHome blanks /home there.
@@ -30,6 +30,8 @@ let
   sandboxModelsDir = "/models";
 in
 {
+  imports = [ self.nixosModules.cuda ];
+
   services.llama-swap = {
     enable = true;
     listenAddress = "127.0.0.1";

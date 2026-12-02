@@ -98,13 +98,21 @@ jobs:
             exit 0
           fi
 
-          # Inputs the cron must not move. Nothing right now: the flake's tag-
-          # and commit-pinned inputs (strata, strata-llama-cpp, lanzaboote)
+          # Inputs the cron must not move.
+          #
+          # cuda-packages: its CI builds and uploads the CUDA packages after
+          # each push to its master. Moving it here before that run finishes
+          # would make every workstation build compile CUDA for hours. It is
+          # bumped by hand once its run is green (modules/rites/cuda.nix), and
+          # the build job's CUDA provenance step fails fast if its paths are
+          # not in ncps.
+          #
+          # Nothing else: the tag- and commit-pinned inputs (lanzaboote)
           # resolve to the same commit under `nix flake update` anyway, and
           # nix-craftapps is meant to follow upstream's daily releases like
           # everything else -- a bad ArtCraft release fails a gaming build here
           # rather than surprising a deploy. Add a name to freeze one.
-          SKIP=()
+          SKIP=(cuda-packages)
 
           # The direct inputs, from the lock file's root node: `.nodes` itself
           # also lists every transitive one, and `nix flake update` rejects
@@ -300,7 +308,8 @@ jobs:
     runs-on: nix-machines
     # 350 min = the large slot's runner timeout minus 10. A cold closure -- every
     # fresh flake.lock, on runners capped at 2 cpus and max-jobs 1 -- put
-    # phalanx (Strata + llama.cpp from source) and enginseer (~50 GB closure)
+    # phalanx (Strata + llama.cpp from source, before they moved to
+    # cuda-packages; see the CUDA provenance step) and enginseer (~50 GB closure)
     # past 3h, and enginseer on luna's large slot past 5h (2026-11-29, job
     # 1647, killed still compiling). Only large slots carry nix-machines
     # (_ci-slots.nix `largeLabels`), and their runner timeout is
@@ -331,6 +340,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.update.outputs.ref }}
+
+      # Minutes of evaluation instead of hours of nvcc: CUDA packages come from
+      # cuda-packages' CI (modules/rites/cuda.nix). Fails if a CUDA consumer
+      # in this closure is not one of its builds (a local cudaSupport override
+      # crept back in), or if ncps lacks one (bumped before its CI finished, or
+      # evicted). The build below then reuses this evaluation.
+      - name: CUDA provenance
+        run: nix run .#cuda-provenance -- "${{ matrix.machine }}"
 
       - name: Build the system toplevel
         run: |

@@ -209,14 +209,16 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Strata, shared local inference (modules/rites/strata).
-    # `flake = false`: its flake only carries a devShell, no package.
-    # Pinned to a release tag, not main -- main moves through rc branches daily.
-    # To update: bump the tag here, then `nix flake update strata`.
-    strata = {
-      url = "github:Niko1221/Strata/v0.2.23";
-      flake = false;
-    };
+    # The workstations' CUDA builds (llama.cpp, the Strata engine), one set per
+    # GPU generation, built in that repository's CI and served from ncps
+    # (modules/rites/cuda.nix). It also owns the Strata release pin
+    # (lib.strataSrc): bump Strata there.
+    #
+    # NO `inputs.nixpkgs.follows`, deliberately: its own pinned nixpkgs is what
+    # keeps omnissiah's lock updates from rebuilding CUDA. The Machines cron
+    # never moves it either (machines.yml SKIP); after its CI is green there,
+    # run `nix flake update cuda-packages` here.
+    cuda-packages.url = "git+https://forge.ugalabugala.org/manjo/cuda-packages";
 
     pilot = {
       url = "git+https://forge.ugalabugala.org/manjo/pilot";
