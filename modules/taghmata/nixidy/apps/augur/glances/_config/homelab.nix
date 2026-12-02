@@ -503,35 +503,82 @@ let
     '';
   };
 
-  # CI: the Forgejo Actions runs of manjo/omnissiah, newest first, from the
+  # CI: the Forgejo Actions tasks (one per job) of manjo/omnissiah from the
   # forge's public API (anonymous, no token), and the nix-eph slot
   # dispatchers on cerberus (systemd state via node_exporter). Per-slot busy
   # / queue data needs the dispatcher to export it (follow-up after HOM-24's
   # textfile collector lands).
+  #
+  # Shown: the tasks active now, then those finished in the last 24 h, newest
+  # first, at most `ciRows` in all, "and N more" for the rest. The tasks API
+  # filters by one `status` server-side but not by time, and ignores `limit`
+  # without `page` (it then returns every task), hence:
+  # - active: one subrequest per active status (exact, whatever their age);
+  # - finished: the newest `ciPage` tasks, cut to 24 h in the template. If even
+  #   the oldest of those is within 24 h the count of the rest is a lower bound
+  #   ("N+ more").
   forge = "https://forge.ugalabugala.org";
+  tasksUrl = "${forge}/api/v1/repos/manjo/omnissiah/actions/tasks";
+  ciRows = 8;
+  ciPage = 40;
+  activeStatuses = [
+    "running"
+    "waiting"
+    "blocked"
+  ];
+
+  # One task row, counted against the cap. `when` is the timestamp shown.
+  ciRow = when: ''
+    {{ if lt $shown ${toString ciRows}.0 }}
+      {{ $s := .String "status" }}
+      <li class="flex justify-between size-h6">
+        <a class="text-truncate {{ if eq $s "failure" }}color-negative{{ end }}" href="${forge}/manjo/omnissiah/actions/runs/{{ .Int "run_number" }}" target="_blank" rel="noreferrer"><span class="{{ if eq $s "success" }}color-positive{{ else if eq $s "failure" "cancelled" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "name" }}</a>
+        <span class="color-subdue shrink-0">{{ if eq $s "failure" "cancelled" "success" }}{{ .String "head_branch" }}{{ else }}{{ $s }}{{ end }} · <span {{ parseRelativeTime "rfc3339" (.String "${when}") }}></span></span>
+      </li>
+      {{ $shown = add $shown 1.0 }}
+    {{ else }}
+      {{ $more = add $more 1.0 }}
+    {{ end }}'';
+
   ci = {
     type = "custom-api";
     title = "CI";
     title-url = "${forge}/manjo/omnissiah/actions";
     inherit cache;
-    url = "${forge}/api/v1/repos/manjo/omnissiah/actions/tasks";
-    parameters.limit = "8";
-    subrequests.slots = query ''node_systemd_unit_state{instance="cerberus", name=~"forgejo-ephemeral-dispatcher@.+", state="active"}'';
+    url = tasksUrl;
+    parameters = {
+      page = "1";
+      limit = toString ciPage;
+    };
+    subrequests = {
+      slots = query ''node_systemd_unit_state{instance="cerberus", name=~"forgejo-ephemeral-dispatcher@.+", state="active"}'';
+    }
+    // lib.genAttrs activeStatuses (status: {
+      url = tasksUrl;
+      parameters.status = status;
+    });
     template = ''
       <div class="flex flex-wrap gap-10 size-h6">
       {{ range sortByString "metric.name" "asc" ((.Subrequest "slots").JSON.Array "data.result") }}
         <span><span class="{{ if eq (.String "value.1") "1" }}color-positive{{ else }}color-negative{{ end }}">●</span> {{ trimSuffix ".service" (trimPrefix "forgejo-ephemeral-dispatcher@" (.String "metric.name")) }}</span>
       {{ end }}
       </div>
+      {{ $shown := 0.0 }}{{ $more := 0.0 }}{{ $lowerBound := false }}
+      {{ $cutoff := offsetNow "-24h" }}
+      {{ $page := .JSON.Array "workflow_runs" }}
       <ul class="list list-gap-4 margin-top-10">
-      {{ range .JSON.Array "workflow_runs" }}
-        {{ $s := .String "status" }}
-        <li class="flex justify-between size-h6">
-          <a class="text-truncate" href="${forge}/manjo/omnissiah/actions/runs/{{ .Int "run_number" }}" target="_blank" rel="noreferrer"><span class="{{ if eq $s "success" }}color-positive{{ else if eq $s "failure" "cancelled" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "name" }}</a>
-          <span class="color-subdue shrink-0">{{ .String "head_branch" }} · <span {{ parseRelativeTime "rfc3339" (.String "updated_at") }}></span></span>
-        </li>
+      ${lib.concatMapStrings (status: ''
+        {{ range (.Subrequest "${status}").JSON.Array "workflow_runs" }}${ciRow "created_at"}{{ end }}
+      '') activeStatuses}
+      {{ range $page }}
+        {{ if not (eq (.String "status") ${lib.concatMapStringsSep " " (s: ''"${s}"'') activeStatuses}) }}
+          {{ $t := parseTime "rfc3339" (.String "updated_at") }}
+          {{ if $t.After $cutoff }}${ciRow "updated_at"}{{ $lowerBound = true }}{{ else }}{{ $lowerBound = false }}{{ end }}
+        {{ end }}
       {{ end }}
       </ul>
+      {{ if eq $shown 0.0 }}<p class="size-h6 color-subdue margin-top-10">Nothing running, nothing finished in the last 24 h</p>{{ end }}
+      {{ if gt $more 0.0 }}<a class="size-h6 color-primary block margin-top-10" href="${forge}/manjo/omnissiah/actions" target="_blank" rel="noreferrer">and {{ printf "%.0f" $more }}{{ if and $lowerBound (eq (len $page) ${toString ciPage}) }}+{{ end }} more →</a>{{ end }}
     '';
   };
 
