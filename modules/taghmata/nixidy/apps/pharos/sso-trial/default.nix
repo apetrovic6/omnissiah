@@ -363,6 +363,27 @@
             host = "denied-ta.${zone}";
             middleware = "ta";
           };
+
+          # The real SSO (apps/pharos/sso) through the ingress helper's
+          # `sso` option, before real apps depend on it: Bearer pass-through,
+          # identity headers, group refusal. Its cookie is the real one, on
+          # .<domain>, which covers these hosts too.
+          whoami-sso = {
+            inherit namespace;
+            host = "whoami-sso.${zone}";
+            service = "whoami";
+            port = 80;
+            tlsSecret = "whoami-sso-tls";
+            sso.groups = [ "admin" ];
+          };
+          whoami-sso-denied = {
+            inherit namespace;
+            host = "whoami-sso-denied.${zone}";
+            service = "whoami";
+            port = 80;
+            tlsSecret = "whoami-sso-denied-tls";
+            sso.groups = [ "sso_trial_nobody" ];
+          };
         };
       };
     };

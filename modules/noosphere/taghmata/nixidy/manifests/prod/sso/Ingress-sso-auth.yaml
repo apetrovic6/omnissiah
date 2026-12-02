@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: security
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Log out of every SSO app and Pocket ID
+    glance/icon: di:pocket-id
+    glance/id: sso-sign-out
+    glance/name: Sign out
+    glance/parent: pocket-id
+    glance/url: https://auth.noosphere.uk/oauth2/sign_out?rd=https%3A%2F%2Fid.noosphere.uk%2Fapi%2Foidc%2Fend-session%3Fid_token_hint%3D%7Bid_token%7D
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: sso-auth
+  namespace: sso
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: auth.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 80
+            path: /oauth2
+            pathType: Prefix
+  tls:
+    - hosts:
+        - auth.noosphere.uk
+      secretName: sso-auth-tls

@@ -216,6 +216,10 @@
           service = "glance";
           port = 80;
           tlsSecret = "glance-tls";
+          # It lists every internal service: Pocket ID admins only
+          # (apps/pharos/sso). Its widgets and extensions (glance-k8s) are
+          # fetched server-side by the pod, not through this Ingress.
+          sso.groups = [ "admin" ];
         };
 
         resources.deployments.glance = {

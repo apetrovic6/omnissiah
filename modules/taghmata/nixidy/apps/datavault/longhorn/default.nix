@@ -25,6 +25,11 @@
             service = "longhorn-frontend";
             port = 80;
             tlsSecret = "longhorn-tls";
+            # The UI has no login of its own and can delete volumes and
+            # backups: Pocket ID admins only (apps/pharos/sso). Break-glass,
+            # bypassing Traefik and the SSO:
+            #   kubectl --context default -n longhorn-system port-forward svc/longhorn-frontend 8080:80
+            sso.groups = [ "admin" ];
             glance = {
               name = "Longhorn";
               icon = "di:longhorn";

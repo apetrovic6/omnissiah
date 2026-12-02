@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: sso-oauth2-proxy-cookie
+    namespace: sso
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:NpRJ09tKXhGbG/fj8Ftum6rjunHwWfQ=,iv:XqU/5Ubmr2m26zdpsNk9Hxub0UZlNRLL6yHk9R+QKfo=,tag:V9+Z5QB6dVbYMCY9XmegNg==,type:str]
+          stringData:
+            cookie-secret: ENC[AES256_GCM,data:yhk/7j1bxb+iU6lroH36IeesSOiJA0KwJ/HKOCmKGk84nohpssmxMT3WpxM=,iv:PkdIUXeTxIjqhBmSdSp56swizYPG378KoKvOb8fNauU=,tag:5QwQmM0UnRL3aXXUaC380w==,type:str]
+          type: ENC[AES256_GCM,data:vHx4NnbE,iv:HGNsyT1SaNnvnJKvEXCI3eiZ8J1v48y/gTXfX5zpML0=,tag:TSzGTjzax0yMKgwz2pX94g==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBQWElYdWNLNmRtdWJjdXBi
+            aXFVYU84YUhmQUNURzJnNkJOZ1RoRkNmbVNjCjNoTUdCS2JHOUZ2L0FncGxWenls
+            MWRtR0UvbGRnU1BkRFo4eEFRU3pIV3MKLS0tIHVNbnR4MHZJTHRQSDl4bllna0JP
+            U1d4RERyaGhyVFlHL21mRng2VC9LL2MKJM/QkzBmI1SyURkJxPLh2PqmFgw/1gph
+            KUcC3vJOpNtHlG0GleNI32woaLBUK9k7Ui9YycFvujbzowrg4iImPQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-02T17:43:37Z"
+    mac: ENC[AES256_GCM,data:tApa45WkRfwlOkkeP4mC+tYhkCL0tzK6ribQbIm25WVDs9LD5uyIhonC95/0YGMeIu5whfZk3e5obmwhxg5R3i/Qsbdhpd1Cdeof0xknRSA1Wns719Y5RijpRDi8D3Mv2Ol99WlV9XqmLaZiTnQFQuNasl31h/suV3yHSvmDQgk=,iv:n1DkennikNWGYLWK/qaytyJn5UH7ecl7l8InY6CGU70=,tag:8WGem1GR5yHC0AYpNBRlcA==,type:str]
+    version: 3.13.3

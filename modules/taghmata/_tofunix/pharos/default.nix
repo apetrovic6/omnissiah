@@ -14,31 +14,8 @@
     file = "tofunix-pocketid-secret";
   };
 
-  resource.pocketid_group = {
-    admin = {
-      name = "Admin";
-      friendly_name = "Administrators";
-    };
-    argocd_admins = {
-      name = "ArgoCDAdmins";
-      friendly_name = "ArgoCD Admins";
-    };
-    users = {
-      name = "User";
-      friendly_name = "Users";
-    };
-    developers = {
-      name = "developers";
-      friendly_name = "Developers";
-    };
-    # Deliberately empty: the SSO trial restricts its "denied" hosts to it, to
-    # see what each forward-auth service does with a logged-in user who is not
-    # allowed. Goes with the trial.
-    sso_trial_nobody = {
-      name = "SsoTrialNobody";
-      friendly_name = "SSO trial: nobody";
-    };
-  };
+  # The table is shared with the ingress helper's `sso.groups`.
+  resource.pocketid_group = import ../../_pocketid-groups.nix;
 
   resource.pocketid_user.lu = {
     username = relic "pocket_lu_user" "username";
