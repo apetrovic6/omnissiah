@@ -53,7 +53,7 @@ in
   # its agent runs as its own user here (HOM-53 PR 3); `members` (the agents
   # that get a vault) come with that change too.
   services.imperium.obsidianVaults.vaults = {
-    projects.enable = false;
+    projects.enable = true;
     work.enable = false;
   };
   # The VM architecture is known before the installer writes its facter report.
