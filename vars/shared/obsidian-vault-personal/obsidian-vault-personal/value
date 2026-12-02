@@ -1,0 +1,28 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: couchdb-vault-personal
+    namespace: obsidian
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:sXh14s5y4D67fOTevDOp+M2hx2xziQ==,iv:8oVymHHOEl9GIxzsBKZFEfonaK6pZloFuS1lJltUgxQ=,tag:AQN9jNsYm2w+naVFegm9hg==,type:str]
+          stringData:
+            database: ENC[AES256_GCM,data:y0Y52rEEkSTElIu5zXQ=,iv:Nc3Cz8gib4QUQg72wSC+0TIEgzMrwUwyjb6BVE63FIc=,tag:y50MzXDNs6CGQsIf25G0rg==,type:str]
+            password: ENC[AES256_GCM,data:vDVgttrvhiMww74scIXw0FfiRNhS1yp1sKxzeDqO3fVwCWfm3reG4a77hy9Z1vX06y41YJQzydgyzcMBMEZRDw==,iv:W2okBHOGULLp/iCsTS2IzxRJW8rwMG5o7QfilZBFndU=,tag:0DrIqKkEbQbc/vyB2ckl1g==,type:str]
+            username: ENC[AES256_GCM,data:Y2wtctdsL0BWjpns4rF1FLg=,iv:TWaC6/qRj6OSkr94VAeAML+tEmL1Tsn9SWZTHOKj8BM=,tag:kekB5RRFjrF/MR5+Vf/LOA==,type:str]
+          type: ENC[AES256_GCM,data:wVbFSZNC,iv:uRChIMEbljSrJaN/+F+UwXnbAdsDKOq9UNpNDSXsRo0=,tag:10hGFD6f25QMoVpp8qk+qw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBxUWUyOXlGeklwOTBrb2RG
+            ck9NdVJZcXdtK2N5Ym54TnlVUnlyS3RpWjJnCk9iZjhXZm45MlRjakZUQ2JsWjMy
+            R2Mvck10bUtxaGp5OVhJQ3BOYnBIWUEKLS0tIG5CTktUZUk3RitiYzRSWFQ5b1Jn
+            NnVrQUFFakwrL1RmUENmeGkzbSs2eXMKLHy38vDRdy1MDBlbpPxPUgytHcdFNx+i
+            ybNjQQElql28uRsQi9scElBkRK2MmCFDzggWV1/EZPnWFKVdXmAq5w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-02T13:45:31Z"
+    mac: ENC[AES256_GCM,data:OsFBA0r8jug0c/gfRrByRjdWyLMO1Soppv+jXo7Xk6W5ceGcoXldmlxhcYKzoWUPDMw8pbLnnnziq2fxvi622HSv7j9rLK0lnVyteSgkLvJmVSPnDlJBMS9sCh+nIBI0h2gBPQGl+YyAgkn+WVIyTZCGQ+QVKlIydTgeQQCGMYk=,iv:NMJvpboggb9MJ5olN7Sztpk/wlVU3DnnEfrqkgIRzbQ=,tag:q2GeRujFHqC9MkWm/sN0RA==,type:str]
+    version: 3.13.3
