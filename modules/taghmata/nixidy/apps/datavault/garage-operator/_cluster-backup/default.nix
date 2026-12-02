@@ -208,6 +208,14 @@ in
           "kubernetes.io/hostname" = "sol";
         };
         affinity = storageAntiAffinity;
+        # Canary for Garage 2.6.0: this node only, on sol (the least
+        # IO-starved worker). The other two stay on 2.3.0 and hold a write
+        # quorum with untouched metadata; mixed 2.x versions are supported
+        # upstream. The cluster-level spec.image follows after an overnight
+        # soak, and then this override goes. Overrides the GarageCluster's
+        # image (garagenode_controller.go mergeNodeImage). No downgrade: once
+        # this node has run 2.6.0 it must not run 2.3.0 again.
+        image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
         # Pod-name tag only: the operator adds its own ownership/tier tags to the
         # layout role by itself (cluster:<name>/<ns>, cluster-uid, tier:storage,
         # rpc-address), and the webhook rejects user tags carrying those reserved
