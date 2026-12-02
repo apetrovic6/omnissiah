@@ -89,6 +89,17 @@ in
     file = "alertmanager-ntfy";
   };
 
+  # The workstations' CUDA builds (llama.cpp, Strata), built by its own CI on
+  # the HOM-32 large slots and uploaded to ncps; omnissiah consumes it as the
+  # `cuda-packages` flake input. Public, so machines and CI slots fetch it
+  # without a token. Not in `repos`: no Hermes grant or fork. Its master rule
+  # is the standalone one at the end of this file, which its trust.repos
+  # entry (modules/rites/forgejo-runner-ephemeral.nix) depends on.
+  scriptorium.repos.cuda-packages = {
+    forge = "cerberus";
+    description = "CUDA builds for the omnissiah workstations, built in CI and served from ncps";
+  };
+
   # Unrelated plans must still work before the bot password is generated.
   reliquary.hermes_password = lib.mkIf manageBot {
     generator = passwordCredential;
@@ -320,11 +331,11 @@ in
       required_approvals = 0;
       status_check_patterns = repo.checks;
     }) (lib.filterAttrs (_: repo: repo.protect or true) repos)
-    # Enrolling omnissiah in `repos` would make this rule silently replace
-    # the generic one: move it there instead.
+    # Enrolling omnissiah or cuda-packages in `repos` would make its rule here
+    # silently replace the generic one: move it there instead.
     //
-      lib.throwIf (repos ? omnissiah)
-        "forge-cerberus.nix: omnissiah has a standalone branch rule; move it into `repos` before enrolling it there"
+      lib.throwIf (repos ? omnissiah || repos ? cuda-packages)
+        "forge-cerberus.nix: omnissiah and cuda-packages have standalone branch rules; move one into `repos` before enrolling it there"
         {
           # omnissiah, not in `repos`: no Hermes grant or fork. The HOM-32
           # dispatcher trusts its runs (uploads to ncps, the Machines closure
@@ -337,6 +348,24 @@ in
           omnissiah = {
             provider = "gitea.cerberus";
             name = "omnissiah";
+            username = owner;
+            rule_name = "master";
+            enable_push = true;
+            push_whitelist_users = [ owner ];
+            merge_whitelist_users = [ owner ];
+            required_approvals = 0;
+            status_check_patterns = [ ];
+          };
+
+          # The same rule for cuda-packages, for the same reason: the
+          # dispatcher trusts its master runs (the only ones that upload CUDA
+          # builds to ncps, weekly schedule included) only while manjo alone
+          # pushes and merges there. Its pull requests run but only evaluate,
+          # so no status checks are required. The reference orders the rule
+          # after the repository.
+          cuda-packages = {
+            provider = "gitea.cerberus";
+            inherit (ref.forgejo_repository.cuda-packages) name;
             username = owner;
             rule_name = "master";
             enable_push = true;
