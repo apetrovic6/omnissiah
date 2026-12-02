@@ -2,12 +2,12 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
-    category: gitops
+    category: dev
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Git Forge
     glance/icon: di:forgejo
     glance/id: forgejo
-    glance/name: Forgejo
+    glance/name: Forgejo (Noosphere)
     glance/parent: forgejo
     glance/url: https://forge.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure

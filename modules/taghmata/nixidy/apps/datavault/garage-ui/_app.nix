@@ -38,7 +38,7 @@ in
         icon = "di:garage";
         description = "Distributed S3 Storage (${title})";
         id = "garage-${cluster}";
-        category = "storage";
+        category = "platform";
       };
     };
 

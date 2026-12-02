@@ -32,7 +32,7 @@
               description = "Distributed network storage";
               id = "longhorn";
               parent = "longhorn";
-              category = "storage";
+              category = "platform";
             };
           };
 

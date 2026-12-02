@@ -20,7 +20,7 @@
 
   # A tile on the Glance Services page (modules/rites/dashboard.nix).
   imperium.dashboard.vaultwarden = {
-    category = "security";
+    category = "productivity";
     description = "Password manager";
     url = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}";
     checkUrl = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}/alive";

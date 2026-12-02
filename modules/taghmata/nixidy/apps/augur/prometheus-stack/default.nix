@@ -670,7 +670,7 @@
             description = "Dashboards";
             id = "grafana";
             parent = "grafana";
-            category = "monitoring";
+            category = "platform";
           };
         };
       };

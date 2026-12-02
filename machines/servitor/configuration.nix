@@ -105,7 +105,7 @@
   # The cluster nodes are in allowFrom above (the LAN CIDR), so the probe gets
   # a real 200.
   imperium.dashboard.cups = {
-    category = "home";
+    category = "utils";
     description = "Print server";
     title = "CUPS";
     url = "http://${self.lib.hosts.servitor}:631";
