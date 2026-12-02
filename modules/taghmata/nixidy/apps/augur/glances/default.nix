@@ -29,19 +29,28 @@
       #   glance-secrets            GLANCE_GITHUB_TOKEN (home.yml releases)
       #   glance-pangolin           GLANCE_PANGOLIN_API_KEY
       #   glance-homeassistant      GLANCE_HOMEASSISTANT_TOKEN
-      #   glance-forgejo-noosphere  GLANCE_NOOSPHERE_FORGE_TOKEN
       widgetSecrets = lib.filter (name: builtins.pathExists (vars.shared name name)) [
         "glance-secrets"
         "glance-pangolin"
         "glance-homeassistant"
-        "glance-forgejo-noosphere"
       ];
       hasSecret = name: lib.elem name widgetSecrets;
+
+      # GLANCE_NOOSPHERE_FORGE_TOKEN is not a clan var: tofunix mints
+      # glance-reader's token on forge.noosphere.uk and writes the
+      # `glance-forgejo-noosphere` Secret itself
+      # (modules/taghmata/_tofunix/scriptorium/forge-noosphere.nix). It does so
+      # once the account's password var exists, so that var is the flag here;
+      # apply tofunix before this renders, or the Hermes card's variable is
+      # missing. The envFrom is optional, so the pod itself never waits on it.
+      hasNoosphereForgeToken = builtins.pathExists (
+        vars.shared "tofunix-glance-reader-noosphere-password" "tofunix-glance-reader-noosphere-password"
+      );
       hasGithubToken = hasSecret "glance-secrets";
       secrets = {
         pangolin = hasSecret "glance-pangolin";
         homeassistant = hasSecret "glance-homeassistant";
-        noosphereForge = hasSecret "glance-forgejo-noosphere";
+        noosphereForge = hasNoosphereForgeToken;
       };
 
       # Tiles for the services outside the cluster, on the Services page
@@ -282,7 +291,14 @@
                     ];
                     # Each existing token Secret, as environment variables
                     # (see widgetSecrets above).
-                    envFrom = map (name: { secretRef.name = name; }) widgetSecrets;
+                    envFrom =
+                      map (name: { secretRef.name = name; }) widgetSecrets
+                      ++ lib.optional hasNoosphereForgeToken {
+                        secretRef = {
+                          name = "glance-forgejo-noosphere";
+                          optional = true;
+                        };
+                      };
                   }
                 ];
               };

@@ -19,6 +19,10 @@ spec:
         - envFrom:
             - secretRef:
                 name: glance-secrets
+            - secretRef:
+                name: glance-pangolin
+            - secretRef:
+                name: glance-homeassistant
           image: glanceapp/glance:v0.8.8
           name: glance
           ports:

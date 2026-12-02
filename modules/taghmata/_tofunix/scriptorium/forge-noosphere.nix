@@ -29,6 +29,17 @@ let
     #   nix run .#tofunix -- import gitea_fork.vir-noosphere 233
     "lustrum"
   ];
+  # glance-reader: a restricted, non-admin account that only reads the repos
+  # Hermes works on (the same list), for the Glance Homelab Hermes card. Its
+  # token is minted below, logged in as glance-reader with the generated
+  # password, and goes straight into a Secret in the glance namespace.
+  #
+  # First apply: the provider logs in when it is configured, so create the
+  # account alone first:
+  #   nix run .#tofunix -- apply -target=gitea_user.glance_reader_noosphere
+  reader = "glance-reader";
+  readerCredential = "tofunix-glance-reader-noosphere-password";
+  manageReader = builtins.pathExists (vars.shared readerCredential readerCredential);
   forkCredential = "tofunix-hermes-noosphere-forks";
   manageForks = manageBot && builtins.pathExists (vars.shared forkCredential forkCredential);
   # The upstream owner: the repo's org (scriptorium.repos.<repo>.org) or manjo.
@@ -44,45 +55,118 @@ in
     generator = passwordCredential;
   };
 
-  resource.gitea_user = lib.optionalAttrs manageBot {
-    hermes_noosphere = {
-      provider = "gitea.noosphere";
-      username = bot;
-      login_name = bot;
-      email = "hermes@forge.${noosphere.domain}";
-      password = relic "hermes_noosphere_password" "password";
-      # Unrestricted for "Approve always", as on cerberus (forge-cerberus.nix).
-      restricted = false;
-      admin = false;
-      active = true;
-      # Caps its forks too: the forge sets ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT =
-      # false (nixidy apps/scriptorium/forgejo).
-      max_repo_creation = builtins.length hermesRepos;
-      allow_create_organization = false;
-      allow_git_hook = false;
-      allow_import_local = false;
-      send_notification = false;
-      must_change_password = false;
-      lifecycle.ignore_changes = [ "password" ];
+  resource.gitea_user =
+    lib.optionalAttrs manageBot {
+      hermes_noosphere = {
+        provider = "gitea.noosphere";
+        username = bot;
+        login_name = bot;
+        email = "hermes@forge.${noosphere.domain}";
+        password = relic "hermes_noosphere_password" "password";
+        # Unrestricted for "Approve always", as on cerberus (forge-cerberus.nix).
+        restricted = false;
+        admin = false;
+        active = true;
+        # Caps its forks too: the forge sets ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT =
+        # false (nixidy apps/scriptorium/forgejo).
+        max_repo_creation = builtins.length hermesRepos;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      };
+    }
+    // lib.optionalAttrs manageReader {
+      glance_reader_noosphere = {
+        provider = "gitea.noosphere";
+        username = reader;
+        login_name = reader;
+        email = "glance-reader@forge.${noosphere.domain}";
+        password = relic "glance_reader_noosphere_password" "password";
+        # Restricted: it sees only the repositories it is a collaborator of.
+        restricted = true;
+        admin = false;
+        active = true;
+        max_repo_creation = 0;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      };
+    };
+
+  resource.gitea_repository_collaborator =
+    lib.optionalAttrs manageBot (
+      builtins.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-hermes-noosphere" {
+            provider = "gitea.noosphere";
+            owner = upstreamOwner repo;
+            inherit repo;
+            # A repo declared here must exist before it can be granted.
+            depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
+            inherit (ref.gitea_user.hermes_noosphere) username;
+            permission = "read";
+          }
+        ) hermesRepos
+      )
+    )
+    // lib.optionalAttrs manageReader (
+      builtins.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-glance-reader" {
+            provider = "gitea.noosphere";
+            owner = upstreamOwner repo;
+            inherit repo;
+            depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
+            inherit (ref.gitea_user.glance_reader_noosphere) username;
+            permission = "read";
+          }
+        ) hermesRepos
+      )
+    );
+
+  reliquary.glance_reader_noosphere_password = lib.mkIf manageReader {
+    generator = readerCredential;
+  };
+  # Logs in as glance-reader (basic auth) only to mint its token. Configuring
+  # it fails until the account exists, hence the targeted first apply.
+  provider.gitea.glance_reader = lib.mkIf manageReader {
+    inherit (config.provider.gitea.noosphere) base_url;
+    username = reader;
+    password = relic "glance_reader_noosphere_password" "password";
+  };
+  # read:repository only; the restricted account's read grants bound it to
+  # Hermes's repos (pulls, Actions tasks). Forgejo access tokens carry no
+  # expiry (neither its API nor this resource has one), unlike DevZero's.
+  resource.gitea_token = lib.optionalAttrs manageReader {
+    glance-reader-noosphere = {
+      provider = "gitea.glance_reader";
+      depends_on = map (repo: "gitea_repository_collaborator.${repo}-glance-reader") hermesRepos;
+      name = "glance-hermes-card";
+      scopes = [ "read:repository" ];
     };
   };
-
-  resource.gitea_repository_collaborator = lib.optionalAttrs manageBot (
-    builtins.listToAttrs (
-      map (
-        repo:
-        lib.nameValuePair "${repo}-hermes-noosphere" {
-          provider = "gitea.noosphere";
-          owner = upstreamOwner repo;
-          inherit repo;
-          # A repo declared here must exist before it can be granted.
-          depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
-          inherit (ref.gitea_user.hermes_noosphere) username;
-          permission = "read";
-        }
-      ) hermesRepos
-    )
-  );
+  # Straight from state into the glance namespace (like the Pocket ID client
+  # secrets, ../pharos/clients.nix). The Glance Deployment reads it through
+  # envFrom (optional); the key is the variable the Hermes card interpolates.
+  # glance's createNamespace makes the namespace; ArgoCD does not track or
+  # prune this Secret.
+  resource.kubernetes_secret_v1 = lib.optionalAttrs manageReader {
+    glance-forgejo-noosphere = {
+      metadata = {
+        name = "glance-forgejo-noosphere";
+        namespace = "glance";
+      };
+      data.GLANCE_NOOSPHERE_FORGE_TOKEN = "\${gitea_token.glance-reader-noosphere.token}";
+    };
+  };
 
   # Forks are created as hermes, with an operator-only hermes PAT that never
   # reaches Stygies. Omit the alias and the forks together until it exists.

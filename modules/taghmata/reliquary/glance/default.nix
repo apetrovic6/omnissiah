@@ -86,17 +86,6 @@
             check = ''"$value" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'';
             expected = "a JWT (three dot-separated base64url parts)";
           };
-
-          # forge.noosphere.uk access token, scope read:repository only, for
-          # Hermes's PRs and runs there (that forge needs sign-in; the cerberus
-          # forge is read anonymously).
-          glance-forgejo-noosphere = mkTokenSecret {
-            prompt = "token";
-            description = "forge.noosphere.uk access token, read:repository only (Glance Hermes card)";
-            envName = "GLANCE_NOOSPHERE_FORGE_TOKEN";
-            check = ''"$value" =~ ^[0-9a-f]{40}$'';
-            expected = "a Forgejo token (40 lowercase hex characters)";
-          };
         })
         {
           # The persisted copies only exist to be reused by `clan vars
@@ -104,7 +93,6 @@
           # are never placed on the servers.
           glance-pangolin.files.api-key.deploy = false;
           glance-homeassistant.files.token.deploy = false;
-          glance-forgejo-noosphere.files.token.deploy = false;
         }
       ];
     };

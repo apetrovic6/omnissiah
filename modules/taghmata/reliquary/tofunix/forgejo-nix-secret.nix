@@ -31,6 +31,14 @@
         random.password = "-hex 16";
         data.password = "$password";
       };
+      # glance-reader's password on forge.noosphere.uk. tofunix creates the
+      # restricted read-only account with it and logs in as glance-reader to
+      # mint the read:repository token the Glance Hermes card uses, written
+      # straight into the glance namespace; no token is made by hand.
+      tofunix-glance-reader-noosphere-password = {
+        random.password = "-hex 16";
+        data.password = "$password";
+      };
       tofunix-hermes-noosphere-forks = {
         prompts.forgejo-token.description = "Operator-only noosphere PAT belonging to hermes (all repositories, write:repository, read:organization, read:user)";
         data.forgejo_token = "$forgejo_token";
