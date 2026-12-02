@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: oauth2-proxy
+  namespace: sso-trial
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: oauth2-proxy.sso.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - oauth2-proxy.sso.noosphere.uk
+      secretName: oauth2-proxy-tls

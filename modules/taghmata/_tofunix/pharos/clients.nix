@@ -100,6 +100,32 @@ in
       };
     };
 
+    # The SSO trial (nixidy app sso-trial): one client per forward-auth service
+    # under test, admins only. Throwaway: both go once one tool is chosen. Their
+    # Secrets land in the sso-trial namespace, so apply only after ArgoCD has
+    # created it.
+    sso_trial_oauth2_proxy = {
+      name = "SSO trial: oauth2-proxy";
+      url = "https://oauth2-proxy.sso.${domain}";
+      callbacks = [ "/oauth2/callback" ];
+      groups = [ "admin" ];
+      secret = {
+        name = "sso-trial-oauth2-proxy-oidc";
+        namespace = "sso-trial";
+      };
+    };
+
+    sso_trial_tinyauth = {
+      name = "SSO trial: tinyauth";
+      url = "https://tinyauth.sso.${domain}";
+      callbacks = [ "/api/oauth/callback/pocketid" ];
+      groups = [ "admin" ];
+      secret = {
+        name = "sso-trial-tinyauth-oidc";
+        namespace = "sso-trial";
+      };
+    };
+
     pangolin = {
       name = "pangolin";
       url = "https://${lab.domain}";

@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: sso-trial-o2p-denied-authonly@kubernetescrd
+  name: denied-o2p-authonly
+  namespace: sso-trial
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: denied-o2p.sso.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+            path: /authonly
+            pathType: Prefix
+  tls:
+    - hosts:
+        - denied-o2p.sso.noosphere.uk
+      secretName: denied-o2p-tls
