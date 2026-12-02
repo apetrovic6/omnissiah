@@ -4,5 +4,6 @@
 // {
   noosphere = import ./_noosphere-values.nix;
   lab = import ./_lab.nix;
+  obsidian = import ./_obsidian.nix;
   vars = import ./_vars.nix;
 }
