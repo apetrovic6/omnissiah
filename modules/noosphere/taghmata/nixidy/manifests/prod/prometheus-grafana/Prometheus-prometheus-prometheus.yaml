@@ -14,6 +14,15 @@ metadata:
   namespace: observability
 spec:
   affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - preference:
+            matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - sol
+          weight: 100
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
         - podAffinityTerm:
@@ -37,6 +46,24 @@ spec:
         pathPrefix: /
         port: http-web
   automountServiceAccountToken: true
+  containers:
+    - livenessProbe:
+        failureThreshold: 10
+        httpGet:
+          path: /-/healthy
+          port: http-web
+          scheme: HTTP
+        periodSeconds: 15
+        timeoutSeconds: 10
+      name: prometheus
+      readinessProbe:
+        failureThreshold: 3
+        httpGet:
+          path: /-/ready
+          port: http-web
+          scheme: HTTP
+        periodSeconds: 15
+        timeoutSeconds: 10
   enableAdminAPI: false
   enableOTLPReceiver: false
   externalUrl: http://prometheus-prometheus.observability:9090
@@ -46,6 +73,7 @@ spec:
   listenLocal: false
   logFormat: logfmt
   logLevel: info
+  maximumStartupDurationSeconds: 1800
   nodeSelector:
     kubernetes.io/os: linux
   paused: false

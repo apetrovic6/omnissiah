@@ -256,6 +256,93 @@
                 whenDeleted = "Retain";
                 whenScaled = "Retain";
               };
+
+              # Probes. The operator's defaults are liveness 3s/5s/6 (a 30 s budget) and
+              # readiness 3s/5s/3. On 2026-12-01 that killed the pod 9 times in ~25 h on
+              # luna (IO PSI 58-89 %). Each time it was a liveness `/-/healthy: context
+              # deadline exceeded` during head compaction, then a 2.5-4 min WAL replay.
+              # The killed compaction never persisted the head, so the WAL grew and each
+              # replay got longer. 15s x 10 = 150 s rides out a stall like that.
+              # /-/healthy only stops answering when the process gets no CPU or IO, and
+              # an OOM kill does not go through this probe at all.
+              #
+              # The operator merges this entry into its generated `prometheus` container
+              # by name (strategic merge). httpGet is spelled out to match what the
+              # operator generates, so the probe keeps its handler even if a future
+              # operator replaces the probe instead of merging it field by field.
+              # The port is `http-web`, the chart's prometheusSpec.portName, NOT the
+              # operator's usual `web`. A probe merged with a port name the container
+              # does not have fails every time: an endless kill loop.
+              #
+              # 150 s is a safety net, not the fix. One killed cycle on luna spent
+              # 28.5 min in a single 2 h block compaction without finishing. Moving
+              # the pod to sol (below) is the actual fix.
+              containers = [
+                {
+                  name = "prometheus";
+                  livenessProbe = {
+                    httpGet = {
+                      path = "/-/healthy";
+                      port = "http-web";
+                      scheme = "HTTP";
+                    };
+                    timeoutSeconds = 10;
+                    periodSeconds = 15;
+                    failureThreshold = 10;
+                  };
+                  readinessProbe = {
+                    httpGet = {
+                      path = "/-/ready";
+                      port = "http-web";
+                      scheme = "HTTP";
+                    };
+                    timeoutSeconds = 10;
+                    periodSeconds = 15;
+                    failureThreshold = 3;
+                  };
+                }
+              ];
+
+              # Startup budget 30 min instead of the operator's 15. While the loop
+              # runs, every head compaction is killed, so the WAL keeps growing: 17
+              # segments at ~10 s each on luna on 2026-12-01, up to maxSegment=1411 by
+              # 19:37. A startup-probe failure in the middle of a replay restarts the
+              # container and the replay starts over.
+              maximumStartupDurationSeconds = 1800;
+
+              # Placement: prefer sol, and only sol. The Longhorn volume's replicas
+              # are on sol and terra (dataLocality disabled). On luna, every TSDB read
+              # and compaction went through luna's engine over the storage network
+              # while luna was the most IO-starved node: 58-89 % IO PSI against sol's
+              # 2-3 % (2026-12-01).
+              #
+              # There is deliberately no second choice. terra had the least free
+              # memory at review time (1.25 GiB available, 117 % of allocatable), so
+              # ranking it above luna would steer a 2-3.5 GiB working set onto the
+              # tightest node whenever sol is down. When sol can't take the pod, the
+              # scheduler's own resource scoring picks between luna and terra. mars is
+              # excluded by its control-plane NoSchedule taint.
+              #
+              # Preferred, not required: every worker runs CI slots, and the pod must
+              # still schedule while sol is rebooting or drained. It does NOT move back
+              # by itself (IgnoredDuringExecution): after a sol reboot or drain, check
+              # the pod's NODE and delete the pod if it isn't on sol.
+              #
+              # nodeAffinity only: the chart appends its own (soft) podAntiAffinity
+              # under this same `affinity:` key, so a podAntiAffinity here would render
+              # a duplicate YAML key.
+              affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution = [
+                {
+                  weight = 100;
+                  preference.matchExpressions = [
+                    {
+                      key = "kubernetes.io/hostname";
+                      operator = "In";
+                      values = [ "sol" ];
+                    }
+                  ];
+                }
+              ];
             };
 
             # --- Alertmanager: routes, receivers, storage ---------------------------
@@ -435,7 +522,62 @@
               };
             };
 
-            kubeApiServer.enabled = true;
+            kubeApiServer = {
+              enabled = true;
+
+              # job=apiserver was 198 845 of 353 186 head series (56 %) on 2026-12-01.
+              # Four apiservers each expose every histogram. The third rule drops seven
+              # whole `_bucket` families (~114.7 k series, 32 %). No default
+              # PrometheusRule and no provisioned Grafana dashboard uses them (checked
+              # in the rendered manifests and live, across observability, cnpg-system
+              # and garage-operator). Their `_sum`/`_count` stay.
+              #   apiserver_request_duration_seconds_bucket       29 150  (rules use the _sli_ variant)
+              #   etcd_request_duration_seconds_bucket            22 390  (kubeEtcd is off)
+              #   apiserver_request_body_size_bytes_bucket        15 904
+              #   apiserver_watch_list_duration_seconds_bucket    13 572
+              #   apiserver_watch_cache_read_wait_seconds_bucket  13 048
+              #   apiserver_response_sizes_bucket                 12 368
+              #   apiserver_watch_events_sizes_bucket              8 289
+              # apiserver_request_sli_duration_seconds_bucket (~15 k) is KEPT: it feeds
+              # the kube-apiserver availability/burnrate/histogram rules, hence
+              # KubeAPIErrorBudgetBurn and the "API server" dashboard.
+              #
+              # The first two rules are the chart's own defaults (kube-prometheus-stack
+              # 94.2.2 values.yaml), copied verbatim. Helm replaces lists instead of
+              # merging them, so setting this key without them would drop the chart's
+              # le-thinning and bring those buckets back. Re-check them on chart bumps.
+              serviceMonitor.metricRelabelings = [
+                {
+                  action = "drop";
+                  regex = ''(etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?'';
+                  sourceLabels = [
+                    "__name__"
+                    "le"
+                  ];
+                }
+                {
+                  action = "drop";
+                  regex = ''apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)'';
+                  sourceLabels = [
+                    "__name__"
+                    "le"
+                  ];
+                }
+                {
+                  action = "drop";
+                  regex = lib.concatStringsSep "|" [
+                    "apiserver_request_duration_seconds_bucket"
+                    "etcd_request_duration_seconds_bucket"
+                    "apiserver_request_body_size_bytes_bucket"
+                    "apiserver_watch_list_duration_seconds_bucket"
+                    "apiserver_watch_cache_read_wait_seconds_bucket"
+                    "apiserver_response_sizes_bucket"
+                    "apiserver_watch_events_sizes_bucket"
+                  ];
+                  sourceLabels = [ "__name__" ];
+                }
+              ];
+            };
             kubelet = {
               enabled = true;
               serviceMonitor = {
