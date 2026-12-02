@@ -2,6 +2,7 @@ apiVersion: v1
 data:
   default-setting.yaml: |-
     priority-class: "longhorn-critical"
+    node-down-pod-deletion-policy: "delete-both-statefulset-and-deployment-pod"
     disable-revision-counter: "{\"v1\":\"true\"}"
     storage-network: "longhorn-system/longhorn-storage-network"
 kind: ConfigMap
