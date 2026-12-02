@@ -1629,8 +1629,8 @@ only holds ciphertext. Attachments stay in the vault and sync the same way.
   - `personal` never leaves your devices. Its passphrase and ID code are only in
     Bitwarden, no machine gets any of its secrets, and evaluation fails if it is
     ever given an agent.
-  - `projects` and `work` are for Hermes' coder and work profiles; their sync
-    daemons on stygies come in a later change.
+  - `projects` and `work` are for Hermes' coder and work profiles: stygies
+    keeps each as a plain folder (see "Agent vaults on stygies").
 - **Maximum file size:** 20 MB. Larger files are skipped in both directions and
   stay on the device that has them.
 
@@ -1764,6 +1764,73 @@ Never give one vault's URI to another vault: each carries its vault's passphrase
 **Rebuilding the remote later** (LiveSync's "Rebuild everything" or "Overwrite remote"),
 and its remote garbage collection and compaction, need the admin as well. Run step 3
 again on the device that should win, then refetch the others.
+On stygies that is `sudo livesync-refetch <vault>`.
+
+#### Agent vaults on stygies
+
+`modules/rites/obsidian-vaults`, enabled per vault in `machines/stygies`
+(`services.imperium.obsidianVaults.vaults.<vault>.enable`). Each enabled vault
+has:
+
+- **The folder** `/srv/obsidian/vaults/<vault>`, read/write for the group
+  `obsidian-<vault>` and nobody else. The agents that get it are its `members`.
+  - `obsidian-perms-<vault>` gives the group back what an agent's files lack
+    (a `cp` keeps 0644, an atomic save makes 0600, a `mv` from a home keeps its
+    group). It runs before each history commit and each daemon start, and
+    restarts the daemon when it repaired something, so the daemon's start scan
+    picks those files up.
+  - A 0700 folder made by an agent makes the daemon exit (its file watcher
+    can't open it). The restart a minute later repairs it first.
+- **The daemon** `livesync-<vault>.service`: livesync-cli (the plugin's headless
+  client, same release as the plugin), polling every 30 s, with the 20 MB limit.
+  - Its settings come from the vault's vars through a Setup URI built like the
+    devices' ones. The VM test (`checks.obsidian-vaults`) compares them with a
+    device set up by `livesync-setup-uri`'s own generator, and the watchdog
+    compares every node's compatibility values in the remote's milestone.
+  - It starts only once a device has initialised the remote. Until then it
+    retries every minute and logs `remote not initialised`, so enable a vault
+    after its first device (Adding a device, step 3). A deploy never waits for
+    it.
+  - On its first start it fetches the vault into the empty folder; after that
+    it keeps its local database in `/var/lib/livesync/<vault>`.
+  - Only the start is guarded. If the vault's database is emptied while the
+    daemon runs (the CouchDB volume lost, the database deleted and the Job
+    recreating it), the daemon re-initialises it from its own copy within one
+    poll. That keeps the vault, but nobody chose it; the watchdog reports it.
+- **History** in `/srv/obsidian/history/<vault>.git`: a commit every 5 minutes
+  when the folder changed, without files over 20 MB. Members can read it
+  (`git --git-dir=... log`) but not write it. An agent edit that a device edit
+  overwrites within those 5 minutes is in no commit.
+- **The watchdog** `livesync-watchdog-<vault>.timer`, every 15 minutes. The
+  daemon never exits on sync errors, so a failed watchdog run is the alarm
+  (alert `ObsidianVaultUnhealthy`, to the phone). `journalctl -u
+  livesync-watchdog-<vault>` says why. It never fixes anything.
+  - `login is refused`: a device rebuilt the remote, which resets its access
+    rules. Sync the app (above).
+  - `re-initialised` after a device rebuilt the remote: `sudo livesync-refetch
+    <vault>`. If no device did, the database was emptied and the daemon has
+    re-initialised it (above): check the devices still sync, then refetch to
+    acknowledge it.
+  - `replication is failing`: read the daemon's journal. An error followed by
+    `Replication recovered` doesn't count.
+  - `a fetch is unfinished`: the daemon retries it at its next start. Don't
+    delete `reconstruction.json`.
+  - `compatibility values differ`: a device or the daemon chunks or encrypts
+    differently. Find the node in the milestone before going on.
+
+What `livesync-refetch` does after a device rebuilt the remote (from the VM
+test): the daemon throws away its local database, fetches the rebuilt remote,
+then scans the folder. Files that exist only on stygies go back to the remote:
+what the agent wrote while the remote was locked, and also what the rebuilding
+device had deleted. A file changed on both sides keeps both versions as a
+conflict, with stygies' version shown; resolve it on a device.
+
+A deletion made while the daemon was stopped comes back too (upstream's scan
+ignores offline deletions), as on a device that was closed.
+
+A plain vault member's `fetch` also initialises an empty remote (tested CLI to
+CLI in the VM test, not with the plugin). The admin-assisted first device in
+"Adding a device" stays the documented way until that is tried in Obsidian.
 
 ## OpenTofu
 

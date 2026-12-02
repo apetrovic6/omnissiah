@@ -173,6 +173,10 @@ in
       agentVaults = lib.concatStringsSep "|" (lib.attrNames (lib.filterAttrs (_: isAgentVault) vaults));
     in
     {
+      # The patched generator itself: checks.obsidian-vaults sets its devices up
+      # with it, so the daemons are compared with what real devices get.
+      legacyPackages.livesync-setup-uri-generator = generator;
+
       packages.livesync-setup-uri = pkgs.writeShellApplication {
         name = "livesync-setup-uri";
         runtimeInputs = [

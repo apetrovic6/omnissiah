@@ -42,9 +42,20 @@ in
     self.nixosModules.hermes-forgejo-bot
     self.nixosModules.hermes-work-coder
     # Obsidian sync's secrets (HOM-53): `clan vars generate stygies` creates
-    # them, and the agent vaults' sync daemons here will read them.
+    # them, and the agent vaults' sync daemons below read them.
     self.nixosModules.reliquary-obsidian
+    self.nixosModules.obsidian-vaults
   ];
+
+  # The agent vaults as folders under /srv/obsidian (HOM-53, README "Obsidian
+  # sync"). A vault is enabled only once a device has initialised its remote
+  # (the daemon refuses to start before that anyway). `work` stays off until
+  # its agent runs as its own user here (HOM-53 PR 3); `members` (the agents
+  # that get a vault) come with that change too.
+  services.imperium.obsidianVaults.vaults = {
+    projects.enable = true;
+    work.enable = false;
+  };
   # The VM architecture is known before the installer writes its facter report.
   nixpkgs.hostPlatform = "x86_64-linux";
 

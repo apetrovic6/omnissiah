@@ -89,6 +89,7 @@
         "forgejo-ephemeral-node-firewall"
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
+        "obsidian-vaults"
       ];
     in
     {
@@ -321,6 +322,11 @@
           # The node slot write limit (io.max) on a node's ext4 storage, and a
           # live switch applying it and forgejo.slice's weight (none on Ryza).
           forgejo-ephemeral-slot-io = import ../rites/_forgejo-ephemeral-slot-io-test.nix {
+            inherit self pkgs lib;
+          };
+          # The Obsidian agent vault daemons (HOM-53), against a CouchDB set up
+          # like the cluster's, with a second livesync-cli as the devices.
+          obsidian-vaults = import ../rites/obsidian-vaults/_test.nix {
             inherit self pkgs lib;
           };
           # The shared duplicate-address probe against scripted arping output

@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    release: kube-prometheus-stack
+  name: obsidian
+  namespace: observability
+spec:
+  groups:
+    - name: obsidian.vaults
+      rules:
+        - alert: ObsidianVaultUnhealthy
+          annotations:
+            description: '{{ $labels.name }} has been failed on {{ $labels.instance }} for 10 minutes. `journalctl -u {{ $labels.name }}` on stygies says why; README "Agent vaults on stygies" has what to do for each message (sync the obsidian app, `livesync-refetch <vault>`, or a database that was emptied).'
+            summary: An Obsidian agent vault on stygies needs attention
+          expr: node_systemd_unit_state{job="stygies-node",name=~"(livesync-watchdog|obsidian-history|obsidian-perms)-.+[.]service",state="failed"} == 1
+          for: 10m
+          labels:
+            notify: phone
+            severity: warning
