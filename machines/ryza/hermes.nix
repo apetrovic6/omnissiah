@@ -412,7 +412,15 @@ in
     };
     services.imperium.hermes = {
       enable = true;
-      extraPackages = lib.optional hasHostPin pkgs.openssh;
+      # agy: the Antigravity CLI, for the optional `antigravity-cli` skill
+      # (`hermes skills install official/autonomous-ai-agents/antigravity-cli`).
+      # Only the default profile's terminal runs on ryza; coder and work run
+      # theirs on stygies, so they can't reach it or its Google login.
+      # One-time login as hermes: `agy`, open the printed URL, paste the code.
+      extraPackages = [
+        self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
+      ]
+      ++ lib.optional hasHostPin pkgs.openssh;
       profiles.coder = {
         # Hermes uses accept-new. Without a system pin, don't expose a profile
         # that could trust an unknown host or run its terminal locally on ryza.

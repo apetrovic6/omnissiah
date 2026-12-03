@@ -392,56 +392,60 @@
           # the remote `cd` verbatim and every command exited 126. The patch redirects paths under
           # `sshHostOnlyPaths` to the profile's terminal.cwd; an agent's explicit workdir is left alone.
           # --replace-fail: an llm-agents bump that moves these lines fails the build, not the runtime.
-          default = llm.hermes-agent.overrideAttrs (old: {
-            postPatch = (old.postPatch or "") + ''
-              cp ${./_hermes-ssh-host-cwd.py} tools/nixos_ssh_host_cwd.py
-              substituteInPlace tools/terminal_tool_config.py \
-                --replace-fail 'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None) -> str | None:' \
-                  'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None, *, host_guard: bool = True) -> str | None:' \
-                --replace-fail '        return text or "~"
-              ' \
-                  '        return text or "~"
-                  if host_guard:
-                      from tools.nixos_ssh_host_cwd import host_only_fallback
-                      if (fallback := host_only_fallback(text)) is not None:
-                          return fallback
-              '
-              substituteInPlace tools/terminal_tool.py \
-                --replace-fail 'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type)' \
-                  'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type, host_guard=False)'
-            '';
-            postInstall = (old.postInstall or "") + ''
-              PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
-                HERMES_SSH_HOST_ONLY_PREFIXES=/var/lib/hermes TERMINAL_CWD='~/launch-profile' \
-                python3 -B -c 'from tools.terminal_tool_config import coerce_ssh_remote_cwd as c
-              from tools.terminal_scope import _terminal_scope_var as scope
-              # Unscoped, the process TERMINAL_CWD may be another profile`s: home instead.
-              assert c("/var/lib/hermes/projects/rat", "ssh") == "~", c("/var/lib/hermes/projects/rat", "ssh")
-              token = scope.set({"TERMINAL_CWD": "~/personal", "TERMINAL_ENV": "ssh"})
-              assert c("/var/lib/hermes/projects/rat", "ssh") == "~/personal", c("/var/lib/hermes/projects/rat", "ssh")
-              scope.reset(token)
-              assert c("/home/hermes/personal/rat", "ssh") == "/home/hermes/personal/rat"
-              assert c("/var/lib/hermes/x", "ssh", host_guard=False) == "/var/lib/hermes/x"
-              assert c("/var/lib/hermes/x", "local") == "/var/lib/hermes/x"'
+          # llm-agents' hermes-agent is a thin wrapper (Python env + entry points) around
+          # hermes-agent.unwrapped and refuses overrideAttrs: patch the unwrapped core, rewrap.
+          default = llm.hermes-agent.override {
+            hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
+              postPatch = (old.postPatch or "") + ''
+                cp ${./_hermes-ssh-host-cwd.py} tools/nixos_ssh_host_cwd.py
+                substituteInPlace tools/terminal_tool_config.py \
+                  --replace-fail 'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None) -> str | None:' \
+                    'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None, *, host_guard: bool = True) -> str | None:' \
+                  --replace-fail '        return text or "~"
+                ' \
+                    '        return text or "~"
+                    if host_guard:
+                        from tools.nixos_ssh_host_cwd import host_only_fallback
+                        if (fallback := host_only_fallback(text)) is not None:
+                            return fallback
+                '
+                substituteInPlace tools/terminal_tool.py \
+                  --replace-fail 'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type)' \
+                    'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type, host_guard=False)'
+              '';
+              postInstall = (old.postInstall or "") + ''
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HERMES_SSH_HOST_ONLY_PREFIXES=/var/lib/hermes TERMINAL_CWD='~/launch-profile' \
+                  python3 -B -c 'from tools.terminal_tool_config import coerce_ssh_remote_cwd as c
+                from tools.terminal_scope import _terminal_scope_var as scope
+                # Unscoped, the process TERMINAL_CWD may be another profile`s: home instead.
+                assert c("/var/lib/hermes/projects/rat", "ssh") == "~", c("/var/lib/hermes/projects/rat", "ssh")
+                token = scope.set({"TERMINAL_CWD": "~/personal", "TERMINAL_ENV": "ssh"})
+                assert c("/var/lib/hermes/projects/rat", "ssh") == "~/personal", c("/var/lib/hermes/projects/rat", "ssh")
+                scope.reset(token)
+                assert c("/home/hermes/personal/rat", "ssh") == "/home/hermes/personal/rat"
+                assert c("/var/lib/hermes/x", "ssh", host_guard=False) == "/var/lib/hermes/x"
+                assert c("/var/lib/hermes/x", "local") == "/var/lib/hermes/x"'
 
-              # The `tiers` delegation backend (_hermes-delegation-tiers), as a bundled plugin:
-              # HERMES_BUNDLED_PLUGINS is this dir, and a bundled `kind: backend` loads without
-              # plugins.enabled. Inert unless a profile sets delegation.backend: tiers (`delegation`
-              # option below). The smoke test runs it against this core, so a Hermes bump that
-              # moves the delegation seam fails the build.
-              plugins=$out/share/hermes/plugins
-              chmod u+w "$plugins/delegation"
-              mkdir "$plugins/delegation/tiers"
-              cp ${./_hermes-delegation-tiers/plugin.yaml} "$plugins/delegation/tiers/plugin.yaml"
-              cp ${./_hermes-delegation-tiers/__init__.py} "$plugins/delegation/tiers/__init__.py"
-              chmod a-w "$plugins/delegation"
-              smokeHome="$(mktemp -d)"
-              PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
-                HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
-                python3 -B ${./_hermes-delegation-tiers-smoke.py}
-              rm -rf "$smokeHome"
-            '';
-          });
+                # The `tiers` delegation backend (_hermes-delegation-tiers), as a bundled plugin:
+                # HERMES_BUNDLED_PLUGINS is this dir, and a bundled `kind: backend` loads without
+                # plugins.enabled. Inert unless a profile sets delegation.backend: tiers (`delegation`
+                # option below). The smoke test runs it against this core, so a Hermes bump that
+                # moves the delegation seam fails the build.
+                plugins=$out/share/hermes/plugins
+                chmod u+w "$plugins/delegation"
+                mkdir "$plugins/delegation/tiers"
+                cp ${./_hermes-delegation-tiers/plugin.yaml} "$plugins/delegation/tiers/plugin.yaml"
+                cp ${./_hermes-delegation-tiers/__init__.py} "$plugins/delegation/tiers/__init__.py"
+                chmod a-w "$plugins/delegation"
+                smokeHome="$(mktemp -d)"
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
+                  python3 -B ${./_hermes-delegation-tiers-smoke.py}
+                rm -rf "$smokeHome"
+              '';
+            });
+          };
         };
         uid = mkOption {
           type = types.int;
