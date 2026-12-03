@@ -5,8 +5,8 @@ metadata:
     app.kubernetes.io/instance: ncps-redis-haproxy
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: haproxy
-    app.kubernetes.io/version: 3.4.9
-    helm.sh/chart: haproxy-1.31.2
+    app.kubernetes.io/version: 3.5.0
+    helm.sh/chart: haproxy-1.32.0
   name: ncps-redis-haproxy
   namespace: ncps
 spec:
@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/environment: f4869c8676a45e78d36792a334b0bcb23ef22b5792e9c2579ee7e2eb3347e33b
+        checksum/environment: b89de39d1181edc5c4e8e53325ab0e520cd2b6b4f8a4a945cca4fda87f87b90a
       labels:
         app.kubernetes.io/instance: ncps-redis-haproxy
         app.kubernetes.io/name: haproxy
