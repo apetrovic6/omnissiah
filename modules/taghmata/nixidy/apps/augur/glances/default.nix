@@ -223,6 +223,8 @@
           inherit secrets;
           inherit serviceTiles;
           inherit haEnergyToday;
+          # Plain data shared with tofunix (its grants and forks for Hermes).
+          hermesRepos = import ../../../../_tofunix/scriptorium/_hermes-repos.nix;
         }).${name};
 
       mkConfigFile =

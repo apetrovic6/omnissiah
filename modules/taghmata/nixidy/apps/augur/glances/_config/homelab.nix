@@ -14,6 +14,8 @@
   # Home Assistant entity of each of cerberus's daily energy meters, by the
   # meter's YAML key (../default.nix).
   haEnergyToday ? { },
+  # The repositories Hermes works on, per forge (_tofunix/scriptorium/_hermes-repos.nix).
+  hermesRepos ? { },
   ...
 }:
 let
@@ -677,21 +679,29 @@ let
   # Hermes, the always-on agent on ryza: its pull requests on both forges,
   # open ones first (with the CI state of their head commit), then those merged
   # in the last 7 days, at most `hermesRows`, "and N more" for the rest.
-  # Forgejo's issue search lists PRs across every repository the caller can
-  # see, so one request per forge and state:
+  #
+  # One request per repository Hermes works on (`hermesRepos`, the tofunix
+  # list in _tofunix/scriptorium/_hermes-repos.nix), the `hermesPerRepo` most
+  # recently updated PRs each, filtered to Hermes's in the template. Not the
+  # forge-wide issue search: on cerberus its newest 50 are all omnissiah's, and
+  # on noosphere it needs read:issue, which glance-reader's token deliberately
+  # lacks (read:repository only). 8 requests plus one status lookup per open
+  # Hermes PR, every 5 minutes.
   # - forge.ugalabugala.org: anonymous (public repos);
   # - forge.noosphere.uk: needs sign-in; the read:repository token of the
   #   restricted glance-reader account (tofunix scriptorium/forge-noosphere.nix,
-  #   read grants on Hermes's repos only). Emitted only once that account's
+  #   read grants on these repos only). Emitted only once that account's
   #   password var exists, i.e. once tofunix can have minted the Secret.
   hermesLogin = "hermes";
   hermesRows = 8;
+  hermesPerRepo = 20;
   hermesForges = [
     {
       id = "cerberus";
       title = "forge.ugalabugala.org";
       base = "https://forge.ugalabugala.org";
       auth = null;
+      repos = hermesRepos.cerberus or [ ];
     }
   ]
   ++ lib.optional (secrets.noosphereForge or false) {
@@ -699,15 +709,17 @@ let
     title = "forge.noosphere.uk";
     base = "https://forge.noosphere.uk";
     auth = "token \${GLANCE_NOOSPHERE_FORGE_TOKEN}";
+    repos = hermesRepos.noosphere or [ ];
   };
-  forgeSearch =
-    forge: state:
+  pullsKey = forge: r: "${forge.id}:${r.owner}/${r.repo}";
+  pullsRequest =
+    forge: r:
     {
-      url = "${forge.base}/api/v1/repos/issues/search";
+      url = "${forge.base}/api/v1/repos/${r.owner}/${r.repo}/pulls";
       parameters = {
-        type = "pulls";
-        inherit state;
-        limit = "50";
+        state = "all";
+        sort = "recentupdate";
+        limit = toString hermesPerRepo;
       };
     }
     // lib.optionalAttrs (forge.auth != null) { headers.Authorization = forge.auth; };
@@ -720,38 +732,37 @@ let
   hermesRow =
     body:
     "{{ if lt $shown ${toString hermesRows}.0 }}${body}{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}";
-  hermesSection = forge: ''
-    <div class="size-h6 color-subdue margin-top-10">${forge.title}</div>
-    <ul class="list list-gap-4">
-    {{ range (.Subrequest "${forge.id}Open").JSON.Array "" }}{{ if eq (.String "user.login") "${hermesLogin}" }}
-      {{ $repo := .String "repository.full_name" }}
-      {{ $pr := ${forgeGet forge ''(concat "${forge.base}/api/v1/repos/" $repo "/pulls/" (printf "%d" (.Int "number")))''} }}
-      {{ $ci := (${forgeGet forge ''(concat "${forge.base}/api/v1/repos/" $repo "/commits/" ($pr.JSON.String "head.sha") "/status")''}).JSON.String "state" }}
+  hermesOpen = forge: r: ''
+    {{ range (.Subrequest "${pullsKey forge r}").JSON.Array "" }}{{ if and (eq (.String "user.login") "${hermesLogin}") (eq (.String "state") "open") }}
+      {{ $ci := (${forgeGet forge ''(concat "${forge.base}/api/v1/repos/${r.owner}/${r.repo}/commits/" (.String "head.sha") "/status")''}).JSON.String "state" }}
       ${hermesRow ''
         <li class="flex justify-between size-h6">
           <a class="text-truncate" href="{{ .String "html_url" }}" target="_blank" rel="noreferrer"><span class="{{ if eq $ci "success" }}color-positive{{ else if eq $ci "failure" "error" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "title" }}</a>
-          <span class="color-subdue shrink-0">{{ .String "repository.name" }}#{{ .Int "number" }} · open{{ with $ci }} · CI {{ . }}{{ end }}</span>
+          <span class="color-subdue shrink-0">${r.repo}#{{ .Int "number" }} · open{{ with $ci }} · CI {{ . }}{{ end }}</span>
         </li>''}
-    {{ end }}{{ end }}
-    {{ range (.Subrequest "${forge.id}Closed").JSON.Array "" }}{{ if and (eq (.String "user.login") "${hermesLogin}") (.Bool "pull_request.merged") }}
-      {{ $t := parseTime "rfc3339" (.String "pull_request.merged_at") }}{{ if $t.After $weekAgo }}
+    {{ end }}{{ end }}'';
+  hermesMerged = forge: r: ''
+    {{ range (.Subrequest "${pullsKey forge r}").JSON.Array "" }}{{ if and (eq (.String "user.login") "${hermesLogin}") (.Bool "merged") }}
+      {{ $t := parseTime "rfc3339" (.String "merged_at") }}{{ if $t.After $weekAgo }}
       ${hermesRow ''
         <li class="flex justify-between size-h6">
           <a class="text-truncate" href="{{ .String "html_url" }}" target="_blank" rel="noreferrer"><span class="color-positive">●</span> {{ .String "title" }}</a>
-          <span class="color-subdue shrink-0">{{ .String "repository.name" }}#{{ .Int "number" }} · merged <span {{ parseRelativeTime "rfc3339" (.String "pull_request.merged_at") }}></span></span>
+          <span class="color-subdue shrink-0">${r.repo}#{{ .Int "number" }} · merged <span {{ parseRelativeTime "rfc3339" (.String "merged_at") }}></span></span>
         </li>''}
-    {{ end }}{{ end }}{{ end }}
+    {{ end }}{{ end }}{{ end }}'';
+  hermesSection = forge: ''
+    <div class="size-h6 color-subdue margin-top-10">${forge.title}</div>
+    <ul class="list list-gap-4">
+    ${lib.concatMapStrings (hermesOpen forge) forge.repos}
+    ${lib.concatMapStrings (hermesMerged forge) forge.repos}
     </ul>
   '';
   hermes = {
     type = "custom-api";
     title = "Hermes";
-    inherit cache;
+    cache = "5m";
     subrequests = lib.listToAttrs (
-      lib.concatMap (f: [
-        (lib.nameValuePair "${f.id}Open" (forgeSearch f "open"))
-        (lib.nameValuePair "${f.id}Closed" (forgeSearch f "closed"))
-      ]) hermesForges
+      lib.concatMap (f: map (r: lib.nameValuePair (pullsKey f r) (pullsRequest f r)) f.repos) hermesForges
     );
     template = ''
       {{ $shown := 0.0 }}{{ $more := 0.0 }}
