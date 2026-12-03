@@ -22,7 +22,7 @@ spec:
           barmanObjectName: yarr-object-store
           serverName: pg-yarr-1
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
-  instances: 3
+  instances: 2
   managed:
     roles:
       - comment: Seerr User
