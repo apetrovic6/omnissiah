@@ -52,8 +52,7 @@ in
         # 2.6.0 serves the web admin UI on the admin port at /ui/.
         # No downgrade: from Garage 2.5.0 on, a node that has run the newer
         # version must not go back to an older one. Fix forward instead.
-        # garage-backup-storage-3 ran this as a one-node canary first and still
-        # carries the same value as its own override (see there).
+        # garage-backup-storage-3 ran this as a one-node canary first.
         image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
 
         storage = {
@@ -219,12 +218,9 @@ in
           "kubernetes.io/hostname" = "sol";
         };
         affinity = storageAntiAffinity;
-        # The 2.6.0 canary override, now the same value as the cluster's
-        # image, so a no-op. It stays until the cluster image has converged:
-        # dropped in the same sync as the cluster change, ArgoCD could apply
-        # this GarageNode first, and the operator would roll the node back to
-        # 2.3.0, a downgrade Garage forbids. Drop it in a later change.
-        image = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013";
+        # No image of its own: inherits the cluster's. Its 2.6.0 canary
+        # override went only after the cluster image had converged (never in
+        # the same sync, or the node could briefly resolve to 2.3.0).
         # Pod-name tag only: the operator adds its own ownership/tier tags to the
         # layout role by itself (cluster:<name>/<ns>, cluster-uid, tier:storage,
         # rpc-address), and the webhook rejects user tags carrying those reserved
