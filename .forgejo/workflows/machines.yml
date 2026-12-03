@@ -10,9 +10,11 @@
 # A second job re-renders the cluster manifests against the new lock and puts
 # the result in its own pull request.
 #
-# Both pull requests trigger the Secret scan workflow (secret-scan.yml). ci-bot
-# is a restricted user, so each of those runs waits for an Approve click on the
-# pull request before it starts.
+# Both pull requests trigger the Secret scan workflow (secret-scan.yml), whose
+# `Secret scan / scan (pull_request)` check master's branch rule requires
+# (_tofunix/scriptorium/forge-cerberus.nix). ci-bot is a restricted user, so
+# each of those runs waits for an Approve click on the pull request before it
+# starts, and the pull request can't be merged until it has run green.
 #
 # Jobs use nix-machines. Before HOM-32 PR 13 flips, they run on remaining
 # host runners; afterwards they run in the nodes' large one-job slots.
