@@ -29,7 +29,7 @@ let
   # (stygies installs this package) need no PATH. Tested 2026-11-28 on auspex and omnissiah clones:
   # indexes Rust, Nix and the k8s manifests. Without the host pin the terminal is off, so is this
   # (accept-new would trust an unknown host).
-  cbmPackage = self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  cbmPackage = self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.codebase-memory-mcp;
   codebaseMemoryMcp = {
     command = lib.getExe pkgs.openssh;
     args = [
