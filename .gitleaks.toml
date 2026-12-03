@@ -1,0 +1,131 @@
+# Secret scanning rules for this repository: gitleaks' default rules, the
+# shapes they miss here, and allowlists for the encrypted or public material
+# this repository is full of. Run it through `nix run .#secret-scan` (README
+# "Secret scanning"; modules/rites/secret-scan.nix), which adds the structural
+# checks gitleaks cannot express (an unencrypted clan var, a plaintext
+# SopsSecret, an unreviewed rendered Secret).
+#
+# Keep every allowlist as narrow as the material it admits: a whole line that
+# can only be an encrypted value, a public key shape, a hash. Never exclude a
+# directory wholesale, and never `flake.lock`: an input URL with a token would
+# be written there.
+#
+# A false positive in history goes in .gitleaksignore (fingerprints, no
+# values). One on a single line of the current tree gets a `gitleaks:allow`
+# comment on that line.
+
+title = "omnissiah"
+
+[extend]
+useDefault = true
+
+# --- Rules the defaults don't cover -------------------------------------------
+# Covered by the defaults, with fixtures in the self-test
+# (modules/rites/_secret-scan-selftest.sh): private-key (PEM and OpenSSH),
+# age-secret-key, github-*, jwt (Home Assistant long-lived tokens are JWTs),
+# curl-auth-user, kubernetes-secret-yaml, anthropic/openai keys.
+
+[[rules]]
+id = "omnissiah-basic-auth-url"
+description = "Password embedded in a URL (scheme://user:password@host)"
+# Placeholders ($VAR, ${...}, $(...), {{...}}, <...>) cannot match: the
+# password group excludes those characters.
+regex = '''(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:@/'"<>{}$]{1,64}:([^\s@/'"<>{}$]{3,128})@[a-z0-9][a-z0-9.-]*'''
+secretGroup = 1
+keywords = ["://"]
+[[rules.allowlists]]
+regexes = ['''^(?i:pass(?:word)?|secret|changeme|change-me|x{3,}|\*{3,}|redacted)$''']
+
+[[rules]]
+id = "omnissiah-forgejo-token"
+description = "Forgejo/Gitea access token (40 hex, no prefix: matched only in context)"
+regex = '''(?i)(?:(?:forgejo|gitea)[\w.-]{0,30}?(?:token|pat|key|secret|password)[\w.-]{0,10}["']?\s*(?:=|:|=>)\s*["']?|authorization:\s*["']?token\s+)([0-9a-f]{40})\b'''
+secretGroup = 1
+entropy = 3
+keywords = ["forgejo", "gitea", "authorization"]
+
+[[rules]]
+id = "omnissiah-pocketid-api-key"
+description = "Pocket ID API key (32 alphanumerics, sent as X-API-KEY)"
+regex = '''(?i)(?:x-api-key|pocket[_-]?id[\w.-]{0,20}?(?:key|token))["']?\s*(?:=|:|=>)\s*["']?([A-Za-z0-9]{32})(?:["'\s;,]|$)'''
+secretGroup = 1
+entropy = 3
+keywords = ["x-api-key", "pocket"]
+
+[[rules]]
+id = "omnissiah-nix-signing-key"
+description = "Nix binary cache secret key (name-N:<64 bytes base64>); public keys are 32 bytes and don't match"
+regex = '''\b[A-Za-z0-9][\w.-]*-\d+:([A-Za-z0-9+/]{86}==)'''
+secretGroup = 1
+entropy = 4
+keywords = ["=="]
+
+[[rules]]
+id = "omnissiah-wireguard-private-key"
+description = "WireGuard private key (looks like a public key, so it needs the PrivateKey context)"
+# `privateKeyFile = ...` doesn't match: the name must be followed by = or :.
+regex = '''(?i)private[_ -]?key["']?\s*(?:=|:)\s*["']?([A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=)(?:["'\s;,]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["private"]
+
+[[rules]]
+id = "omnissiah-ntfy-token"
+description = "ntfy access token"
+regex = '''\b(tk_[a-z0-9]{29})\b'''
+secretGroup = 1
+entropy = 3
+keywords = ["tk_"]
+
+[[rules]]
+id = "omnissiah-s3-secret-key"
+description = "S3 secret access key (Garage, MinIO, AWS style)"
+regex = '''(?i)(?:secret[_-]?access[_-]?key|s3[_-]?secret[_-]?key|garage[\w-]{0,20}?secret[_-]?key)["']?\s*(?:=|:|=>)\s*["']?([0-9a-f]{64}|[A-Za-z0-9+/]{40})(?:["'\s;,]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["secret"]
+
+# --- Allowlists ----------------------------------------------------------------
+
+[[allowlists]]
+description = "A line that is entirely one sops-encrypted value (YAML, JSON, Nix): no plaintext fits on it"
+regexTarget = "line"
+regexes = [
+  '''^\s*(?:-\s+)?(?:["']?[\w.@/-]+["']?\s*[:=]\s*)?["']?ENC\[AES256_GCM,data:[A-Za-z0-9+/=]*,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:[a-z]+\]["']?[,;]?\s*$''',
+]
+
+[[allowlists]]
+description = "Helm checksum/* pod annotations (sha256 of rendered config)"
+regexTarget = "line"
+regexes = ['''^\s*checksum/[\w./-]+:\s*["']?[0-9a-f]{64}["']?\s*$''']
+
+[[allowlists]]
+description = "Container image references (registry/name:tag@digest), which can't carry a credential"
+regexTarget = "line"
+regexes = ['''^\s*(?:-\s+)?image:\s*["']?[\w./-]+(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?["']?\s*$''']
+
+[[allowlists]]
+description = "Public material and hashes: age recipients, Nix SRI hashes, Nix store paths"
+regexes = [
+  '''^age1[02-9ac-hj-np-z]{58}$''',
+  '''^sha(?:256|512)-[A-Za-z0-9+/]{43,86}={0,2}$''',
+  '''^/nix/store/[0-9a-z]{32}-''',
+]
+
+[[allowlists]]
+description = "Kubernetes Secret names referenced by charts, not values"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = [
+  '''^\s*(?:existingSecret|credentialsSecret|secretName)\s*[:=]\s*["']?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?["']?;?\s*(?:#.*)?$''',
+]
+
+[[allowlists]]
+description = "Rendered manifests: _secret-lint checks every `kind: Secret` there against modules/rites/_secret-scan-reviewed.json, and the other rules still scan their (decoded) values"
+targetRules = ["kubernetes-secret-yaml"]
+paths = ['''^(?:\./)?modules/noosphere/taghmata/nixidy/manifests/''']
+
+[[allowlists]]
+description = "services/davical/README.md: the demo user created by the README's own local podman example"
+targetRules = ["curl-auth-user"]
+paths = ['''^(?:\./)?services/davical/README\.md$''']

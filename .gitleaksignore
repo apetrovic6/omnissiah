@@ -1,0 +1,46 @@
+# Historical gitleaks findings, triaged 2026-12-03 (~/.herdr/notes/secret-scan-history.md).
+# Fingerprints only (commit:file:rule:line), never values. Each block says why the
+# finding may stay in history. New findings never belong here without the same triage:
+# a real secret gets rotated first.
+
+# ALREADY ROTATED: Garage RPC secret, old `garage` namespace (gone). Live
+# garage-{main,backup}-rpc-secret differ (sha256 compared).
+56472ad68dfcfd3cdd84b60bc0be4021f9d58886:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+59fe550346f3ac1e6431e610ee4828f0852c12e5:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+5c8c6e67ff8c90591e059ad7996320a47fe72f92:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+9406665023aa53b8ce7565537f48a5609d4d4764:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+b6684f17e04ba2881956b8632ede12aea04b90b0:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+c850f61805a9b4235519e461bd3b753769cdb196:modules/noosphere/taghmata/nixidy/manifests/prod/garage/Secret-garage-rpc-secret.yaml:generic-api-key:3
+
+# ALREADY ROTATED: Garage UI JWT private key, rotated by 043909c4 the same day.
+# Live garage-{main,backup}-ui-jwt-token-secret differ.
+0d933cfcec9ed97229de90c1767819c7596de0a3:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+10182579be6cc539fb748355e1246e3eaa1a80a2:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+35903f76004790493e3eb5c1242f955f04530da4:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+3f6fbaa6b8e5462006d92f247719d6f14011cc0a:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+4892e2f021bbab6c5941042d6396618a230e4340:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+586b2722a5bbc02b81bb6b9ddb6ea759a87b6723:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+5c8c6e67ff8c90591e059ad7996320a47fe72f92:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+6098f0e99b8df3c952fea02d691e9e7958dacdc7:modules/noosphere/taghmata/nixidy/manifests/prod/garage-ui/Secret-garage-ui-jwt-key.yaml:private-key:3
+
+# ALREADY ROTATED: Crow agent secret. Crow is removed; the var was regenerated and differs.
+573fadc29d041076c8fd0caccafbcaf7063eed0b:modules/noosphere/taghmata/nixidy/manifests/prod/crow/Secret-crow-default-agent-secret.yaml:generic-api-key:3
+
+# ALREADY ROTATED: kube-prometheus-stack Grafana admin password (old `prometheus`
+# namespace). Live observability/grafana-admin-secret differs.
+3cd45fe814fb45ec2cabd219f599de77558fe19d:modules/noosphere/taghmata/nixidy/manifests/prod/prometheus/Secret-kube-prometheus-stack-grafana.yaml:generic-api-key:3
+d032f92bad9a378aa59fecd5b75ecaa044d6c7d1:modules/noosphere/taghmata/nixidy/manifests/prod/prometheus/Secret-kube-prometheus-stack-grafana.yaml:generic-api-key:3
+
+# FALSE POSITIVE: synthetic test constants (differ from the real nix-ci-signing-key and
+# ncps netrc); the current lines carry gitleaks:allow.
+b9b4f98b8912b81008147089377dcb77e3f94a44:modules/rites/_forgejo-ephemeral-dispatcher-test.py:generic-api-key:39
+d73b864991b2d2c205d6aea9928f6212b0572a78:modules/rites/_forgejo-ephemeral-dispatcher-test.py:generic-api-key:65
+
+# FALSE POSITIVE: an example token in a comment, matching no live or var token; the
+# comment now describes the shape instead.
+b327dbdb49e96fa3a14bf8b88fb0b4ea053f515f:modules/noosphere/taghmata/rke2/kube-secrets/ntfy/default.nix:omnissiah-ntfy-token:79
+
+# FALSE POSITIVE: Secret/var *names* (unifi), GOMEMLIMIT.
+13c9a0009870bbda5707058abdd6dac54e0b97cf:stc/taghmata.nix:generic-api-key:252
+1ba81b0e7974f2308819fd250125777abe04fce6:modules/noosphere/taghmata/rke2/kube-secrets/unifi/default.nix:generic-api-key:4
+3a8b2d61d63c7a2eec7e85afcb3ca3b6495e00a1:modules/noosphere/taghmata/nixidy/_env/apps/unifi-network/default.nix:generic-api-key:103

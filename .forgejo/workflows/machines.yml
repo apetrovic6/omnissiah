@@ -10,6 +10,10 @@
 # A second job re-renders the cluster manifests against the new lock and puts
 # the result in its own pull request.
 #
+# Both pull requests trigger the Secret scan workflow (secret-scan.yml). ci-bot
+# is a restricted user, so each of those runs waits for an Approve click on the
+# pull request before it starts.
+#
 # Jobs use nix-machines. Before HOM-32 PR 13 flips, they run on remaining
 # host runners; afterwards they run in the nodes' large one-job slots.
 # The trusted runner signs builds and uploads them to ncps from its Nix
@@ -223,9 +227,11 @@ jobs:
           # check as well, but it is a formatter gate, not a machine -- `nix fmt`
           # above already ran it, so it gets no job of its own. `ci-vm-checks`
           # is a `nix flake check` gate that evaluates every check in one
-          # process, too much for a slot guest's memory.
+          # process, too much for a slot guest's memory. `secret-scan` is the
+          # repository scan (modules/rites/secret-scan.nix), which the Secret scan
+          # workflow runs on every pull request and master push.
           all=$(nix eval --json .#checks.x86_64-linux \
-            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks"])')
+            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan"])')
           # The NixOS VM tests (checks.nix `vmChecks`) run only when named: on
           # a large slot their disk and nested VM sit under the slot's own
           # limits (40 MB/s writes), and the timing tests' bounds were
