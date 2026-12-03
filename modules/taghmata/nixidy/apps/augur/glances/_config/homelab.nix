@@ -8,6 +8,9 @@
 {
   domain,
   lib,
+  # Which token Secrets exist (../default.nix); a card that interpolates one
+  # is emitted only when it does.
+  secrets ? { },
   ...
 }:
 let
@@ -24,6 +27,9 @@ let
       widgets = [
         clusterNodes
         hosts
+      ]
+      ++ lib.optional (secrets.homeassistant or false) power
+      ++ [
         garage
         certificates
         dnsClients
@@ -44,6 +50,7 @@ let
           otherBackups
           longhorn
         ])
+        hermes
       ];
     }
   ];
@@ -579,6 +586,169 @@ let
       </ul>
       {{ if eq $shown 0.0 }}<p class="size-h6 color-subdue margin-top-10">Nothing running, nothing finished in the last 24 h</p>{{ end }}
       {{ if gt $more 0.0 }}<a class="size-h6 color-primary block margin-top-10" href="${forge}/manjo/omnissiah/actions" target="_blank" rel="noreferrer">and {{ printf "%.0f" $more }}{{ if and $lowerBound (eq (len $page) ${toString ciPage}) }}+{{ end }} more →</a>{{ end }}
+    '';
+  };
+
+  # Power from Home Assistant (ha.ugalabugala.org): live W per device and
+  # today's kWh, from the daily utility meters declared on cerberus
+  # (machines/cerberus/home-assistant.nix, `<key>_energy_daily`). REST GETs of
+  # /api/states/<entity> with the long-lived token from the glance-homeassistant
+  # SopsSecret; the card is only emitted when that Secret exists. An entity
+  # that is unavailable, unknown or missing (404 before the meters are
+  # deployed) shows "—" and is left out of the totals.
+  ha = "https://ha.ugalabugala.org";
+  powerDevices = [
+    {
+      key = "ugala_bugala";
+      label = "cerberus";
+      power = "sensor.ugala_bugala_power";
+    }
+    {
+      key = "asus_nuc";
+      label = "pve2 (Asus NUC)";
+      power = "sensor.asus_nuc_power_2";
+    }
+    {
+      key = "beelink_lucija";
+      label = "Beelink Lucija";
+      power = "sensor.beelink_lucija_power";
+    }
+    {
+      key = "synology";
+      label = "Synology NAS";
+      power = "sensor.synology_power";
+    }
+    {
+      key = "desktop_ante";
+      label = "Desktop (Ante)";
+      power = "sensor.desktop_ante_power";
+    }
+  ];
+  haState = entity: {
+    url = "${ha}/api/states/${entity}";
+    headers.Authorization = "Bearer \${GLANCE_HOMEASSISTANT_TOKEN}";
+  };
+  # Template snippet: the numeric state of subrequest `sub` into `var` (and
+  # into the running total `total`), or "—".
+  haFigure =
+    sub: var: total: format:
+    ''{{ $s := (.Subrequest "${sub}").JSON.String "state" }}{{ if findMatch "^-?[0-9]+(\\.[0-9]+)?$" $s }}{{ ${var} = (.Subrequest "${sub}").JSON.Float "state" }}{{ ${total} = add ${total} ${var} }}{{ printf "${format}" ${var} }}{{ else }}—{{ end }}'';
+  power = {
+    type = "custom-api";
+    title = "Power";
+    title-url = "${ha}/energy";
+    inherit cache;
+    subrequests = lib.listToAttrs (
+      lib.concatMap (d: [
+        (lib.nameValuePair "p_${d.key}" (haState d.power))
+        (lib.nameValuePair "d_${d.key}" (haState "sensor.${d.key}_energy_daily"))
+      ]) powerDevices
+    );
+    template = ''
+      {{ $w := 0.0 }}{{ $kwh := 0.0 }}{{ $totalW := 0.0 }}{{ $totalKwh := 0.0 }}
+      <div class="flex justify-between size-h6 color-subdue"><span></span><span>now · today</span></div>
+      <ul class="list list-gap-4 margin-top-4">
+      ${lib.concatMapStrings (d: ''
+        <li class="flex justify-between size-h6">
+          <span class="text-truncate">${d.label}</span>
+          <span class="color-highlight shrink-0">${haFigure "p_${d.key}" "$w" "$totalW" "%.0f W"} · ${
+            haFigure "d_${d.key}" "$kwh" "$totalKwh" "%.2f kWh"
+          }</span>
+        </li>
+      '') powerDevices}
+        <li class="flex justify-between size-h5 margin-top-4">
+          <span>Total</span>
+          <span class="color-highlight">{{ printf "%.0f W" $totalW }} · {{ printf "%.2f kWh" $totalKwh }}</span>
+        </li>
+      </ul>
+    '';
+  };
+
+  # Hermes, the always-on agent on ryza: its pull requests on both forges,
+  # open ones first (with the CI state of their head commit), then those merged
+  # in the last 7 days, at most `hermesRows`, "and N more" for the rest.
+  # Forgejo's issue search lists PRs across every repository the caller can
+  # see, so one request per forge and state:
+  # - forge.ugalabugala.org: anonymous (public repos);
+  # - forge.noosphere.uk: needs sign-in; the read:repository token of the
+  #   restricted glance-reader account (tofunix scriptorium/forge-noosphere.nix,
+  #   read grants on Hermes's repos only). Emitted only once that account's
+  #   password var exists, i.e. once tofunix can have minted the Secret.
+  hermesLogin = "hermes";
+  hermesRows = 8;
+  hermesForges = [
+    {
+      id = "cerberus";
+      title = "forge.ugalabugala.org";
+      base = "https://forge.ugalabugala.org";
+      auth = null;
+    }
+  ]
+  ++ lib.optional (secrets.noosphereForge or false) {
+    id = "noosphere";
+    title = "forge.noosphere.uk";
+    base = "https://forge.noosphere.uk";
+    auth = "token \${GLANCE_NOOSPHERE_FORGE_TOKEN}";
+  };
+  forgeSearch =
+    forge: state:
+    {
+      url = "${forge.base}/api/v1/repos/issues/search";
+      parameters = {
+        type = "pulls";
+        inherit state;
+        limit = "50";
+      };
+    }
+    // lib.optionalAttrs (forge.auth != null) { headers.Authorization = forge.auth; };
+  # An in-template request to the forge, with its token if it needs one.
+  forgeGet =
+    forge: url:
+    "(newRequest ${url}${
+      lib.optionalString (forge.auth != null) " | withHeader \"Authorization\" \"${forge.auth}\""
+    } | getResponse)";
+  hermesRow =
+    body:
+    "{{ if lt $shown ${toString hermesRows}.0 }}${body}{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}";
+  hermesSection = forge: ''
+    <div class="size-h6 color-subdue margin-top-10">${forge.title}</div>
+    <ul class="list list-gap-4">
+    {{ range (.Subrequest "${forge.id}Open").JSON.Array "" }}{{ if eq (.String "user.login") "${hermesLogin}" }}
+      {{ $repo := .String "repository.full_name" }}
+      {{ $pr := ${forgeGet forge ''(concat "${forge.base}/api/v1/repos/" $repo "/pulls/" (printf "%d" (.Int "number")))''} }}
+      {{ $ci := (${forgeGet forge ''(concat "${forge.base}/api/v1/repos/" $repo "/commits/" ($pr.JSON.String "head.sha") "/status")''}).JSON.String "state" }}
+      ${hermesRow ''
+        <li class="flex justify-between size-h6">
+          <a class="text-truncate" href="{{ .String "html_url" }}" target="_blank" rel="noreferrer"><span class="{{ if eq $ci "success" }}color-positive{{ else if eq $ci "failure" "error" }}color-negative{{ else }}color-highlight{{ end }}">●</span> {{ .String "title" }}</a>
+          <span class="color-subdue shrink-0">{{ .String "repository.name" }}#{{ .Int "number" }} · open{{ with $ci }} · CI {{ . }}{{ end }}</span>
+        </li>''}
+    {{ end }}{{ end }}
+    {{ range (.Subrequest "${forge.id}Closed").JSON.Array "" }}{{ if and (eq (.String "user.login") "${hermesLogin}") (.Bool "pull_request.merged") }}
+      {{ $t := parseTime "rfc3339" (.String "pull_request.merged_at") }}{{ if $t.After $weekAgo }}
+      ${hermesRow ''
+        <li class="flex justify-between size-h6">
+          <a class="text-truncate" href="{{ .String "html_url" }}" target="_blank" rel="noreferrer"><span class="color-positive">●</span> {{ .String "title" }}</a>
+          <span class="color-subdue shrink-0">{{ .String "repository.name" }}#{{ .Int "number" }} · merged <span {{ parseRelativeTime "rfc3339" (.String "pull_request.merged_at") }}></span></span>
+        </li>''}
+    {{ end }}{{ end }}{{ end }}
+    </ul>
+  '';
+  hermes = {
+    type = "custom-api";
+    title = "Hermes";
+    inherit cache;
+    subrequests = lib.listToAttrs (
+      lib.concatMap (f: [
+        (lib.nameValuePair "${f.id}Open" (forgeSearch f "open"))
+        (lib.nameValuePair "${f.id}Closed" (forgeSearch f "closed"))
+      ]) hermesForges
+    );
+    template = ''
+      {{ $shown := 0.0 }}{{ $more := 0.0 }}
+      {{ $weekAgo := offsetNow "-168h" }}
+      ${lib.concatMapStrings hermesSection hermesForges}
+      {{ if eq $shown 0.0 }}<p class="size-h6 color-subdue margin-top-10">No pull requests open or merged in the last 7 days</p>{{ end }}
+      {{ if gt $more 0.0 }}<p class="size-h6 color-subdue margin-top-10">and {{ printf "%.0f" $more }} more</p>{{ end }}
     '';
   };
 
