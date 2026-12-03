@@ -38,7 +38,7 @@ spec:
     parameters:
       log_statement: ddl
       max_connections: "200"
-      shared_buffers: 1GB
+      shared_buffers: 128MB
   primaryUpdateStrategy: unsupervised
   storage:
     size: 50Gi
