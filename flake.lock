@@ -2297,6 +2297,7 @@
         ],
         "nixpkgs-opencode": "nixpkgs-opencode",
         "noctalia": "noctalia",
+        "omarchy-themes-backgrounds": "omarchy-themes-backgrounds",
         "stylix": "stylix",
         "tree-sitter-rstml": "tree-sitter-rstml",
         "treefmt-nix": "treefmt-nix_4",
@@ -2304,11 +2305,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1796297761,
-        "narHash": "sha256-KlwwHyMuwwN6k4RicjFKqz/fkChwfFQ8L95l6wSEuEs=",
+        "lastModified": 1796314596,
+        "narHash": "sha256-14Y/r/vehAWwxhyxrDyGogSTN2o7W2GpyyEkhNsABIs=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "8d937f7f8841890c28143c15d914e4e4d95f67da",
+        "rev": "cb7821e0d1dd94d0d27a66b5ac90a92679ec9b0b",
         "type": "github"
       },
       "original": {
@@ -3949,6 +3950,22 @@
         "owner": "basecamp",
         "ref": "v4.6.0-rc2",
         "repo": "omarchy",
+        "type": "github"
+      }
+    },
+    "omarchy-themes-backgrounds": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796135485,
+        "narHash": "sha256-L21F5bg6/A1Fjy1yEtdoakQRO3EXQ7zpgr0lPMR8LNg=",
+        "owner": "omacom",
+        "repo": "omarchy-themes-backgrounds",
+        "rev": "9296ce85bd77913e15ec20176d72e6d57d698295",
+        "type": "github"
+      },
+      "original": {
+        "owner": "omacom",
+        "repo": "omarchy-themes-backgrounds",
         "type": "github"
       }
     },
