@@ -354,7 +354,26 @@ in
           # commits included; the Machines workflow's flake.lock goes through a
           # pull request opened by ci-bot (.forgejo/workflows/machines.yml).
           # Forgejo also refuses every force push to a protected branch, manjo's
-          # included. No status checks: no workflow runs on pull_request.
+          # included.
+          #
+          # One required status check, the Secret scan workflow's pull request
+          # job (.forgejo/workflows/secret-scan.yml). The context is exactly what
+          # Forgejo reports, `<workflow name> / <job name> (<event>)` (read from
+          # PR #177's run); renaming the workflow or the job means changing it
+          # here too, or no pull request can be merged. The provider derives
+          # enable_status_check from a non-empty list (it is computed only).
+          # What it does and doesn't do, checked in Forgejo 15.0.12:
+          # - it gates pull request merges only: a direct push manjo may make
+          #   never evaluates status checks (routers/private/hook_pre_receive.go),
+          #   so vars commits and the like are unaffected;
+          # - the owner can still force-merge past it (no apply_to_admins in
+          #   this provider);
+          # - the HOM-32 dispatcher's protection_gap reads only the push/merge
+          #   allowlists, enable_push and unprotected files, so trust is
+          #   unaffected;
+          # - ci-bot's pull requests need an Approve click before the scan runs
+          #   (restricted users are never trusted with PR runs), so they stay
+          #   unmergeable until someone approves the run.
           omnissiah = {
             provider = "gitea.cerberus";
             name = "omnissiah";
@@ -364,7 +383,7 @@ in
             push_whitelist_users = [ owner ];
             merge_whitelist_users = [ owner ];
             required_approvals = 0;
-            status_check_patterns = [ ];
+            status_check_patterns = [ "Secret scan / scan (pull_request)" ];
           };
 
           # The same rule for cuda-packages, for the same reason: the
