@@ -339,6 +339,11 @@
           (self.inputs.magos.packages.${system}.opencode)
           (self.inputs.magos.packages.${system}.nautili)
           (self.inputs.magos.inputs.llm-agents.packages.${system}.hermes-desktop)
+          # Antigravity CLI (agy), also a herdr agent kind. Login state lives in
+          # ~/.gemini/antigravity-cli. Its terminal sandbox can't run on NixOS:
+          # it re-execs itself in a namespace without /nix, where its
+          # /nix/store dynamic linker doesn't exist.
+          (self.inputs.magos.inputs.llm-agents.packages.${system}.antigravity-cli)
           # Not re-exported by magos (it only wraps the CLI), so straight from
           # the nautili input magos follows (flake.nix), which keeps the two on
           # the same rev.
