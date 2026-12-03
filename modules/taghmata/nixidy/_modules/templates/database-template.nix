@@ -286,10 +286,18 @@ in
             );
           };
 
+          # Setting this replaces the whole default set: restate all three.
+          #
+          # shared_buffers was 1GB until 2026-12-01; the databases are 7-166 MB
+          # (ncps 482 MB sets its own), and CNPG's webhook wants the memory
+          # request >= shared_buffers, so 1GB would force a 1Gi+ request on
+          # every instance once they get requests. A change restarts every
+          # instance of the cluster. max_connections stays at 200: lowering it
+          # is hot-standby-sensitive and saves nothing at these sizes.
           postgresql.parameters = mkOption {
             type = types.attrs;
             default = {
-              shared_buffers = "1GB";
+              shared_buffers = "128MB";
               max_connections = "200";
               log_statement = "ddl";
             };

@@ -138,6 +138,15 @@
               # node instead of moving to the one standby.
               instances = 2;
 
+              # TEMPORARY: holds the pre-2026-12-01 template default so the
+              # shared_buffers drop to 128MB rolls one cluster per merge
+              # (harbor, then yarr, then this one). Removed by the pocket-id step.
+              postgresql.parameters = {
+                shared_buffers = "1GB";
+                max_connections = "200";
+                log_statement = "ddl";
+              };
+
               storage.size = "50Gi";
               walStorage.size = "50Gi";
               plugins = [
