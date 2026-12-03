@@ -121,6 +121,36 @@
             };
           };
 
+          # Let Prometheus scrape longhorn-manager's metrics. The chart's own
+          # `longhorn-manager` NetworkPolicy admits only Longhorn's pods, so the
+          # ServiceMonitor (enabled 2026-12-02) timed out on every target and
+          # the Homelab Longhorn cards showed zeros. NetworkPolicies are
+          # additive: this one opens only the metrics port, only to the
+          # Prometheus pods of the observability namespace.
+          resources.networkPolicies.longhorn-manager-metrics = {
+            metadata.namespace = namespace;
+            spec = {
+              podSelector.matchLabels.app = "longhorn-manager";
+              policyTypes = [ "Ingress" ];
+              ingress = [
+                {
+                  from = [
+                    {
+                      namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "observability";
+                      podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+                    }
+                  ];
+                  ports = [
+                    {
+                      protocol = "TCP";
+                      port = 9500;
+                    }
+                  ];
+                }
+              ];
+            };
+          };
+
           # Every other pod Longhorn creates itself (share-manager, engine-image,
           # longhorn-csi-plugin, the CSI sidecars, ui, driver-deployer) has no
           # requests and no chart knob for them in 1.13 (the
