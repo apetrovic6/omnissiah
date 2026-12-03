@@ -52,7 +52,7 @@ let
       forge = "noosphere";
     };
 
-    vir = {
+    lustrum = {
       forge = "noosphere";
     };
   };

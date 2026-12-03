@@ -27,7 +27,7 @@ let
     #   nix run .#tofunix -- import forgejo_repository.vir manjo/vir
     #   nix run .#tofunix -- import gitea_repository_collaborator.vir-hermes-noosphere manjo/vir/hermes
     #   nix run .#tofunix -- import gitea_fork.vir-noosphere 233
-    "vir"
+    "lustrum"
   ];
   forkCredential = "tofunix-hermes-noosphere-forks";
   manageForks = manageBot && builtins.pathExists (vars.shared forkCredential forkCredential);
@@ -142,7 +142,7 @@ in
       description = "Haskell tutorials and excercises";
     };
 
-    vir = {
+    lustrum = {
       defaultBranch = "master";
       description = "Helix inspired window manager for wayland";
     };
