@@ -160,23 +160,23 @@ data:
             d_asus_nuc:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
-              url: https://ha.ugalabugala.org/api/states/sensor.asus_nuc_energy_daily
+              url: https://ha.ugalabugala.org/api/states/sensor.pve2_asus_nuc_energy_today
             d_beelink_lucija:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
-              url: https://ha.ugalabugala.org/api/states/sensor.beelink_lucija_energy_daily
+              url: https://ha.ugalabugala.org/api/states/sensor.beelink_lucija_energy_today
             d_desktop_ante:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
-              url: https://ha.ugalabugala.org/api/states/sensor.desktop_ante_energy_daily
+              url: https://ha.ugalabugala.org/api/states/sensor.desktop_ante_energy_today
             d_synology:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
-              url: https://ha.ugalabugala.org/api/states/sensor.synology_energy_daily
+              url: https://ha.ugalabugala.org/api/states/sensor.synology_nas_energy_today
             d_ugala_bugala:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
-              url: https://ha.ugalabugala.org/api/states/sensor.ugala_bugala_energy_daily
+              url: https://ha.ugalabugala.org/api/states/sensor.cerberus_energy_today
             p_asus_nuc:
               headers:
                 Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}

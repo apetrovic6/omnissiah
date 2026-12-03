@@ -11,6 +11,9 @@
   # Which token Secrets exist (../default.nix); a card that interpolates one
   # is emitted only when it does.
   secrets ? { },
+  # Home Assistant entity of each of cerberus's daily energy meters, by the
+  # meter's YAML key (../default.nix).
+  haEnergyToday ? { },
   ...
 }:
 let
@@ -591,11 +594,14 @@ let
 
   # Power from Home Assistant (ha.ugalabugala.org): live W per device and
   # today's kWh, from the daily utility meters declared on cerberus
-  # (machines/cerberus/home-assistant.nix, `<key>_energy_daily`). REST GETs of
+  # (machines/cerberus/home-assistant.nix, YAML key `<key>_energy_daily`; HA
+  # names the entity after the meter's `name`, so its id comes from
+  # `haEnergyToday`, derived in ../default.nix from cerberus's config). REST GETs of
   # /api/states/<entity> with the long-lived token from the glance-homeassistant
   # SopsSecret; the card is only emitted when that Secret exists. An entity
   # that is unavailable, unknown or missing (404 before the meters are
   # deployed) shows "—" and is left out of the totals.
+  # A device whose meter cerberus does not declare fails the render.
   ha = "https://ha.ugalabugala.org";
   powerDevices = [
     {
@@ -624,6 +630,10 @@ let
       power = "sensor.desktop_ante_power";
     }
   ];
+  todayEntity =
+    d:
+    haEnergyToday."${d.key}_energy_daily"
+      or (throw "glance Power card: cerberus declares no Home Assistant utility_meter \"${d.key}_energy_daily\" (machines/cerberus/home-assistant.nix)");
   haState = entity: {
     url = "${ha}/api/states/${entity}";
     headers.Authorization = "Bearer \${GLANCE_HOMEASSISTANT_TOKEN}";
@@ -641,7 +651,7 @@ let
     subrequests = lib.listToAttrs (
       lib.concatMap (d: [
         (lib.nameValuePair "p_${d.key}" (haState d.power))
-        (lib.nameValuePair "d_${d.key}" (haState "sensor.${d.key}_energy_daily"))
+        (lib.nameValuePair "d_${d.key}" (haState (todayEntity d)))
       ]) powerDevices
     );
     template = ''

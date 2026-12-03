@@ -193,6 +193,27 @@
         )
       );
 
+      # Home Assistant names a YAML utility_meter's entity after its `name`,
+      # slugified (homeassistant.util.slugify: lower case, every run of other
+      # characters one "_", trimmed), not after its key: cerberus's
+      # `ugala_bugala_energy_daily` named "cerberus energy today" is
+      # sensor.cerberus_energy_today. Derived here from cerberus's own config
+      # (machines/cerberus/home-assistant.nix), so the Power card follows a
+      # rename there, keyed by the meter's YAML key. HA transliterates
+      # non-ASCII first; this does not, so such a name is refused.
+      haSlug =
+        name:
+        assert lib.assertMsg (builtins.match "[ -~]*" name != null)
+          "glance: Home Assistant meter name '${name}' is not plain ASCII; extend haSlug (HA transliterates it)";
+        lib.concatStringsSep "_" (
+          lib.filter (part: builtins.isString part && part != "") (
+            builtins.split "[^a-z0-9]+" (lib.toLower name)
+          )
+        );
+      haEnergyToday = lib.mapAttrs (_: meter: "sensor.${haSlug meter.name}") (
+        self.nixosConfigurations.cerberus.config.services.home-assistant.config.utility_meter or { }
+      );
+
       importConfig =
         name:
         (import ./_config/${name}.nix {
@@ -201,6 +222,7 @@
           inherit hasGithubToken;
           inherit secrets;
           inherit serviceTiles;
+          inherit haEnergyToday;
         }).${name};
 
       mkConfigFile =
