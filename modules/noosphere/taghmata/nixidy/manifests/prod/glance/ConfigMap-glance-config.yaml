@@ -156,6 +156,52 @@ data:
           type: custom-api
           url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
         - cache: 1m
+          subrequests:
+            d_asus_nuc:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.asus_nuc_energy_daily
+            d_beelink_lucija:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.beelink_lucija_energy_daily
+            d_desktop_ante:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.desktop_ante_energy_daily
+            d_synology:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.synology_energy_daily
+            d_ugala_bugala:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.ugala_bugala_energy_daily
+            p_asus_nuc:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.asus_nuc_power_2
+            p_beelink_lucija:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.beelink_lucija_power
+            p_desktop_ante:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.desktop_ante_power
+            p_synology:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.synology_power
+            p_ugala_bugala:
+              headers:
+                Authorization: Bearer ${GLANCE_HOMEASSISTANT_TOKEN}
+              url: https://ha.ugalabugala.org/api/states/sensor.ugala_bugala_power
+          template: "{{ $w := 0.0 }}{{ $kwh := 0.0 }}{{ $totalW := 0.0 }}{{ $totalKwh := 0.0 }}\n<div class=\"flex justify-between size-h6 color-subdue\"><span></span><span>now · today</span></div>\n<ul class=\"list list-gap-4 margin-top-4\">\n<li class=\"flex justify-between size-h6\">\n  <span class=\"text-truncate\">cerberus</span>\n  <span class=\"color-highlight shrink-0\">{{ $s := (.Subrequest \"p_ugala_bugala\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $w = (.Subrequest \"p_ugala_bugala\").JSON.Float \"state\" }}{{ $totalW = add $totalW $w }}{{ printf \"%.0f W\" $w }}{{ else }}—{{ end }} · {{ $s := (.Subrequest \"d_ugala_bugala\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $kwh = (.Subrequest \"d_ugala_bugala\").JSON.Float \"state\" }}{{ $totalKwh = add $totalKwh $kwh }}{{ printf \"%.2f kWh\" $kwh }}{{ else }}—{{ end }}</span>\n</li>\n<li class=\"flex justify-between size-h6\">\n  <span class=\"text-truncate\">pve2 (Asus NUC)</span>\n  <span class=\"color-highlight shrink-0\">{{ $s := (.Subrequest \"p_asus_nuc\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $w = (.Subrequest \"p_asus_nuc\").JSON.Float \"state\" }}{{ $totalW = add $totalW $w }}{{ printf \"%.0f W\" $w }}{{ else }}—{{ end }} · {{ $s := (.Subrequest \"d_asus_nuc\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $kwh = (.Subrequest \"d_asus_nuc\").JSON.Float \"state\" }}{{ $totalKwh = add $totalKwh $kwh }}{{ printf \"%.2f kWh\" $kwh }}{{ else }}—{{ end }}</span>\n</li>\n<li class=\"flex justify-between size-h6\">\n  <span class=\"text-truncate\">Beelink Lucija</span>\n  <span class=\"color-highlight shrink-0\">{{ $s := (.Subrequest \"p_beelink_lucija\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $w = (.Subrequest \"p_beelink_lucija\").JSON.Float \"state\" }}{{ $totalW = add $totalW $w }}{{ printf \"%.0f W\" $w }}{{ else }}—{{ end }} · {{ $s := (.Subrequest \"d_beelink_lucija\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $kwh = (.Subrequest \"d_beelink_lucija\").JSON.Float \"state\" }}{{ $totalKwh = add $totalKwh $kwh }}{{ printf \"%.2f kWh\" $kwh }}{{ else }}—{{ end }}</span>\n</li>\n<li class=\"flex justify-between size-h6\">\n  <span class=\"text-truncate\">Synology NAS</span>\n  <span class=\"color-highlight shrink-0\">{{ $s := (.Subrequest \"p_synology\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $w = (.Subrequest \"p_synology\").JSON.Float \"state\" }}{{ $totalW = add $totalW $w }}{{ printf \"%.0f W\" $w }}{{ else }}—{{ end }} · {{ $s := (.Subrequest \"d_synology\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $kwh = (.Subrequest \"d_synology\").JSON.Float \"state\" }}{{ $totalKwh = add $totalKwh $kwh }}{{ printf \"%.2f kWh\" $kwh }}{{ else }}—{{ end }}</span>\n</li>\n<li class=\"flex justify-between size-h6\">\n  <span class=\"text-truncate\">Desktop (Ante)</span>\n  <span class=\"color-highlight shrink-0\">{{ $s := (.Subrequest \"p_desktop_ante\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $w = (.Subrequest \"p_desktop_ante\").JSON.Float \"state\" }}{{ $totalW = add $totalW $w }}{{ printf \"%.0f W\" $w }}{{ else }}—{{ end }} · {{ $s := (.Subrequest \"d_desktop_ante\").JSON.String \"state\" }}{{ if findMatch \"^-?[0-9]+(\\\\.[0-9]+)?$\" $s }}{{ $kwh = (.Subrequest \"d_desktop_ante\").JSON.Float \"state\" }}{{ $totalKwh = add $totalKwh $kwh }}{{ printf \"%.2f kWh\" $kwh }}{{ else }}—{{ end }}</span>\n</li>\n\n  <li class=\"flex justify-between size-h5 margin-top-4\">\n    <span>Total</span>\n    <span class=\"color-highlight\">{{ printf \"%.0f W\" $totalW }} · {{ printf \"%.2f kWh\" $totalKwh }}</span>\n  </li>\n</ul>\n"
+          title: Power
+          title-url: https://ha.ugalabugala.org/energy
+          type: custom-api
+        - cache: 1m
           parameters:
             query: min by (garage_cluster) (cluster_healthy)
           subrequests:
@@ -434,6 +480,39 @@ data:
             title-url: https://longhorn.noosphere.uk
             type: custom-api
             url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+        - cache: 1m
+          subrequests:
+            cerberusClosed:
+              parameters:
+                limit: '50'
+                state: closed
+                type: pulls
+              url: https://forge.ugalabugala.org/api/v1/repos/issues/search
+            cerberusOpen:
+              parameters:
+                limit: '50'
+                state: open
+                type: pulls
+              url: https://forge.ugalabugala.org/api/v1/repos/issues/search
+            noosphereClosed:
+              headers:
+                Authorization: token ${GLANCE_NOOSPHERE_FORGE_TOKEN}
+              parameters:
+                limit: '50'
+                state: closed
+                type: pulls
+              url: https://forge.noosphere.uk/api/v1/repos/issues/search
+            noosphereOpen:
+              headers:
+                Authorization: token ${GLANCE_NOOSPHERE_FORGE_TOKEN}
+              parameters:
+                limit: '50'
+                state: open
+                type: pulls
+              url: https://forge.noosphere.uk/api/v1/repos/issues/search
+          template: "{{ $shown := 0.0 }}{{ $more := 0.0 }}\n{{ $weekAgo := offsetNow \"-168h\" }}\n<div class=\"size-h6 color-subdue margin-top-10\">forge.ugalabugala.org</div>\n<ul class=\"list list-gap-4\">\n{{ range (.Subrequest \"cerberusOpen\").JSON.Array \"\" }}{{ if eq (.String \"user.login\") \"hermes\" }}\n  {{ $repo := .String \"repository.full_name\" }}\n  {{ $pr := (newRequest (concat \"https://forge.ugalabugala.org/api/v1/repos/\" $repo \"/pulls/\" (printf \"%d\" (.Int \"number\"))) | getResponse) }}\n  {{ $ci := ((newRequest (concat \"https://forge.ugalabugala.org/api/v1/repos/\" $repo \"/commits/\" ($pr.JSON.String \"head.sha\") \"/status\") | getResponse)).JSON.String \"state\" }}\n  {{ if lt $shown 8.0 }}<li class=\"flex justify-between size-h6\">\n  <a class=\"text-truncate\" href=\"{{ .String \"html_url\" }}\" target=\"_blank\" rel=\"noreferrer\"><span class=\"{{ if eq $ci \"success\" }}color-positive{{ else if eq $ci \"failure\" \"error\" }}color-negative{{ else }}color-highlight{{ end }}\">●</span> {{ .String \"title\" }}</a>\n  <span class=\"color-subdue shrink-0\">{{ .String \"repository.name\" }}#{{ .Int \"number\" }} · open{{ with $ci }} · CI {{ . }}{{ end }}</span>\n</li>{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}\n{{ end }}{{ end }}\n{{ range (.Subrequest \"cerberusClosed\").JSON.Array \"\" }}{{ if and (eq (.String \"user.login\") \"hermes\") (.Bool \"pull_request.merged\") }}\n  {{ $t := parseTime \"rfc3339\" (.String \"pull_request.merged_at\") }}{{ if $t.After $weekAgo }}\n  {{ if lt $shown 8.0 }}<li class=\"flex justify-between size-h6\">\n  <a class=\"text-truncate\" href=\"{{ .String \"html_url\" }}\" target=\"_blank\" rel=\"noreferrer\"><span class=\"color-positive\">●</span> {{ .String \"title\" }}</a>\n  <span class=\"color-subdue shrink-0\">{{ .String \"repository.name\" }}#{{ .Int \"number\" }} · merged <span {{ parseRelativeTime \"rfc3339\" (.String \"pull_request.merged_at\") }}></span></span>\n</li>{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}\n{{ end }}{{ end }}{{ end }}\n</ul>\n<div class=\"size-h6 color-subdue margin-top-10\">forge.noosphere.uk</div>\n<ul class=\"list list-gap-4\">\n{{ range (.Subrequest \"noosphereOpen\").JSON.Array \"\" }}{{ if eq (.String \"user.login\") \"hermes\" }}\n  {{ $repo := .String \"repository.full_name\" }}\n  {{ $pr := (newRequest (concat \"https://forge.noosphere.uk/api/v1/repos/\" $repo \"/pulls/\" (printf \"%d\" (.Int \"number\"))) | withHeader \"Authorization\" \"token ${GLANCE_NOOSPHERE_FORGE_TOKEN}\" | getResponse) }}\n  {{ $ci := ((newRequest (concat \"https://forge.noosphere.uk/api/v1/repos/\" $repo \"/commits/\" ($pr.JSON.String \"head.sha\") \"/status\") | withHeader \"Authorization\" \"token ${GLANCE_NOOSPHERE_FORGE_TOKEN}\" | getResponse)).JSON.String \"state\" }}\n  {{ if lt $shown 8.0 }}<li class=\"flex justify-between size-h6\">\n  <a class=\"text-truncate\" href=\"{{ .String \"html_url\" }}\" target=\"_blank\" rel=\"noreferrer\"><span class=\"{{ if eq $ci \"success\" }}color-positive{{ else if eq $ci \"failure\" \"error\" }}color-negative{{ else }}color-highlight{{ end }}\">●</span> {{ .String \"title\" }}</a>\n  <span class=\"color-subdue shrink-0\">{{ .String \"repository.name\" }}#{{ .Int \"number\" }} · open{{ with $ci }} · CI {{ . }}{{ end }}</span>\n</li>{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}\n{{ end }}{{ end }}\n{{ range (.Subrequest \"noosphereClosed\").JSON.Array \"\" }}{{ if and (eq (.String \"user.login\") \"hermes\") (.Bool \"pull_request.merged\") }}\n  {{ $t := parseTime \"rfc3339\" (.String \"pull_request.merged_at\") }}{{ if $t.After $weekAgo }}\n  {{ if lt $shown 8.0 }}<li class=\"flex justify-between size-h6\">\n  <a class=\"text-truncate\" href=\"{{ .String \"html_url\" }}\" target=\"_blank\" rel=\"noreferrer\"><span class=\"color-positive\">●</span> {{ .String \"title\" }}</a>\n  <span class=\"color-subdue shrink-0\">{{ .String \"repository.name\" }}#{{ .Int \"number\" }} · merged <span {{ parseRelativeTime \"rfc3339\" (.String \"pull_request.merged_at\") }}></span></span>\n</li>{{ $shown = add $shown 1.0 }}{{ else }}{{ $more = add $more 1.0 }}{{ end }}\n{{ end }}{{ end }}{{ end }}\n</ul>\n\n{{ if eq $shown 0.0 }}<p class=\"size-h6 color-subdue margin-top-10\">No pull requests open or merged in the last 7 days</p>{{ end }}\n{{ if gt $more 0.0 }}<p class=\"size-h6 color-subdue margin-top-10\">and {{ printf \"%.0f\" $more }} more</p>{{ end }}\n"
+          title: Hermes
+          type: custom-api
       name: Homelab
   services.yml: |
     - center-vertically: true

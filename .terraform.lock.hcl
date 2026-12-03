@@ -5,7 +5,7 @@ provider "registry.opentofu.org/adyxax/forgejo" {
   version     = "1.5.8"
   constraints = "1.5.8"
   hashes = [
-    "h1:TXkdxId+ntgtFlOm6ys4UmyeDPxzuDEqmplHD2phb2w=",
+    "h1:Z3d9BjDEnN/V57AUe9bbqxKWub4nVUfEzL/r863S7UE=",
   ]
 }
 
@@ -13,7 +13,7 @@ provider "registry.opentofu.org/bpg/proxmox" {
   version     = "0.122.0"
   constraints = "0.122.0"
   hashes = [
-    "h1:p5dH4quWXfRggp39Vg+2/3teEV98jlMlJrp5vOeOCrU=",
+    "h1:XFNQovMX2N2B55TaFn9Ny+jjYlTF9SBiLM2EF6nwUf0=",
   ]
 }
 
@@ -21,7 +21,7 @@ provider "registry.opentofu.org/carlpett/sops" {
   version     = "1.4.1"
   constraints = "1.4.1"
   hashes = [
-    "h1:pMjDJbFTWW2aK2iOYFlRDu9dcACKzGCoH59joWPr7QI=",
+    "h1:WlhlBLq0JMsC8+4yJ8lDH0PkID9FDP0gHwmeBaeKMdU=",
   ]
 }
 
@@ -29,7 +29,7 @@ provider "registry.opentofu.org/go-gitea/gitea" {
   version     = "0.8.1"
   constraints = "0.8.1"
   hashes = [
-    "h1:yweHTWGrhQnuMwTW0VY1Vjer2mslIIfs1gaOliUEM9g=",
+    "h1:NFOwQb3FN3DciIw8+cIoy6v1S/OXlq/t4xxdw1Pm310=",
   ]
 }
 
@@ -37,7 +37,7 @@ provider "registry.opentofu.org/goharbor/harbor" {
   version     = "3.12.5"
   constraints = "3.12.5"
   hashes = [
-    "h1:Q/n4+7t6ymzsD/wvH7HypgfmDZmG6Ni30tlAnXPVEog=",
+    "h1:eHvix/VzHL7whHCaHZ8tUiaTCDafCwe6cv5C68mKfTA=",
   ]
 }
 
@@ -45,7 +45,7 @@ provider "registry.opentofu.org/hashicorp/kubernetes" {
   version     = "3.2.1"
   constraints = "3.2.1"
   hashes = [
-    "h1:Kl+M1GDqhaQxZVWiQ8tfk7M2abMlcJG01GciIazhRYI=",
+    "h1:F9uA9fHyi3yxjWshHh5cYn6SxfdoSMr/UxBMyUczhLo=",
   ]
 }
 
@@ -53,7 +53,7 @@ provider "registry.opentofu.org/hashicorp/local" {
   version     = "2.9.1"
   constraints = "2.9.1"
   hashes = [
-    "h1:Q8Qd0c135e4rkXf3rJAI/Urr6ukUrsYQ1EDeoESWbdA=",
+    "h1:KrCTomMy6jxns7znq2ZoFQkPCkyjpYS9d329lAvoXhw=",
   ]
 }
 
@@ -61,7 +61,7 @@ provider "registry.opentofu.org/integrations/github" {
   version     = "6.6.0"
   constraints = "6.6.0"
   hashes = [
-    "h1:p7MvchTi5k3bAfugy2+KEqXCDmuEFC7PbvYg/xkiDfU=",
+    "h1:zeOZaeCJDg3mLn/1kgibs6jfzvjsy9aM+kF4vlS7Dw4=",
   ]
 }
 
@@ -69,6 +69,6 @@ provider "registry.opentofu.org/trozz/pocketid" {
   version     = "2.5.0"
   constraints = "2.5.0"
   hashes = [
-    "h1:Ic692pYxf+A2gJIAUvM1FHF0IK3b0iDLDee/mkGDVa4=",
+    "h1:oq7JOGmccr6TrIaTqySGnoDYCZ+i4efx0lXavHRKMG0=",
   ]
 }
