@@ -281,6 +281,18 @@ in
   services.timesyncd.enable = false;
   services.ntp.enable = true;
 
+  # clan-core disables systemd-networkd-wait-online, so network-online.target
+  # is reached before ens3 has carrier. ntpd then starts while the IPv6
+  # link-local address is still tentative, fails to bind it and segfaults
+  # (signal 11 in update_interfaces), on the 2026-10-18 and 2026-12-03 boots
+  # both. Upstream sets no Restart, so NTP stayed down until a deploy happened
+  # to restart it, and the clock drifted as above. Retry instead: a few
+  # seconds later the address is usable and ntpd starts cleanly.
+  systemd.services.ntpd.serviceConfig = {
+    Restart = "on-failure";
+    RestartSec = "10s";
+  };
+
   services.openssh = {
     enable = true;
     ports = [ 22 ];

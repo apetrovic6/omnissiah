@@ -140,7 +140,18 @@
         # Upstream uses DynamicUser=true alongside the static crowdsec user;
         # keep the static user so state under /var/lib/crowdsec stays owned by it.
         systemd.services.crowdsec.serviceConfig.DynamicUser = lib.mkForce false;
-        systemd.services.crowdsec-setup.serviceConfig.DynamicUser = lib.mkForce false;
+        systemd.services.crowdsec-setup.serviceConfig = {
+          DynamicUser = lib.mkForce false;
+          # Its first step is `cscli hub update`, which needs DNS. clan-core
+          # disables systemd-networkd-wait-online, so network-online.target
+          # (its After=) is reached before the uplink is up, the lookup fails
+          # and the script stops there, skipping the rest of the setup
+          # (cypramundi's 2026-12-03 boot; the same DNS failure also hit it
+          # during the 2026-11-01 deploy). Retry until DNS answers. crowdsec.service is only ordered after this, not
+          # bound to it, so it still starts after the first failure.
+          Restart = "on-failure";
+          RestartSec = "15s";
+        };
         systemd.services.crowdsec-update-hub.serviceConfig.DynamicUser = lib.mkForce false;
         systemd.services.crowdsec-firewall-bouncer-register.serviceConfig.DynamicUser = lib.mkForce false;
         systemd.services.crowdsec-firewall-bouncer.serviceConfig.DynamicUser = lib.mkForce false;
