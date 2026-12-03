@@ -227,6 +227,22 @@
           )
         ) enabledProfiles
       );
+      # The chosen optional skills, copied out of the Hermes package itself, so they move with a
+      # Hermes bump; one that disappears upstream fails the build.
+      optionalSkillsDir = pkgs.runCommand "hermes-optional-skills" { } (
+        ''
+          mkdir -p "$out"
+        ''
+        + lib.concatMapStrings (skill: ''
+          src=${cfg.package}/share/hermes/optional-skills/${skill}
+          if [ ! -f "$src/SKILL.md" ]; then
+            echo "Hermes optional skill ${skill} not found in ${cfg.package}" >&2
+            exit 1
+          fi
+          mkdir -p "$out/${dirOf skill}"
+          cp -rL "$src" "$out/${skill}"
+        '') cfg.optionalSkills
+      );
       profileConfig = pkgs.linkFarm "hermes-config" (
         [
           {
@@ -235,6 +251,10 @@
               lib.optionalAttrs hasEnabledProfiles {
                 gateway.multiplex_profiles = hasEnabledProfiles;
                 gateway.profile_routes = routes;
+              }
+              # A list, so the merge replaces it: Nix owns external_dirs on the default profile.
+              // lib.optionalAttrs (cfg.optionalSkills != [ ]) {
+                skills.external_dirs = [ "${optionalSkillsDir}" ];
               }
             );
           }
@@ -460,6 +480,18 @@
         extraPackages = mkOption {
           type = types.listOf types.package;
           default = [ ];
+        };
+
+        optionalSkills = mkOption {
+          type = types.listOf (types.strMatching "[A-Za-z0-9._-]+/[A-Za-z0-9._-]+");
+          default = [ ];
+          example = [ "autonomous-ai-agents/antigravity-cli" ];
+          description = ''
+            Optional skills shipped with Hermes (share/hermes/optional-skills/<category>/<name>)
+            to enable on the default profile, instead of `hermes skills install official/...`.
+            They load read-only through `skills.external_dirs`, which Nix then owns on that
+            profile (a hand-added entry is replaced). Named profiles don't see them.
+          '';
         };
 
         sshHostOnlyPaths = mkOption {
@@ -717,6 +749,11 @@
           ++ lib.optional hasClaudeTokenFiles {
             assertion = !(builtins.hasAttr claudeTokenKey allKeys);
             message = "Scoped Hermes Claude Code tokens cannot also be configured in apiKeys or secrets.";
+          }
+          ++ lib.optional (cfg.optionalSkills != [ ]) {
+            # The default config.yaml is merged in preStart only when a profile is enabled.
+            assertion = hasEnabledProfiles;
+            message = "services.imperium.hermes.optionalSkills needs at least one enabled profile: without one the default config.yaml is never merged.";
           };
 
         system.build.hermesConfig = mkIf (cfg.profiles != { }) profileConfig;

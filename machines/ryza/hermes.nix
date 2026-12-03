@@ -412,11 +412,11 @@ in
     };
     services.imperium.hermes = {
       enable = true;
-      # agy: the Antigravity CLI, for the optional `antigravity-cli` skill
-      # (`hermes skills install official/autonomous-ai-agents/antigravity-cli`).
-      # Only the default profile's terminal runs on ryza; coder and work run
-      # theirs on stygies, so they can't reach it or its Google login.
+      # agy: the Antigravity CLI, driven by the optional `antigravity-cli` skill
+      # below. Only the default profile's terminal runs on ryza; coder and work
+      # run theirs on stygies, so they can't reach it or its Google login.
       # One-time login as hermes: `agy`, open the printed URL, paste the code.
+      optionalSkills = [ "autonomous-ai-agents/antigravity-cli" ];
       extraPackages = [
         self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
       ]
