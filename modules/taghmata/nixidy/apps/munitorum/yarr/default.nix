@@ -127,15 +127,6 @@
               # stays on its node instead of moving to the one standby.
               instances = 2;
 
-              # TEMPORARY: holds the pre-2026-12-01 template default so the
-              # shared_buffers drop to 128MB rolls one cluster per merge
-              # (harbor, then this one, then pocket-id). Removed by the yarr step.
-              postgresql.parameters = {
-                shared_buffers = "1GB";
-                max_connections = "200";
-                log_statement = "ddl";
-              };
-
               # Previously unset, so these inherited the template's 1Gi default while
               # the live PVCs had been expanded to 10Gi out of band. Pinned to the
               # real sizes, with WAL raised to 20Gi: archiving to the dead `garage`
