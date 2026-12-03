@@ -92,7 +92,7 @@ in
         # token and rejects anything else outright -- a hand-minted `tk` + 64 hex
         # string fails at server start with:
         #   invalid auth-tokens: ... token ... invalid, use 'ntfy token generate'
-        # and the valid shape is tk_ + 26 characters (tk_w24ooikiip0lvzm3n6p2vy3dwbpuo).
+        # and the valid shape is tk_ + 29 lowercase letters and digits (32 in all).
         # `token generate` is documented as "generates the token value, but does not
         # persist it anywhere", which is exactly what a var wants: the value is minted
         # here, declared to the server through NTFY_AUTH_TOKENS, and handed to the

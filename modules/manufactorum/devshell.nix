@@ -26,7 +26,18 @@
           # Structural search and rewrite by syntax tree, Nix included
           # (`ast-grep run -l nix -p 'lib.mkIf $C $B'`); see the ast-grep skill.
           ast-grep
+          # modules/rites/secret-scan.nix; the shellHook below installs its hook.
+          self'.packages.secret-scan
         ];
+        # The secret-scan pre-push hook, in the common git dir (every worktree).
+        # Rewritten only when it differs, so entering the shell stays quick.
+        # Opt out: SECRET_SCAN_NO_HOOK=1. Skip one push: SECRET_SCAN_SKIP=1 git
+        # push, or --no-verify. No git, or not this repository: nothing happens.
+        shellHook = ''
+          if [ -z "''${SECRET_SCAN_NO_HOOK:-}" ] && command -v git >/dev/null 2>&1; then
+            ${pkgs.lib.getExe self'.packages.secret-scan} install-hook --quiet || true
+          fi
+        '';
       };
     };
 }

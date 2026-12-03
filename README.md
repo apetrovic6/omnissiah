@@ -2339,6 +2339,65 @@ A later run's force-push replaces the commits of a pull request still open,
 but the manifests pull request keeps its first run's summary of apps and
 charts: read the commits, not the description.
 
+Both pull requests trigger the Secret scan workflow (below). ci-bot is a
+restricted account, which Forgejo never trusts with pull request runs, so
+click **Approve** on each run (every force-push makes a new one).
+
+#### Secret scanning
+
+`nix run .#secret-scan` (modules/rites/secret-scan.nix) runs gitleaks with
+the repository's rules (`.gitleaks.toml`) and checks what gitleaks can't
+express:
+
+- every clan var `secret` (and `sops/secrets/*/secret`) is sops JSON with an
+  encrypted value and a MAC;
+- every SopsSecret, in the manifests or in a var's `value`, has only
+  encrypted values;
+- every plaintext `kind: Secret` that a chart renders into the committed
+  manifests is listed, with its key names, in
+  `modules/rites/_secret-scan-reviewed.json`. A new one, or a new key in one,
+  fails until someone reads the decoded values and lists it, or moves it to
+  a SopsSecret.
+
+It runs in three places:
+
+- **Pull requests and master pushes:** `.forgejo/workflows/secret-scan.yml`
+  scans exactly the new commits (`secret-scan range <base> <head>`), so a
+  secret added and deleted again inside a pull request still fails. A red
+  scan on a master push sends an ntfy alert, because nothing server-side can
+  refuse a direct push.
+- **Merge gate:** `Secret scan / scan (pull_request)` is a required check on
+  master's branch rule (forge-cerberus.nix `status_check_patterns`). It
+  gates pull request merges only. It never gates direct pushes, the owner
+  can force-merge past it, and the HOM-32 trust check ignores it.
+- **Locally:** the devshell installs a `pre-push` hook in the common git dir
+  (every worktree) that scans what the push sends. Skip one push with
+  `SECRET_SCAN_SKIP=1 git push …` or `--no-verify`. Skip installing the hook
+  with `SECRET_SCAN_NO_HOOK=1`. A pre-existing hook that isn't ours is left
+  alone.
+
+`checks.secret-scan` scans the tree and runs a self-test: every rule must
+fire on secrets generated at build time, and the allowlisted shapes must
+stay quiet. Other commands: `secret-scan tree`, `secret-scan history
+report.json` (the whole history, gitleaks only).
+
+Output is redacted: rule, file, line, commit, never the value. On a
+finding:
+
+1. A real secret: rotate it first. History isn't rewritten (the repository
+   is public), so removing the commit doesn't help.
+2. A false positive on one line: add a `gitleaks:allow` comment there.
+3. A false positive in a shape that recurs: add a narrow allowlist to
+   `.gitleaks.toml` (a whole-line or exact-shape regex, never a directory).
+4. A false positive or rotated secret in history: add its fingerprint
+   (`commit:file:rule:line`, from `gitleaks --report-format json`) to
+   `.gitleaksignore`, with the reason.
+
+The scanner reads its config from the commit it scans, so a pull request
+can loosen it. The scan warns when one does: review those files like code.
+The full-history triage of 2026-12-03 found nothing still live. The rotated
+values it found are listed in `.gitleaksignore`.
+
 #### Workstations in Machines (nautili, HOM-46)
 
 phalanx and enginseer install nautili and nautili-desktop. magos pins the
