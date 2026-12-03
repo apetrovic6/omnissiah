@@ -26,11 +26,4 @@
     name = "developers";
     friendly_name = "Developers";
   };
-  # Deliberately empty: the SSO trial restricts its "denied" hosts to it, to
-  # see what a forward-auth service does with a logged-in user who is not
-  # allowed. Goes with the trial.
-  sso_trial_nobody = {
-    name = "SsoTrialNobody";
-    friendly_name = "SSO trial: nobody";
-  };
 }
