@@ -516,7 +516,7 @@ in
             # Jira and Confluence: every Atlassian site the signed-in work
             # account can see. The same endpoint nautili uses on the PC.
             atlassian = {
-              url = "https://mcp.atlassian.com/v1/mcp";
+              url = "https://mcp.atlassian.com/v2/mcp";
               auth = "oauth";
               oauth.redirect_port = 28432;
             };

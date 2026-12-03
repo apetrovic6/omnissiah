@@ -752,7 +752,7 @@ chats and repeat the billing check.
 #### Jira and Opsee (MCP)
 
 `work` has two remote MCP servers with browser OAuth: `atlassian`
-(`https://mcp.atlassian.com/v1/mcp`, Jira and Confluence for every site the
+(`https://mcp.atlassian.com/v2/mcp`, Jira and Confluence for every site the
 signed-in account can see) and `opsee` (`https://mcp.api.opsee.ai/mcp`).
 Nothing secret is in Nix; the tokens live in the work profile's
 `mcp-tokens/`. Both rooms share the one login per server. After deploying
