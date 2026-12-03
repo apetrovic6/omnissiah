@@ -117,7 +117,11 @@ in
         recorder.db_url = "!secret db_url";
 
         # Today's energy per device, for the Glance Homelab Power card
-        # (apps/augur/glances/_config/homelab.nix reads sensor.<key>_energy_daily).
+        # (apps/augur/glances/_config/homelab.nix). HA names each meter's
+        # entity after its `name`, slugified, not after its key: "cerberus
+        # energy today" is sensor.cerberus_energy_today. Glance derives the same
+        # id from this config (apps/augur/glances/default.nix, haSlug) and
+        # looks meters up by key, so renaming here needs no change there.
         # Each meter follows a smart plug's lifetime kWh counter and resets at
         # local midnight (time_zone below); HA restores it across restarts.
         # The first day after this is deployed only counts from then.

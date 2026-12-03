@@ -14,21 +14,33 @@ let
   bot = "hermes";
   passwordCredential = "tofunix-hermes-noosphere-password";
   manageBot = builtins.pathExists (vars.shared passwordCredential passwordCredential);
-  # Explicit upstream read grants, one repo name each. Once the fork token
+  # Explicit upstream read grants, one repo each, listed in ./_hermes-repos.nix
+  # (plain data, also read by the Glance Hermes card). Once the fork token
   # exists, each also gets its hermes/<repo> fork.
-  hermesRepos = [
-    "auspex"
-    "inanna"
-    "mushroom-farmer"
-    "tally"
-    "haskell-course"
-    # The repo, its grant and the fork existed before they were declared;
-    # adopt them instead of recreating them (233 is hermes/vir's repo ID):
-    #   nix run .#tofunix -- import forgejo_repository.vir manjo/vir
-    #   nix run .#tofunix -- import gitea_repository_collaborator.vir-hermes-noosphere manjo/vir/hermes
-    #   nix run .#tofunix -- import gitea_fork.vir-noosphere 233
-    "lustrum"
-  ];
+  #
+  # lustrum (was vir): the repo, its grant and the fork existed before they were
+  # declared and were adopted, not recreated (233 is the fork's repo ID):
+  #   nix run .#tofunix -- import forgejo_repository.vir manjo/vir
+  #   nix run .#tofunix -- import gitea_repository_collaborator.vir-hermes-noosphere manjo/vir/hermes
+  #   nix run .#tofunix -- import gitea_fork.vir-noosphere 233
+  hermesRepoData = (import ./_hermes-repos.nix).noosphere;
+  hermesRepos = map (r: r.repo) hermesRepoData;
+  # The data file's literal owners must be what tofunix grants on: `owner`
+  # for a repo with no `org`, else the declared organization of that name.
+  ownersMatchData = lib.assertMsg (lib.all
+    (
+      r:
+      let
+        org = (config.scriptorium.repos.${r.repo} or { }).org or null;
+      in
+      if r.owner == owner then
+        org == null
+      else
+        org == ref.forgejo_organization.${r.owner}.name
+        && (config.resource.forgejo_organization.${r.owner}.name or null) == r.owner
+    )
+    hermesRepoData
+  ) "forge-noosphere.nix: an owner in _hermes-repos.nix noosphere is not the one tofunix grants on";
   # glance-reader: a restricted, non-admin account that only reads the repos
   # Hermes works on (the same list), for the Glance Homelab Hermes card. Its
   # token is minted below, logged in as glance-reader with the generated
@@ -100,6 +112,7 @@ in
     };
 
   resource.gitea_repository_collaborator =
+    assert ownersMatchData;
     lib.optionalAttrs manageBot (
       builtins.listToAttrs (
         map (

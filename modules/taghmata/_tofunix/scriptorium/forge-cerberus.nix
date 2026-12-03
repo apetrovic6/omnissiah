@@ -51,6 +51,15 @@ let
       checks = [ ];
     };
   };
+  # The same list as plain data (./_hermes-repos.nix), for readers outside
+  # tofunix. Checked where the grants are made: same repos, all owned by
+  # `owner`.
+  hermesRepoData = (import ./_hermes-repos.nix).cerberus;
+  reposMatchData = lib.assertMsg (
+    lib.sort lib.lessThan (builtins.attrNames repos)
+    == lib.sort lib.lessThan (map (r: r.repo) hermesRepoData)
+    && lib.all (r: r.owner == owner) hermesRepoData
+  ) "forge-cerberus.nix: `repos` and _hermes-repos.nix cerberus differ; change both together";
   passwordCredential = "tofunix-hermes-forgejo-password";
   manageBot = builtins.pathExists (vars.shared passwordCredential passwordCredential);
   publicKey = vars.machine "stygies" "hermes-forgejo-ssh" "id_ed25519.pub";
@@ -253,6 +262,7 @@ in
   };
 
   resource.gitea_repository_collaborator =
+    assert reposMatchData;
     lib.optionalAttrs manageBot (
       lib.mapAttrs' (
         name: repo:
