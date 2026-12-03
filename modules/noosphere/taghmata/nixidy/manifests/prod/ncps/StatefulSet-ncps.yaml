@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: d2317e91475c64d14540a39190282c055365cc9bfa24feebdec9136eff9a92b1
+        checksum/config: f9287a84c2e56a59effc92a8ee34bdd238e6909130d6f59296bb0a21a84a4d06
         checksum/secret: efc18bb980d59d18d1ed0c36fe13dbcd9242b063532d96ced2adc4af881b8ccf
         checksum/signing-key-secret: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
       labels:
