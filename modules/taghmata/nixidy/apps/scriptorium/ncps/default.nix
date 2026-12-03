@@ -215,6 +215,16 @@
                   url = "https://cache.nixos-cuda.org";
                   publicKey = "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=";
                 }
+
+                # numtide's cache for llm-agents.nix (claude-code, codex, hermes-agent,
+                # antigravity-cli, ...): the url and key from that flake's own nixConfig,
+                # which clients ignore as untrusted, so without this codex builds from
+                # source (Rust, ~30 min) after every llm-agents bump. Key checked
+                # 2026-12-03 the same way as the CUDA one, on codex-0.172.0.
+                {
+                  url = "https://cache.numtide.com";
+                  publicKey = "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=";
+                }
               ];
 
               hostname = "ncps.${domain}";
