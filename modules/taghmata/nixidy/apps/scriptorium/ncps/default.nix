@@ -477,6 +477,15 @@
                 }
               ];
 
+              # Its own parameters: the template default dropped to 128MB on
+              # 2026-12-01, and the database (482 MB) is the one cluster that
+              # needs more. Setting this replaces the template's whole set.
+              postgresql.parameters = {
+                shared_buffers = "1GB";
+                max_connections = "200";
+                log_statement = "ddl";
+              };
+
               # On 2026-11-30 (HOM-32) CI slots saturated luna, and the BestEffort
               # primary's instance manager stopped answering kubelet probes. Liveness
               # failed after 30 s (3 x 10 s) and kubelet killed it at 10:31:26. CNPG
