@@ -116,6 +116,43 @@ in
         mobile_app = { };
         recorder.db_url = "!secret db_url";
 
+        # Today's energy per device, for the Glance Homelab Power card
+        # (apps/augur/glances/_config/homelab.nix reads sensor.<key>_energy_daily).
+        # Each meter follows a smart plug's lifetime kWh counter and resets at
+        # local midnight (time_zone below); HA restores it across restarts.
+        # The first day after this is deployed only counts from then.
+        utility_meter =
+          lib.mapAttrs'
+            (
+              key: meter:
+              lib.nameValuePair "${key}_energy_daily" {
+                inherit (meter) name source;
+                cycle = "daily";
+              }
+            )
+            {
+              ugala_bugala = {
+                name = "cerberus energy today";
+                source = "sensor.ugala_bugala_energy";
+              };
+              asus_nuc = {
+                name = "pve2 (Asus NUC) energy today";
+                source = "sensor.asus_nuc_energy_2";
+              };
+              beelink_lucija = {
+                name = "Beelink Lucija energy today";
+                source = "sensor.beelink_lucija_energy";
+              };
+              synology = {
+                name = "Synology NAS energy today";
+                source = "sensor.synology_energy";
+              };
+              desktop_ante = {
+                name = "Desktop (Ante) energy today";
+                source = "sensor.desktop_ante_energy";
+              };
+            };
+
         homeassistant = {
           name = "Home";
           unit_system = "metric";
