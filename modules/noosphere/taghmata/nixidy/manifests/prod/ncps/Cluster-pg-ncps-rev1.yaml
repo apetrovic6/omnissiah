@@ -39,7 +39,7 @@ spec:
     parameters:
       log_statement: ddl
       max_connections: "200"
-      shared_buffers: 1GB
+      shared_buffers: 512MB
   primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
   probes:
@@ -52,7 +52,7 @@ spec:
       memory: 2Gi
     requests:
       cpu: 100m
-      memory: 1280Mi
+      memory: 640Mi
   smartShutdownTimeout: 10
   storage:
     size: 10Gi
