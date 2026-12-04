@@ -29,15 +29,6 @@
         cluster-main
         cluster-backup
         ./_block-census.nix
-        # The web admin UI Garage serves from v2.6.0 on, one host per cluster.
-        (import ./_admin-ui-ingress.nix {
-          cluster = "main";
-          inherit namespace domain;
-        })
-        (import ./_admin-ui-ingress.nix {
-          cluster = "backup";
-          inherit namespace domain;
-        })
       ];
       applications.garage-operator = {
         inherit namespace;
