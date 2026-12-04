@@ -18,7 +18,7 @@ spec:
       template:
         metadata:
           annotations:
-            checksum/config: f9287a84c2e56a59effc92a8ee34bdd238e6909130d6f59296bb0a21a84a4d06
+            checksum/config: c1e0a2b7292a56b88364493c579d4a013564f179fa3c24a7b8b13ace02a57a03
             checksum/secret: efc18bb980d59d18d1ed0c36fe13dbcd9242b063532d96ced2adc4af881b8ccf
           labels:
             app.kubernetes.io/component: fsck
