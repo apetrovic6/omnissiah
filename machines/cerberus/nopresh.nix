@@ -1,6 +1,6 @@
 # nopresh — self-hosted medication/health tracker. Single OCI image (Go binary
 # with the SPA embedded) served on :5000, deployed as a podman container. CI
-# (Forgejo Actions, see ./forgejo-runner.nix) pushes :latest to the Forgejo
+# (Forgejo Actions, in the one-job slots) pushes :latest to the Forgejo
 # registry; podman-auto-update pulls new images automatically.
 {
   self,

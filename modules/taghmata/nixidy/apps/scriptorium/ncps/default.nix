@@ -229,8 +229,8 @@
 
               hostname = "ncps.${domain}";
               server.addr = ":8501";
-              # Forgejo runners push their builds here from a post-build-hook
-              # (modules/rites/forgejo-runner.nix).
+              # Trusted CI slots push their builds here from a post-build-hook
+              # (modules/rites/_forgejo-ephemeral-trusted.nix).
               permissions.allowPut = true;
 
               signing = {

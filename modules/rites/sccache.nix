@@ -2,10 +2,11 @@
 # the `garage-main` Garage cluster.
 #
 # The cache serves cargo builds that run OUTSIDE the Nix sandbox -- the user's
-# workstations (and the agent worktrees on them) and the Forgejo runners' host
-# steps. Nix builds stay as they are, cached by ncps; nothing here touches them,
-# and generated products (rust-app-template) deliberately do not depend on this
-# Garage: their devenv.nix knows nothing about sccache.
+# workstations (and the agent worktrees on them). Trusted CI slots use their own
+# bucket (sccache-ci, _forgejo-ephemeral-sccache.nix). Nix builds stay as they
+# are, cached by ncps; nothing here touches them, and generated products
+# (rust-app-template) deliberately do not depend on this Garage: their
+# devenv.nix knows nothing about sccache.
 #
 # Same inverted flow as reliquary/{kaneo,memos}, but it lives here
 # rather than under taghmata/reliquary because the machines that need the
@@ -52,7 +53,7 @@ in
       options.services.imperium.sccache = {
         enable = lib.mkEnableOption "credentials for the shared sccache bucket on garage-main";
 
-        # Read-only knobs: every consumer (forgejo-runner.nix, the workstation
+        # Read-only knobs: every consumer (the workstations and their
         # home-manager config) takes its values from here so the machines and the
         # bucket cannot drift apart.
         bucket = lib.mkOption {
@@ -82,10 +83,10 @@ in
         # around pkgs.sccache that scrubs the two classes of environment
         # pollution that break the shared cache (per-checkout CARGO_* in every
         # cache key; ambient AWS_* beating the credentials file). Defined once
-        # here so the runners (forgejo-runner.nix) and the workstations
-        # (stc/workstation.nix, users/apetrovic/home-configuration.nix) cannot
-        # drift apart, and shipped under the name `sccache` so that no plain
-        # invocation on any PATH can bypass it.
+        # here so the workstations (stc/workstation.nix,
+        # users/apetrovic/home-configuration.nix) cannot drift apart, and shipped
+        # under the name `sccache` so that no plain invocation on any PATH can
+        # bypass it.
         wrapper = lib.mkOption {
           type = lib.types.package;
           readOnly = true;
