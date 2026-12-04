@@ -74,7 +74,8 @@
           };
 
           eval = evalConfig baseFixture;
-          svc = eval.config.systemd.services.ocr-reviewer.serviceConfig;
+          unit = eval.config.systemd.services.ocr-reviewer;
+          svc = unit.serviceConfig;
           timer = eval.config.systemd.timers.ocr-reviewer.timerConfig;
           cfgJson = builtins.fromJSON (
             builtins.unsafeDiscardStringContext eval.config.services.imperium.ocrReviewer.configFile.text
@@ -110,6 +111,52 @@
               forges.ugalabugala = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala;
             };
           };
+          evalBudgetNoPrices = evalConfig {
+            services.imperium.ocrReviewer = {
+              enable = true;
+              forges.ugalabugala = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala;
+              reviewers.claude = {
+                label = "Claude";
+                protocol = "anthropic";
+                url = "https://api.anthropic.com";
+                model = "claude-opus-5-5";
+                tokenFile = "/run/secrets/llm-claude";
+                monthlyBudgetUsd = 95;
+              };
+            };
+          };
+          evalBadForgeName = evalConfig {
+            services.imperium.ocrReviewer = {
+              enable = true;
+              forges."Bad:Name" = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala;
+              reviewers.qwen = baseFixture.services.imperium.ocrReviewer.reviewers.qwen;
+            };
+          };
+          evalBadReviewerName = evalConfig {
+            services.imperium.ocrReviewer = {
+              enable = true;
+              forges.ugalabugala = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala;
+              reviewers."Bad/Name" = baseFixture.services.imperium.ocrReviewer.reviewers.qwen;
+            };
+          };
+          evalBadRepo = evalConfig {
+            services.imperium.ocrReviewer = {
+              enable = true;
+              forges.ugalabugala = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala // {
+                repos = [ "not-a-repo" ];
+              };
+              reviewers.qwen = baseFixture.services.imperium.ocrReviewer.reviewers.qwen;
+            };
+          };
+          evalHttpForge = evalConfig {
+            services.imperium.ocrReviewer = {
+              enable = true;
+              forges.ugalabugala = baseFixture.services.imperium.ocrReviewer.forges.ugalabugala // {
+                url = "http://forge.ugalabugala.org";
+              };
+              reviewers.qwen = baseFixture.services.imperium.ocrReviewer.reviewers.qwen;
+            };
+          };
 
           checks = [
             {
@@ -125,6 +172,26 @@
               msg = "missing-reviewers assertion did not fire";
             }
             {
+              ok = builtins.any (lib.hasInfix "prices") (failedAssertions evalBudgetNoPrices);
+              msg = "budget-without-prices assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "forge names") (failedAssertions evalBadForgeName);
+              msg = "bad forge name assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "reviewer names") (failedAssertions evalBadReviewerName);
+              msg = "bad reviewer name assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "owner/repo") (failedAssertions evalBadRepo);
+              msg = "bad repo assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "https://") (failedAssertions evalHttpForge);
+              msg = "non-https forge url assertion did not fire";
+            }
+            {
               ok = actualCreds == expectedCreds;
               msg = "LoadCredential mismatch: got ${builtins.toJSON actualCreds}, want ${builtins.toJSON expectedCreds}";
             }
@@ -133,6 +200,9 @@
                 svc.Type == "oneshot"
                 && svc.DynamicUser
                 && svc.StateDirectory == "ocr-reviewer"
+                && svc.TimeoutStartSec == "6h"
+                && unit.restartIfChanged == false
+                && unit.stopIfChanged == false
                 && lib.hasSuffix " --config ${eval.config.services.imperium.ocrReviewer.configFile}" svc.ExecStart;
               msg = "unexpected service basics in ocr-reviewer.service";
             }
@@ -146,6 +216,14 @@
                 && svc.ProtectKernelTunables
                 && svc.ProtectKernelModules
                 && svc.ProtectControlGroups
+                && svc.ProtectProc == "invisible"
+                && svc.ProcSubset == "pid"
+                &&
+                  svc.RestrictAddressFamilies == [
+                    "AF_INET"
+                    "AF_INET6"
+                    "AF_UNIX"
+                  ]
                 && svc.RestrictNamespaces
                 && svc.LockPersonality
                 && svc.SystemCallArchitectures == "native"
@@ -161,7 +239,8 @@
               ok =
                 cfgJson.state_dir == "/var/lib/ocr-reviewer"
                 && cfgJson.max_tokens_budget == 400000
-                && cfgJson.review_timeout_minutes == 60;
+                && cfgJson.review_timeout_minutes == 60
+                && cfgJson.max_reviews_per_pr_per_day == 4;
               msg = "unexpected top-level config JSON fields";
             }
             {
@@ -262,6 +341,7 @@
         rule_file = "${ruleFile}";
         max_tokens_budget = cfg.maxTokensBudget;
         review_timeout_minutes = cfg.reviewTimeoutMinutes;
+        max_reviews_per_pr_per_day = cfg.maxReviewsPerPrPerDay;
         forges = lib.mapAttrsToList (name: forge: {
           inherit name;
           inherit (forge) url username repos;
@@ -332,6 +412,12 @@
           description = "Maximum minutes allowed for a single `ocr review` invocation before its process group is killed.";
         };
 
+        maxReviewsPerPrPerDay = mkOption {
+          type = types.ints.positive;
+          default = 4;
+          description = "Maximum `ocr` runs per pull request, per reviewer, per UTC day; additional commits wait until the next UTC day.";
+        };
+
         ruleIncludes = mkOption {
           type = types.listOf types.str;
           default = [
@@ -344,8 +430,11 @@
           ];
           description = ''
             Glob patterns written to the rule JSON passed via `--rule`.
-            Passing `--rule` both includes test files that `ocr` skips by default
-            and takes precedence over any PR-controlled `.opencodereview/rule.json`.
+            Passing `--rule` overrides `include`/`exclude` file filters so test
+            files skipped by `ocr` by default are reviewed. To prevent a PR from
+            supplying custom review rules via `.opencodereview/rule.json`, the
+            runner also deletes `.opencodereview/` from the checked-out work
+            tree before invoking `ocr`.
           '';
         };
 
@@ -355,7 +444,7 @@
               options = {
                 url = mkOption {
                   type = types.str;
-                  description = "Base URL of the Forgejo instance (e.g. https://forge.ugalabugala.org).";
+                  description = "HTTPS base URL of the Forgejo instance (e.g. https://forge.ugalabugala.org).";
                 };
                 username = mkOption {
                   type = types.str;
@@ -411,7 +500,7 @@
                 monthlyBudgetUsd = mkOption {
                   type = types.nullOr types.number;
                   default = null;
-                  description = "Optional monthly UTC spend cap in USD; reviews pause until next month once reached.";
+                  description = "Optional monthly UTC spend cap in USD (requires `prices`); reviews pause until next month once reached.";
                 };
                 prices = mkOption {
                   type = types.nullOr (
@@ -427,12 +516,10 @@
                         };
                         cacheRead = mkOption {
                           type = types.number;
-                          default = 0;
                           description = "Cache-read token price in USD per million tokens.";
                         };
                         cacheWrite = mkOption {
                           type = types.number;
-                          default = 0;
                           description = "Cache-write token price in USD per million tokens.";
                         };
                       };
@@ -477,16 +564,50 @@
             assertion = cfg.reviewers != { };
             message = "services.imperium.ocrReviewer: configure at least one reviewer when enabled.";
           }
+          {
+            assertion = lib.all (r: r.monthlyBudgetUsd == null || r.prices != null) (
+              builtins.attrValues cfg.reviewers
+            );
+            message = "services.imperium.ocrReviewer: reviewers with monthlyBudgetUsd set must also configure prices.";
+          }
+          {
+            assertion = lib.all (n: builtins.match "[a-z0-9][a-z0-9-]*" n != null) (
+              builtins.attrNames cfg.forges
+            );
+            message = "services.imperium.ocrReviewer: forge names must match ^[a-z0-9][a-z0-9-]*$.";
+          }
+          {
+            assertion = lib.all (n: builtins.match "[a-z0-9][a-z0-9-]*" n != null) (
+              builtins.attrNames cfg.reviewers
+            );
+            message = "services.imperium.ocrReviewer: reviewer names must match ^[a-z0-9][a-z0-9-]*$.";
+          }
+          {
+            assertion = lib.all (
+              f: lib.all (r: builtins.match "[A-Za-z0-9._-]+/[A-Za-z0-9._-]+" r != null) f.repos
+            ) (builtins.attrValues cfg.forges);
+            message = "services.imperium.ocrReviewer: every repo must match owner/repo (^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$).";
+          }
+          {
+            assertion = lib.all (f: lib.hasPrefix "https://" f.url) (builtins.attrValues cfg.forges);
+            message = "services.imperium.ocrReviewer: every forge url must start with https://.";
+          }
         ];
 
         systemd.services.ocr-reviewer = {
           description = "Review open Forgejo pull requests with open-code-review";
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
+          # Do not interrupt an in-progress review pass or block activation on deploy;
+          # the timer picks up the updated unit on the next pass.
+          restartIfChanged = false;
+          stopIfChanged = false;
           serviceConfig = {
             Type = "oneshot";
             ExecStart = "${lib.getExe cfg.package} --config ${configFile}";
             DynamicUser = true;
+            # With DynamicUser=yes, state lives in /var/lib/private/ocr-reviewer;
+            # hosts with impermanence must persist /var/lib/private across reboots.
             StateDirectory = "ocr-reviewer";
             StateDirectoryMode = "0700";
             # A single pass may run several multi-minute reviews sequentially.
@@ -500,6 +621,8 @@
             ProtectKernelTunables = true;
             ProtectKernelModules = true;
             ProtectControlGroups = true;
+            ProtectProc = "invisible";
+            ProcSubset = "pid";
             RestrictAddressFamilies = [
               "AF_INET"
               "AF_INET6"
