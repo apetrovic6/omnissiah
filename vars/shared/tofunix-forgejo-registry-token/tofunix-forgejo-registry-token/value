@@ -1,0 +1,16 @@
+forgejo_token: ENC[AES256_GCM,data:cGCrfEeSsR6LXzw9FKu6thrR/ax44MPJcp8Phh8bXaNNSQ/yvdqc+w==,iv:W2qcWfpzbolxI6PVRVyeribUg2g2PbXWFFj3Z+/Xsa0=,tag:lsNgFuSs3OzydtedCc3ZnQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpLy9wLzBpL0gwQm9aRUFx
+            b1l1anpWcnhQRXZwcEp6Vmw2dEdnSFB0c0VzCnYxdnJlWEdUVUpvY21VQU1pdkVn
+            c1daYmc2alhQLy9tMFBNODd5WUgyVmcKLS0tIHlBZWUrZTVGUG51eUg3ODJQMXhs
+            MUZkaEtlSmVjc2lVQ1UwdENUMENJVVEKwlvPDR1dArjduxnaM+3aTGT79LDbmK2C
+            qEFIJ4LHGkHSHld7JR4rxTsneApfywvv4Hj1EHOhhphtbf/5JBpyUA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    lastmodified: "2026-12-04T12:30:17Z"
+    mac: ENC[AES256_GCM,data:r/DxiSPp84UHf0brTKt/Tu6g4bqu0xJHFpydj1pUXJw5GUi8yg956Nv+VekA+FheNT5Fs54b1N2FcqNtfZbAiOlPrDqdSPl2UdCT8iuZF3kGOjloMZ/Pbqpf2NDfZLSUMr5tHUSk3G0SLSVGvXTu40oeP8iT51ouNC9uvNaROiw=,iv:e3gsKj5pzjJrLQEN6Yc1Qcrjmsi0f3Jm+r6YfVJsl3s=,tag:i/j+7DeODt0v8SenqTyeHw==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
