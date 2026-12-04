@@ -3433,8 +3433,17 @@ before you start the next.
      PAT by hand and revoke the old one).
    - **`NTFY_TOKEN`**: it is the `ntfy-access` publisher token, shared with
      Alertmanager. Regenerate that var, then render, sync and apply.
-   - **`REGISTRY_TOKEN`** (fishing, nopresh) isn't tofunix-managed: replace
-     it by hand in each repository's Actions secrets.
+   - **`REGISTRY_TOKEN`** (fishing, nopresh): one PAT of manjo's with
+     `write:package` only, in the `tofunix-forgejo-registry-token` var;
+     tofunix writes it to both repositories. Mint a new one under manjo's
+     **Settings → Applications**, paste it at the prompt of `clan vars
+     generate terra --generator tofunix-forgejo-registry-token --regenerate`
+     (a Forgejo PAT is 40 hex characters; check the length with `sops
+     decrypt --input-type yaml --extract '["forgejo_token"]'
+     vars/shared/tofunix-forgejo-registry-token/tofunix-forgejo-registry-token/value
+     | wc -c`), commit, apply, then delete the old PAT. It can't be minted by tofunix or replaced by the
+     Actions token: only a user can push packages under its own name
+     (Forgejo 15 `services/packages/perm.go`; the Actions user gets read).
 
 PR 16 then only drops the label aliases: ncps never trusted more than the
 current CI key.

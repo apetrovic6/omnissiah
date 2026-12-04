@@ -93,6 +93,13 @@ let
   ciBot = "ci-bot";
   ciCredential = "tofunix-ci-bot-forgejo-password";
   manageCiBot = builtins.pathExists (vars.shared ciCredential ciCredential);
+
+  # fishing (ci.yml) and nopresh (build.yaml) push images to
+  # forge.<domain>/manjo/ with REGISTRY_TOKEN. One PAT of manjo's for both;
+  # it can't be minted here (see the var's generator). Before the var exists
+  # the secrets stay hand-made.
+  registryCredential = "tofunix-forgejo-registry-token";
+  manageRegistry = builtins.pathExists (vars.shared registryCredential registryCredential);
 in
 {
   reliquary.ntfy_access = {
@@ -283,6 +290,26 @@ in
     repository = "omnissiah";
     name = "CI_PUSH_TOKEN";
     data = "\${gitea_token.ci-bot-omnissiah.token}";
+  };
+
+  # REGISTRY_TOKEN for fishing and nopresh, from the one hand-made PAT.
+  # Rotating it: mint a new PAT, `clan vars set` it, apply, revoke the old one.
+  reliquary.registry_token = lib.mkIf manageRegistry {
+    generator = registryCredential;
+  };
+  resource.forgejo_repository_actions_secret.fishing-registry-token = lib.mkIf manageRegistry {
+    provider = "forgejo.cerberus";
+    inherit (config.scriptorium) owner;
+    repository = "fishing";
+    name = "REGISTRY_TOKEN";
+    data = relic "registry_token" "forgejo_token";
+  };
+  resource.forgejo_repository_actions_secret.nopresh-registry-token = lib.mkIf manageRegistry {
+    provider = "forgejo.cerberus";
+    inherit (config.scriptorium) owner;
+    repository = "nopresh";
+    name = "REGISTRY_TOKEN";
+    data = relic "registry_token" "forgejo_token";
   };
 
   # The public key is absent until stygies has generated its Clan vars.

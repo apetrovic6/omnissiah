@@ -21,6 +21,15 @@
         random.password = "-hex 16";
         data.password = "$password";
       };
+      # manjo's registry PAT, written by tofunix to the REGISTRY_TOKEN secret of
+      # every repo that pushes images to forge.<domain>/manjo/. Made by hand:
+      # packages under a user can be pushed only by that user (Forgejo 15
+      # services/packages/perm.go; the Actions token gets read), and tofunix
+      # would need manjo's password to mint a token for it.
+      tofunix-forgejo-registry-token = {
+        prompts.forgejo-token.description = "Cerberus PAT belonging to manjo, write:package only (REGISTRY_TOKEN for fishing and nopresh)";
+        data.forgejo_token = "$forgejo_token";
+      };
       # ci-bot's password. tofunix creates the account with it and logs in as
       # ci-bot to mint the PAT that omnissiah's Machines workflow opens its
       # pull requests with (CI_PUSH_TOKEN), so no PAT is made by hand.
