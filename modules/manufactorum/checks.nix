@@ -1982,6 +1982,7 @@
                 "8" = "manjo/fishing";
                 "9" = "manjo/rust-app-template";
                 "30" = "manjo/pilot";
+                "39" = "manjo/cuda-packages";
               };
             assert
               lib.mapAttrs (_: repo: "${repo.owner}/${repo.name}") pools.noosphere-user.trust.repos == {
