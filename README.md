@@ -2193,7 +2193,8 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
 1. On `forge.ugalabugala.org`, check `manjo/omnissiah` → Settings → Actions
    → Secrets and `manjo`'s user Settings → Actions → Secrets. Delete
    `NCPS_NETRC` and `NCPS_SIGNING_KEY` from both scopes if present, and leave
-   them unset. PR 15 rotates both credentials to cover any past exposure.
+   them unset. PR 15 rotates both credentials to cover any past exposure
+   ([Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)).
 2. Deploy Luna, Sol and Terra in that order, following the
    [one-node-at-a-time rule](#the-taghmata-cluster-roles). On those nodes,
    this PR changes only the runner units, but the live generation can
@@ -2997,8 +2998,11 @@ instead of `fix`
 (`clan vars generate "$new" --generator sccache-ci-garage-key --regenerate`),
 then render and sync. Either way,
 `ls vars/shared/sccache-ci-garage-key/credentials/machines/` must list
-only `$new`. PR 15 handles rotation; check the import snapshot
-first, since the operator may need to recreate the `GarageKey`.
+only `$new`. A regenerated key needs a recreated `GarageKey`: the
+operator imports from an immutable snapshot of the import Secret and never
+rereads the Secret. Delete the `GarageKey` as in step 8 of
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)
+(`sccache-ci` instead of `sccache`).
 
 Pause the new host and deploy slot hosts first so they replace the old
 source/key, then deploy the new dispatcher. Repeat the SSH and job checks
@@ -3125,7 +3129,9 @@ build of `master`. Ryza's `rust-app-template` pool has it off.
    pinned Nixpkgs and a name keyed by `GITHUB_RUN_ID` and
    `GITHUB_RUN_ATTEMPT`, with `--no-substitute --print-out-paths`.
    Require `trusted: run #N (workflow_dispatch); delivered CI upload credentials`
-   and check the resulting path's narinfo on ncps for `ci.noosphere.uk-1`.
+   and check the resulting path's narinfo on ncps for the current CI key
+   (the `vars/shared/nix-ci-signing-key/key.pub/value` prefix, such as
+   `ci.noosphere.uk-2:`).
    Existing default-branch workflows use `nix` or `nix-vm`; a plain
    master merge does not exercise this test.
 
@@ -3175,9 +3181,11 @@ CLAN_NO_COMMIT=1 clan vars fix phalanx --generator sccache-garage-key
 Verify the three `machines/ryza` links are gone and no recipient group
 still grants Ryza access; commit the links and re-encrypted files.
 Neither that cleanup nor Git deletion invalidates old ciphertext or
-keys already copied. PR 15 rotates the CI signing key, ncps netrc and
-sccache key after persistent runners are retired. If you see unexpected
-delivery: pause, rotate the CI key and netrc, and audit recent uploads.
+keys already copied. The CI signing key, ncps netrc and sccache key are
+rotated after the persistent runners are retired, in
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only). If you
+see unexpected delivery: pause, follow that section for the CI key and
+netrc, and audit recent uploads.
 
 **Trust-only rollback.** Pause first: `sudo touch /run/forgejo-ephemeral/pause`
 on the dispatcher host is the immediate kill switch, and it stops new
@@ -3189,6 +3197,203 @@ is a data change in `_ci-slots.nix`, never a code edit, and the takeover
 stays (README "Ryza takeover"). Deploy both ends, check that
 `--trusted-jobs` and the share are gone, then unpause the same dispatcher.
 After verification, rotate the PATs to remove `read:repository`.
+
+#### Rotate the CI keys (HOM-32 PR 15, operator only)
+
+Rotate three credentials: the CI signing key (`nix-ci-signing-key`, now
+named `ci.noosphere.uk-2`), the ncps upload password (`ncps-upload-auth`)
+and the shared workstation sccache key (`sccache-garage-key`). Rotate,
+don't just re-encrypt. Removing a recipient doesn't revoke what that host
+could already read, for two reasons:
+
+- The persistent runners handed the key, the netrc and the sccache RW key
+  to every job they ran, approved fork PRs included, and kept job-written
+  executables between jobs.
+- `mars` was a stale recipient of `ncps-upload-auth` until 16a0d950. The
+  old ciphertext is still in Git history and opens with mars's key, so the
+  password must change.
+
+**No overlap is needed for the signing key.** ncps checks
+`trustedUploadKeys` only on upload. It then keeps the uploader's
+signature, adds its own, and clients trust only ncps's key
+(`ncps.noosphere.uk-1`). Paths uploaded with `-1` keep substituting, no
+machine's nix.conf changes, and ncps lists only the current key. An upload
+still signed `-1` would also carry the old netrc and fail basic auth first.
+
+Work from a clean, up-to-date `master` checkout. Run every step to the end
+before you start the next.
+
+1. **Preconditions.** PR 14 is deployed, and on both forges
+   **Site Administration → Actions → Runners** shows only `eph-*` rows.
+   This PR is merged. On its own it changes no machine and no manifest:
+   the new key name applies only on the next generation.
+2. **Pause.** On the dispatcher host
+   (`nix eval --raw .#lib.ciDispatcher.host`, currently cerberus), run
+   `sudo touch /run/forgejo-ephemeral/pause` and wait until every slot is
+   idle, as in "Pause before maintenance, rotation or disable".
+3. **Prune stale recipients.** Clan re-encrypts a regenerated var to every
+   recipient link that exists, so first remove the links of machines that
+   no longer declare the generator. PR 13 and PR 14 leave them behind on
+   the nodes and cerberus:
+
+   ```bash
+   declared=$(mktemp) stale=$(mktemp)
+   nix eval --json .#nixosConfigurations --apply \
+     'cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.clan.core.vars.generators) cs' >"$declared"
+   for gen in nix-ci-signing-key ncps-upload-auth sccache-garage-key; do
+     for link in vars/shared/"$gen"/*/machines/*; do
+       [ -e "$link" ] || continue # an unmatched glob is not a link
+       m=${link##*/}
+       jq -e --arg m "$m" --arg g "$gen" '(.[$m] // []) | any(. == $g)' "$declared" >/dev/null ||
+         echo "$link"
+     done
+   done >"$stale"
+   cat "$stale"
+   ```
+
+   The expected lists assume PR 14 is merged **and deployed**. Before
+   that, the nodes and cerberus still declare these generators, the loop
+   lists less, and the rotation would re-encrypt to them. In that case,
+   stop and finish PR 14 first. After PR 14, expect luna, sol and terra on
+   the two CI vars, and cerberus, luna, sol and terra on
+   `sccache-garage-key`. The links left should be the dispatcher host for
+   the CI pair and the workstations for sccache. Review the list. Keep the
+   `users/` links.
+
+   Removing links alone breaks Clan. Its health check compares a secret's
+   sops recipients with its links, and fewer links counts as a mismatch.
+   `clan vars generate` and `clan machines update` (which checks **every**
+   machine) then abort with "recipient keys were added … could have been
+   a malicious actor". That message is expected if you skip the
+   re-encryption. Re-encrypt each var from a machine that still declares
+   it, as in the Ryza cleanup under **Rotation** above:
+
+   ```bash
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   ws=phalanx                                       # any workstation that declares sccache-garage-key
+   xargs -a "$stale" git rm -q --
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator nix-ci-signing-key
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator ncps-upload-auth
+   CLAN_NO_COMMIT=1 clan vars fix "$ws" --generator sccache-garage-key
+   git status -- vars sops
+   ```
+
+   Commit the removed links and the re-encrypted files of the three vars.
+   This only stops new reads of the current ciphertext. The rotation
+   itself follows.
+4. **Regenerate the CI pair** on the dispatcher host (`$host` from step 3):
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator nix-ci-signing-key --regenerate
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator ncps-upload-auth --regenerate
+   cat vars/shared/nix-ci-signing-key/key.pub/value
+   ls vars/shared/nix-ci-signing-key/key/machines vars/shared/ncps-upload-auth/netrc/machines
+   git status -- vars sops
+   ```
+
+   Require `ci.noosphere.uk-2:` and only `$host` in both listings. Leave
+   unrelated var changes out. Commit `vars/shared/nix-ci-signing-key` and
+   `vars/shared/ncps-upload-auth`.
+5. **Render ncps.** Copy only the ncps manifests from the render. The
+   other apps may carry unrelated drift:
+
+   ```bash
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/ncps
+   install -m 0644 "$out"/ncps/*.yaml "$dst"/
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Require exactly four modified files: `ConfigMap-ncps` (the `-2` key),
+   `SopsSecret-ncps-upload-auth`, and the `checksum/config` annotations in
+   `StatefulSet-ncps` and `CronJob-ncps-fsck`. Commit them, merge, and
+   sync `ncps` in ArgoCD. ncps restarts. From then on, an upload needs
+   the `-2` signature and the new password. Nothing uploads while paused.
+6. **Deploy the dispatcher host**, still paused:
+   `clan machines update "$host"`. The service reads the key and netrc
+   through LoadCredential only at startup, and a secret-only deploy
+   doesn't restart it. Restart every slot's dispatcher, check that they
+   are all active again, then unpause:
+
+   ```bash
+   sudo systemctl restart 'forgejo-ephemeral-dispatcher@*.service'
+   systemctl list-units 'forgejo-ephemeral-dispatcher@*.service'
+   sudo rm /run/forgejo-ephemeral/pause
+   ```
+7. **Verify the CI pair.** After the next trusted run, take a path it
+   uploaded and fetch its narinfo:
+   `curl -s https://ncps.noosphere.uk/<hash>.narinfo | grep ^Sig:`.
+   Require both `ci.noosphere.uk-2:` and `ncps.noosphere.uk-1:`. Paths
+   uploaded before the rotation still show `-1`, which is expected. A 401
+   or `rejecting untrusted narinfo` in the job's upload hook means the
+   host and ncps disagree: repeat steps 5 and 6. Don't restore the old
+   ciphertext, because that is the exposed material.
+8. **Rotate the workstation sccache key.** Step 3 already pruned and
+   re-encrypted the links. Use the same `$ws`, a workstation that declares
+   the var:
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$ws" --generator sccache-garage-key --regenerate
+   ls vars/shared/sccache-garage-key/credentials/machines
+   ```
+
+   Render as in step 5, but copy only
+   `garage-operator/SopsSecret-sccache-s3-import.yaml`. Commit the var and
+   that manifest, merge, and sync `garage-operator`. **The `GarageKey`
+   doesn't follow the new Secret.** The operator imports from its own
+   immutable snapshot of the import Secret and never rereads the Secret,
+   so delete the `GarageKey`. Its finalizer deletes the old key in Garage
+   and the snapshot goes with it. ArgoCD recreates the `GarageKey`, which
+   then imports the new pair. `GarageBucket/sccache` is a separate object,
+   so the bucket and its objects stay.
+
+   The recreated key snapshots whatever the import Secret holds at that
+   moment, so check the live Secret first. Print the access key IDs only,
+   never the secret:
+
+   ```bash
+   live=$(kubectl --context default -n garage-operator get secret sccache-s3-import \
+     -o jsonpath='{.data.access-key-id}' | base64 -d)
+   new=$(clan vars get "$ws" sccache-garage-key/credentials | awk '$1 == "aws_access_key_id" {print $3}')
+   echo "live=$live new=$new"
+   ```
+
+   Require `live` = `new`. If they differ, the SopsSecret hasn't synced
+   yet. Don't delete the `GarageKey` then: the new one would snapshot the
+   old pair, whose key the finalizer has just deleted. Once they match:
+
+   ```bash
+   kubectl --context default -n garage-operator delete garagekey sccache
+   # ArgoCD recreates it (sync garage-operator if it does not)
+   kubectl --context default -n garage-operator get garagekey sccache -o json |
+     jq '{ready: .status.conditions, accessKeyId: .status.accessKeyId, buckets: .status.buckets}'
+   ```
+
+   Require Ready, `.status.accessKeyId` equal to `$new`, and only `sccache` (read and write, not owner) in
+   the buckets. Until each workstation is deployed, its sccache fails
+   against Garage. Deploy every machine still listed under
+   `vars/shared/sccache-garage-key/credentials/machines` right away, then
+   check that a cargo build on one of them gets cache hits
+   (`sccache --show-stats`). The rotation stops new writes with the old
+   key. Objects an old holder already wrote expire under the bucket's
+   7-day lifecycle: wait 7 days, or empty the bucket.
+9. **Repository Actions secrets** (plan D10). Jobs on the persistent
+   runners could read these too. Rotate the write-capable ones:
+   - **Harbor robots** (`HARBOR_PASSWORD`): regenerate
+     `tofunix-harbor-robot-<product>`, bump that robot's `secretVersion`
+     (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
+     keeps the old secret), then plan and apply.
+   - **`CI_PUSH_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.ci-bot-omnissiah`.
+   - **`ADVISORY_PR_TOKEN`**: mint a new advisory-bot PAT, set it in
+     `tofunix-advisory-bot-forgejo`, apply, then revoke the old PAT.
+   - **`NTFY_TOKEN`**: it is the `ntfy-access` publisher token, shared with
+     Alertmanager. Regenerate that var, then render, sync and apply.
+   - **`REGISTRY_TOKEN`** (fishing, nopresh) isn't tofunix-managed: replace
+     it by hand in each repository's Actions secrets.
+
+PR 16 then only drops the label aliases: ncps never trusted more than the
+current CI key.
 
 #### Trusted slot egress (HOM-32 PR 8, opt-in)
 
@@ -4860,7 +5065,7 @@ default branch, `machines: enginseer`, `update: no`. Check that the
 trusted credential delivery and PR 8 trusted egress, and that **Confirm
 the closure is in ncps** logs HTTP 200 for the Enginseer toplevel narinfo.
 Confirm the upload for this run in the hook log (or verify a fresh
-output and its `ci.noosphere.uk-1` signature as in the Ryza trust
+output and its signature by the current CI key (the `key.pub` prefix) as in the Ryza trust
 probe; a previously cached closure alone is not proof of upload).
 Afterwards confirm the VM, credentials and images are gone, its
 registration is deleted, and the trusted-egress unit, rule and flows are
