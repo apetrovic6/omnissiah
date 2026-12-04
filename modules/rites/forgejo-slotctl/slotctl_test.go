@@ -36,6 +36,24 @@ const (
 	testLabel         = "nix-eph"
 )
 
+const (
+	processTestMarker = "SLOTCTL_GO_TEST_PROCESS"
+	processTestRoot   = "SLOTCTL_GO_TEST_ROOT"
+	processTestExe    = "SLOTCTL_GO_TEST_EXECUTABLE"
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(processTestMarker) == "1" {
+		root := os.Getenv(processTestRoot)
+		os.Exit(processMain(Options{
+			SystemctlPath:  filepath.Join(root, "bin", "systemctl"),
+			SystemdRunPath: filepath.Join(root, "bin", "systemd-run"),
+			LockRoot:       filepath.Join(root, "slot-locks"),
+		}))
+	}
+	os.Exit(m.Run())
+}
+
 var (
 	testSlotRun    = "eph-" + strings.Repeat("0", 12) + "-ryza-" + strings.Repeat("a", 32)
 	testWatchdog   = "forgejo-slot-expiry-" + testSlot + "-" + testSlotRun
@@ -661,6 +679,10 @@ func TestRefusesBadCommandLinesAndConfigs(t *testing.T) {
 		{"--config", "/one", "--slot", testSlot, "observe"},
 		{"--slot", testSlot, "--hold-fd", strconv.Itoa(closedFD), "observe"},
 		{"--slot", testSlot, "--hold-fd", "x", "observe"},
+		{"--slot", testSlot, "--", "observe"},
+		{"--slot", testSlot, "observe", "--"},
+		{"observe", "--slot=" + testSlot},
+		{"egress", "trusted", "--slot", testSlot, testSlotRun},
 		{"observe"},
 	}
 
@@ -699,6 +721,16 @@ func TestCallerCannotChooseConfig(t *testing.T) {
 	}
 }
 
+func inheritableDup(t *testing.T, f *os.File) int {
+	t.Helper()
+	fd, err := syscall.Dup(int(f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	return fd
+}
+
 func TestEachOptionOnceAndSpelledOut(t *testing.T) {
 	h := newHarness(t)
 	lockFile, err := os.OpenFile(filepath.Join(h.root, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -706,7 +738,7 @@ func TestEachOptionOnceAndSpelledOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lockFile.Close()
-	fd := strconv.Itoa(int(lockFile.Fd()))
+	fd := strconv.Itoa(inheritableDup(t, lockFile))
 
 	for _, argv := range [][]string{
 		{"--slot", testSlot, "--slot", "terra-eph-1", "observe"},
@@ -779,7 +811,8 @@ func TestHoldFDReachesEverySystemctlCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lockFile.Close()
-	fd := int(lockFile.Fd())
+	assertResult(t, invalidRequestResult, h.call("--slot", testSlot, "--hold-fd", strconv.Itoa(int(lockFile.Fd())), "observe"))
+	fd := inheritableDup(t, lockFile)
 
 	if res := h.call("--slot", testSlot, "--hold-fd", strconv.Itoa(fd), "observe"); res.code != 0 {
 		t.Fatalf("observe failed: %+v", res)
@@ -899,6 +932,10 @@ func TestForcedCommandUsesSameGrammarWithoutLocalFlags(t *testing.T) {
 		fmt.Sprintf("--slot %s egress untrusted %s", testSlot, testSlotRun),
 		fmt.Sprintf("--slot %s egress trusted", testSlot),
 		fmt.Sprintf("--slot %s egress trusted none", testSlot),
+		fmt.Sprintf("--slot %s -- observe", testSlot),
+		fmt.Sprintf("--slot %s observe --", testSlot),
+		fmt.Sprintf("observe --slot=%s", testSlot),
+		fmt.Sprintf("egress trusted --slot %s %s", testSlot, testSlotRun),
 	}
 	for _, cmd := range bad {
 		code, errStr := forced(cmd)
@@ -977,14 +1014,14 @@ func TestForcedCommandArgumentParsing(t *testing.T) {
 		t.Fatalf("expected exact 1024 command to succeed, got %d %q", code, errBuf.String())
 	}
 
-	// POSIX shlex quoting/escaping: concatenated single & double quotes, escaped quote/backslash, end-of-options.
+	// POSIX shlex quoting/escaping: concatenated single & double quotes, escaped quote/backslash.
 	shlexCmd := `--slot 'ryza'-"eph-\"1" observe`
 	errBuf.Reset()
 	if code := forcedMain(launchers, shlexCmd, &errBuf, execOK); code != 2 {
 		t.Fatalf("expected slot with literal quote to fail slotNameRe, got %d", code)
 	}
 
-	concatCmd := `--slot 'ryza'-"eph"-1 -- stop-support microvm-virtiofsd@ryza-eph-1.service microvm-tap-interfaces@ryza-eph-1.service`
+	concatCmd := `--slot 'ryza'-"eph"-1 stop-support microvm-virtiofsd@ryza-eph-1.service microvm-tap-interfaces@ryza-eph-1.service`
 	errBuf.Reset()
 	if code := forcedMain(launchers, concatCmd, &errBuf, execOK); code != 0 {
 		t.Fatalf("expected concatenated quotes to succeed, got %d %q", code, errBuf.String())
@@ -1045,6 +1082,9 @@ func TestForcedCommandArgumentParsing(t *testing.T) {
 	})
 	if code != 1 || errBuf.String() != "remote-launch\n" {
 		t.Fatalf("execv failure -> (%d, %q), want (1, remote-launch)", code, errBuf.String())
+	}
+	if code := forcedMain(launchers, base, failingWriter{}, func(string, []string) error { return syscall.ENOENT }); code != 3 {
+		t.Fatalf("remote-launch with unwritable stderr exited %d, want 3", code)
 	}
 
 	// parseForcedLaunchers strictness.
@@ -1856,39 +1896,104 @@ func TestWithdrawAndScrubRunEgressCleanupAndRefuseWhileItFails(t *testing.T) {
 }
 
 func TestSharedConstantsAndCodes(t *testing.T) {
-	if len(codes) != 33 {
-		t.Fatalf("expected 33 refusal codes, got %d: %v", len(codes), codes)
+	path := os.Getenv("SLOTCTL_CONSTANTS_JSON")
+	if path == "" {
+		t.Skip("dispatcher constants fixture not provided")
 	}
-	if !slices.Equal(supportUnits, []string{"tap-interfaces", "macvtap-interfaces", "pci-devices", "virtiofsd", "set-booted"}) {
-		t.Fatalf("unexpected supportUnits: %v", supportUnits)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(results, []string{"success", "timeout", "exit-code", "signal", "core-dump", "resources", "start-limit-hit"}) {
-		t.Fatalf("unexpected results: %v", results)
+	var dispatcher struct {
+		Regexes      map[string]string `json:"regexes"`
+		Codes        []string          `json:"codes"`
+		SupportUnits []string          `json:"support_units"`
+		ForgeURLs    []string          `json:"forge_urls"`
+		TrustShapes  map[string]string `json:"trust_shapes"`
+		Results      []string          `json:"results"`
+		TrustFiles   []string          `json:"trust_files"`
+		Actions      []string          `json:"actions"`
+		HandleCases  []struct {
+			Value json.RawMessage `json:"value"`
+			OK    bool            `json:"ok"`
+		} `json:"handle_cases"`
 	}
-	if !slices.Equal(trustFiles, []string{"ncps-netrc", "ci-signing-key"}) {
-		t.Fatalf("unexpected trustFiles: %v", trustFiles)
+	if err := json.Unmarshal(data, &dispatcher); err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(forgeURLs, []string{"https://forge.ugalabugala.org", "https://forge.noosphere.uk"}) {
-		t.Fatalf("unexpected forgeURLs: %v", forgeURLs)
+
+	sorted := func(values []string) []string {
+		return slices.Sorted(slices.Values(values))
 	}
-	for _, tc := range []struct {
-		val  string
-		want bool
+	actions := slices.DeleteFunc(slices.Clone(verbs), func(verb string) bool {
+		// These verbs have no systemctl action in the dispatcher's refusal messages.
+		return verb == "check-space" || verb == "stage" || verb == "withdraw"
+	})
+	slices.Sort(actions)
+	for _, field := range []struct {
+		name string
+		got  []string
+		want []string
 	}{
-		{"opaque/attempt-1", true},
-		{"", false},
-		{strings.Repeat("x", 1024), true},
-		{strings.Repeat("x", 1025), false},
-		{"line\nbreak", false},
-		{"\x00", false},
-		{"\xff", false},
-		{"\u00a0", false}, // NBSP (Zs) is not printable in Python or Go.
-		{" ", true},
+		{"codes", sorted(codes), dispatcher.Codes},
+		{"support_units", supportUnits, dispatcher.SupportUnits},
+		{"forge_urls", sorted(forgeURLs), sorted(dispatcher.ForgeURLs)},
+		{"results", append(slices.Clone(results), otherResult), dispatcher.Results},
+		{"trust_files", trustFiles, dispatcher.TrustFiles},
+		{"actions", actions, dispatcher.Actions},
 	} {
-		if got := handleOK(tc.val); got != tc.want {
-			t.Fatalf("handleOK(%q) = %v, want %v", tc.val[:min(20, len(tc.val))], got, tc.want)
+		if !slices.Equal(field.got, field.want) {
+			t.Errorf("%s = %v, dispatcher has %v", field.name, field.got, field.want)
 		}
 	}
+
+	checkPatterns := func(field string, goPatterns, pythonPatterns map[string]string) {
+		if len(goPatterns) != len(pythonPatterns) {
+			t.Errorf("%s keys differ: Go has %d, dispatcher has %d", field, len(goPatterns), len(pythonPatterns))
+		}
+		// Normalize the RE2 repeat-count workaround independently of the production pattern.
+		const splitRepeat = `[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}`
+		for name, pattern := range goPatterns {
+			want := pythonPatterns[name]
+			if name == "RUN_PEER" {
+				// Python re.escape escapes the hyphens in the literal slot namespace.
+				want = strings.ReplaceAll(want, `\-`, "-")
+			}
+			// Python uses fullmatch; Go's patterns express it with absolute anchors.
+			want = `\A` + want + `\z`
+			if strings.ReplaceAll(pattern, splitRepeat, `[!-~]{1,4096}`) != want {
+				t.Errorf("%s %s = %q, dispatcher expects %q", field, name, pattern, want)
+			}
+		}
+	}
+	checkPatterns("regexes", map[string]string{
+		"TOKEN":      tokenRe.String(),
+		"UUID":       uuidRe.String(),
+		"SLOT_NAME":  slotNameRe.String(),
+		"LABEL_NAME": labelNameRe.String(),
+		"RUN_PILOT":  runPattern("ryza-eph-1").String(),
+		"RUN_PEER":   runPattern("terra-eph-1").String(),
+	}, dispatcher.Regexes)
+	shapes := make(map[string]string, len(trustShapes))
+	for name, pattern := range trustShapes {
+		shapes[name] = pattern.String()
+	}
+	checkPatterns("trust_shapes", shapes, dispatcher.TrustShapes)
+
+	if len(dispatcher.HandleCases) == 0 {
+		t.Fatal("dispatcher provided no handle cases")
+	}
+	for i, tc := range dispatcher.HandleCases {
+		// encoding/json alone would turn a lone surrogate into printable U+FFFD.
+		value, err := decodeStrictJSON(tc.Value)
+		str, isString := value.(string)
+		if got := err == nil && isString && handleOK(str); got != tc.OK {
+			t.Errorf("handle case %d: Go accepts = %v, dispatcher accepts = %v", i, got, tc.OK)
+		}
+	}
+}
+
+func TestTokenAndNetrcPasswordRegexBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		n    int
 		want bool
@@ -2174,6 +2279,26 @@ func TestEveryExitCodeAndEveryRefusalCode(t *testing.T) {
 	}
 }
 
+func runProcessCommand(t *testing.T, cmd *exec.Cmd) callResult {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if cmd.Stdout == nil {
+		cmd.Stdout = &stdout
+	}
+	if cmd.Stderr == nil {
+		cmd.Stderr = &stderr
+	}
+	code := 0
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("run fixture process: %v", err)
+		}
+		code = exitErr.ExitCode()
+	}
+	return callResult{code: code, stdout: stdout.Bytes(), stderr: stderr.String()}
+}
+
 func TestProcessRoundTripRefusalForgedCLIAndForcedWrapper(t *testing.T) {
 	shPath, err := exec.LookPath("sh")
 	if err != nil {
@@ -2185,10 +2310,25 @@ func TestProcessRoundTripRefusalForgedCLIAndForcedWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	systemctlScript := filepath.Join(binDir, "systemctl")
-	_ = os.WriteFile(systemctlScript, []byte("#!"+shPath+"\ncase \"$*\" in\n  *show*)\n    printf 'LoadState=loaded\\nActiveState=inactive\\nJob=\\nResult=success\\n'\n    ;;\nesac\n"), 0o755)
-	systemdRunScript := filepath.Join(binDir, "systemd-run")
-	_ = os.WriteFile(systemdRunScript, []byte("#!"+shPath+"\nexit 0\n"), 0o755)
+	writeExecutable := func(name, script string) string {
+		t.Helper()
+		path := filepath.Join(binDir, name)
+		if err := os.WriteFile(path, []byte("#!"+shPath+"\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	checkFDs := `
+[ /proc/self/fd/3 -ef "$SLOTCTL_GO_TEST_ROOT/dispatcher.lock" ] &&
+[ /proc/self/fd/4 -ef "$SLOTCTL_GO_TEST_ROOT/slot-locks/ryza-eph-1.lock" ] &&
+! [ /proc/self/fd/5 -ef "$SLOTCTL_GO_TEST_ROOT/unrelated" ] &&
+! [ /proc/self/fd/6 -ef "$SLOTCTL_GO_TEST_ROOT/dispatcher.lock" ] || exit 99
+`
+	writeExecutable("systemctl", checkFDs+`case "$*" in
+  *show*) printf 'LoadState=loaded\nActiveState=inactive\nJob=\nResult=success\n' ;;
+esac
+`)
+	writeExecutable("systemd-run", checkFDs)
 
 	lockRoot := filepath.Join(root, "slot-locks")
 	createSlotLock(t, lockRoot, testSlot)
@@ -2200,63 +2340,53 @@ func TestProcessRoundTripRefusalForgedCLIAndForcedWrapper(t *testing.T) {
 	_ = os.MkdirAll(credParent, 0o700)
 	cfgPath := writeSlotctlConfig(t, filepath.Join(root, "slotctl.json"), testSlot, vmDir, credDir, configOpts{deliver: false})
 
-	builtBin := filepath.Join(binDir, "forgejo-slotctl")
-	ldflags := fmt.Sprintf(
-		"-X main.defaultSystemctlPath=%s -X main.defaultSystemdRunPath=%s -X main.defaultLockRoot=%s",
-		systemctlScript, systemdRunScript, lockRoot,
-	)
-	buildCmd := exec.Command("go", "build", "-ldflags", ldflags, "-o", builtBin, ".")
-	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build test binary failed: %v\n%s", err, out)
+	testExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := func(path string, args ...string) *exec.Cmd {
+		cmd := exec.Command(path, args...)
+		cmd.Env = []string{processTestMarker + "=1", processTestRoot + "=" + root, processTestExe + "=" + testExe}
+		return cmd
 	}
 
 	// Unconfigured binary invoked directly (without wrapper env) must refuse with exit 2.
-	{
-		cmd := exec.Command(builtBin, "--slot", testSlot, "observe")
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || stdout.Len() != 0 || stderr.String() != "invalid-request\n" {
-			t.Fatalf("unconfigured binary -> err=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
-		}
-	}
+	assertResult(t, invalidRequestResult, runProcessCommand(t, command(testExe, "--slot", testSlot, "observe")))
 
 	// Wrapper script matching forgejo-runner-ephemeral.nix.
-	wrapper := filepath.Join(binDir, "slotctl-wrapper")
-	wrapperText := fmt.Sprintf(
-		"#!%s\nunset SLOTCTL_FORCED_LAUNCHERS\nSLOTCTL_CONFIG=%s SLOTCTL_SELF=%s exec %s \"$@\"\n",
-		shPath, cfgPath, wrapper, builtBin,
-	)
-	_ = os.WriteFile(wrapper, []byte(wrapperText), 0o755)
+	wrapper := writeExecutable("slotctl-wrapper", `unset SLOTCTL_FORCED_LAUNCHERS
+SLOTCTL_CONFIG="$SLOTCTL_GO_TEST_ROOT/slotctl.json" SLOTCTL_SELF="$0" exec "$SLOTCTL_GO_TEST_EXECUTABLE" "$@"
+`)
 
 	holdFile, err := os.OpenFile(filepath.Join(root, "dispatcher.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer holdFile.Close()
+	unrelated, err := os.Create(filepath.Join(root, "unrelated"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unrelated.Close()
+
+	// FD 3 must be explicitly passed, and a value that would truncate to 3 is never valid.
+	assertResult(t, invalidRequestResult, runProcessCommand(t, command(wrapper, "--slot", testSlot, "--hold-fd", "3", "observe")))
+	oversized := command(wrapper, "--slot", testSlot, "--hold-fd", "4294967299", "observe")
+	oversized.ExtraFiles = []*os.File{holdFile}
+	assertResult(t, invalidRequestResult, runProcessCommand(t, oversized))
+
+	// Pass unrelated FD 5 and select FD 6, which each systemd child must
+	// receive only once at FD 3, not at its original number.
+	inherited := []*os.File{nil, nil, unrelated, holdFile}
 
 	runWrapper := func(stdin []byte, extraEnv []string, args ...string) (int, []byte, string) {
-		fullArgs := append([]string{"--slot", testSlot, "--hold-fd", "3"}, args...)
-		cmd := exec.Command(wrapper, fullArgs...)
+		fullArgs := append([]string{"--slot", testSlot, "--hold-fd", "6"}, args...)
+		cmd := command(wrapper, fullArgs...)
 		cmd.Stdin = bytes.NewReader(stdin)
-		cmd.ExtraFiles = []*os.File{holdFile} // FD 3 in child.
-		cmd.Env = append(os.Environ(), extraEnv...)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		code := 0
-		if err != nil {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
-				code = exitErr.ExitCode()
-			} else {
-				t.Fatalf("exec wrapper: %v", err)
-			}
-		}
-		return code, stdout.Bytes(), stderr.String()
+		cmd.ExtraFiles = inherited
+		cmd.Env = append(cmd.Env, extraEnv...)
+		res := runProcessCommand(t, cmd)
+		return res.code, res.stdout, res.stderr
 	}
 
 	// Round-trip: observe -> stage -> observe -> start -> withdraw -> scrub -> observe.
@@ -2319,15 +2449,7 @@ func TestProcessRoundTripRefusalForgedCLIAndForcedWrapper(t *testing.T) {
 	}
 
 	// Forged --config CLI argument -> exit 2 invalid-request.
-	forged := exec.Command(wrapper, "--config", cfgPath, "--slot", testSlot, "observe")
-	var forgedOut, forgedErr bytes.Buffer
-	forged.Stdout = &forgedOut
-	forged.Stderr = &forgedErr
-	err = forged.Run()
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || forgedOut.Len() != 0 || forgedErr.String() != "invalid-request\n" {
-		t.Fatalf("forged CLI -> err=%v out=%q stderr=%q", err, forgedOut.String(), forgedErr.String())
-	}
+	assertResult(t, invalidRequestResult, runProcessCommand(t, command(wrapper, "--config", cfgPath, "--slot", testSlot, "observe")))
 
 	// Caller environment attempting to override SLOTCTL_CONFIG or SLOTCTL_FORCED_LAUNCHERS is ignored by wrapper.
 	code, _, errStr = runWrapper(nil, []string{"SLOTCTL_CONFIG=/nonexistent", "SLOTCTL_FORCED_LAUNCHERS={}"}, "observe")
@@ -2336,27 +2458,43 @@ func TestProcessRoundTripRefusalForgedCLIAndForcedWrapper(t *testing.T) {
 	}
 
 	// Forced-command wrapper end-to-end child test.
-	launcherEcho := filepath.Join(binDir, "launcher-echo")
-	_ = os.WriteFile(launcherEcho, []byte("#!"+shPath+"\nprintf '%s\\n' \"$@\"\n"), 0o755)
-	forcedWrapper := filepath.Join(binDir, "forced-wrapper")
+	launcherEcho := writeExecutable("launcher-echo", `
+! [ /proc/self/fd/5 -ef "$SLOTCTL_GO_TEST_ROOT/unrelated" ] &&
+! [ /proc/self/fd/6 -ef "$SLOTCTL_GO_TEST_ROOT/dispatcher.lock" ] || exit 99
+printf '%s\n' "$@"
+`)
+	forcedWrapper := writeExecutable("forced-wrapper", `unset SLOTCTL_CONFIG SLOTCTL_SELF
+SLOTCTL_FORCED_LAUNCHERS="$SLOTCTL_GO_TEST_LAUNCHERS" exec "$SLOTCTL_GO_TEST_EXECUTABLE"
+`)
 	launchersJSON, _ := json.Marshal(map[string]string{testSlot: launcherEcho})
-	forcedText := fmt.Sprintf(
-		"#!%s\nunset SLOTCTL_CONFIG SLOTCTL_SELF\nSLOTCTL_FORCED_LAUNCHERS='%s' exec %s\n",
-		shPath, string(launchersJSON), builtBin,
-	)
-	_ = os.WriteFile(forcedWrapper, []byte(forcedText), 0o755)
-
-	fCmd := exec.Command(forcedWrapper)
-	fCmd.Env = append(os.Environ(), "SSH_ORIGINAL_COMMAND=--slot "+testSlot+" egress trusted "+testSlotRun)
-	var fOut, fErr bytes.Buffer
-	fCmd.Stdout = &fOut
-	fCmd.Stderr = &fErr
-	if err := fCmd.Run(); err != nil {
-		t.Fatalf("forced wrapper failed: %v stderr=%q", err, fErr.String())
+	forcedCommand := func(sshCommand string) *exec.Cmd {
+		cmd := command(forcedWrapper)
+		cmd.Env = append(cmd.Env, "SLOTCTL_GO_TEST_LAUNCHERS="+string(launchersJSON), "SSH_ORIGINAL_COMMAND="+sshCommand)
+		cmd.ExtraFiles = inherited
+		return cmd
 	}
 	wantForcedOut := fmt.Sprintf("--slot\n%s\negress\ntrusted\n%s\n", testSlot, testSlotRun)
-	if fOut.String() != wantForcedOut {
-		t.Fatalf("forced wrapper out = %q, want %q", fOut.String(), wantForcedOut)
+	assertResult(t, callResult{stdout: []byte(wantForcedOut)}, runProcessCommand(t, forcedCommand("--slot "+testSlot+" egress trusted "+testSlotRun)))
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close() // Make every write fail with EPIPE.
+	defer w.Close()
+
+	brokenOut := command(wrapper, "--slot", testSlot, "--hold-fd", "6", "observe")
+	brokenOut.ExtraFiles = inherited
+	brokenOut.Stdout = w
+	assertResult(t, callResult{code: 3, stderr: "unexpected-failure\n"}, runProcessCommand(t, brokenOut))
+
+	for _, brokenErr := range []*exec.Cmd{
+		command(wrapper, "observe"),
+		command(wrapper, "--slot", testSlot, "stop", testSlotRun), // Refusal: no current run marker.
+		forcedCommand("observe"),
+	} {
+		brokenErr.Stderr = w
+		assertResult(t, callResult{code: 3}, runProcessCommand(t, brokenErr))
 	}
 }
 

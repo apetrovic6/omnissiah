@@ -1682,11 +1682,11 @@ in
       # scrubs) the sccache names, and accepts that file only with trusted egress.
       slotctlBinary = lib.getExe (pkgs.callPackage ./forgejo-slotctl/_package.nix { });
       slotctl = pkgs.writeShellScript "forgejo-slotctl" ''
-        unset SLOTCTL_FORCED_LAUNCHERS
+        unset SLOTCTL_FORCED_LAUNCHERS GODEBUG GOTRACEBACK
         SLOTCTL_CONFIG=${slotctlConfig} SLOTCTL_SELF=${placeholder "out"} exec ${slotctlBinary} "$@"
       '';
       forcedCommand = pkgs.writeShellScript "forgejo-slotctl-forced-command" ''
-        unset SLOTCTL_CONFIG SLOTCTL_SELF
+        unset SLOTCTL_CONFIG SLOTCTL_SELF GODEBUG GOTRACEBACK
         SLOTCTL_FORCED_LAUNCHERS=${
           lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots))
         } exec ${slotctlBinary}

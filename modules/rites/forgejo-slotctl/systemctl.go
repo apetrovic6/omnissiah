@@ -209,7 +209,7 @@ func (s *Systemctl) state(unit string) (active string, pending bool, result stri
 			}
 			if jobValid {
 				if !slices.Contains(results, res) {
-					res = "other result"
+					res = otherResult
 				}
 				if slices.Contains(statesIdle, act) || slices.Contains(statesBusy, act) {
 					return act, jobPending, res, nil

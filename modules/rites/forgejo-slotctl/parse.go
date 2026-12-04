@@ -101,6 +101,7 @@ func hasLoneSurrogateEscape(data []byte) bool {
 }
 
 func decodeStrictJSON(data []byte) (any, error) {
+	// Unlike Python's JSON decoder, accept only UTF-8 without a BOM (not UTF-16/32).
 	if !utf8.Valid(data) || hasLoneSurrogateEscape(data) {
 		return nil, &UsageError{}
 	}
@@ -135,6 +136,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 	if err != nil {
 		return slotConfigEntry{}, &UsageError{}
 	}
+	// Reject an oversized config rather than decoding a possibly valid truncated prefix.
 	raw, readErr := io.ReadAll(io.LimitReader(f, maxInput+1))
 	_ = f.Close()
 	if readErr != nil || len(raw) > maxInput {
@@ -253,18 +255,9 @@ func parseCommand(argv []string, remote bool) (parsedCommand, error) {
 	var slotOpt *string
 	var holdFDOpt *int
 	var positionals []string
-	endOfOpts := false
 
 	for i := 0; i < len(argv); i++ {
 		arg := argv[i]
-		if endOfOpts {
-			positionals = append(positionals, arg)
-			continue
-		}
-		if arg == "--" {
-			endOfOpts = true
-			continue
-		}
 		if arg == "--slot" || strings.HasPrefix(arg, "--slot=") {
 			if slotOpt != nil {
 				return parsedCommand{}, &UsageError{}
@@ -296,17 +289,23 @@ func parseCommand(argv []string, remote bool) (parsedCommand, error) {
 			} else {
 				val = arg[len("--hold-fd="):]
 			}
-			fd, err := strconv.Atoi(strings.TrimSpace(val))
-			if err != nil {
+			// The dispatcher emits decimal ASCII; unlike Python's int, this
+			// rejects underscores and non-ASCII digits. FDs are signed int32.
+			fd, err := strconv.ParseInt(strings.TrimSpace(val), 10, 32)
+			if err != nil || fd < 3 {
 				return parsedCommand{}, &UsageError{}
 			}
-			holdFDOpt = &fd
+			n := int(fd)
+			holdFDOpt = &n
 			continue
 		}
 		if len(arg) > 1 && arg[0] == '-' {
 			return parsedCommand{}, &UsageError{}
 		}
-		positionals = append(positionals, arg)
+		// The verb starts the positional tail. Its grammar only accepts
+		// verb arguments here, not additional options or --.
+		positionals = argv[i:]
+		break
 	}
 
 	if slotOpt == nil || len(positionals) == 0 {

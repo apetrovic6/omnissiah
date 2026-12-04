@@ -43,6 +43,7 @@ import (
 
 const (
 	sccacheFile      = "sccache-credentials"
+	otherResult      = "other result"
 	dirFlags         = syscall.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
 	oPath            = 0x200000 // Linux O_PATH (010000000 octal on x86_64 and aarch64).
 	maxInput         = 64 * 1024
@@ -182,6 +183,7 @@ func handleOK(value string) bool {
 		if n > 1024 {
 			return false
 		}
+		// Use Go's Unicode printability tables; the dispatcher checks its own first.
 		if !unicode.IsPrint(r) {
 			return false
 		}

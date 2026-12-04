@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ var (
 type LookupIDsFunc func(userName, groupName string) (uid int, gid int, err error)
 
 func defaultLookupIDs(userName, groupName string) (int, int, error) {
+	// The static build uses the local passwd/group files, not NSS; slot users are local.
 	u, err := user.Lookup(userName)
 	if err != nil {
 		var unknownUser user.UnknownUserError
@@ -62,17 +64,47 @@ type Options struct {
 	Fstatvfs       FstatvfsFunc
 	LookupIDs      LookupIDsFunc
 	Renameat       RenameatFunc
+
+	// Only the CLI owns the process-wide descriptor table.
+	processBoundary bool
 }
 
 func isAbsNoNul(p string) bool {
 	return strings.HasPrefix(p, "/") && !strings.ContainsRune(p, 0)
 }
 
+// markCloseOnExec makes descriptor inheritance opt-in through ExtraFiles. Go
+// opens its own descriptors with CLOEXEC, including the procfs directory here.
+func markCloseOnExec() error {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		fd, err := strconv.Atoi(entry.Name())
+		if err != nil || fd <= 2 {
+			continue
+		}
+		_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_SETFD, syscall.FD_CLOEXEC)
+		// In particular, ReadDir has already closed its directory descriptor.
+		if errno != 0 && errno != syscall.EBADF {
+			return errno
+		}
+	}
+	return nil
+}
+
+func reportExit(stderr io.Writer, status int, code string) int {
+	if _, err := fmt.Fprintln(stderr, code); err != nil {
+		return 3
+	}
+	return status
+}
+
 func runMain(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, opts Options) (exitCode int) {
 	defer func() {
 		if r := recover(); r != nil {
-			_, _ = fmt.Fprintln(stderr, "unexpected-failure")
-			exitCode = 3
+			exitCode = reportExit(stderr, 3, "unexpected-failure")
 		}
 	}()
 
@@ -120,13 +152,18 @@ func runMain(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer,
 			return &UsageError{}
 		}
 		if args.holdFD != nil {
-			// Only an open descriptor the caller passed: the dispatcher's state lock.
-			if *args.holdFD < 3 {
+			// A caller-passed descriptor survives exec without CLOEXEC. Open
+			// descriptors created by the Go runtime are not valid hold FDs.
+			flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(*args.holdFD), syscall.F_GETFD, 0)
+			if errno != 0 || flags&syscall.FD_CLOEXEC != 0 {
 				return &UsageError{}
 			}
-			var st syscall.Stat_t
-			if err := syscall.Fstat(*args.holdFD, &st); err != nil {
-				return &UsageError{}
+		}
+		if opts.processBoundary {
+			// Check the selected FD first, then mark it too: only its
+			// explicit ExtraFiles entry should reach a child.
+			if err := markCloseOnExec(); err != nil {
+				return err
 			}
 		}
 		entry, err := loadConfig(opts.ConfigPath, args.slot)
@@ -291,16 +328,13 @@ func runMain(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer,
 	}
 	var usageErr *UsageError
 	if errors.As(err, &usageErr) {
-		_, _ = fmt.Fprintln(stderr, "invalid-request")
-		return 2
+		return reportExit(stderr, 2, "invalid-request")
 	}
 	var slotErr *SlotError
 	if errors.As(err, &slotErr) {
-		_, _ = fmt.Fprintln(stderr, slotErr.Code)
-		return 1
+		return reportExit(stderr, 1, slotErr.Code)
 	}
-	_, _ = fmt.Fprintln(stderr, "unexpected-failure")
-	return 3
+	return reportExit(stderr, 3, "unexpected-failure")
 }
 
 type ExecvFunc func(executable string, argv []string) error
@@ -313,8 +347,7 @@ func defaultExecv(executable string, argv []string) error {
 func forcedMain(launchers map[string]string, sshCommand string, stderr io.Writer, execv ExecvFunc) (exitCode int) {
 	defer func() {
 		if r := recover(); r != nil {
-			_, _ = fmt.Fprintln(stderr, "unexpected-failure")
-			exitCode = 3
+			exitCode = reportExit(stderr, 3, "unexpected-failure")
 		}
 	}()
 
@@ -348,16 +381,14 @@ func forcedMain(launchers map[string]string, sshCommand string, stderr io.Writer
 
 	launcher, args, err := validate()
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "invalid-request")
-		return 2
+		return reportExit(stderr, 2, "invalid-request")
 	}
 
 	execArgv := make([]string, 0, 4+len(args.arguments))
 	execArgv = append(execArgv, launcher, "--slot", args.slot, args.verb)
 	execArgv = append(execArgv, args.arguments...)
 	if err := execv(launcher, execArgv); err != nil {
-		_, _ = fmt.Fprintln(stderr, "remote-launch")
-		return 1
+		return reportExit(stderr, 1, "remote-launch")
 	}
 	return 0 // Only an injected execv returns on success.
 }
@@ -382,28 +413,29 @@ func parseForcedLaunchers(raw string) (map[string]string, error) {
 	return out, nil
 }
 
-func main() {
+func processMain(opts Options) int {
+	// Report a broken stdout/stderr pipe as a write failure, not a signal death.
+	signal.Ignore(syscall.SIGPIPE)
 	if rawLaunchers, isForced := os.LookupEnv("SLOTCTL_FORCED_LAUNCHERS"); isForced {
 		if len(os.Args) != 1 {
-			_, _ = fmt.Fprintln(os.Stderr, "invalid-request")
-			os.Exit(2)
+			return reportExit(os.Stderr, 2, "invalid-request")
 		}
 		launchers, err := parseForcedLaunchers(rawLaunchers)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, "invalid-request")
-			os.Exit(2)
+			return reportExit(os.Stderr, 2, "invalid-request")
 		}
-		os.Exit(forcedMain(launchers, os.Getenv("SSH_ORIGINAL_COMMAND"), os.Stderr, defaultExecv))
+		if err := markCloseOnExec(); err != nil {
+			return reportExit(os.Stderr, 3, "unexpected-failure")
+		}
+		return forcedMain(launchers, os.Getenv("SSH_ORIGINAL_COMMAND"), os.Stderr, defaultExecv)
 	}
 
-	os.Exit(runMain(
-		os.Args[1:],
-		os.Stdin,
-		os.Stdout,
-		os.Stderr,
-		Options{
-			ConfigPath: os.Getenv("SLOTCTL_CONFIG"),
-			SelfPath:   os.Getenv("SLOTCTL_SELF"),
-		},
-	))
+	opts.ConfigPath = os.Getenv("SLOTCTL_CONFIG")
+	opts.SelfPath = os.Getenv("SLOTCTL_SELF")
+	opts.processBoundary = true
+	return runMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, opts)
+}
+
+func main() {
+	os.Exit(processMain(Options{}))
 }
