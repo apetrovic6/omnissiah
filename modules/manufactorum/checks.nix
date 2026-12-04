@@ -2076,7 +2076,10 @@
                 export SLOTCTL_CONSTANTS_JSON="$PWD/slotctl-constants.json"
                 python3 -B test.py --dump-slotctl-constants > "$SLOTCTL_CONSTANTS_JSON"
                 export GOCACHE="$TMPDIR/go-cache" CGO_ENABLED=0 GOTOOLCHAIN=local
-                (cd ${slotctl.src} && go test -v -run '^TestSharedConstantsAndCodes$' .)
+                # Fail if the contract test was skipped or renamed: `go test`
+                # exits 0 on "no tests to run" and on a skip.
+                (cd ${slotctl.src} && go test -v -run '^TestSharedConstantsAndCodes$' .) | tee go-test.log
+                grep -q -- '--- PASS: TestSharedConstantsAndCodes' go-test.log
                 python3 -B test.py
                 touch "$out"
               '';

@@ -415,7 +415,10 @@ func parseForcedLaunchers(raw string) (map[string]string, error) {
 
 func processMain(opts Options) int {
 	// Report a broken stdout/stderr pipe as a write failure, not a signal death.
-	signal.Ignore(syscall.SIGPIPE)
+	// Notify, not Ignore: an ignored signal survives exec, so systemctl,
+	// systemd-run and the forced-command launcher would inherit SIGPIPE
+	// ignored. A caught one resets to the default in children, as in Python.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	if rawLaunchers, isForced := os.LookupEnv("SLOTCTL_FORCED_LAUNCHERS"); isForced {
 		if len(os.Args) != 1 {
 			return reportExit(os.Stderr, 2, "invalid-request")
