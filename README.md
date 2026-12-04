@@ -2348,6 +2348,48 @@ Both pull requests trigger the Secret scan workflow (below). ci-bot is a
 restricted account, which Forgejo never trusts with pull request runs, so
 click **Approve** on each run (every force-push makes a new one).
 
+#### Advisory bot
+
+**advisory-bot** opens rust-app-template's nightly advisory pull requests
+from its own fork (rust-app-template RT-122, `advisories.yaml`). It is
+managed like ci-bot: tofunix holds the account, its read grant on the
+template, its fork, and its PAT (`write:repository` and `read:user`, the
+scopes `advisories.yaml` asks for), minted by logging in as advisory-bot
+with the `tofunix-advisory-bot-forgejo-password` var and written straight
+into the template's `ADVISORY_PR_TOKEN` secret. No PAT is made by hand.
+To rotate the PAT: `nix run .#tofunix -- apply
+-replace=gitea_token.advisory-bot-rust-app-template`. The rule for ci-bot's
+password var applies here too: never regenerate it on its own.
+
+The account predates this (made by hand, user id 3, with a hand-made PAT in
+the old `tofunix-advisory-bot-forgejo` var), so taking it over is an
+import, once, before any full plan. The `advisory` provider logs in with
+the password on every plan, so the account's password must match the var
+first:
+
+1. `clan vars generate terra --generator tofunix-advisory-bot-forgejo-password`,
+   then commit the var.
+2. Set advisory-bot's password to it: **Site Administration → User
+   Accounts → advisory-bot → Edit**, with **Require user to change
+   password** off. Decrypt it only to paste it:
+
+   ```sh
+   sops decrypt --input-type yaml --extract '["password"]' \
+     vars/shared/tofunix-advisory-bot-forgejo-password/tofunix-advisory-bot-forgejo-password/value
+   ```
+3. `nix run .#tofunix -- import gitea_user.advisory-bot 3`.
+4. `nix run .#tofunix -- plan`. Expect `gitea_user.advisory-bot` updated
+   in place (only attributes that differ from how it was made, such as its
+   email or `max_repo_creation`), `gitea_token.advisory-bot-rust-app-template`
+   created, and `ADVISORY_PR_TOKEN` updated. The fork must stay unchanged:
+   it moves from the PAT to the password login under the same provider.
+   Apply.
+5. Sign in as advisory-bot and delete the old hand-made PAT under
+   **Settings → Applications**; keep `rust-app-template-advisories`. Then
+   `git rm -r vars/shared/tofunix-advisory-bot-forgejo` and commit.
+6. Dispatch rust-app-template's `advisories` workflow and check that its
+   pull request step authenticates (it fails naming the token if not).
+
 #### Secret scanning
 
 `nix run .#secret-scan` (modules/rites/secret-scan.nix) runs gitleaks with
@@ -3385,8 +3427,10 @@ before you start the next.
      keeps the old secret), then plan and apply.
    - **`CI_PUSH_TOKEN`**:
      `nix run .#tofunix -- apply -replace=gitea_token.ci-bot-omnissiah`.
-   - **`ADVISORY_PR_TOKEN`**: mint a new advisory-bot PAT, set it in
-     `tofunix-advisory-bot-forgejo`, apply, then revoke the old PAT.
+   - **`ADVISORY_PR_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.advisory-bot-rust-app-template`
+     (see [Advisory bot](#advisory-bot); before that takeover, mint a new
+     PAT by hand and revoke the old one).
    - **`NTFY_TOKEN`**: it is the `ntfy-access` publisher token, shared with
      Alertmanager. Regenerate that var, then render, sync and apply.
    - **`REGISTRY_TOKEN`** (fishing, nopresh) isn't tofunix-managed: replace

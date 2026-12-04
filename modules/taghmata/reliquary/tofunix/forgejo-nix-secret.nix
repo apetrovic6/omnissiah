@@ -13,12 +13,13 @@
         prompts.forgejo-token.description = "Operator-only Cerberus PAT belonging to hermes (all repositories, write:repository, read:organization, read:user)";
         data.forgejo_token = "$forgejo_token";
       };
-      # advisory-bot's own PAT. tofunix forks the template with it and writes it
-      # to the template's ADVISORY_PR_TOKEN secret, which the nightly advisory
-      # job uses to push to that fork (rust-app-template RT-122).
-      tofunix-advisory-bot-forgejo = {
-        prompts.forgejo-token.description = "Cerberus PAT belonging to advisory-bot (all repositories, write:repository, read:user, read:organization)";
-        data.forgejo_token = "$forgejo_token";
+      # advisory-bot's password, as for ci-bot below. tofunix manages the account
+      # with it, logs in as advisory-bot to fork the template and to mint the
+      # PAT it writes to the template's ADVISORY_PR_TOKEN secret (the nightly
+      # advisory job, rust-app-template RT-122), so no PAT is made by hand.
+      tofunix-advisory-bot-forgejo-password = {
+        random.password = "-hex 16";
+        data.password = "$password";
       };
       # ci-bot's password. tofunix creates the account with it and logs in as
       # ci-bot to mint the PAT that omnissiah's Machines workflow opens its
