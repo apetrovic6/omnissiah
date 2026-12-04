@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -18,10 +20,12 @@ const maxFailuresPerHead = 2
 // Runner executes one complete review pass across all configured forges, repos,
 // pull requests, and reviewers.
 type Runner struct {
-	cfg        *Config
-	now        func() time.Time
-	logOut     io.Writer
-	httpClient *http.Client
+	cfg           *Config
+	now           func() time.Time
+	logOut        io.Writer
+	httpClient    *http.Client
+	reviewTimeout time.Duration // optional override for tests; defaults to ReviewTimeoutMinutes
+	knownSecrets  []string
 }
 
 func newRunner(cfg *Config) *Runner {
@@ -33,18 +37,55 @@ func newRunner(cfg *Config) *Runner {
 	}
 }
 
+func (r *Runner) addSecret(vals ...string) {
+	for _, v := range vals {
+		if v == "" {
+			continue
+		}
+		r.knownSecrets = append(r.knownSecrets, v)
+	}
+}
+
 func (r *Runner) logf(format string, args ...any) {
-	fmt.Fprintf(r.logOut, format+"\n", args...)
+	line := fmt.Sprintf(format, args...)
+	line = redactSecrets(line, r.knownSecrets...)
+	fmt.Fprintln(r.logOut, line)
 }
 
 func (r *Runner) statePath() string {
 	return filepath.Join(r.cfg.StateDir, "state.json")
 }
 
-func (r *Runner) persistState(st *State) {
+func (r *Runner) persistState(st *State) error {
 	if err := saveState(r.statePath(), st); err != nil {
-		r.logf("error: save state: %v", err)
+		return fmt.Errorf("persist state: %w", err)
 	}
+	return nil
+}
+
+func (r *Runner) ocrTimeout() time.Duration {
+	if r.reviewTimeout > 0 {
+		return r.reviewTimeout
+	}
+	return time.Duration(r.cfg.ReviewTimeoutMinutes) * time.Minute
+}
+
+func (r *Runner) findReviewer(name string) *ReviewerConfig {
+	for i := range r.cfg.Reviewers {
+		if r.cfg.Reviewers[i].Name == name {
+			return &r.cfg.Reviewers[i]
+		}
+	}
+	return nil
+}
+
+func (r *Runner) findForge(name string) *ForgeConfig {
+	for i := range r.cfg.Forges {
+		if r.cfg.Forges[i].Name == name {
+			return &r.cfg.Forges[i]
+		}
+	}
+	return nil
 }
 
 func (r *Runner) RunPass(ctx context.Context) error {
@@ -56,20 +97,189 @@ func (r *Runner) RunPass(ctx context.Context) error {
 		return err
 	}
 
+	// Recover any leftover in-flight attempt from a previously killed pass:
+	// count it as a failure and charge a conservative cost estimate so kills
+	// cannot bypass either the failure cap or the monthly budget.
+	if st.InFlight != nil {
+		inf := st.InFlight
+		count := st.recordFailure(inf.Key, inf.Reviewer, inf.Head)
+		var est float64
+		if rev := r.findReviewer(inf.Reviewer); rev != nil && rev.Prices != nil {
+			var ok bool
+			est, ok = conservativeCostEstimate(r.cfg.MaxTokensBudget, rev.Prices)
+			if ok && est > 0 {
+				ts := inf.StartedAt
+				if ts.IsZero() {
+					ts = r.now()
+				}
+				st.addSpend(ts.UTC().Format("2006-01"), inf.Reviewer, est)
+			}
+		}
+		st.InFlight = nil
+		r.logf("%s %s: recovered interrupted attempt (%d/%d, est $%.2f)", inf.Key, inf.Reviewer, count, maxFailuresPerHead, est)
+	}
+
+	// Verify state is writable before doing any work or spending LLM tokens.
+	if err := r.persistState(st); err != nil {
+		return err
+	}
+
+	// Prune ocr session files older than 7 days to keep state_dir bounded.
+	now := r.now()
+	for _, rev := range r.cfg.Reviewers {
+		ocrHome := filepath.Join(r.cfg.StateDir, "ocr-home", rev.Name)
+		cleanupOldSessions(ocrHome, now)
+	}
+
+	// Cache forge clients/passwords across pending flush and normal polling.
+	forgeClients := make(map[string]*ForgejoClient, len(r.cfg.Forges))
+	forgePasswords := make(map[string]string, len(r.cfg.Forges))
+	getForgeClient := func(forge ForgeConfig) (*ForgejoClient, string, error) {
+		if c, ok := forgeClients[forge.Name]; ok {
+			return c, forgePasswords[forge.Name], nil
+		}
+		pw, err := readSecretFile(forge.PasswordFile)
+		if err != nil {
+			return nil, "", err
+		}
+		b64 := base64.StdEncoding.EncodeToString([]byte(forge.Username + ":" + pw))
+		r.addSecret(pw, b64)
+		c := newForgejoClient(forge.URL, forge.Username, pw, r.httpClient)
+		forgeClients[forge.Name] = c
+		forgePasswords[forge.Name] = pw
+		return c, pw, nil
+	}
+
+	// Re-post any pending reviews saved from an earlier pass before running ocr.
+	if err := r.flushPendingReviews(ctx, st, getForgeClient); err != nil {
+		return err
+	}
+
 	for _, forge := range r.cfg.Forges {
-		r.processForge(ctx, forge, st)
+		if err := r.processForge(ctx, forge, st, getForgeClient); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (r *Runner) processForge(ctx context.Context, forge ForgeConfig, st *State) {
-	password, err := readSecretFile(forge.PasswordFile)
+func (r *Runner) flushPendingReviews(
+	ctx context.Context,
+	st *State,
+	getForgeClient func(ForgeConfig) (*ForgejoClient, string, error),
+) error {
+	dir := pendingDir(r.cfg.StateDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		r.logf("pending: read dir failed: %v", err)
+		return nil
+	}
+
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") && !strings.HasPrefix(e.Name(), ".tmp-") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		pPath := filepath.Join(dir, name)
+		pending, err := loadPendingReview(pPath)
+		if err != nil {
+			r.logf("pending: unreadable file %s: %v; dropping", name, err)
+			_ = os.Remove(pPath)
+			continue
+		}
+		if st.isHandled(pending.Key, pending.Reviewer, pending.Head) {
+			_ = os.Remove(pPath)
+			continue
+		}
+		forge := r.findForge(pending.Forge)
+		if forge == nil {
+			r.logf("%s %s: pending review for unknown forge %q; skipping", pending.Key, pending.Reviewer, pending.Forge)
+			continue
+		}
+		client, _, err := getForgeClient(*forge)
+		if err != nil {
+			r.logf("%s: error: %v", forge.Name, err)
+			continue
+		}
+		if err := r.attemptPostPending(ctx, client, pPath, pending, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Runner) attemptPostPending(
+	ctx context.Context,
+	client *ForgejoClient,
+	pPath string,
+	pending *PendingReview,
+	st *State,
+) error {
+	payload := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, false)
+	postErr := client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, payload)
+	if postErr != nil && len(payload.Comments) > 0 {
+		var apiErr *APIError
+		if errors.As(postErr, &apiErr) {
+			// Any non-2xx Forgejo response when inline comments were sent
+			// triggers one body-only fallback retry.
+			fallback := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, true)
+			postErr = client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, fallback)
+		}
+	}
+
+	if postErr != nil {
+		pending.PostAttempts++
+		if pending.PostAttempts >= maxPendingPostTry {
+			r.logf("%s %s: post review failed (%d/%d), dropping pending result: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
+			st.markHandled(pending.Key, pending.Reviewer, pending.Head)
+			if err := r.persistState(st); err != nil {
+				return err
+			}
+			_ = os.Remove(pPath)
+			return nil
+		}
+		if err := savePendingReview(pPath, pending); err != nil {
+			return fmt.Errorf("update pending review %q: %w", pPath, err)
+		}
+		r.logf("%s %s: post review failed (%d/%d), will retry next pass: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
+		return nil
+	}
+
+	st.markHandled(pending.Key, pending.Reviewer, pending.Head)
+	if err := r.persistState(st); err != nil {
+		return err
+	}
+	// Delete the pending file only after the post succeeded and state is on disk.
+	_ = os.Remove(pPath)
+
+	findingCount := pending.Result.Summary.Comments
+	if findingCount == 0 && len(pending.Result.Comments) > 0 {
+		findingCount = len(pending.Result.Comments)
+	}
+	r.logf("%s %s: posted (%d findings, %d tokens, $%.2f)", pending.Key, pending.Reviewer, findingCount, pending.Result.Summary.TotalTokens, pending.Cost)
+	return nil
+}
+
+func (r *Runner) processForge(
+	ctx context.Context,
+	forge ForgeConfig,
+	st *State,
+	getForgeClient func(ForgeConfig) (*ForgejoClient, string, error),
+) error {
+	client, password, err := getForgeClient(forge)
 	if err != nil {
 		r.logf("%s: error: %v", forge.Name, err)
-		return
+		return nil
 	}
-	client := newForgejoClient(forge.URL, forge.Username, password, r.httpClient)
-	gitEnv := gitAuthEnv(forge.Username, password)
+	authEnv := gitAuthEnv(forge.URL, forge.Username, password)
+	localEnv := gitLocalEnv()
 
 	for _, repoSpec := range forge.Repos {
 		owner, repo, err := splitRepo(repoSpec)
@@ -77,8 +287,11 @@ func (r *Runner) processForge(ctx context.Context, forge ForgeConfig, st *State)
 			r.logf("%s/%s: error: %v", forge.Name, repoSpec, err)
 			continue
 		}
-		r.processRepo(ctx, forge, owner, repo, client, gitEnv, st)
+		if err := r.processRepo(ctx, forge, owner, repo, client, authEnv, localEnv, st); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (r *Runner) processRepo(
@@ -86,21 +299,13 @@ func (r *Runner) processRepo(
 	forge ForgeConfig,
 	owner, repo string,
 	client *ForgejoClient,
-	gitEnv []string,
+	authEnv, localEnv []string,
 	st *State,
-) {
+) error {
 	prs, err := client.ListOpenPulls(ctx, owner, repo)
 	if err != nil {
 		r.logf("%s/%s/%s: list pulls failed: %v", forge.Name, owner, repo, err)
-		return
-	}
-
-	openKeys := make(map[string]bool, len(prs))
-	for _, pr := range prs {
-		openKeys[prKey(forge.Name, owner, repo, pr.Number)] = true
-	}
-	if st.pruneRepo(forge.Name, owner, repo, openKeys) {
-		r.persistState(st)
+		return nil
 	}
 
 	repoSpec := owner + "/" + repo
@@ -109,6 +314,22 @@ func (r *Runner) processRepo(
 		cloneURL = override
 	}
 	repoDir := filepath.Join(r.cfg.StateDir, "repos", forge.Name, owner, repo)
+
+	openKeys := make(map[string]bool, len(prs))
+	for _, pr := range prs {
+		openKeys[prKey(forge.Name, owner, repo, pr.Number)] = true
+	}
+	if changed, closedPRNums := st.pruneRepo(forge.Name, owner, repo, openKeys, r.now()); changed {
+		if err := r.persistState(st); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(repoDir, ".git")); err == nil {
+			for _, prNum := range closedPRNums {
+				_ = deleteRef(ctx, r.cfg.Git, repoDir, fmt.Sprintf("refs/ocr/pr-%d", prNum), localEnv, r.knownSecrets)
+			}
+		}
+	}
+
 	cloned := false
 
 	for _, pr := range prs {
@@ -121,23 +342,34 @@ func (r *Runner) processRepo(
 			continue
 		}
 
-		month := r.now().UTC().Format("2006-01")
-		if !r.hasPendingWork(st, key, pr.Head.SHA, month) {
+		now := r.now().UTC()
+		month := now.Format("2006-01")
+		day := now.Format("2006-01-02")
+		if !r.hasPendingWork(st, key, pr.Head.SHA, month, day) {
 			continue
 		}
 
-		// Handle reviewers that only need a budget notification even before git
+		// Handle reviewers that only need a budget notification before git
 		// work, and check whether any reviewer still needs to run ocr.
 		needGit := false
 		for _, rev := range r.cfg.Reviewers {
 			if st.isHandled(key, rev.Name, pr.Head.SHA) {
 				continue
 			}
+			if hasPendingReview(r.cfg.StateDir, key, rev.Name, pr.Head.SHA) {
+				continue
+			}
 			if st.failureCount(key, rev.Name, pr.Head.SHA) >= maxFailuresPerHead {
 				continue
 			}
 			if rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD {
-				r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st)
+				if err := r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st); err != nil {
+					return err
+				}
+				continue
+			}
+			if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
+				r.logf("%s %s: daily review cap (%d) reached; skipping", key, rev.Name, r.cfg.maxReviewsPerDay())
 				continue
 			}
 			needGit = true
@@ -147,19 +379,19 @@ func (r *Runner) processRepo(
 		}
 
 		if !cloned {
-			if err := ensureClone(ctx, r.cfg.Git, cloneURL, repoDir, gitEnv); err != nil {
+			if err := ensureClone(ctx, r.cfg.Git, cloneURL, repoDir, authEnv, localEnv, r.knownSecrets); err != nil {
 				r.logf("%s/%s/%s: git clone failed: %v", forge.Name, owner, repo, err)
-				return
+				return nil
 			}
 			cloned = true
 		}
 
-		if err := fetchPR(ctx, r.cfg.Git, repoDir, pr.Base.Ref, pr.Number, gitEnv); err != nil {
+		if err := fetchPR(ctx, r.cfg.Git, repoDir, pr.Base.Ref, pr.Number, authEnv, r.knownSecrets); err != nil {
 			r.logf("%s: git fetch failed: %v", key, err)
 			continue
 		}
 		prRef := fmt.Sprintf("refs/ocr/pr-%d", pr.Number)
-		fetchedSHA, err := revParse(ctx, r.cfg.Git, repoDir, prRef, gitEnv)
+		fetchedSHA, err := revParse(ctx, r.cfg.Git, repoDir, prRef, localEnv, r.knownSecrets)
 		if err != nil {
 			r.logf("%s: git rev-parse %s failed: %v", key, prRef, err)
 			continue
@@ -169,21 +401,27 @@ func (r *Runner) processRepo(
 			continue
 		}
 		baseRef := fmt.Sprintf("refs/remotes/origin/%s", pr.Base.Ref)
-		baseCommit, err := mergeBase(ctx, r.cfg.Git, repoDir, baseRef, prRef, gitEnv)
+		baseCommit, err := mergeBase(ctx, r.cfg.Git, repoDir, baseRef, prRef, localEnv, r.knownSecrets)
 		if err != nil {
 			r.logf("%s: git merge-base failed: %v", key, err)
 			continue
 		}
 
 		for _, rev := range r.cfg.Reviewers {
-			r.processReviewer(ctx, client, owner, repo, pr, key, repoDir, baseCommit, rev, gitEnv, st)
+			if err := r.processReviewer(ctx, client, forge.Name, owner, repo, pr, key, repoDir, baseCommit, rev, localEnv, st); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
-func (r *Runner) hasPendingWork(st *State, key, headSHA, month string) bool {
+func (r *Runner) hasPendingWork(st *State, key, headSHA, month, day string) bool {
 	for _, rev := range r.cfg.Reviewers {
 		if st.isHandled(key, rev.Name, headSHA) {
+			continue
+		}
+		if hasPendingReview(r.cfg.StateDir, key, rev.Name, headSHA) {
 			continue
 		}
 		if st.failureCount(key, rev.Name, headSHA) >= maxFailuresPerHead {
@@ -193,6 +431,9 @@ func (r *Runner) hasPendingWork(st *State, key, headSHA, month string) bool {
 			if !st.isBudgetNotified(key, rev.Name, month) {
 				return true
 			}
+			continue
+		}
+		if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
 			continue
 		}
 		return true
@@ -209,121 +450,176 @@ func (r *Runner) handleBudgetExceeded(
 	rev ReviewerConfig,
 	month string,
 	st *State,
-) {
+) error {
 	if st.isBudgetNotified(key, rev.Name, month) {
-		return
+		return nil
 	}
 	msg := formatBudgetMessage(rev.Label, *rev.MonthlyBudgetUSD)
 	if err := client.CreateIssueComment(ctx, owner, repo, prNumber, msg); err != nil {
 		r.logf("%s %s: failed to post budget comment: %v", key, rev.Name, err)
-		return
+		return nil
 	}
 	st.markBudgetNotified(key, rev.Name, month)
-	r.persistState(st)
+	if err := r.persistState(st); err != nil {
+		return err
+	}
 	r.logf("%s %s: budget reached (%s); posted notice", key, rev.Name, formatBudgetUSD(*rev.MonthlyBudgetUSD))
+	return nil
 }
 
 func (r *Runner) processReviewer(
 	ctx context.Context,
 	client *ForgejoClient,
-	owner, repo string,
+	forgeName, owner, repo string,
 	pr PullRequest,
 	key string,
 	repoDir string,
 	baseCommit string,
 	rev ReviewerConfig,
-	gitEnv []string,
+	localEnv []string,
 	st *State,
-) {
+) error {
 	headSHA := pr.Head.SHA
-	month := r.now().UTC().Format("2006-01")
+	now := r.now().UTC()
+	month := now.Format("2006-01")
+	day := now.Format("2006-01-02")
 
 	if st.isHandled(key, rev.Name, headSHA) {
-		return
+		return nil
+	}
+	if hasPendingReview(r.cfg.StateDir, key, rev.Name, headSHA) {
+		return nil
 	}
 	if st.failureCount(key, rev.Name, headSHA) >= maxFailuresPerHead {
-		return
+		return nil
 	}
 	if rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD {
-		r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st)
-		return
+		return r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st)
+	}
+	if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
+		r.logf("%s %s: daily review cap (%d) reached; skipping", key, rev.Name, r.cfg.maxReviewsPerDay())
+		return nil
 	}
 
 	token, err := readSecretFile(rev.TokenFile)
 	if err != nil {
 		count := st.recordFailure(key, rev.Name, headSHA)
-		r.persistState(st)
+		if perr := r.persistState(st); perr != nil {
+			return perr
+		}
 		r.logf("%s %s: failure (%d/%d): %v", key, rev.Name, count, maxFailuresPerHead, err)
-		return
+		return nil
 	}
+	r.addSecret(token)
 
 	// Check out the exact head commit before invoking ocr (it may read the work
 	// tree). PR code is never built or executed.
-	if err := checkoutDetached(ctx, r.cfg.Git, repoDir, headSHA, gitEnv); err != nil {
+	if err := checkoutDetached(ctx, r.cfg.Git, repoDir, headSHA, localEnv, r.knownSecrets); err != nil {
 		count := st.recordFailure(key, rev.Name, headSHA)
-		r.persistState(st)
+		if perr := r.persistState(st); perr != nil {
+			return perr
+		}
 		r.logf("%s %s: failure (%d/%d): git checkout: %v", key, rev.Name, count, maxFailuresPerHead, err)
-		return
+		return nil
 	}
 
-	res, parsed, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, baseCommit, headSHA, pr)
+	// Remove any PR-controlled .opencodereview directory so the PR cannot supply
+	// custom review rules or invalid rule.json to bypass/break ocr.
+	if err := os.RemoveAll(filepath.Join(repoDir, ".opencodereview")); err != nil {
+		count := st.recordFailure(key, rev.Name, headSHA)
+		if perr := r.persistState(st); perr != nil {
+			return perr
+		}
+		r.logf("%s %s: failure (%d/%d): remove .opencodereview: %v", key, rev.Name, count, maxFailuresPerHead, err)
+		return nil
+	}
+
+	// Persist in-flight marker and daily run count BEFORE invoking ocr so a
+	// crash/kill still accounts for the attempt and charges a conservative cost.
+	st.InFlight = &InFlightRecord{
+		Key:       key,
+		Reviewer:  rev.Name,
+		Head:      headSHA,
+		StartedAt: now,
+	}
+	st.recordDailyRun(key, rev.Name, day)
+	if err := r.persistState(st); err != nil {
+		return err
+	}
+
+	res, parsed, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, baseCommit, headSHA, pr, r.ocrTimeout(), r.knownSecrets)
 
 	var cost float64
 	var hasCost bool
-	if parsed && res != nil {
+	if parsed && res != nil && res.Summary.hasTokens() {
 		cost, hasCost = calculateCost(res.Summary, rev.Prices)
-		if hasCost && cost > 0 {
-			st.addSpend(month, rev.Name, cost)
-		}
+	} else if runErr != nil || (res != nil && !isUsableStatus(res.Status) && res.Status != "skipped") {
+		// Failure without a parsed token summary: charge a conservative estimate.
+		cost, hasCost = conservativeCostEstimate(r.cfg.MaxTokensBudget, rev.Prices)
+	} else if rev.Prices != nil {
+		// Usable/skipped zero-token result still reports $0.00 when prices are set.
+		hasCost = true
+	}
+	if hasCost && cost > 0 {
+		st.addSpend(month, rev.Name, cost)
 	}
 
 	if runErr != nil {
+		st.InFlight = nil
 		count := st.recordFailure(key, rev.Name, headSHA)
-		r.persistState(st)
+		if perr := r.persistState(st); perr != nil {
+			return perr
+		}
 		r.logf("%s %s: failure (%d/%d): %v", key, rev.Name, count, maxFailuresPerHead, runErr)
-		return
+		return nil
 	}
 
 	if res.Status == "skipped" {
+		st.InFlight = nil
 		st.markHandled(key, rev.Name, headSHA)
-		r.persistState(st)
+		if perr := r.persistState(st); perr != nil {
+			return perr
+		}
 		r.logf("%s %s: skipped (%d tokens, $%.2f)", key, rev.Name, res.Summary.TotalTokens, cost)
-		return
+		return nil
 	}
 
 	if !isUsableStatus(res.Status) {
+		st.InFlight = nil
 		count := st.recordFailure(key, rev.Name, headSHA)
-		r.persistState(st)
-		r.logf("%s %s: failure (%d/%d): status=%s", key, rev.Name, count, maxFailuresPerHead, res.Status)
-		return
-	}
-
-	payload := buildReviewPayload(rev, headSHA, res, cost, hasCost, false)
-	postErr := client.CreateReview(ctx, owner, repo, pr.Number, payload)
-	if postErr != nil && len(payload.Comments) > 0 {
-		var apiErr *APIError
-		if errors.As(postErr, &apiErr) && apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 {
-			// Forgejo rejects inline comments when a line falls outside the diff
-			// hunk; retry once with every finding placed in the review body.
-			fallback := buildReviewPayload(rev, headSHA, res, cost, hasCost, true)
-			postErr = client.CreateReview(ctx, owner, repo, pr.Number, fallback)
+		if perr := r.persistState(st); perr != nil {
+			return perr
 		}
+		r.logf("%s %s: failure (%d/%d): status=%s", key, rev.Name, count, maxFailuresPerHead, snippet(res.Status, 64, r.knownSecrets...))
+		return nil
 	}
 
-	if postErr != nil {
-		count := st.recordFailure(key, rev.Name, headSHA)
-		r.persistState(st)
-		r.logf("%s %s: failure (%d/%d): post review: %v", key, rev.Name, count, maxFailuresPerHead, postErr)
-		return
+	// Save the usable result to pending/ before posting so Forgejo failures
+	// retry posting on the next pass without rerunning ocr.
+	pending := &PendingReview{
+		Forge:    forgeName,
+		Owner:    owner,
+		Repo:     repo,
+		PRNumber: pr.Number,
+		Key:      key,
+		Reviewer: rev.Name,
+		Label:    rev.Label,
+		Head:     headSHA,
+		Result:   *res,
+		Cost:     cost,
+		HasCost:  hasCost,
+	}
+	pPath := pendingPath(r.cfg.StateDir, key, rev.Name, headSHA)
+	if err := savePendingReview(pPath, pending); err != nil {
+		return fmt.Errorf("save pending review %q: %w", pPath, err)
 	}
 
-	st.markHandled(key, rev.Name, headSHA)
-	r.persistState(st)
-	findingCount := res.Summary.Comments
-	if findingCount == 0 && len(res.Comments) > 0 {
-		findingCount = len(res.Comments)
+	st.InFlight = nil
+	if err := r.persistState(st); err != nil {
+		return err
 	}
-	r.logf("%s %s: posted (%d findings, %d tokens, $%.2f)", key, rev.Name, findingCount, res.Summary.TotalTokens, cost)
+
+	return r.attemptPostPending(ctx, client, pPath, pending, st)
 }
 
 func prKey(forge, owner, repo string, prNum int) string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -13,6 +14,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+)
+
+const (
+	maxInlineComments  = 30
+	maxCommentChars    = 4000
+	maxReviewBodyChars = 60000
+	truncatedMarker    = "…(truncated)"
+	sessionRetention   = 7 * 24 * time.Hour
 )
 
 // FlexString accepts a JSON string, number, or null so minor schema shifts
@@ -66,6 +76,10 @@ type OCRComment struct {
 	EndLine        int    `json:"end_line"`
 	ExistingCode   string `json:"existing_code"`
 	SuggestionCode string `json:"suggestion_code"`
+}
+
+func (s OCRSummary) hasTokens() bool {
+	return s.TotalTokens > 0 || s.InputTokens > 0 || s.OutputTokens > 0 || s.CacheReadTokens > 0 || s.CacheWriteTokens > 0
 }
 
 func compactExtraBody(raw json.RawMessage) (string, bool, error) {
@@ -122,6 +136,39 @@ func runCmdWithProcessGroup(ctx context.Context, bin, dir string, env []string, 
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
+// cleanupOldSessions removes ocr session files older than 7 days under
+// OCR_HOME/sessions (verified in ocr v1.14.9 internal/session/persist.go).
+func cleanupOldSessions(ocrHome string, now time.Time) {
+	sessionsDir := filepath.Join(ocrHome, "sessions")
+	cutoff := now.Add(-sessionRetention)
+	var subdirs []string
+
+	_ = filepath.WalkDir(sessionsDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != sessionsDir {
+				subdirs = append(subdirs, path)
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(path)
+		}
+		return nil
+	})
+
+	// Remove now-empty per-repo session subdirectories bottom-up.
+	for i := len(subdirs) - 1; i >= 0; i-- {
+		_ = os.Remove(subdirs[i])
+	}
+}
+
 func runOCR(
 	ctx context.Context,
 	cfg *Config,
@@ -131,25 +178,36 @@ func runOCR(
 	baseCommit string,
 	headSHA string,
 	pr PullRequest,
+	timeout time.Duration,
+	secrets []string,
 ) (*OCRResult, bool, error) {
 	ocrHome := filepath.Join(cfg.StateDir, "ocr-home", r.Name)
 	if err := os.MkdirAll(ocrHome, 0o700); err != nil {
 		return nil, false, fmt.Errorf("create ocr home: %w", err)
 	}
 
+	// Remove ocr's config.json before each run (verified in ocr v1.14.9
+	// cmd/opencodereview/config_cmd.go:defaultConfigPath) so switching
+	// extra_body back to null clears any previously saved setting.
+	cfgPath := filepath.Join(ocrHome, "config.json")
+	if err := os.Remove(cfgPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, false, fmt.Errorf("remove ocr config.json: %w", err)
+	}
+
 	env := ocrMinimalEnv(ocrHome, cfg.Git, r, token)
-	timeout := time.Duration(cfg.ReviewTimeoutMinutes) * time.Minute
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	allSecrets := append(append([]string{}, secrets...), token)
 
 	if extraJSON, hasExtra, err := compactExtraBody(r.ExtraBody); err != nil {
 		return nil, false, fmt.Errorf("compact extra_body: %w", err)
 	} else if hasExtra {
 		_, stderr, err := runCmdWithProcessGroup(runCtx, cfg.OCR, repoDir, env, "config", "set", "llm.extra_body", extraJSON)
 		if err != nil {
-			snippet := truncateRunes(strings.TrimSpace(string(stderr)), maxErrorBodyBytes)
-			if snippet != "" {
-				return nil, false, fmt.Errorf("ocr config set llm.extra_body: %w: %s", err, snippet)
+			errSnip := snippet(string(stderr), maxErrorBodyBytes, allSecrets...)
+			if errSnip != "" {
+				return nil, false, fmt.Errorf("ocr config set llm.extra_body: %w: %s", err, errSnip)
 			}
 			return nil, false, fmt.Errorf("ocr config set llm.extra_body: %w", err)
 		}
@@ -180,16 +238,16 @@ func runOCR(
 	}
 
 	if runErr != nil {
-		snippet := truncateRunes(strings.TrimSpace(string(stderr)), maxErrorBodyBytes)
-		if snippet != "" {
-			return &res, parsed, fmt.Errorf("ocr review: %w: %s", runErr, snippet)
+		errSnip := snippet(string(stderr), maxErrorBodyBytes, allSecrets...)
+		if errSnip != "" {
+			return &res, parsed, fmt.Errorf("ocr review: %w: %s", runErr, errSnip)
 		}
 		return &res, parsed, fmt.Errorf("ocr review: %w", runErr)
 	}
 
 	if !parsed {
-		snippet := truncateRunes(strings.TrimSpace(string(stdout)), maxErrorBodyBytes)
-		return nil, false, fmt.Errorf("ocr review produced invalid JSON: %s", snippet)
+		outSnip := snippet(string(stdout), maxErrorBodyBytes, allSecrets...)
+		return nil, false, fmt.Errorf("ocr review produced invalid JSON: %s", outSnip)
 	}
 
 	return &res, true, nil
@@ -197,7 +255,7 @@ func runOCR(
 
 func isUsableStatus(status string) bool {
 	switch status {
-	case "complete", "success", "completed_with_warnings":
+	case "complete", "success", "completed_with_warnings", "partial":
 		return true
 	default:
 		return false
@@ -225,10 +283,39 @@ func calculateCost(summary OCRSummary, prices *PriceConfig) (float64, bool) {
 	return cost, true
 }
 
+// conservativeCostEstimate returns an upper-bound input-token cost for an ocr
+// run that crashed, timed out, or failed without a parseable token summary.
+func conservativeCostEstimate(maxTokensBudget int, prices *PriceConfig) (float64, bool) {
+	if prices == nil || maxTokensBudget <= 0 {
+		return 0, false
+	}
+	return float64(maxTokensBudget) * prices.Input / 1e6, true
+}
+
+// stripControlKeepNewlineTab strips NUL and other control characters (except
+// \n and \t) so PR text cannot cause exec EINVAL or inject control sequences.
+func stripControlKeepNewlineTab(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '\n' || r == '\t' {
+			b.WriteRune(r)
+			continue
+		}
+		if r == 0 || r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func buildBackground(title, body string) string {
-	text := title
-	if body != "" {
-		text = title + "\n\n" + body
+	cleanTitle := stripControlKeepNewlineTab(title)
+	cleanBody := stripControlKeepNewlineTab(body)
+	text := cleanTitle
+	if cleanBody != "" {
+		text = cleanTitle + "\n\n" + cleanBody
 	}
 	return truncateRunes(text, 4000)
 }
@@ -242,6 +329,37 @@ func truncateRunes(s string, maxRunes int) string {
 		return s
 	}
 	return string(runes[:maxRunes])
+}
+
+func truncateWithMarker(s string, maxRunes int) string {
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	marker := []rune(truncatedMarker)
+	if maxRunes <= len(marker) {
+		return string(marker[:maxRunes])
+	}
+	return string(runes[:maxRunes-len(marker)]) + truncatedMarker
+}
+
+// neutralizeMentions breaks Forgejo @mentions by inserting a zero-width space
+// after every '@' in bot-posted text. Idempotent so repeated calls never stack
+// zero-width spaces.
+func neutralizeMentions(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "@\u200b", "@"), "@", "@\u200b")
+}
+
+func inlineCode(s string) string {
+	clean := strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ")
+	delim := "`"
+	for strings.Contains(clean, delim) {
+		delim += "`"
+	}
+	if strings.HasPrefix(clean, "`") || strings.HasSuffix(clean, "`") {
+		return delim + " " + clean + " " + delim
+	}
+	return delim + clean + delim
 }
 
 func codeFence(code string) string {
@@ -259,7 +377,7 @@ func formatCommentMarkdown(c OCRComment) string {
 		suggestion := strings.TrimRight(c.SuggestionCode, "\n")
 		body += "\n\nSuggested change:\n" + fence + "\n" + suggestion + "\n" + fence
 	}
-	return body
+	return truncateWithMarker(neutralizeMentions(body), maxCommentChars)
 }
 
 func commentLine(c OCRComment) int {
@@ -275,22 +393,22 @@ func commentLine(c OCRComment) int {
 func formatFindingBullet(c OCRComment, includeLine bool) string {
 	content := formatCommentMarkdown(c)
 	if c.Path == "" {
-		return "- " + content
+		return truncateWithMarker("- "+content, maxCommentChars)
 	}
-	loc := c.Path
+	loc := neutralizeMentions(c.Path)
 	if includeLine {
 		line := commentLine(c)
 		if c.StartLine > 0 && c.EndLine > 0 && c.StartLine != c.EndLine {
-			loc = fmt.Sprintf("%s:%d-%d", c.Path, c.StartLine, c.EndLine)
+			loc = fmt.Sprintf("%s:%d-%d", loc, c.StartLine, c.EndLine)
 		} else if line > 0 {
-			loc = fmt.Sprintf("%s:%d", c.Path, line)
+			loc = fmt.Sprintf("%s:%d", loc, line)
 		}
 	}
-	return fmt.Sprintf("- `%s`: %s", loc, content)
+	return truncateWithMarker(fmt.Sprintf("- %s: %s", inlineCode(loc), content), maxCommentChars)
 }
 
 func buildReviewPayload(
-	r ReviewerConfig,
+	label string,
 	headSHA string,
 	res *OCRResult,
 	cost float64,
@@ -299,15 +417,20 @@ func buildReviewPayload(
 ) ReviewPayload {
 	inline := make([]ReviewCommentPayload, 0)
 	var bodyFindings []string
+	omittedInline := 0
 
 	for _, c := range res.Comments {
 		line := commentLine(c)
 		if !bodyOnly && c.Path != "" && line > 0 {
-			inline = append(inline, ReviewCommentPayload{
-				Path:        c.Path,
-				NewPosition: line,
-				Body:        formatCommentMarkdown(c),
-			})
+			if len(inline) < maxInlineComments {
+				inline = append(inline, ReviewCommentPayload{
+					Path:        c.Path,
+					NewPosition: line,
+					Body:        formatCommentMarkdown(c),
+				})
+			} else {
+				omittedInline++
+			}
 		} else {
 			bodyFindings = append(bodyFindings, formatFindingBullet(c, bodyOnly))
 		}
@@ -337,21 +460,29 @@ func buildReviewPayload(
 	}
 
 	sections := []string{
-		fmt.Sprintf("### 🤖 %s review", r.Label),
+		fmt.Sprintf("### 🤖 %s review", neutralizeMentions(label)),
+	}
+	if res.Status == "partial" {
+		sections = append(sections, "Incomplete review (token budget reached)")
 	}
 	if msg := strings.TrimSpace(res.Message); msg != "" {
-		sections = append(sections, msg)
+		sections = append(sections, neutralizeMentions(msg))
 	}
 	sections = append(sections, metrics)
 	if len(bodyFindings) > 0 {
 		sections = append(sections, strings.Join(bodyFindings, "\n"))
 	}
+	if omittedInline > 0 {
+		sections = append(sections, fmt.Sprintf("%d more findings not shown", omittedInline))
+	}
 	sections = append(sections, fmt.Sprintf("<sub>open-code-review · commit %s · advisory review, not a merge gate</sub>", shortHead))
+
+	body := truncateWithMarker(neutralizeMentions(strings.Join(sections, "\n\n")), maxReviewBodyChars)
 
 	return ReviewPayload{
 		CommitID: headSHA,
 		Event:    "COMMENT",
-		Body:     strings.Join(sections, "\n\n"),
+		Body:     body,
 		Comments: inline,
 	}
 }
@@ -364,5 +495,5 @@ func formatBudgetUSD(v float64) string {
 }
 
 func formatBudgetMessage(label string, budget float64) string {
-	return fmt.Sprintf("%s review skipped: monthly budget of %s reached; resumes next month.", label, formatBudgetUSD(budget))
+	return neutralizeMentions(fmt.Sprintf("%s review skipped: monthly budget of %s reached; resumes next month.", label, formatBudgetUSD(budget)))
 }

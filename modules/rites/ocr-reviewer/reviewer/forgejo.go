@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -18,11 +20,41 @@ const (
 	maxPullPages       = 1000
 )
 
+// snippet sanitizes untrusted external text for single-line logging: it replaces
+// known secrets with [REDACTED], flattens control characters and newlines to
+// spaces, and caps the result to maxRunes runes.
+func snippet(s string, maxRunes int, secrets ...string) string {
+	out := redactSecrets(s, secrets...)
+	var b strings.Builder
+	b.Grow(len(out))
+	for _, r := range out {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			b.WriteByte(' ')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	clean := strings.TrimSpace(b.String())
+	return truncateRunes(clean, maxRunes)
+}
+
+func redactSecrets(s string, secrets ...string) string {
+	out := s
+	for _, sec := range secrets {
+		if sec == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, sec, "[REDACTED]")
+	}
+	return out
+}
+
 // ForgejoClient talks to one Forgejo instance using HTTP basic auth.
 type ForgejoClient struct {
 	baseURL  string
 	username string
 	password string
+	basicB64 string
 	client   *http.Client
 }
 
@@ -79,8 +111,13 @@ func newForgejoClient(baseURL, username, password string, httpClient *http.Clien
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		username: username,
 		password: password,
+		basicB64: base64.StdEncoding.EncodeToString([]byte(username + ":" + password)),
 		client:   c,
 	}
+}
+
+func (c *ForgejoClient) secrets() []string {
+	return []string{c.password, c.basicB64}
 }
 
 func (c *ForgejoClient) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
@@ -108,17 +145,17 @@ func (c *ForgejoClient) doJSON(ctx context.Context, method, path string, reqBody
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("forgejo %s %s: %w", method, path, err)
+		return fmt.Errorf("forgejo %s %s: %s", method, path, snippet(err.Error(), maxErrorBodyBytes, c.secrets()...))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := readBodySnippet(resp.Body, maxErrorBodyBytes)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, int64(maxErrorBodyBytes*4)))
 		return &APIError{
 			Method:     method,
 			Path:       path,
 			StatusCode: resp.StatusCode,
-			Snippet:    snippet,
+			Snippet:    snippet(string(raw), maxErrorBodyBytes, c.secrets()...),
 		}
 	}
 
@@ -166,12 +203,4 @@ func (c *ForgejoClient) CreateIssueComment(ctx context.Context, owner, repo stri
 		Body string `json:"body"`
 	}{Body: body}
 	return c.doJSON(ctx, http.MethodPost, path, payload, nil)
-}
-
-func readBodySnippet(r io.Reader, limit int) string {
-	data, _ := io.ReadAll(io.LimitReader(r, int64(limit*2)))
-	s := strings.TrimSpace(string(data))
-	s = strings.ReplaceAll(s, "\r", " ")
-	s = strings.ReplaceAll(s, "\n", " ")
-	return truncateRunes(s, limit)
 }
