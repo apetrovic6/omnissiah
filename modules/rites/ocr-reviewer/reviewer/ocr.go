@@ -331,7 +331,35 @@ func truncateRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes])
 }
 
-func truncateWithMarker(s string, maxRunes int) string {
+// unclosedFenceDelimiter returns the opening backtick fence delimiter (such as
+// "```" or "````") if s ends inside an unclosed fenced code block, or "" if all
+// fences are balanced.
+func unclosedFenceDelimiter(s string) string {
+	openFence := ""
+	for _, line := range strings.Split(s, "\n") {
+		trimmed := strings.TrimLeft(line, " ")
+		if !strings.HasPrefix(trimmed, "```") {
+			continue
+		}
+		ticks := 0
+		for ticks < len(trimmed) && trimmed[ticks] == '`' {
+			ticks++
+		}
+		delim := trimmed[:ticks]
+		rest := strings.TrimSpace(trimmed[ticks:])
+		if openFence == "" {
+			openFence = delim
+		} else if ticks >= len(openFence) && rest == "" {
+			openFence = ""
+		}
+	}
+	return openFence
+}
+
+// truncateMarkdownWithMarker caps s at maxRunes runes with truncatedMarker and
+// closes any unclosed fenced code block before the marker so following markdown
+// (other findings, footer) is not swallowed into the code block.
+func truncateMarkdownWithMarker(s string, maxRunes int) string {
 	runes := []rune(s)
 	if len(runes) <= maxRunes {
 		return s
@@ -340,7 +368,26 @@ func truncateWithMarker(s string, maxRunes int) string {
 	if maxRunes <= len(marker) {
 		return string(marker[:maxRunes])
 	}
-	return string(runes[:maxRunes-len(marker)]) + truncatedMarker
+
+	cut := maxRunes - len(marker)
+	prefix := string(runes[:cut])
+	openFence := unclosedFenceDelimiter(prefix)
+	if openFence == "" {
+		return prefix + truncatedMarker
+	}
+
+	// Reserve room for "\n" + openFence + "\n" + truncatedMarker.
+	closingSuffix := "\n" + openFence + "\n" + truncatedMarker
+	suffixRunes := len([]rune(closingSuffix))
+	if maxRunes <= suffixRunes {
+		return string(marker[:min(maxRunes, len(marker))])
+	}
+	cut2 := maxRunes - suffixRunes
+	prefix2 := string(runes[:cut2])
+	if openFence2 := unclosedFenceDelimiter(prefix2); openFence2 != "" {
+		return prefix2 + "\n" + openFence2 + "\n" + truncatedMarker
+	}
+	return prefix2 + truncatedMarker
 }
 
 // neutralizeMentions breaks Forgejo @mentions by inserting a zero-width space
@@ -371,13 +418,15 @@ func codeFence(code string) string {
 }
 
 func formatCommentMarkdown(c OCRComment) string {
-	body := strings.TrimSpace(c.Content)
+	// Neutralize @mentions only in prose; suggestion code inside a fence must
+	// remain byte-identical so decorators (@property) or Nix args@{...} parse.
+	body := neutralizeMentions(strings.TrimSpace(c.Content))
 	if strings.TrimSpace(c.SuggestionCode) != "" {
 		fence := codeFence(c.SuggestionCode)
 		suggestion := strings.TrimRight(c.SuggestionCode, "\n")
 		body += "\n\nSuggested change:\n" + fence + "\n" + suggestion + "\n" + fence
 	}
-	return truncateWithMarker(neutralizeMentions(body), maxCommentChars)
+	return truncateMarkdownWithMarker(body, maxCommentChars)
 }
 
 func commentLine(c OCRComment) int {
@@ -393,7 +442,7 @@ func commentLine(c OCRComment) int {
 func formatFindingBullet(c OCRComment, includeLine bool) string {
 	content := formatCommentMarkdown(c)
 	if c.Path == "" {
-		return truncateWithMarker("- "+content, maxCommentChars)
+		return truncateMarkdownWithMarker("- "+content, maxCommentChars)
 	}
 	loc := neutralizeMentions(c.Path)
 	if includeLine {
@@ -404,7 +453,7 @@ func formatFindingBullet(c OCRComment, includeLine bool) string {
 			loc = fmt.Sprintf("%s:%d", loc, line)
 		}
 	}
-	return truncateWithMarker(fmt.Sprintf("- %s: %s", inlineCode(loc), content), maxCommentChars)
+	return truncateMarkdownWithMarker(fmt.Sprintf("- %s: %s", inlineCode(loc), content), maxCommentChars)
 }
 
 func buildReviewPayload(
@@ -448,7 +497,7 @@ func buildReviewPayload(
 		res.Summary.TotalTokens,
 	)
 	if elapsed := strings.TrimSpace(string(res.Summary.Elapsed)); elapsed != "" {
-		metrics += " · " + elapsed
+		metrics += " · " + neutralizeMentions(elapsed)
 	}
 	if hasCost {
 		metrics += fmt.Sprintf(" · ~$%.2f", cost)
@@ -477,7 +526,9 @@ func buildReviewPayload(
 	}
 	sections = append(sections, fmt.Sprintf("<sub>open-code-review · commit %s · advisory review, not a merge gate</sub>", shortHead))
 
-	body := truncateWithMarker(neutralizeMentions(strings.Join(sections, "\n\n")), maxReviewBodyChars)
+	// Each prose section is already neutralized individually so fenced
+	// suggestion blocks inside bodyFindings stay byte-identical.
+	body := truncateMarkdownWithMarker(strings.Join(sections, "\n\n"), maxReviewBodyChars)
 
 	return ReviewPayload{
 		CommitID: headSHA,

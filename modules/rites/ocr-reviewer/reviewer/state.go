@@ -15,6 +15,7 @@ const (
 	stateVersion      = 1
 	prRetentionPeriod = 30 * 24 * time.Hour
 	maxPendingPostTry = 5
+	maxPendingAge     = 24 * time.Hour
 )
 
 // State persists handled PR heads, retry counts, daily caps, budget
@@ -39,6 +40,7 @@ type InFlightRecord struct {
 // PRState tracks per-reviewer state for one pull request key ("forge/owner/repo#N").
 type PRState struct {
 	Handled        map[string]string          `json:"handled,omitempty"`
+	HandledAt      map[string]time.Time       `json:"handled_at,omitempty"`
 	Failures       map[string]*FailureRecord  `json:"failures,omitempty"`
 	BudgetNotified map[string]string          `json:"budget_notified,omitempty"`
 	DailyRuns      map[string]*DailyRunRecord `json:"daily_runs,omitempty"`
@@ -68,10 +70,12 @@ type PendingReview struct {
 	Reviewer     string    `json:"reviewer"`
 	Label        string    `json:"label"`
 	Head         string    `json:"head"`
+	CreatedAt    time.Time `json:"created_at"`
 	Result       OCRResult `json:"result"`
 	Cost         float64   `json:"cost"`
 	HasCost      bool      `json:"has_cost"`
 	PostAttempts int       `json:"post_attempts"`
+	UseBodyOnly  bool      `json:"use_body_only,omitempty"`
 }
 
 func newState() *State {
@@ -218,15 +222,40 @@ func (s *State) isHandled(key, reviewer, head string) bool {
 	return ps.Handled[reviewer] == head
 }
 
-func (s *State) markHandled(key, reviewer, head string) {
+func (s *State) markHandled(key, reviewer, head string, at time.Time) {
 	ps := s.ensurePR(key)
 	if ps.Handled == nil {
 		ps.Handled = make(map[string]string)
 	}
+	if ps.HandledAt == nil {
+		ps.HandledAt = make(map[string]time.Time)
+	}
 	ps.Handled[reviewer] = head
+	ps.HandledAt[reviewer] = at.UTC()
 	if ps.Failures != nil {
 		delete(ps.Failures, reviewer)
 	}
+}
+
+// isSupersededByNewerHead reports whether a different head SHA was handled for
+// (key, reviewer) strictly after pendingCreatedAt, making the pending review stale.
+func (s *State) isSupersededByNewerHead(key, reviewer, pendingHead string, pendingCreatedAt time.Time) bool {
+	ps := s.PRs[key]
+	if ps == nil || ps.Handled == nil {
+		return false
+	}
+	handledHead := ps.Handled[reviewer]
+	if handledHead == "" || handledHead == pendingHead {
+		return false
+	}
+	if ps.HandledAt == nil {
+		return false
+	}
+	handledAt, ok := ps.HandledAt[reviewer]
+	if !ok || handledAt.IsZero() {
+		return false
+	}
+	return handledAt.After(pendingCreatedAt)
 }
 
 func (s *State) failureCount(key, reviewer, head string) int {

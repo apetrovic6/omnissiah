@@ -540,8 +540,9 @@ func TestStateRoundTripAtomicWriteAndRetention(t *testing.T) {
 		t.Fatalf("unexpected initial state: %+v", st)
 	}
 
-	st.markHandled("forge/org/repo#1", "qwen", "sha1111")
-	st.markHandled("forge/org/repo#2", "qwen", "sha2222")
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	st.markHandled("forge/org/repo#1", "qwen", "sha1111", t0)
+	st.markHandled("forge/org/repo#2", "qwen", "sha2222", t0)
 	st.recordFailure("forge/org/repo#1", "claude", "sha1111")
 	st.markBudgetNotified("forge/org/repo#1", "claude", "2026-12")
 	st.addSpend("2026-12", "claude", 12.34)
@@ -576,7 +577,6 @@ func TestStateRoundTripAtomicWriteAndRetention(t *testing.T) {
 	}
 
 	// Day 0: #2 closes -> marked closed_at, NOT deleted yet, PR 2 returned for ref cleanup.
-	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	changed, closedNums := loaded.pruneRepo("forge", "org", "repo", map[string]bool{
 		"forge/org/repo#1": true,
 	}, t0)
@@ -878,6 +878,11 @@ esac
 			if strings.Contains(rev.Payload.Body, secret) {
 				t.Fatalf("secret %q leaked into posted review body", secret)
 			}
+			for _, ic := range rev.Payload.Comments {
+				if strings.Contains(ic.Body, secret) {
+					t.Fatalf("secret %q leaked into posted inline comment body", secret)
+				}
+			}
 		}
 	}
 
@@ -904,30 +909,28 @@ esac
 }
 
 func TestInlineRejectionBodyOnlyRetry(t *testing.T) {
-	// Verify body-only fallback fires on BOTH 422 and 500 inline rejections.
-	for _, status := range []int{http.StatusUnprocessableEntity, http.StatusInternalServerError} {
-		t.Run(fmt.Sprintf("HTTP_%d", status), func(t *testing.T) {
-			repo := newTestGitRepo(t)
-			sha := repo.pushPRCommit(20, "app.go", "package main\n\nvar x = 1\n", "add var")
+	t.Run("HTTP_422_immediate_fallback_same_pass", func(t *testing.T) {
+		repo := newTestGitRepo(t)
+		sha := repo.pushPRCommit(20, "app.go", "package main\n\nvar x = 1\n", "add var")
 
-			forge := newFakeForgejo("bot", "pw")
-			forge.rejectInlineStatus = status
-			forge.pullsByRepo["org/repo"] = []PullRequest{
-				{
-					Number: 20,
-					Title:  "Add var",
-					Head: struct {
-						SHA string `json:"sha"`
-					}{SHA: sha},
-					Base: struct {
-						Ref string `json:"ref"`
-					}{Ref: "master"},
-				},
-			}
-			srv := httptest.NewServer(forge)
-			defer srv.Close()
+		forge := newFakeForgejo("bot", "pw")
+		forge.rejectInlineStatus = http.StatusUnprocessableEntity
+		forge.pullsByRepo["org/repo"] = []PullRequest{
+			{
+				Number: 20,
+				Title:  "Add var",
+				Head: struct {
+					SHA string `json:"sha"`
+				}{SHA: sha},
+				Base: struct {
+					Ref string `json:"ref"`
+				}{Ref: "master"},
+			},
+		}
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
 
-			fakeOCR := writeFakeOCR(t, `
+		fakeOCR := writeFakeOCR(t, `
 cat <<'EOF'
 {
   "status": "completed_with_warnings",
@@ -945,63 +948,180 @@ cat <<'EOF'
 EOF
 `)
 
-			cfg := &Config{
-				StateDir:             t.TempDir(),
-				OCR:                  fakeOCR,
-				Git:                  repo.gitBin,
-				RuleFile:             writeTempRule(t),
-				MaxTokensBudget:      100000,
-				ReviewTimeoutMinutes: 5,
-				Forges: []ForgeConfig{
-					{
-						Name:             "f",
-						URL:              srv.URL,
-						Username:         "bot",
-						PasswordFile:     writeTempSecret(t, "pw", "pw"),
-						Repos:            []string{"org/repo"},
-						CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
-					},
+		cfg := &Config{
+			StateDir:             t.TempDir(),
+			OCR:                  fakeOCR,
+			Git:                  repo.gitBin,
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:             "f",
+					URL:              srv.URL,
+					Username:         "bot",
+					PasswordFile:     writeTempSecret(t, "pw", "pw"),
+					Repos:            []string{"org/repo"},
+					CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
 				},
-				Reviewers: []ReviewerConfig{
-					{
-						Name:      "qwen",
-						Label:     "Qwen",
-						Protocol:  "openai",
-						URL:       "https://example.invalid/v1",
-						Model:     "qwen",
-						TokenFile: writeTempSecret(t, "tok", "tok"),
-					},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
 				},
-			}
+			},
+		}
 
-			var logs bytes.Buffer
-			runner := newRunner(cfg)
-			runner.logOut = &logs
+		var logs bytes.Buffer
+		runner := newRunner(cfg)
+		runner.logOut = &logs
 
-			if err := runner.RunPass(context.Background()); err != nil {
-				t.Fatalf("run pass: %v", err)
-			}
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("run pass: %v", err)
+		}
 
-			if len(forge.reviews) != 1 {
-				t.Fatalf("expected 1 fallback review, got %d\nlogs:\n%s", len(forge.reviews), logs.String())
-			}
-			got := forge.reviews[0].Payload
-			if len(got.Comments) != 0 {
-				t.Fatalf("expected empty inline comments on retry, got %d", len(got.Comments))
-			}
-			if !strings.Contains(got.Body, "- `app.go:3`: Avoid global mutable variable.") {
-				t.Fatalf("expected finding with line number in body:\n%s", got.Body)
-			}
+		if len(forge.reviews) != 1 {
+			t.Fatalf("expected 1 fallback review, got %d\nlogs:\n%s", len(forge.reviews), logs.String())
+		}
+		got := forge.reviews[0].Payload
+		if len(got.Comments) != 0 {
+			t.Fatalf("expected empty inline comments on retry, got %d", len(got.Comments))
+		}
+		if !strings.Contains(got.Body, "- `app.go:3`: Avoid global mutable variable.") {
+			t.Fatalf("expected finding with line number in body:\n%s", got.Body)
+		}
 
-			// Verify it was marked handled (second pass does not re-post).
-			if err := runner.RunPass(context.Background()); err != nil {
-				t.Fatalf("second pass: %v", err)
-			}
-			if len(forge.reviews) != 1 {
-				t.Fatalf("expected still 1 review, got %d", len(forge.reviews))
-			}
-		})
-	}
+		// Verify it was marked handled (second pass does not re-post).
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("second pass: %v", err)
+		}
+		if len(forge.reviews) != 1 {
+			t.Fatalf("expected still 1 review, got %d", len(forge.reviews))
+		}
+	})
+
+	t.Run("HTTP_502_defers_body_only_to_next_pass", func(t *testing.T) {
+		repo := newTestGitRepo(t)
+		sha := repo.pushPRCommit(21, "app.go", "package main\n\nvar y = 2\n", "add y")
+
+		forge := newFakeForgejo("bot", "pw")
+		forge.rejectInlineStatus = http.StatusBadGateway
+		forge.pullsByRepo["org/repo"] = []PullRequest{
+			{
+				Number: 21,
+				Title:  "Add y",
+				Head: struct {
+					SHA string `json:"sha"`
+				}{SHA: sha},
+				Base: struct {
+					Ref string `json:"ref"`
+				}{Ref: "master"},
+			},
+		}
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
+
+		countFile := filepath.Join(t.TempDir(), "ocr-calls")
+		fakeOCR := writeFakeOCR(t, fmt.Sprintf(`
+n=0
+[ -f %q ] && n=$(cat %q)
+n=$((n + 1))
+printf '%%s' "$n" > %q
+cat <<'EOF'
+{
+  "status": "complete",
+  "message": "One issue found.",
+  "summary": { "files_reviewed": 1, "comments": 1, "total_tokens": 5000, "elapsed": "3s" },
+  "comments": [
+    {
+      "path": "app.go",
+      "content": "Avoid global mutable variable y.",
+      "start_line": 3,
+      "end_line": 3
+    }
+  ]
+}
+EOF
+`, countFile, countFile, countFile))
+
+		stateDir := t.TempDir()
+		cfg := &Config{
+			StateDir:             stateDir,
+			OCR:                  fakeOCR,
+			Git:                  repo.gitBin,
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:             "f",
+					URL:              srv.URL,
+					Username:         "bot",
+					PasswordFile:     writeTempSecret(t, "pw", "pw"),
+					Repos:            []string{"org/repo"},
+					CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
+				},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
+				},
+			},
+		}
+
+		var logs bytes.Buffer
+		runner := newRunner(cfg)
+		runner.logOut = &logs
+
+		// Pass 1: 502 on inline comments must NOT retry immediately in the same pass.
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("pass 1: %v", err)
+		}
+		if forge.reviewPostAttempts != 1 {
+			t.Fatalf("expected exactly 1 POST attempt in pass 1 (no same-pass 5xx fallback), got %d", forge.reviewPostAttempts)
+		}
+		if len(forge.reviews) != 0 {
+			t.Fatalf("expected 0 reviews stored in pass 1, got %d", len(forge.reviews))
+		}
+		pPath := pendingPath(stateDir, "f/org/repo#21", "qwen", sha)
+		pending, err := loadPendingReview(pPath)
+		if err != nil {
+			t.Fatalf("load pending: %v", err)
+		}
+		if !pending.UseBodyOnly {
+			t.Fatal("expected pending.UseBodyOnly=true after 502 on inline comments")
+		}
+
+		// Pass 2: proxy recovers (even if inline would still fail, next attempt is body-only).
+		forge.rejectInlineStatus = 0
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("pass 2: %v", err)
+		}
+		if len(forge.reviews) != 1 {
+			t.Fatalf("expected exactly 1 review after pass 2, got %d", len(forge.reviews))
+		}
+		got := forge.reviews[0].Payload
+		if len(got.Comments) != 0 {
+			t.Fatalf("expected body-only review on pass 2 retry, got %d inline comments", len(got.Comments))
+		}
+		if !strings.Contains(got.Body, "- `app.go:3`: Avoid global mutable variable y.") {
+			t.Fatalf("expected finding with line number in body:\n%s", got.Body)
+		}
+		rawCount, _ := os.ReadFile(countFile)
+		if strings.TrimSpace(string(rawCount)) != "1" {
+			t.Fatalf("ocr ran %s times, want 1", strings.TrimSpace(string(rawCount)))
+		}
+	})
 }
 
 func TestPendingReviewRepostWithoutRerunningOCRAndRetryCap(t *testing.T) {
@@ -1195,6 +1315,16 @@ echo '{"status":"complete","message":"ok","summary":{"files_reviewed":1,"comment
 		}
 		if forge.reviewPostAttempts != 5 {
 			t.Fatalf("review post attempts = %d, want 5", forge.reviewPostAttempts)
+		}
+		st, err := loadState(filepath.Join(stateDir, "state.json"))
+		if err != nil {
+			t.Fatalf("load state: %v", err)
+		}
+		if !st.isHandled("f/org/repo#26", "qwen", sha) {
+			t.Fatal("expected PR #26 marked handled after dropping on 5th failed post attempt")
+		}
+		if st.failureCount("f/org/repo#26", "qwen", sha) != 0 {
+			t.Fatalf("expected 0 ocr failures after post retry cap, got %d", st.failureCount("f/org/repo#26", "qwen", sha))
 		}
 	})
 }
@@ -1672,7 +1802,15 @@ echo '{"status":"complete","message":"clean","summary":{"files_reviewed":1,"comm
 				Protocol:  "openai",
 				URL:       "https://example.invalid/v1",
 				Model:     "qwen",
-				TokenFile: writeTempSecret(t, "tok", "tok"),
+				TokenFile: writeTempSecret(t, "tok-qwen", "tok-qwen"),
+			},
+			{
+				Name:      "claude",
+				Label:     "Claude",
+				Protocol:  "anthropic",
+				URL:       "https://example.invalid",
+				Model:     "claude",
+				TokenFile: writeTempSecret(t, "tok-claude", "tok-claude"),
 			},
 		},
 	}
@@ -1684,8 +1822,8 @@ echo '{"status":"complete","message":"clean","summary":{"files_reviewed":1,"comm
 	if err := runner.RunPass(context.Background()); err != nil {
 		t.Fatalf("run pass: %v", err)
 	}
-	if len(forge.reviews) != 1 {
-		t.Fatalf("expected 1 review (proving .opencodereview was removed), got %d\nlogs:\n%s", len(forge.reviews), logs.String())
+	if len(forge.reviews) != 2 {
+		t.Fatalf("expected 2 reviews (proving .opencodereview was removed for both reviewers after each checkout), got %d\nlogs:\n%s", len(forge.reviews), logs.String())
 	}
 }
 
@@ -2214,4 +2352,594 @@ wait
 	if got := st.spendFor("2026-12", "claude"); math.Abs(got-1.60) > 1e-9 {
 		t.Fatalf("expected conservative spend 1.60 after timeout, got %v", got)
 	}
+}
+
+func TestStalePendingSupersededByNewerHeadAndCreatedAtOrder(t *testing.T) {
+	t.Run("stale_pending_A_dropped_when_B_already_handled", func(t *testing.T) {
+		repo := newTestGitRepo(t)
+		shaA := repo.pushPRCommit(60, "s.go", "package main\n// A\n", "commit A")
+		shaB := repo.pushPRCommit(60, "s.go", "package main\n// B\n", "commit B")
+
+		forge := newFakeForgejo("bot", "pw")
+		forge.pullsByRepo["org/repo"] = []PullRequest{
+			{
+				Number: 60,
+				Title:  "Superseded pending PR",
+				Head: struct {
+					SHA string `json:"sha"`
+				}{SHA: shaB},
+				Base: struct {
+					Ref string `json:"ref"`
+				}{Ref: "master"},
+			},
+		}
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
+
+		ocrRanFile := filepath.Join(t.TempDir(), "ocr-ran")
+		fakeOCR := writeFakeOCR(t, fmt.Sprintf(`touch %q; echo '{}'`, ocrRanFile))
+
+		stateDir := t.TempDir()
+		t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+		t1 := t0.Add(5 * time.Minute)
+
+		// Seed state: head B already handled at t1.
+		st := newState()
+		st.markHandled("f/org/repo#60", "qwen", shaB, t1)
+		if err := saveState(filepath.Join(stateDir, "state.json"), st); err != nil {
+			t.Fatalf("save state: %v", err)
+		}
+
+		// Seed stale pending file for older head A created at t0.
+		pPathA := pendingPath(stateDir, "f/org/repo#60", "qwen", shaA)
+		if err := savePendingReview(pPathA, &PendingReview{
+			Forge:     "f",
+			Owner:     "org",
+			Repo:      "repo",
+			PRNumber:  60,
+			Key:       "f/org/repo#60",
+			Reviewer:  "qwen",
+			Label:     "Qwen",
+			Head:      shaA,
+			CreatedAt: t0,
+			Result: OCRResult{
+				Status:  "complete",
+				Message: "old review for A",
+				Summary: OCRSummary{FilesReviewed: 1, Comments: 0, TotalTokens: 100},
+			},
+		}); err != nil {
+			t.Fatalf("save pending A: %v", err)
+		}
+
+		cfg := &Config{
+			StateDir:             stateDir,
+			OCR:                  fakeOCR,
+			Git:                  repo.gitBin,
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:             "f",
+					URL:              srv.URL,
+					Username:         "bot",
+					PasswordFile:     writeTempSecret(t, "pw", "pw"),
+					Repos:            []string{"org/repo"},
+					CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
+				},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
+				},
+			},
+		}
+
+		var logs bytes.Buffer
+		runner := newRunner(cfg)
+		runner.logOut = &logs
+		runner.now = func() time.Time { return t1.Add(5 * time.Minute) }
+
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("run pass: %v", err)
+		}
+
+		if len(forge.reviews) != 0 {
+			t.Fatalf("expected 0 reviews posted for stale pending A, got %d", len(forge.reviews))
+		}
+		if _, err := os.Stat(pPathA); !os.IsNotExist(err) {
+			t.Fatal("expected stale pending file A deleted")
+		}
+		if _, err := os.Stat(ocrRanFile); !os.IsNotExist(err) {
+			t.Fatal("ocr must not re-run when head B stays handled")
+		}
+		loaded, err := loadState(filepath.Join(stateDir, "state.json"))
+		if err != nil {
+			t.Fatalf("load state: %v", err)
+		}
+		if !loaded.isHandled("f/org/repo#60", "qwen", shaB) {
+			t.Fatalf("expected Handled to stay %s, got %q", shaB, loaded.PRs["f/org/repo#60"].Handled["qwen"])
+		}
+	})
+
+	t.Run("flush_sorts_by_created_at_not_filename", func(t *testing.T) {
+		forge := newFakeForgejo("bot", "pw")
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
+
+		stateDir := t.TempDir()
+		t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+		t1 := t0.Add(5 * time.Minute)
+
+		// Choose SHAs where newer head B sorts lexicographically BEFORE older head A.
+		shaOld := "ffffffffffffffffffffffffffffffffffffffff"
+		shaNew := "0000000000000000000000000000000000000001"
+
+		if err := savePendingReview(pendingPath(stateDir, "f/org/repo#61", "qwen", shaOld), &PendingReview{
+			Forge:     "f",
+			Owner:     "org",
+			Repo:      "repo",
+			PRNumber:  61,
+			Key:       "f/org/repo#61",
+			Reviewer:  "qwen",
+			Label:     "Qwen",
+			Head:      shaOld,
+			CreatedAt: t0,
+			Result:    OCRResult{Status: "complete", Message: "older"},
+		}); err != nil {
+			t.Fatalf("save pending old: %v", err)
+		}
+		if err := savePendingReview(pendingPath(stateDir, "f/org/repo#61", "qwen", shaNew), &PendingReview{
+			Forge:     "f",
+			Owner:     "org",
+			Repo:      "repo",
+			PRNumber:  61,
+			Key:       "f/org/repo#61",
+			Reviewer:  "qwen",
+			Label:     "Qwen",
+			Head:      shaNew,
+			CreatedAt: t1,
+			Result:    OCRResult{Status: "complete", Message: "newer"},
+		}); err != nil {
+			t.Fatalf("save pending new: %v", err)
+		}
+
+		cfg := &Config{
+			StateDir:             stateDir,
+			OCR:                  "/bin/false",
+			Git:                  "/bin/false",
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:         "f",
+					URL:          srv.URL,
+					Username:     "bot",
+					PasswordFile: writeTempSecret(t, "pw", "pw"),
+					Repos:        []string{"org/repo"},
+				},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
+				},
+			},
+		}
+
+		runner := newRunner(cfg)
+		runner.logOut = &bytes.Buffer{}
+		runner.now = func() time.Time { return t1.Add(5 * time.Minute) }
+
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("run pass: %v", err)
+		}
+
+		if len(forge.reviews) != 2 {
+			t.Fatalf("expected 2 reviews flushed in created_at order, got %d", len(forge.reviews))
+		}
+		if forge.reviews[0].Payload.CommitID != shaOld || forge.reviews[1].Payload.CommitID != shaNew {
+			t.Fatalf("reviews posted out of created_at order: got [%s, %s]", forge.reviews[0].Payload.CommitID, forge.reviews[1].Payload.CommitID)
+		}
+		loaded, err := loadState(filepath.Join(stateDir, "state.json"))
+		if err != nil {
+			t.Fatalf("load state: %v", err)
+		}
+		if !loaded.isHandled("f/org/repo#61", "qwen", shaNew) {
+			t.Fatalf("expected final Handled to be newer head %s, got %q", shaNew, loaded.PRs["f/org/repo#61"].Handled["qwen"])
+		}
+	})
+}
+
+func TestMentionsNeutralizedInProseNotSuggestionCode(t *testing.T) {
+	pySuggestion := "@property\ndef x(self):\n    return 1"
+	nixSuggestion := "args@{ pkgs, lib, ... }:\n{\n  inherit (args) pkgs;\n}"
+
+	res := &OCRResult{
+		Status:  "complete",
+		Message: "Heads up @team on these changes.",
+		Summary: OCRSummary{FilesReviewed: 2, Comments: 2, TotalTokens: 1000, Elapsed: "4s"},
+		Comments: []OCRComment{
+			{
+				Path:           "mod.py",
+				Content:        "Ping @admin: make x a property.",
+				StartLine:      10,
+				EndLine:        12,
+				SuggestionCode: pySuggestion,
+			},
+			{
+				Path:           "default.nix",
+				Content:        "Ask @maintainers about args binding.",
+				StartLine:      0,
+				EndLine:        0,
+				SuggestionCode: nixSuggestion,
+			},
+		},
+	}
+
+	// Normal mode (inline + unlined finding in body).
+	payload := buildReviewPayload("Claude @bot", "1234567890abcdef", res, 0.10, true, false)
+
+	if !strings.Contains(payload.Body, "### 🤖 Claude @\u200bbot review") {
+		t.Fatalf("label mention not neutralized:\n%s", payload.Body)
+	}
+	if !strings.Contains(payload.Body, "Heads up @\u200bteam on these changes.") {
+		t.Fatalf("message mention not neutralized:\n%s", payload.Body)
+	}
+	if !strings.Contains(payload.Body, "Ask @\u200bmaintainers about args binding.") {
+		t.Fatalf("unlined content mention not neutralized:\n%s", payload.Body)
+	}
+	if !strings.Contains(payload.Body, "```\n"+nixSuggestion+"\n```") {
+		t.Fatalf("nix suggestion code was altered inside review body:\n%s", payload.Body)
+	}
+	if len(payload.Comments) != 1 {
+		t.Fatalf("expected 1 inline comment, got %d", len(payload.Comments))
+	}
+	icBody := payload.Comments[0].Body
+	if !strings.Contains(icBody, "Ping @\u200badmin: make x a property.") {
+		t.Fatalf("inline comment prose mention not neutralized:\n%s", icBody)
+	}
+	if !strings.Contains(icBody, "```\n"+pySuggestion+"\n```") {
+		t.Fatalf("python suggestion code was altered inside inline comment:\n%s", icBody)
+	}
+
+	// Body-only mode: BOTH suggestion blocks in body must remain byte-identical.
+	bodyOnly := buildReviewPayload("Claude", "1234567890abcdef", res, 0.10, true, true)
+	if !strings.Contains(bodyOnly.Body, "```\n"+pySuggestion+"\n```") {
+		t.Fatalf("python suggestion altered in body-only review:\n%s", bodyOnly.Body)
+	}
+	if !strings.Contains(bodyOnly.Body, "```\n"+nixSuggestion+"\n```") {
+		t.Fatalf("nix suggestion altered in body-only review:\n%s", bodyOnly.Body)
+	}
+	if !strings.Contains(bodyOnly.Body, "Ping @\u200badmin:") {
+		t.Fatalf("inline prose mention not neutralized in body-only review:\n%s", bodyOnly.Body)
+	}
+}
+
+func TestPendingTransportErrorDoesNotCountAndExpiresAfter24h(t *testing.T) {
+	// Start and immediately close a server to get a guaranteed connection-refused URL.
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	stateDir := t.TempDir()
+	t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	pPath := pendingPath(stateDir, "f/org/repo#62", "qwen", sha)
+	if err := savePendingReview(pPath, &PendingReview{
+		Forge:     "f",
+		Owner:     "org",
+		Repo:      "repo",
+		PRNumber:  62,
+		Key:       "f/org/repo#62",
+		Reviewer:  "qwen",
+		Label:     "Qwen",
+		Head:      sha,
+		CreatedAt: t0,
+		Result:    OCRResult{Status: "complete", Message: "ok"},
+	}); err != nil {
+		t.Fatalf("save pending: %v", err)
+	}
+
+	cfg := &Config{
+		StateDir:             stateDir,
+		OCR:                  "/bin/false",
+		Git:                  "/bin/false",
+		RuleFile:             writeTempRule(t),
+		MaxTokensBudget:      100000,
+		ReviewTimeoutMinutes: 5,
+		Forges: []ForgeConfig{
+			{
+				Name:         "f",
+				URL:          closedURL,
+				Username:     "bot",
+				PasswordFile: writeTempSecret(t, "pw", "pw"),
+				Repos:        []string{"org/repo"},
+			},
+		},
+		Reviewers: []ReviewerConfig{
+			{
+				Name:      "qwen",
+				Label:     "Qwen",
+				Protocol:  "openai",
+				URL:       "https://example.invalid/v1",
+				Model:     "qwen",
+				TokenFile: writeTempSecret(t, "tok", "tok"),
+			},
+		},
+	}
+
+	now := t0.Add(1 * time.Hour)
+	var logs bytes.Buffer
+	runner := newRunner(cfg)
+	runner.logOut = &logs
+	runner.now = func() time.Time { return now }
+
+	// 6 passes with transport errors must NOT drop the pending file or increment PostAttempts.
+	for i := 0; i < 6; i++ {
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("transport pass %d: %v", i+1, err)
+		}
+	}
+	loadedPending, err := loadPendingReview(pPath)
+	if err != nil {
+		t.Fatalf("pending file should still exist after transport errors: %v", err)
+	}
+	if loadedPending.PostAttempts != 0 {
+		t.Fatalf("transport errors must not increment PostAttempts, got %d", loadedPending.PostAttempts)
+	}
+
+	// Advance clock past 24h -> pending file must be dropped regardless and logged.
+	now = t0.Add(25 * time.Hour)
+	if err := runner.RunPass(context.Background()); err != nil {
+		t.Fatalf("expiry pass: %v", err)
+	}
+	if _, err := os.Stat(pPath); !os.IsNotExist(err) {
+		t.Fatal("expected pending file dropped after >24h age")
+	}
+	if !strings.Contains(logs.String(), "expired (>24h)") {
+		t.Fatalf("expected expiry log message, got:\n%s", logs.String())
+	}
+}
+
+func TestPendingUnconfiguredForgeDeleted(t *testing.T) {
+	stateDir := t.TempDir()
+	sha := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	pPath := pendingPath(stateDir, "removed-forge/org/repo#63", "qwen", sha)
+	if err := savePendingReview(pPath, &PendingReview{
+		Forge:     "removed-forge",
+		Owner:     "org",
+		Repo:      "repo",
+		PRNumber:  63,
+		Key:       "removed-forge/org/repo#63",
+		Reviewer:  "qwen",
+		Label:     "Qwen",
+		Head:      sha,
+		CreatedAt: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC),
+		Result:    OCRResult{Status: "complete", Message: "orphan"},
+	}); err != nil {
+		t.Fatalf("save orphan pending: %v", err)
+	}
+
+	cfg := &Config{
+		StateDir:             stateDir,
+		OCR:                  "/bin/false",
+		Git:                  "/bin/false",
+		RuleFile:             writeTempRule(t),
+		MaxTokensBudget:      100000,
+		ReviewTimeoutMinutes: 5,
+	}
+
+	var logs bytes.Buffer
+	runner := newRunner(cfg)
+	runner.logOut = &logs
+
+	if err := runner.RunPass(context.Background()); err != nil {
+		t.Fatalf("run pass: %v", err)
+	}
+	if _, err := os.Stat(pPath); !os.IsNotExist(err) {
+		t.Fatal("expected pending file for unconfigured forge to be deleted")
+	}
+	if !strings.Contains(logs.String(), "unconfigured forge") {
+		t.Fatalf("expected log about unconfigured forge, got:\n%s", logs.String())
+	}
+}
+
+func TestTruncationClosesUnbalancedCodeFence(t *testing.T) {
+	// Comment whose fenced suggestion code is cut mid-block at 4000 runes.
+	longSuggestion := strings.Repeat("x := 1\n", 800) // ~5600 chars
+	comment := formatCommentMarkdown(OCRComment{
+		Path:           "main.go",
+		Content:        "Refactor this block.",
+		SuggestionCode: longSuggestion,
+	})
+	if len([]rune(comment)) > maxCommentChars {
+		t.Fatalf("comment exceeded %d runes: %d", maxCommentChars, len([]rune(comment)))
+	}
+	if !strings.HasSuffix(comment, "\n```\n"+truncatedMarker) {
+		t.Fatalf("truncated comment did not close fence before marker; tail=%q", comment[len(comment)-40:])
+	}
+	if open := unclosedFenceDelimiter(comment); open != "" {
+		t.Fatalf("truncated comment still has unclosed fence %q", open)
+	}
+
+	// Body-only review truncated mid-fence at 60000 runes.
+	comments := make([]OCRComment, 0, 25)
+	for i := 0; i < 25; i++ {
+		comments = append(comments, OCRComment{
+			Path:           fmt.Sprintf("f%d.go", i),
+			Content:        "Issue description.",
+			StartLine:      1,
+			EndLine:        1,
+			SuggestionCode: strings.Repeat("return nil\n", 260),
+		})
+	}
+	payload := buildReviewPayload("Claude", "1234567890abcdef", &OCRResult{
+		Status:   "complete",
+		Summary:  OCRSummary{FilesReviewed: 25, Comments: 25, TotalTokens: 1000},
+		Comments: comments,
+	}, 0, false, true)
+	if len([]rune(payload.Body)) > maxReviewBodyChars {
+		t.Fatalf("body exceeded %d runes: %d", maxReviewBodyChars, len([]rune(payload.Body)))
+	}
+	if open := unclosedFenceDelimiter(payload.Body); open != "" {
+		t.Fatalf("truncated review body still has unclosed fence %q", open)
+	}
+	if !strings.HasSuffix(payload.Body, truncatedMarker) {
+		t.Fatal("truncated review body missing truncation marker")
+	}
+}
+
+func TestInFlightOnDiskDuringOCRAndPostOCRStateWriteFailure(t *testing.T) {
+	t.Run("in_flight_present_on_disk_while_ocr_runs", func(t *testing.T) {
+		repo := newTestGitRepo(t)
+		sha := repo.pushPRCommit(70, "inf.go", "package main\n", "inflight check")
+
+		forge := newFakeForgejo("bot", "pw")
+		forge.pullsByRepo["org/repo"] = []PullRequest{
+			{
+				Number: 70,
+				Title:  "In-flight check PR",
+				Head: struct {
+					SHA string `json:"sha"`
+				}{SHA: sha},
+				Base: struct {
+					Ref string `json:"ref"`
+				}{Ref: "master"},
+			},
+		}
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
+
+		stateDir := t.TempDir()
+		snapshotPath := filepath.Join(t.TempDir(), "state-during-ocr.json")
+		// Fake ocr snapshots state.json while running so the test proves in_flight
+		// was already written to disk before ocr executed.
+		fakeOCR := writeFakeOCR(t, fmt.Sprintf(`
+cp %q %q
+echo '{"status":"complete","message":"ok","summary":{"files_reviewed":1,"comments":0,"total_tokens":100},"comments":[]}'
+`, filepath.Join(stateDir, "state.json"), snapshotPath))
+
+		cfg := &Config{
+			StateDir:             stateDir,
+			OCR:                  fakeOCR,
+			Git:                  repo.gitBin,
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:             "f",
+					URL:              srv.URL,
+					Username:         "bot",
+					PasswordFile:     writeTempSecret(t, "pw", "pw"),
+					Repos:            []string{"org/repo"},
+					CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
+				},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
+				},
+			},
+		}
+
+		runner := newRunner(cfg)
+		runner.logOut = &bytes.Buffer{}
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("run pass: %v", err)
+		}
+
+		snap, err := loadState(snapshotPath)
+		if err != nil {
+			t.Fatalf("load snapshot state: %v", err)
+		}
+		if snap.InFlight == nil {
+			t.Fatal("expected in_flight record on disk while ocr was running")
+		}
+		if snap.InFlight.Key != "f/org/repo#70" || snap.InFlight.Reviewer != "qwen" || snap.InFlight.Head != sha || snap.InFlight.StartedAt.IsZero() {
+			t.Fatalf("unexpected in_flight snapshot: %+v", snap.InFlight)
+		}
+	})
+
+	t.Run("state_write_failure_after_ocr_aborts_pass", func(t *testing.T) {
+		repo := newTestGitRepo(t)
+		sha := repo.pushPRCommit(71, "ro.go", "package main\n", "post-ocr write fail")
+
+		forge := newFakeForgejo("bot", "pw")
+		forge.pullsByRepo["org/repo"] = []PullRequest{
+			{
+				Number: 71,
+				Title:  "Post-OCR write fail PR",
+				Head: struct {
+					SHA string `json:"sha"`
+				}{SHA: sha},
+				Base: struct {
+					Ref string `json:"ref"`
+				}{Ref: "master"},
+			},
+		}
+		srv := httptest.NewServer(forge)
+		defer srv.Close()
+
+		stateDir := t.TempDir()
+		defer func() { _ = os.Chmod(stateDir, 0o700) }()
+
+		// Fake ocr makes stateDir read-only right before returning so the post-ocr
+		// pending/state persistence fails and must abort the pass.
+		fakeOCR := writeFakeOCR(t, fmt.Sprintf(`
+chmod 0500 %q
+echo '{"status":"complete","message":"ok","summary":{"files_reviewed":1,"comments":0,"total_tokens":100},"comments":[]}'
+`, stateDir))
+
+		cfg := &Config{
+			StateDir:             stateDir,
+			OCR:                  fakeOCR,
+			Git:                  repo.gitBin,
+			RuleFile:             writeTempRule(t),
+			MaxTokensBudget:      100000,
+			ReviewTimeoutMinutes: 5,
+			Forges: []ForgeConfig{
+				{
+					Name:             "f",
+					URL:              srv.URL,
+					Username:         "bot",
+					PasswordFile:     writeTempSecret(t, "pw", "pw"),
+					Repos:            []string{"org/repo"},
+					CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
+				},
+			},
+			Reviewers: []ReviewerConfig{
+				{
+					Name:      "qwen",
+					Label:     "Qwen",
+					Protocol:  "openai",
+					URL:       "https://example.invalid/v1",
+					Model:     "qwen",
+					TokenFile: writeTempSecret(t, "tok", "tok"),
+				},
+			},
+		}
+
+		runner := newRunner(cfg)
+		runner.logOut = &bytes.Buffer{}
+		if err := runner.RunPass(context.Background()); err == nil {
+			t.Fatal("expected non-nil error when state/pending write fails after ocr ran")
+		}
+	})
 }

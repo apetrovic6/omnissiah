@@ -178,29 +178,52 @@ func (r *Runner) flushPendingReviews(
 		return nil
 	}
 
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") && !strings.HasPrefix(e.Name(), ".tmp-") {
-			names = append(names, e.Name())
-		}
+	type pendingEntry struct {
+		name    string
+		path    string
+		pending *PendingReview
 	}
-	sort.Strings(names)
-
-	for _, name := range names {
-		pPath := filepath.Join(dir, name)
+	var items []pendingEntry
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		pPath := filepath.Join(dir, e.Name())
 		pending, err := loadPendingReview(pPath)
 		if err != nil {
-			r.logf("pending: unreadable file %s: %v; dropping", name, err)
+			r.logf("pending: unreadable file %s: %v; dropping", e.Name(), err)
 			_ = os.Remove(pPath)
 			continue
 		}
+		items = append(items, pendingEntry{name: e.Name(), path: pPath, pending: pending})
+	}
+
+	// Flush oldest pending reviews first so an older head never overwrites a
+	// newer head's handled state.
+	sort.Slice(items, func(i, j int) bool {
+		ti, tj := items[i].pending.CreatedAt, items[j].pending.CreatedAt
+		if !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		return items[i].name < items[j].name
+	})
+
+	for _, item := range items {
+		pending := item.pending
+		pPath := item.path
 		if st.isHandled(pending.Key, pending.Reviewer, pending.Head) {
+			_ = os.Remove(pPath)
+			continue
+		}
+		if st.isSupersededByNewerHead(pending.Key, pending.Reviewer, pending.Head, pending.CreatedAt) {
+			r.logf("%s %s: dropping stale pending review for %s (newer head already handled)", pending.Key, pending.Reviewer, shortSHA(pending.Head))
 			_ = os.Remove(pPath)
 			continue
 		}
 		forge := r.findForge(pending.Forge)
 		if forge == nil {
-			r.logf("%s %s: pending review for unknown forge %q; skipping", pending.Key, pending.Reviewer, pending.Forge)
+			r.logf("%s %s: pending review for unconfigured forge %q; deleting", pending.Key, pending.Reviewer, pending.Forge)
+			_ = os.Remove(pPath)
 			continue
 		}
 		client, _, err := getForgeClient(*forge)
@@ -222,37 +245,75 @@ func (r *Runner) attemptPostPending(
 	pending *PendingReview,
 	st *State,
 ) error {
-	payload := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, false)
+	if st.isHandled(pending.Key, pending.Reviewer, pending.Head) {
+		_ = os.Remove(pPath)
+		return nil
+	}
+	if st.isSupersededByNewerHead(pending.Key, pending.Reviewer, pending.Head, pending.CreatedAt) {
+		r.logf("%s %s: dropping stale pending review for %s (newer head already handled)", pending.Key, pending.Reviewer, shortSHA(pending.Head))
+		_ = os.Remove(pPath)
+		return nil
+	}
+
+	now := r.now().UTC()
+	handledAt := pending.CreatedAt
+	if handledAt.IsZero() {
+		handledAt = now
+	}
+	if !pending.CreatedAt.IsZero() && now.Sub(pending.CreatedAt) >= maxPendingAge {
+		r.logf("%s %s: pending review for %s expired (>24h), dropping", pending.Key, pending.Reviewer, shortSHA(pending.Head))
+		st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
+		if err := r.persistState(st); err != nil {
+			return err
+		}
+		_ = os.Remove(pPath)
+		return nil
+	}
+
+	bodyOnly := pending.UseBodyOnly
+	payload := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, bodyOnly)
 	postErr := client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, payload)
-	if postErr != nil && len(payload.Comments) > 0 {
+	if postErr != nil && !bodyOnly && len(payload.Comments) > 0 {
 		var apiErr *APIError
 		if errors.As(postErr, &apiErr) {
-			// Any non-2xx Forgejo response when inline comments were sent
-			// triggers one body-only fallback retry.
-			fallback := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, true)
-			postErr = client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, fallback)
+			if apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 {
+				// 4xx with inline comments: retry body-only immediately in the same pass.
+				fallback := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, true)
+				postErr = client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, fallback)
+			} else if apiErr.StatusCode >= 500 {
+				// 5xx with inline comments: do not double-post in the same pass;
+				// keep pending and use body-only on the next pass.
+				pending.UseBodyOnly = true
+			}
 		}
 	}
 
 	if postErr != nil {
-		pending.PostAttempts++
-		if pending.PostAttempts >= maxPendingPostTry {
-			r.logf("%s %s: post review failed (%d/%d), dropping pending result: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
-			st.markHandled(pending.Key, pending.Reviewer, pending.Head)
-			if err := r.persistState(st); err != nil {
-				return err
+		var apiErr *APIError
+		if errors.As(postErr, &apiErr) {
+			pending.PostAttempts++
+			if pending.PostAttempts >= maxPendingPostTry {
+				r.logf("%s %s: post review failed (%d/%d), dropping pending result: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
+				st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
+				if err := r.persistState(st); err != nil {
+					return err
+				}
+				_ = os.Remove(pPath)
+				return nil
 			}
-			_ = os.Remove(pPath)
+			if err := savePendingReview(pPath, pending); err != nil {
+				return fmt.Errorf("update pending review %q: %w", pPath, err)
+			}
+			r.logf("%s %s: post review failed (%d/%d), will retry next pass: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
 			return nil
 		}
-		if err := savePendingReview(pPath, pending); err != nil {
-			return fmt.Errorf("update pending review %q: %w", pPath, err)
-		}
-		r.logf("%s %s: post review failed (%d/%d), will retry next pass: %v", pending.Key, pending.Reviewer, pending.PostAttempts, maxPendingPostTry, postErr)
+		// Transport error (connection refused, timeout, DNS): keep pending
+		// without counting toward the HTTP 5-attempt cap; 24h expiry bounds lifetime.
+		r.logf("%s %s: post review transport error (not counted toward retry cap), will retry next pass: %v", pending.Key, pending.Reviewer, postErr)
 		return nil
 	}
 
-	st.markHandled(pending.Key, pending.Reviewer, pending.Head)
+	st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
 	if err := r.persistState(st); err != nil {
 		return err
 	}
@@ -576,7 +637,7 @@ func (r *Runner) processReviewer(
 
 	if res.Status == "skipped" {
 		st.InFlight = nil
-		st.markHandled(key, rev.Name, headSHA)
+		st.markHandled(key, rev.Name, headSHA, r.now())
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -597,17 +658,18 @@ func (r *Runner) processReviewer(
 	// Save the usable result to pending/ before posting so Forgejo failures
 	// retry posting on the next pass without rerunning ocr.
 	pending := &PendingReview{
-		Forge:    forgeName,
-		Owner:    owner,
-		Repo:     repo,
-		PRNumber: pr.Number,
-		Key:      key,
-		Reviewer: rev.Name,
-		Label:    rev.Label,
-		Head:     headSHA,
-		Result:   *res,
-		Cost:     cost,
-		HasCost:  hasCost,
+		Forge:     forgeName,
+		Owner:     owner,
+		Repo:      repo,
+		PRNumber:  pr.Number,
+		Key:       key,
+		Reviewer:  rev.Name,
+		Label:     rev.Label,
+		Head:      headSHA,
+		CreatedAt: r.now().UTC(),
+		Result:    *res,
+		Cost:      cost,
+		HasCost:   hasCost,
 	}
 	pPath := pendingPath(r.cfg.StateDir, key, rev.Name, headSHA)
 	if err := savePendingReview(pPath, pending); err != nil {
