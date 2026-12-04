@@ -34,3 +34,18 @@ spec:
       # Traefik at any host it reaches; here only ArgoCD does.
       kubernetesIngress:
         allowExternalNameServices: true
+
+    # Traefik v3 cuts any request whose body takes longer than
+    # 60 s to arrive (entrypoint readTimeout default). CI uploads
+    # to ncps come in through Caddy on cerberus to this
+    # entrypoint, and a large NAR doesn't fit: rust-app-template's
+    # 3.6 GiB archetypes-deps failed five PUTs at exactly 60 s
+    # (ncps: "context canceled", Caddy: 502), so every PR run
+    # compiled it again (2026-12-04). 30 m matches Caddy's
+    # write_idle on cerberus. Responses are unaffected:
+    # writeTimeout stays at its default, none.
+    ports:
+      websecure:
+        transport:
+          respondingTimeouts:
+            readTimeout: 30m
