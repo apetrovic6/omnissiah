@@ -7,6 +7,14 @@ let
   inherit (config.noosphere) domain;
 in
 {
+  perSystem =
+    { pkgs, lib, ... }:
+    {
+      packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        forgejo-slotctl = pkgs.callPackage ./forgejo-slotctl/_package.nix { };
+      };
+    };
+
   # Shared by the base-tagged NixOS machines. Assign the inventory and pools
   # here so changing the dispatcher host moves the whole role at once.
   flake.nixosModules.forgejo-ephemeral-fleet =
@@ -1667,27 +1675,21 @@ in
       slotctlConfig = pkgs.writeText "${hostName}-slotctl.json" (
         builtins.toJSON { slots = slotctlSlots; }
       );
-      # Both entry points use the same source with host paths baked in. The
-      # caller can choose a declared slot and verb, never the config or systemctl.
+      # Both entry points use the same compiled binary with systemctl paths
+      # linked in and host paths fixed in each wrapper. The caller can choose a
+      # declared slot and verb, never the config or systemctl.
       # One program whether or not sccache is delivered: it always knows (and
       # scrubs) the sccache names, and accepts that file only with trusted egress.
-      slotctlScript = pkgs.replaceVars ./_forgejo-slotctl.py {
-        config = slotctlConfig;
-        systemctl = lib.getExe' pkgs.systemd "systemctl";
-        systemd_run = lib.getExe' pkgs.systemd "systemd-run";
-        python = lib.getExe pkgs.python3;
-      };
+      slotctlBinary = lib.getExe (pkgs.callPackage ./forgejo-slotctl/_package.nix { });
       slotctl = pkgs.writeShellScript "forgejo-slotctl" ''
-        exec ${lib.getExe pkgs.python3} -I -B ${slotctlScript} "$@"
+        unset SLOTCTL_FORCED_LAUNCHERS
+        SLOTCTL_CONFIG=${slotctlConfig} SLOTCTL_SELF=${placeholder "out"} exec ${slotctlBinary} "$@"
       '';
       forcedCommand = pkgs.writeShellScript "forgejo-slotctl-forced-command" ''
-        exec ${lib.getExe pkgs.python3} -I -B -c ${lib.escapeShellArg ''
-          from runpy import run_path
-          scope = run_path(${builtins.toJSON "${slotctlScript}"})
-          raise SystemExit(scope["forced_main"](
-              launchers=${builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots)},
-          ))
-        ''}
+        unset SLOTCTL_CONFIG SLOTCTL_SELF
+        SLOTCTL_FORCED_LAUNCHERS=${
+          lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots))
+        } exec ${slotctlBinary}
       '';
       # A single ed25519 key per file; don't copy comments or arbitrary lines
       # into either the server's authorized_keys or the client's known_hosts.
