@@ -50,21 +50,21 @@
 # arguments below. Flip them here, never per machine: dispatcher and slot
 # host must agree. Fixtures import this file with their own arguments.
 #   takeover          off: everything as before. On: the ugalabugala and
-#                     noosphere-user pools serve `takeoverLabels` for the
-#                     owner's whole queue with a trust allowlist, ryza runs
-#                     `ryzaSlots` std slots, and its retired `nix-vm`
-#                     guests are hidden from the slots (legacyVMs).
-#   takeoverLabels    ["nix-vm" "nix-eph"] (only the slots serve them), or
-#                     with "nix" as well, beside the large node slots.
-#                     Taking `nix` needs trustedJobs with trusted egress, or
-#                     `untrustedTakeover` (asserted).
-#   untrustedTakeover the operator's acknowledgement that, with `nix` taken
-#                     and trust or trusted egress off, pilot's master publish
-#                     fails and slot-run master builds don't reach ncps.
+#                     noosphere-user pools serve `nix` for the owner's whole
+#                     queue with a trust allowlist, ryza runs `ryzaSlots` std
+#                     slots, and its retired `nix-vm` guests are hidden from
+#                     the slots (legacyVMs). It needs trustedJobs with
+#                     trusted egress, or `untrustedTakeover` (asserted).
+#                     Since HOM-32 PR 16 no slot serves the old `nix-vm` and
+#                     `nix-eph` aliases: a job on them waits until Forgejo
+#                     cancels it after 24 h.
+#   untrustedTakeover the operator's acknowledgement that, with trust or
+#                     trusted egress off, pilot's master publish fails and
+#                     slot-run master builds don't reach ncps.
 #   ryzaSlots         2 or 3. Each std slot's slice is 2 vCPU / 5 GiB; with
 #                     Hermes's caps (gateway 6, dashboard 2 GiB) 2 slots
-#                     commit 18 of ryza's 24 GiB and 3 commit 23. Use 3 only
-#                     with `nix`, and check memory pressure after.
+#                     commit 18 of ryza's 24 GiB and 3 commit 23. With 3,
+#                     check memory pressure after.
 # The fleet module asserts the preconditions (forgejo-runner-ephemeral.nix).
 #
 # The three bare-metal nodes have independent operator gates (README "Large
@@ -72,14 +72,6 @@
 # address. Its kubelet reservation (nodeMemory) stays either way.
 {
   takeover ? true,
-  # Since PR 13 prep (README "Large slots on Luna, Sol and Terra"): ryza's std
-  # slots also take general `nix`, beside the large node slots. Trusted, with
-  # trusted egress (asserted).
-  takeoverLabels ? [
-    "nix"
-    "nix-vm"
-    "nix-eph"
-  ],
   untrustedTakeover ? false,
   ryzaSlots ? 2,
   # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
@@ -163,8 +155,8 @@ in
     protectStdSlots = true;
     # Provision the shared Garage key only with the remote dispatcher.
     sccacheCi = false;
-    inherit takeover takeoverLabels untrustedTakeover;
-    # Std uses takeoverLabels (or the pilot's labels); large slots replace
+    inherit takeover untrustedTakeover;
+    # Std uses `nix` (or the pilot's labels); large slots replace
     # the user pool labels without changing scope, claim or credential IDs.
     largeLabels = {
       ugalabugala = [

@@ -41,10 +41,6 @@
         name: state:
         import ../rites/_ci-slots.nix {
           takeover = true;
-          takeoverLabels = [
-            "nix-vm"
-            "nix-eph"
-          ];
           ryzaSlots = 2;
           nodes.${name} = state;
         };
@@ -1373,8 +1369,8 @@
             };
           # HOM-32 PR 12 (README "Ryza takeover"), evaluated with the gate on:
           # ryza's nix-vm guests and their CI credentials are gone, its std
-          # slots serve the user pools' takeover labels, and the gate refuses
-          # each missing precondition. Both label sets, with and without trust.
+          # slots serve the user pools' `nix` (only `nix` since PR 16), and the
+          # gate refuses each missing precondition, with and without trust.
           forgejo-ephemeral-takeover =
             let
               data =
@@ -1383,10 +1379,6 @@
                   inventory = import ../rites/_ci-slots.nix (
                     {
                       takeover = true;
-                      takeoverLabels = [
-                        "nix-vm"
-                        "nix-eph"
-                      ];
                       ryzaSlots = 2;
                       nodes = { };
                     }
@@ -1406,33 +1398,18 @@
                   };
                   hosts = lib.recursiveUpdate inventory.hosts { ryza.egress.trusted = null; };
                 };
+              # Trust and trusted egress off: refused without the acknowledgement.
               on = data { };
-              withNix = data {
-                takeoverLabels = [
-                  "nix"
-                  "nix-vm"
-                  "nix-eph"
-                ];
-              };
-              withNixAck = data {
-                takeoverLabels = [
-                  "nix"
-                  "nix-vm"
-                  "nix-eph"
-                ];
-                untrustedTakeover = true;
-              };
-              threeSlots = data {
-                takeoverLabels = [
-                  "nix"
-                  "nix-vm"
-                  "nix-eph"
-                ];
-                ryzaSlots = 3;
-              };
+              ack = data { untrustedTakeover = true; };
+              threeSlots = data { ryzaSlots = 3; };
               off = data { takeover = false; };
               trusted = fleet: fleet // { trustedJobs = true; };
               egressOn = hosts: lib.recursiveUpdate hosts { ryza.egress.trusted = "ryza-eph-trusted"; };
+              # The live shape: trust and trusted egress on.
+              live = {
+                dispatcher = trusted on.dispatcher;
+                hosts = egressOn on.hosts;
+              };
               pr11 = machinesWorkflow;
               machinesYml = preLargeMachines;
               eval =
@@ -1449,11 +1426,12 @@
               failures = cfg: map (a: a.message) (builtins.filter (a: !a.assertion) cfg.assertions);
               refuses = reason: cfg: lib.any (lib.hasInfix reason) (failures cfg);
               clean = cfg: failures cfg == [ ] && builtins.isString cfg.system.build.toplevel.drvPath;
-              # The PR 12 label flip on the pre-PR 11 workflow (Machines on `nix`,
-              # off the default takeover labels).
-              sc = eval "ryza" on.dispatcher on.hosts machinesYml [ ];
-              cc = eval "cerberus" on.dispatcher on.hosts machinesYml [ ];
-              # `nix` taken with trust, trusted egress, PR 11 and 3 slots.
+              # The live takeover on the PR 11 workflow (Machines on
+              # `nix-machines`, which this fixture's dispatcher refuses only
+              # because it has no node slot: onlyNoLarge).
+              sc = eval "ryza" live.dispatcher live.hosts pr11 [ ];
+              cc = eval "cerberus" live.dispatcher live.hosts pr11 [ ];
+              # The same with 3 slots.
               sc3 = eval "ryza" (trusted threeSlots.dispatcher) (egressOn threeSlots.hosts) pr11 [ ];
               cc3 = eval "cerberus" (trusted threeSlots.dispatcher) (egressOn threeSlots.hosts) pr11 [ ];
               retiredVMs = [
@@ -1479,7 +1457,7 @@
               hidden = cfg: slot: cfg.systemd.services."microvm@${slot}".serviceConfig.InaccessiblePaths;
               # PR 13 M1 on Ryza's std slots: only after the operator's opt-in,
               # so the merge keeps the live units (OOM victim first, MemoryHigh).
-              protectedRyza = eval "ryza" (on.dispatcher // { protectStdSlots = true; }) on.hosts machinesYml [ ];
+              protectedRyza = eval "ryza" (live.dispatcher // { protectStdSlots = true; }) live.hosts pr11 [ ];
               ryzaProtection =
                 cfg:
                 map
@@ -1547,9 +1525,6 @@
               # This fixture fleet has no large node slot, so the dispatcher refuses
               # a nix-machines workflow, and only for that reason.
               onlyNoLarge = cfg: failures cfg != [ ] && lib.all (lib.hasInfix noLargeSlot) (failures cfg);
-              cerberusOk =
-                cfg: slots: labels:
-                clean cfg && cerberusShape cfg slots labels;
               cerberusShape =
                 cfg: slots: labels:
                 lib.all (
@@ -1615,10 +1590,23 @@
                     ) true;
                   # No slot, no CI: nothing to protect, so no trust requirement.
                   stagedWithoutTrust = nodeEval node (nodeData node { }) false;
-                  ack = nodeEval node (nodeData node {
-                    slotsEnabled = true;
-                    untrustedTakeover = true;
-                  }) false;
+                  # Trust off needs both acknowledgements: the node's, and the
+                  # fleet's for Ryza's std slots on `nix` (HOM-32 PR 16).
+                  ack =
+                    let
+                      d = nodeData node {
+                        slotsEnabled = true;
+                        untrustedTakeover = true;
+                      };
+                    in
+                    nodeEval node (
+                      d
+                      // {
+                        dispatcher = d.dispatcher // {
+                          untrustedTakeover = true;
+                        };
+                      }
+                    ) false;
                   internal = dispatcher.services.imperium.forgejoEphemeral.internal;
                   load = path: builtins.fromJSON path.text;
                   exec =
@@ -1807,10 +1795,7 @@
                 assert lib.all
                   (
                     name:
-                    stdPools.${name}.labels == [
-                      "nix-vm"
-                      "nix-eph"
-                    ]
+                    stdPools.${name}.labels == [ "nix" ]
                     &&
                       largePools.${name}.labels == [
                         "nix"
@@ -1821,7 +1806,8 @@
                     "ugalabugala"
                     "noosphere-user"
                   ];
-                assert largePools.noosphere-org == stdPools.noosphere-org;
+                assert
+                  largePools.noosphere-org == stdPools.noosphere-org && stdPools.noosphere-org.labels == [ "nix" ];
                 assert
                   lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) stdPools
                   == lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) largePools;
@@ -1863,13 +1849,9 @@
               };
             assert !off.dispatcher.takeover && on.dispatcher.takeover;
             assert on.dispatcher == off.dispatcher // { takeover = true; } && on.guard == off.guard;
-            # Defaults: the safer label set, no acknowledgement, two slots.
-            assert
-              on.dispatcher.takeoverLabels == [
-                "nix-vm"
-                "nix-eph"
-              ]
-              && !on.dispatcher.untrustedTakeover;
+            # Defaults: no label knob (only `nix` since PR 16), no
+            # acknowledgement, two slots.
+            assert !(on.dispatcher ? takeoverLabels) && !on.dispatcher.untrustedTakeover;
             assert
               builtins.attrNames on.hosts.ryza.slots == [
                 "ryza-eph-1"
@@ -1899,7 +1881,7 @@
               && builtins.attrNames before.microvm.vms == [ "ryza-eph-1" ]
               && guestUnits before == [ ]
               && hasCiVar before == [ ];
-            # Default flip with trust off: no trust requirement, PR 11 not needed.
+            # The live shape: trust and trusted egress on, PR 11.
             assert ryzaOk sc [
               "ryza-eph-1"
               "ryza-eph-2"
@@ -1945,7 +1927,7 @@
             # Ryza keeps its SNAT addresses on its uplink: no dummy, no extra unit.
             assert
               !(protectedRyza.systemd.services ? forgejo-ephemeral-snat) && !(on.hosts.ryza.egress ? interface);
-            assert cerberusOk cc [ "ryza-eph-1" "ryza-eph-2" ] [ "nix-vm" "nix-eph" ];
+            assert onlyNoLarge cc && cerberusShape cc [ "ryza-eph-1" "ryza-eph-2" ] [ "nix" ];
             assert
               lib.mapAttrs (_: repo: "${repo.owner}/${repo.name}") pools.ugalabugala.trust.repos == {
                 "1" = "manjo/omnissiah";
@@ -1968,56 +1950,49 @@
               builtins.attrValues (pools.ugalabugala.trust.repos // pools.noosphere-user.trust.repos)
             );
             assert
-              pools.noosphere-org.labels == [ "nix-eph" ]
+              pools.noosphere-org.labels == [ "nix" ]
               && pools.noosphere-org.dispatch == "owner"
               && pools.noosphere-org.trust.repos == { };
-            # Trust off later never needs a code edit: with the default labels
-            # nothing to change; with `nix`, the acknowledgement alone.
-            assert clean (eval "cerberus" (trusted on.dispatcher) (egressOn on.hosts) machinesYml [ ]);
             assert ryzaOk sc3 [
               "ryza-eph-1"
               "ryza-eph-2"
               "ryza-eph-3"
             ];
+            assert onlyNoLarge cc3 && cerberusShape cc3 [ "ryza-eph-1" "ryza-eph-2" "ryza-eph-3" ] [ "nix" ];
+            # Trust off later never needs a code edit: the acknowledgement
+            # alone. Without it, trust or trusted egress off is refused.
             assert
-              onlyNoLarge cc3
-              && cerberusShape cc3 [ "ryza-eph-1" "ryza-eph-2" "ryza-eph-3" ] [ "nix" "nix-vm" "nix-eph" ];
-            assert
-              clean (eval "ryza" withNixAck.dispatcher withNixAck.hosts pr11 [ ])
-              && onlyNoLarge (eval "cerberus" withNixAck.dispatcher withNixAck.hosts pr11 [ ]);
-            assert lib.all (host: refuses trustRefused (eval host withNix.dispatcher withNix.hosts pr11 [ ])) [
+              clean (eval "ryza" ack.dispatcher ack.hosts pr11 [ ])
+              && onlyNoLarge (eval "cerberus" ack.dispatcher ack.hosts pr11 [ ]);
+            assert lib.all (host: refuses trustRefused (eval host on.dispatcher on.hosts pr11 [ ])) [
               "ryza"
               "cerberus"
             ];
-            assert lib.all
-              (host: refuses trustRefused (eval host (trusted withNix.dispatcher) withNix.hosts pr11 [ ]))
-              [
-                "ryza"
-                "cerberus"
-              ];
-            assert lib.all
-              (host: refuses trustRefused (eval host withNix.dispatcher (egressOn withNix.hosts) pr11 [ ]))
-              [
-                "ryza"
-                "cerberus"
-              ];
+            assert lib.all (host: refuses trustRefused (eval host (trusted on.dispatcher) on.hosts pr11 [ ])) [
+              "ryza"
+              "cerberus"
+            ];
+            assert lib.all (host: refuses trustRefused (eval host on.dispatcher (egressOn on.hosts) pr11 [ ])) [
+              "ryza"
+              "cerberus"
+            ];
             assert
-              clean (eval "ryza" (trusted withNix.dispatcher) (egressOn withNix.hosts) pr11 [ ])
-              && onlyNoLarge (eval "cerberus" (trusted withNix.dispatcher) (egressOn withNix.hosts) pr11 [ ]);
+              clean (eval "ryza" (trusted on.dispatcher) (egressOn on.hosts) pr11 [ ])
+              && onlyNoLarge (eval "cerberus" (trusted on.dispatcher) (egressOn on.hosts) pr11 [ ]);
             # Other preconditions.
             assert refuses "needs the remote dispatcher" (
-              eval "ryza" (on.dispatcher // { remote = false; }) on.hosts machinesYml [ ]
-            );
-            assert refuses "takeoverLabels must be" (
-              eval "cerberus" (on.dispatcher // { takeoverLabels = [ "nix" ]; }) on.hosts machinesYml [ ]
+              eval "ryza" (ack.dispatcher // { remote = false; }) ack.hosts pr11 [ ]
             );
             # machines.yml: on a served label, missing, or in a form the check can't read, is refused.
-            assert refuses "it runs on nix" (withMachines withNixAck.dispatcher machinesYml);
-            assert refuses "it runs on nix-vm" (
-              withMachines on.dispatcher "jobs:\n  build:\n    runs-on: nix-vm # trial\n"
-            );
-            assert refuses ".forgejo/workflows/machines.yml is missing" (withMachines on.dispatcher null);
-            assert lib.all (workflow: refuses machinesRefused (withMachines withNixAck.dispatcher workflow)) [
+            assert refuses "it runs on nix" (withMachines ack.dispatcher machinesYml);
+            # The old aliases are no served label any more (PR 16): such a job
+            # waits until Forgejo cancels it, nothing dispatches it.
+            assert
+              !(refuses machinesRefused (
+                withMachines ack.dispatcher "jobs:\n  build:\n    runs-on: nix-vm # trial\n"
+              ));
+            assert refuses ".forgejo/workflows/machines.yml is missing" (withMachines ack.dispatcher null);
+            assert lib.all (workflow: refuses machinesRefused (withMachines ack.dispatcher workflow)) [
               "jobs:\n  build:\n    runs-on: nix\r\n"
               "jobs:\n  build:\n    runs-on: [nix-machines]\n"
               "jobs:\n  build:\n    runs-on:\n      - nix-machines\n"
@@ -2033,13 +2008,11 @@
             ];
             # The parser accepts these forms; only the missing large slot refuses.
             assert onlyNoLarge (
-              withMachines withNixAck.dispatcher "jobs:\n  build:\n    runs-on: nix-machines # PR 11\n    steps:\n      - run: echo hello\n"
+              withMachines ack.dispatcher "jobs:\n  build:\n    runs-on: nix-machines # PR 11\n    steps:\n      - run: echo hello\n"
             );
+            assert onlyNoLarge (withMachines ack.dispatcher "jobs:\n  build:\n    - runs-on: nix-machines\n");
             assert onlyNoLarge (
-              withMachines withNixAck.dispatcher "jobs:\n  build:\n    - runs-on: nix-machines\n"
-            );
-            assert onlyNoLarge (
-              withMachines withNixAck.dispatcher "jobs:\r\n  build:\r\n    runs-on: nix-machines\r\n"
+              withMachines ack.dispatcher "jobs:\r\n  build:\r\n    runs-on: nix-machines\r\n"
             );
             pkgs.writeText "forgejo-ephemeral-takeover.json" (
               builtins.unsafeDiscardStringContext (

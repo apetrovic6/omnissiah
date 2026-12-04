@@ -2146,8 +2146,8 @@ host or in a long-lived guest (HOM-32 PR 14). The slots:
 
 | Slot | Host | Class | Labels |
 |---|---|---|---|
-| `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | the user pools' `takeoverLabels` (`nix`, `nix-vm`, `nix-eph`); `nix-eph` for `noosphere-org` |
-| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`; `nix-eph` for `noosphere-org` |
+| `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
+| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`; `nix` for `noosphere-org` |
 
 The dispatchers run on Cerberus. For each queued job one of them registers
 an ephemeral runner, boots a slot with that runner's single-use token, and
@@ -2155,8 +2155,15 @@ deletes the row once the job ends. Both forges' **Actions → Runners** lists
 therefore show only `eph-<digest>-<slot>-<rand>` rows, at most one per busy
 slot. A row with any other name is a leftover persistent runner: delete it
 (see "Retire the persistent runners" below). There is no registration step
-and no per-machine runner var. `nix-vm` and `nix-eph` are aliases until
-HOM-32 PR 16.
+and no per-machine runner var.
+
+**Only `nix` and `nix-machines` are served** (HOM-32 PR 16 dropped the
+`nix-vm` and `nix-eph` aliases). A job on any other label, `nix-vm` and
+`nix-eph` included, is never dispatched: no runner and no pool has the
+label, so it shows *waiting* until Forgejo's `cancel_abandoned_jobs`
+cancels it after 24 h. Move such a workflow to `runs-on: nix`. Only the
+gate-off pilot (`takeover = false`, "Ryza one-job pilot") still uses
+`nix-eph`.
 
 **Every slot carrying a label must be able to run every job on it.** Forgejo
 hands a job to whichever runner with the label asks first, a std slot on Ryza
@@ -3233,8 +3240,8 @@ netrc, and audit recent uploads.
 on the dispatcher host is the immediate kill switch, and it stops new
 dispatches. Drain all slots, and verify their trust directories are gone.
 Set `dispatcher.trustedJobs = false` without changing `dispatcher.remote`
-or `dispatcher.host`. If the Ryza takeover is on with `nix` in
-`takeoverLabels`, set `untrustedTakeover = true` in the same commit. That
+or `dispatcher.host`. If the Ryza takeover is on (it always takes `nix`
+since HOM-32 PR 16), set `untrustedTakeover = true` in the same commit. That
 is a data change in `_ci-slots.nix`, never a code edit, and the takeover
 stays (README "Ryza takeover"). Deploy both ends, check that
 `--trusted-jobs` and the share are gone, then unpause the same dispatcher.
@@ -3614,8 +3621,8 @@ router's DHCP pool**; do it as soon as someone has router access.
    left ens18; back to the untrusted source`.
 
 **Rollback.** Pause on Cerberus and wait for every slot on the host to go
-idle. If the Ryza takeover is on with `nix` in `takeoverLabels`, set
-`untrustedTakeover = true` in the same commit that sets the gate to null.
+idle. If the Ryza takeover is on (it always takes `nix` since HOM-32
+PR 16), set `untrustedTakeover = true` in the same commit that sets the gate to null.
 That's data in `_ci-slots.nix`, not a code edit (README "Ryza takeover").
 Then, **before** setting the gate to null, check on Ryza that no rule or
 flow is left (with the takeover's extra slots, check each
@@ -3856,19 +3863,22 @@ from a slot with trusted egress.
 
 #### Ryza takeover (HOM-32 PR 12, operator flip)
 
-Four settings, the arguments at the top of `modules/rites/_ci-slots.nix`.
+Three settings, the arguments at the top of `modules/rites/_ci-slots.nix`.
 Change them there, never per machine:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `takeover` | `false` | Off: nothing changes. |
-| `takeoverLabels` | `["nix-vm" "nix-eph"]` | What the user pools serve. The alternative is `["nix" "nix-vm" "nix-eph"]` (see below). |
 | `untrustedTakeover` | `false` | Your acknowledgement that `nix` is taken while trust or trusted egress is off. |
 | `ryzaSlots` | `2` | 2 or 3 std slots on Ryza. |
 
+The fourth, `takeoverLabels`, is gone since HOM-32 PR 16: the takeover
+serves `nix` only. It used to choose between `["nix-vm" "nix-eph"]` and
+`["nix" "nix-vm" "nix-eph"]`; the label discussion below is that history.
+
 With `takeover = true`:
 
-- Pools `ugalabugala` and `noosphere-user` serve `takeoverLabels` for the
+- Pools `ugalabugala` and `noosphere-user` serve `nix` for the
   owner's whole queue (`"owner"`) and get a trust allowlist with
   `trust.users = ["manjo"]`:
   - ugalabugala: rust-app-template 9, pilot 30, fishing 8, nopresh 7 and
@@ -3876,7 +3886,8 @@ With `takeover = true`:
   - noosphere: auspex 221 and mushroom-farmer 188.
 
   No repo trusts its schedules. sccache stays the separate per-pool PR 10
-  gate. `noosphere-org` stays as it is (`nix-eph`, untrusted).
+  gate. `noosphere-org` stays untrusted; it serves `nix` too since PR 16
+  (before: `nix-eph`).
 - Ryza gets `ryza-eph-2` (and `ryza-eph-3` with `ryzaSlots = 3`). These are
   std slots: 2 vCPU, 4 GiB, 50 + 20 GiB sparse, taps `vm-eph-2`/`-3`,
   subnets `10.99.3.0/24`/`10.99.4.0/24`. Cerberus gets one dispatcher
@@ -3888,8 +3899,7 @@ With `takeover = true`:
   `sccache-garage-key` on Ryza. The guests' state directories stay hidden
   from the slots (`legacyVMs`) until you remove them.
 
-Ryza serves `nix-vm` and `nix-eph` by default, not `nix-machines`.
-A guest registers only its job's own label. The Machines workflow can
+Ryza serves `nix`, not `nix-machines`. A guest registers only its job's own label. The Machines workflow can
 run on large node slots, never on these std slots.
 
 **Capacity.** Each std slot's slice is 2 vCPU / 5 GiB (guest memory plus
@@ -3904,10 +3914,9 @@ QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
 
 Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
 These are caps, not reservations, and the guests balloon. Still, 3 slots
-leave no margin when every cap is in use at once. With the default labels
-there is little demand: only rust-app-template's `ci-impure` uses `nix-vm`,
-and `nix-eph` jobs are probes. So the default is 2 slots. Use 3 only if you
-take `nix`, and run the memory check under **Verify**. Each claim also
+leave no margin when every cap is in use at once. So the default is 2
+slots (it was chosen when only `nix-vm`/`nix-eph` were served and demand
+was low). With 3, run the memory check under **Verify**. Each claim also
 needs 80 GiB free on Ryza's 200 GiB disk (overlay 50 + var 20 + 10).
 There is no reservation: three worst-case std jobs (210 GiB sparse) don't
 fit together, and a fork PR can fill its images on purpose. That's the
@@ -3950,9 +3959,12 @@ Every slot reaches the forges and ncps reads. Harbor, ntfy and Garage
 answer only the trusted source. PR runs are untrusted by design: no upload
 and no sccache.
 
-**Which labels.**
+**Which labels (history; PR 16 settled it).** Since PR 16 the takeover
+always serves `nix` alone: the "with `nix`" rules below always apply, and
+taking `nix` needs trust plus trusted egress, or `untrustedTakeover`. The
+two former choices were:
 
-- **`["nix-vm" "nix-eph"]` (default).**
+- **`["nix-vm" "nix-eph"]` (the PR 12 default).**
   - Only the slots serve these labels.
   - Nothing breaks untrusted. The one `nix-vm` job, rust-app-template's
     `ci-impure`, compiles uncached and uploads nothing, as any untrusted
@@ -3989,16 +4001,15 @@ and gives up untrusted after 10 min.
 `sudo touch /run/forgejo-ephemeral/pause` on Cerberus (see "Pause before
 maintenance"). To turn trust or trusted egress off, change only data in
 `_ci-slots.nix`: `dispatcher.trustedJobs = false` and/or
-`egress.trusted = null`. With `nix` in `takeoverLabels`, also set
-`untrustedTakeover = true` in the same commit. Then deploy as in
+`egress.trusted = null`, and set `untrustedTakeover = true` in the same
+commit (the takeover always takes `nix`). Then deploy as in
 "Trust-only rollback". No code edit, and no rollback of the takeover.
 
 **Assertions** (fleet module, both ends):
 
 1. `dispatcher.remote = true` (PR 7).
-2. `takeoverLabels` is one of the two sets above.
-3. With `nix`: trust plus trusted egress, or `untrustedTakeover`.
-4. `.forgejo/workflows/machines.yml` exists and runs on no std label.
+2. Trust plus trusted egress, or `untrustedTakeover` (the takeover takes `nix`).
+3. `.forgejo/workflows/machines.yml` exists and runs on no std label.
    Only `runs-on: <label>`, optionally with a leading `- ` and a comment, is
    understood. Any other line naming `runs-on` and any quoted key with an
    escape fails closed. A merge key copies a mapping whose own `runs-on`
@@ -4007,7 +4018,7 @@ maintenance"). To turn trust or trusted egress off, change only data in
    another omnissiah workflow on a slot label just runs in a slot, and must
    not make Ryza and Cerberus undeployable. The guard is for the operator;
    the served label set is the real boundary.
-5. No persistent runner on a slot host.
+4. No persistent runner on a slot host.
 
 A trusted repo also needs the following before trust helps it. Otherwise
 its runs stay untrusted and the dispatcher logs why:
@@ -4225,8 +4236,8 @@ the ncps relay is capped by its tap limits. See the 2026-11-30 lesson
 below.
 Large slots replace both user pools' (`ugalabugala` and `noosphere-user`)
 labels with `nix` and `nix-machines`, preserving both forges' former
-host-runner labels. The org pool keeps `nix-eph`. Std slots retain PR 12's
-labels by default. The dispatcher selects a job using the slot's pool
+host-runner labels. The org pool keeps its std labels (`nix` since PR 16,
+`nix-eph` before), and so do the user pools on std slots. The dispatcher selects a job using the slot's pool
 labels; only a large slot can take a 350-minute Machines build. A host
 runner on another node can still take it until that node is retired.
 
@@ -4250,8 +4261,9 @@ the merge does not change Ryza). It is safe to flip now that
 `MemoryHigh` sits above the guest (4864M for Ryza's 4 GiB guests, 5G
 cap); Ryza's slots get `OOMScoreAdjust=1000` and that throttle only.
 With Ryza trust and trusted egress
-verified, also add `nix` to `takeoverLabels` as in
-[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip). Pause and
+verified, also add `nix` to Ryza's labels as in
+[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip) (done in #95;
+since PR 16 the takeover serves `nix` only, with no setting). Pause and
 drain, switch Ryza and then the dispatcher from the same pinned
 revision, and verify trusted `nix` pickup and upload on Ryza before
 retiring the first node's runners. Do not use `untrustedTakeover`.
@@ -4281,7 +4293,7 @@ Per forge (slots are shared by both forges' user pools):
   can also take a large slot for up to 65 minutes each, ahead of a
   trusted Machines job. A per-label `maxSlots` that reserves a large
   slot for `nix-machines` is a possible follow-up, not part of this PR.
-- **Recommendation:** add `nix` to Ryza's `takeoverLabels` (above)
+- **Recommendation (done in #95):** add `nix` to Ryza's labels (above)
   **before staging Luna**, not after Terra: it costs nothing on the
   labels' isolation (fork PRs already reach the node host runners on
   `nix` until they are retired), and it keeps general `nix` capacity
@@ -5292,8 +5304,8 @@ rewrites its UUID, and from then on refuses its old token as an
    `eph-<digest>-<slot>-<rand>` rows: no row named after a machine, and no
    instance-wide or offline leftover. Delete any other row the same way.
 5. In **Site Administration → Actions → Runs** on both forges, look for jobs
-   waiting on a label no slot serves. Served are `nix`, `nix-machines`,
-   `nix-vm` and `nix-eph`. `dagger` in `acme` was already unserved before
+   waiting on a label no slot serves. Served are `nix` and `nix-machines`
+   (until PR 16 also `nix-vm` and `nix-eph`). `dagger` in `acme` was already unserved before
    PR 14. Move such workflows to a served label, or accept that they wait
    (Forgejo cancels them after 24 h).
 6. Review obsolete recipient links, such as Cerberus on
@@ -5309,6 +5321,42 @@ hostRunnerEnabled = false"), so the revert alone fails evaluation. Then
 deploy Cerberus. Its persistent runners stay off regardless (remote
 dispatch), so a rollback only matters for restoring a node's host runner
 (see "Rollback one node" above).
+
+#### Drop the label aliases (HOM-32 PR 16, operator only)
+
+PR 16 removes `takeoverLabels` from `_ci-slots.nix`. With the takeover on,
+all three pools (`ugalabugala`, `noosphere-user`, `noosphere-org`) serve
+`nix` on the std slots; the large slots serve `nix` and `nix-machines` as
+before. Only Cerberus's toplevel changes (the dispatchers' pools files):
+the slot hosts never see pool labels, a guest registers its job's own
+label. A job on `nix-vm` or `nix-eph` is never dispatched afterwards and
+waits until Forgejo cancels it after 24 h.
+
+**Merge preconditions** (audit of 2026-11-29: every branch and open PR
+of both forges' public repos; manjo has no private repo on either). The
+`monolith-softworks` org has only tally and inanna (confirmed by the
+owner; the org isn't readable with a user token), and neither has a
+workflow.
+
+1. rust-app-template #162 merged: `ci-impure` runs on `nix`
+   (`.forgejo/workflows/ci.yaml:65`, its last `nix-vm` job).
+2. rust-app-template PR #161 rebased onto that (its head still has
+   `nix-vm`), PR #157 (the HOM-30 `nix-eph` pilot) closed, and the
+   `advisory-bot/rust-app-template` fork synced so new advisory PRs carry
+   `nix`. Two stale `hermes/rust-app-template` branches still name
+   `nix-vm` (`switch-to-new-microvm-backed-runner`,
+   `hermes/rt35-unavailable-is-transport-only`); a PR from them would
+   wait.
+3. No queued `nix-vm` or `nix-eph` job on either forge (**Site
+   Administration → Actions → Runs**).
+
+**Deploy.** Pause and drain (`sudo touch /run/forgejo-ephemeral/pause` on
+Cerberus, see "Pause before maintenance"), deploy Cerberus, unpause.
+Verify that each dispatcher's pools file lists `"labels": ["nix"]` for the
+std pools and that a rust-app-template `ci-impure` run is picked up.
+
+**Rollback.** Revert PR 16 and deploy Cerberus the same way; the aliases
+are served again by the std slots.
 
 ### Hermes on Cerberus Forgejo
 

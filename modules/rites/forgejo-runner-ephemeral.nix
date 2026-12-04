@@ -31,26 +31,11 @@ in
       hostsSlots = builtins.hasAttr hostName inventory;
       dispatches = if fleet.remote then hostName == fleet.host else hostsSlots;
       active = hostsSlots || dispatches;
-      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve these
-      # labels for the owner's whole queue (_ci-slots.nix).
+      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve `nix`
+      # for the owner's whole queue (_ci-slots.nix). PR 16 dropped the
+      # `nix-vm` and `nix-eph` aliases: nothing serves them any more.
       takeover = fleet.takeover or false;
-      takeoverLabels =
-        fleet.takeoverLabels or [
-          "nix-vm"
-          "nix-eph"
-        ];
-      takesNix = builtins.elem "nix" takeoverLabels;
-      validLabels = lib.any (set: lib.sort builtins.lessThan takeoverLabels == set) [
-        [
-          "nix-eph"
-          "nix-vm"
-        ]
-        [
-          "nix"
-          "nix-eph"
-          "nix-vm"
-        ]
-      ];
+      takeoverLabels = [ "nix" ];
       nodeChecks = lib.concatLists (
         lib.mapAttrsToList (
           machine: state:
@@ -166,17 +151,12 @@ in
               message = "forgejoEphemeral: the takeover needs the remote dispatcher (HOM-32 PR 7), so the slot host keeps no PAT or pool.";
             }
             {
-              assertion = validLabels;
-              message = "forgejoEphemeral: takeoverLabels must be [\"nix-vm\" \"nix-eph\"] or [\"nix\" \"nix-vm\" \"nix-eph\"] (_ci-slots.nix).";
-            }
-            {
-              # The inventory decision (README "Ryza takeover"). Only a `nix` job
+              # The inventory decision (README "Ryza takeover"). A `nix` job
               # breaks untrusted: pilot's master publish (Harbor is reachable
               # from the trusted source only). Turning trust or trusted egress
               # off later needs only the acknowledgement, never a code edit.
               assertion =
-                !takesNix
-                || fleet.untrustedTakeover or false
+                fleet.untrustedTakeover or false
                 || (
                   fleet.trustedJobs
                   && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts
@@ -268,7 +248,9 @@ in
             noosphere-org = {
               forge = "noosphere";
               scope.org = "monolith-softworks";
-              labels = [ "nix-eph" ];
+              # `nix` like every slot since HOM-32 PR 16; the gate-off pilot
+              # keeps its `nix-eph`.
+              labels = if takeover then takeoverLabels else [ "nix-eph" ];
               # This non-public org's entire queue is dispatched untrusted.
               dispatch = "owner";
             };
