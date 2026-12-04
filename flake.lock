@@ -2305,11 +2305,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1796373072,
-        "narHash": "sha256-T/TEoRgLr63y1ZwjyYJJWJH/ClReFBG6CRRNIE2eNQE=",
+        "lastModified": 1796382896,
+        "narHash": "sha256-vw19Sa+uwt8jXN3zY4639Iab0nCk4SlaTpWAvnGPi1Y=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "bac70d0b98fbd1804e10740f287d7f873b89d173",
+        "rev": "c6d7bb19021fcbc1a171b8cb77b4465dda4caec8",
         "type": "github"
       },
       "original": {
