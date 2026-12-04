@@ -78,10 +78,30 @@ in
       url = "https://forge.ugalabugala.org";
       username = "review-bot";
       passwordFile = vars.ocr-review-bot.files.password.path;
-      # Phase 1. Every repo listed here also needs review-bot's read grant
-      # in tofunix (_tofunix/scriptorium/forge-cerberus.nix `reviewRepos`):
-      # the account is restricted and sees nothing else.
-      repos = [ "manjo/rust-app-template" ];
+      # Every repo listed here also needs review-bot's read grant in tofunix
+      # (_tofunix/scriptorium/forge-cerberus.nix `reviewRepos`): the account
+      # is restricted and sees nothing else.
+      repos = [
+        "manjo/rust-app-template"
+        "manjo/nopresh"
+      ];
+    };
+
+    # The same review-bot account and password on the cluster forge
+    # (_tofunix/scriptorium/forge-noosphere.nix `reviewRepos`, same rule).
+    forges.noosphere = {
+      url = "https://forge.noosphere.uk";
+      username = "review-bot";
+      passwordFile = vars.ocr-review-bot.files.password.path;
+      repos = [
+        "manjo/lustrum"
+        "manjo/auspex"
+        "monolith-softworks/tally"
+        "monolith-softworks/inanna"
+        "manjo/mushroom-farmer"
+        "manjo/macropad"
+        "manjo/sabnzbd-tui"
+      ];
     };
 
     reviewers = {
