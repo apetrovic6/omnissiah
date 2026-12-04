@@ -112,12 +112,6 @@ in
       healthCheckTimeout = 600;
 
       models = {
-        # MoE, ~3B active, so decode is closer to a 3B than a 30B.
-        # Measured: ~88 tok/s decode, ~990 tok/s prompt.
-        "coder-30b" = mkModel {
-          file = "qwen3-coder-30b-a3b-instruct-q3_k_m.gguf";
-        };
-
         # 35B-A3B, 16.5GB of weights. Measured: ~960 tok/s prefill, 67 tok/s
         # decode. Hybrid attention -- only 10 of 40 layers are full attention
         # (full_attention_interval 4), each with 2 KV heads x 256, so KV is
@@ -129,116 +123,57 @@ in
           ctxSize = 131072;
         };
 
-        # qwen4exp: 512 experts with 10 active, 3 of every 4 layers linear
-        # attention. ~82GB across three shards -- the binding constraint is
-        # system RAM, not VRAM. --model points at the FIRST shard and
-        # llama.cpp loads the rest itself.
+        # Qwen4-35B-A3B (unsloth GGUF, added 2026-12-04): qwen4exp, the Qwen3.8-
+        # Flash-Next architecture at 35B-A3B -- 256 experts, 8 routed + 1 shared,
+        # 10 of 40 layers sparse attention (2 KV heads x 256), the rest Gated
+        # DeltaNet, so KV is cheap (context table below). Needs llama.cpp
+        # >= v1.1.1 (ggml-org/llama.cpp#33626).
         #
-        # If it ever crawls, check `free -g` before blaming the model:
-        # llama.cpp mmaps the file, so experts that do not fit stay on disk and
-        # are paged in from NVMe per token rather than failing cleanly.
+        # Two files: -00001 is the model (20.5GB at UD-IQ4_XS), -00002 only the
+        # 11.5GB per-layer n-gram ("engram") table, which llama.cpp keeps in
+        # system RAM like the token embeddings. --model points at the first
+        # file and llama.cpp loads the second. A different table precision can
+        # be swapped in with `--ple <file>` (the repo's engram/README.md).
         #
-        # Only 12 of 48 layers are full attention, ~13KB/token at q8_0, so
-        # 131072 costs ~1.7GB of KV. The real limit is prefill, not memory:
-        # a full 128K prompt takes minutes. Prefix caching pays that once per
-        # session, and again after every compaction.
+        # Sampling: the model card's thinking-mode values; clients can override.
+        #
+        # Measured 2026-12-04, llama.cpp 1.1.1, both GPUs (auto-fit: ~3.4GB on
+        # GPU0 beside the desktop, ~8.8GB on GPU1, the rest of the experts in
+        # RAM), a 32.6K-token prompt of this repo's .nix files.
+        #
+        # ctxSize (native max 1M). KV lives on the GPUs, so every step up pushes
+        # experts off them, and decode falls off a cliff past 256K:
+        #
+        #   ctxSize    prefill (cold)   decode
+        #   131072        524 tok/s     46.8 tok/s
+        #   262144        416 tok/s     39.1 tok/s   <- used
+        #   524288        268 tok/s     14.8 tok/s
+        #   1048576       fails to create the context
+        #
+        # Speculation, at 131072:
+        #
+        #                       prefill (cold)   decode     decode, short prompt
+        #   no speculation         524 tok/s     46.8 tok/s     49.4 tok/s
+        #   MTP (draft-mtp, n 2)   441 tok/s     48.5 tok/s     46.3 tok/s
+        #
+        # Warm turns re-read 4 tokens (prefix cache works). MTP loads and runs
+        # on 1.1.1 (it aborted for Qwen3.8 on 0.6.0) with ~60% of drafts
+        # accepted, but buys nothing here: with experts in RAM the verify pass
+        # costs what the accepted tokens save. Left off. If retrying, the flags
+        # are `--spec-type draft-mtp --spec-draft-n-max 2` (the MTP layer is in
+        # the quant, no -md); errors are in the per-model log
+        # (`curl localhost:8001/logs/stream/qwen4-35b-q4`), not the journal.
+        #
+        # NEVER set --ubatch-size (learned on Qwen3.8-Flash-Next, same
+        # architecture): the router's top-k argsort workspace is a CUDA pool
+        # allocation sized by ubatch x n_experts during decode, so a too-large
+        # value loads clean and aborts mid-reply.
         #
         # Keep in sync with contextWindow in magos modules/features/pi/default.nix.
-        "qwen38-flash-q3" = mkModel {
-          file = "UD-IQ3_XXS/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00003.gguf";
-          ctxSize = 131072;
-
-          # ttl 3600, not the 900 default: an idle unload costs a 4-minute cold
-          # load PLUS a full re-prefill of the prefix cache. At 900 one thinking
-          # pause crosses the line and pays all of it. Go to 0 (never unload) if
-          # RAM pressure allows -- this entry alone holds ~57GB resident.
-          ttl = 3600;
-
-          # MTP speculative decoding is OFF -- it crashes on stock llama.cpp.
-          # Do not re-add the flags below without re-running the two tests at
-          # the end of this comment; both failures look like a dead model to
-          # llama-swap, which reports only "upstream command exited
-          # prematurely" and a 500 to the client. The real error is in the
-          # per-model log (`curl localhost:8000/logs/stream/qwen38-flash-q3`),
-          # never in `journalctl -u llama-swap`.
-          #
-          # qwen4exp MTP went upstream in ggml-org/llama.cpp#29761 (merged
-          # 2026-10-01, in v0.6.0), superseding the unmerged #28243 that this
-          # entry used to carry a danielhanchen fork for. The measurements
-          # below were taken on that fork. On stock 0.6.0 neither of the two
-          # MTP ggufs in ~/models/MTP works, for two different reasons:
-          #
-          #   mtp-...-shared-Q8_0.gguf  carries no token_embd.weight and no
-          #     output.weight -- it was built to borrow both from the main
-          #     model, which only the fork could do. Stock loads a draft as a
-          #     standalone llama_model, so it dies at
-          #     "check_tensor_dims: tensor 'token_embd.weight' not found".
-          #
-          #   mtp-...-Q8_0.gguf  has both tensors and gets past that, then
-          #     aborts during the load-time probe decode:
-          #       GGML_ASSERT(buffer) failed  (ggml-backend.cpp:345)
-          #         <- llama_kv_cache::set_input_k_idxs
-          #         <- llama_model_qwen4exp::llm_graph_input_kpool::set_input
-          #     A null buffer on a graph input, inside qwen4exp's own hybrid-
-          #     attention kpool path. Verified NOT to be a memory-fit problem:
-          #     it aborts identically with --fit-target dropped entirely.
-          #
-          # So MTP needs an upstream fix, not a flag. Retry after a llama-cpp
-          # bump by appending to this entry:
-          #
-          #   extraFlags = builtins.concatStringsSep " " [
-          #     "-md ${sandboxModelsDir}/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
-          #     "--spec-type draft-mtp"
-          #     "--spec-draft-n-max 2"
-          #     "--fit-target 1024,4096"
-          #   ];
-          #
-          # --fit-target 1024,4096 belongs with them and only with them:
-          # auto-fit sizes the main model WITHOUT the draft ("failed to measure
-          # the memory of the extra model, fitting without it"), fills both
-          # GPUs, and the draft then OOMs on device 1. Reserving 4096 MiB there
-          # leaves room for it. Unlike -ngl or --n-cpu-moe it is an INPUT to
-          # auto-fit and does not disable it. With no draft it only wastes VRAM.
-          #
-          # Measured 2026-09-29 on the fork via /v1/chat/completions, temp 0,
-          # warmup dropped, mean decode tok/s -- what MTP is worth if it is ever
-          # fixed. Output was identical to no speculation (verified byte-for-
-          # byte at temp 0); only speed changed.
-          #
-          #                       file-rewrite turn   reasoning turn
-          #   no speculation           20.7               21.2
-          #   MTP (fork)               24.7  (+19%)       21.5  (+1%)
-          #   ngram-mod                18.7  (-10%)       16.2  (-24%)
-          #
-          # So the gain was concentrated in turns that reproduce text already in
-          # context, and was nil when the model reasons from scratch. Two
-          # settled questions, do not re-open without new evidence:
-          #
-          #   ngram-mod LOSES to no speculation at all. It drafts 48-64 tokens
-          #   per step at ~26-76% acceptance, and every rejection costs a verify
-          #   pass over a large batch. Tempting because it needs no draft model
-          #   and would free the 2647 MiB that one costs, but it is slower.
-          #
-          #   --spec-draft-n-max 3 and 4 are not better than 2. Blended across
-          #   both turn types: 23.45 / 22.73 / 23.37 tok/s for 2 / 3 / 4. The
-          #   ordering flips by prompt, so there is no trend to chase. Deeper
-          #   drafts mean bigger verify batches, and this box is prefill-weak --
-          #   the same reason ngram-mod loses.
-          #
-          # NEVER set --ubatch-size on this entry. This model routes 10 of 512
-          # experts per token, so the router's top_k argsort runs every layer
-          # and its CUB workspace scales with ubatch x n_experts. That workspace
-          # is a POOL allocation made during decode, not a buffer sized at load,
-          # so it does not fail at startup -- the server loads clean, health
-          # checks green, then aborts mid-reply:
-          #
-          #   ggml_cuda_pool_vmm::alloc -> argsort_f32_i32_cuda_cub
-          #     -> ggml_cuda_op_top_k -> llama_context::decode -> ggml_abort
-          #
-          # --ubatch-size 1024 together with a reduced --fit-target did exactly
-          # that (device 1 down to 69 MiB free). After any change here, load the
-          # model and check `nvidia-smi` free memory on device 1: a few hundred
-          # MiB or less means the next allocation kills it.
+        "qwen4-35b-q4" = mkModel {
+          file = "Qwen4-35B-A3B/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+          ctxSize = 262144;
+          extraFlags = "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0";
         };
       };
     };
