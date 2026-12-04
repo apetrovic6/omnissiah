@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Loopback Forgejo contract and fixed-slot lifecycle tests (no real credentials or units).
 
-The dispatcher reaches the fake systemctl through its real transport: CommandSlot builds slotctl's argv and
-stdin, slotctl's CLI (run in this process by InProcessSlotctl) parses them and acts on real temporary files.
-SlotctlProcessTests also run slotctl as a real child process.
+CommandSlot sends argv and stdin to the real Go slotctl. Its systemd calls go to fake executables
+that relay requests back to the test process; slot state is kept in real temporary files.
+The host-side unit tests live with the Go binary.
 """
 
 import base64
@@ -17,26 +17,23 @@ import os
 import pwd
 import re
 import shlex
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 spec = importlib.util.spec_from_file_location("dispatcher", Path(__file__).with_name("_forgejo-ephemeral-dispatcher.py"))
 D = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(D)
-SLOTCTL = Path(__file__).with_name("_forgejo-slotctl.py")
-spec = importlib.util.spec_from_file_location("slotctl", SLOTCTL)
-S = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(S)
 
 USER = "/api/v1/user"
 RUNNERS = USER + "/actions/runners"
@@ -46,6 +43,7 @@ SLOT_RUN = f"eph-{'0' * 12}-ryza-{'a' * 32}"
 VM = "microvm@ryza-eph-1.service"
 STD_DEADLINE, LARGE_DEADLINE = 11820, 22620
 UNTRUSTED_LIMIT = 90 * 60
+UNREACHABLE_FREE_SPACE = (1 << 64) - 1
 REPO, OWNER = 17, 42
 PAT = "synthetic-dispatcher-pat-not-a-secret"
 TOKEN = "synthetic-ephemeral-runner-token-not-a-secret"
@@ -148,21 +146,40 @@ def run(index=7, **fields):
     } | fields
 
 
-SYSTEMCTL = "/test/systemctl"
-SYSTEMD_RUN = "/test/systemd-run"
+def setUpModule():
+    global SLOTCTL_BINARY, SLOT_LOCK_ROOT, SYSTEMCTL, SYSTEMD_RUN
+    SLOTCTL_BINARY = os.environ["SLOTCTL_TEST_BINARY"]
+    root = Path(os.environ["SLOTCTL_TEST_ROOT"])
+    root.mkdir(mode=0o700, exist_ok=True)
+    SLOT_LOCK_ROOT = root / "locks"
+    SLOT_LOCK_ROOT.mkdir(mode=0o700, exist_ok=True)
+    SYSTEMCTL, SYSTEMD_RUN = str(root / "systemctl"), str(root / "systemd-run")
+    source = f"#!{sys.executable} -IS\n" + """\
+import json
+import os
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as relay:
+    relay.connect(b'\\0' + os.fsencode(os.environ['SLOTCTL_TEST_SOCKET']))
+    relay.sendall(json.dumps(sys.argv).encode() + b'\\n')
+    with relay.makefile('rb') as reply:
+        code, stdout, stderr = json.load(reply)
+sys.stdout.buffer.write(stdout.encode('latin1'))
+sys.stderr.buffer.write(stderr.encode('latin1'))
+raise SystemExit(code)
+"""
+    for path in (Path(SYSTEMCTL), Path(SYSTEMD_RUN)):
+        path.write_text(source)
+        path.chmod(0o755)
+
+
 EGRESS = f"forgejo-ephemeral-trusted-egress@{D.SLOT}.service"
 CLEANUP = f"forgejo-ephemeral-trusted-egress-cleanup@{D.SLOT}.service"
-WATCHDOG = f"forgejo-slot-expiry-{D.SLOT}-{SLOT_RUN}"
-
-
-def create_slot_lock(root, slot):
-    root.mkdir(mode=0o700, exist_ok=True)
-    (root / f"{slot}.lock").touch(mode=0o600)
 
 
 def write_slotctl_config(
-    path, slot, vm_dir, credential_dir, trust_dir=None, *, deliver=False, fixed_pilot=False, min_free_bytes=1, expiry_minutes=75,
-    trusted_egress=False,
+    path, slot, vm_dir, credential_dir, trust_dir=None, *, deliver=False, min_free_bytes=1, trusted_egress=False,
 ):
     """What the slot module generates per host, pointed at temporary directories and the current user."""
     entry = ({"trusted_egress": True} if trusted_egress else {}) | {
@@ -170,42 +187,74 @@ def write_slotctl_config(
         "credential_dir": str(credential_dir),
         "trust_dir": str(credential_dir.with_name(f"{slot}-trust") if trust_dir is None else trust_dir),
         "deliver": deliver,
-        "fixed_pilot": fixed_pilot,
+        "fixed_pilot": False,
         "user": pwd.getpwuid(os.getuid()).pw_name,
         "group": grp.getgrgid(os.getgid()).gr_name,
         "min_free_bytes": min_free_bytes,
-        "expiry_minutes": expiry_minutes,
+        "expiry_minutes": 75,
     }
     path.write_text(json.dumps({"slots": {slot: entry}}))
     return path
 
 
-class InProcessSlotctl:
-    """Run slotctl against fake systemctl, with config injected in place of the baked path."""
+class SlotctlProcess:
+    """Run the Go CLI, answering each systemd call in the parent to keep test hooks live."""
 
     def __init__(self, config, systemctl_run):
-        self.config = config
-        self.lock_root = config.parent / "slot-locks"
-        create_slot_lock(self.lock_root, D.SLOT)
+        (SLOT_LOCK_ROOT / f"{D.SLOT}.lock").touch(mode=0o600)
+        self.env = os.environ.copy()
+        self.env.pop("SLOTCTL_FORCED_LAUNCHERS", None)
+        self.env.update(SLOTCTL_CONFIG=str(config), SLOTCTL_SELF=SLOTCTL_BINARY)
         self.systemctl_run = systemctl_run
         self.calls = []
 
-    def __call__(self, argv, *, input, stdout, stderr, pass_fds, timeout, check):
-        assert stdout == subprocess.PIPE and stderr == subprocess.PIPE and not check and timeout > 0
-        assert argv[0] == "slotctl" and isinstance(input, bytes)
+    def __call__(self, argv, **options):
         self.calls.append(tuple(argv))
-        out, err = io.BytesIO(), io.StringIO()
-        code = S.main(
-            list(argv[1:]), stdin=io.BytesIO(input), stdout=out, stderr=err, run=self.systemctl_run,
-            config=str(self.config), systemctl_path=SYSTEMCTL, lock_root=self.lock_root,
-            systemd_run_path=SYSTEMD_RUN, python_path=sys.executable,
-        )
-        return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue().encode())
+        failures = []
+        with socket.socket(socket.AF_UNIX) as listener:
+            address = b"\0forgejo-slotctl-" + uuid.uuid4().hex.encode("ascii")
+            listener.bind(address)
+            listener.listen()
+
+            def serve():
+                while True:
+                    connection, _ = listener.accept()
+                    with connection, connection.makefile("rb") as request:
+                        line = request.readline()
+                        if not line:  # Parent wakes the listener once slotctl has exited.
+                            return
+                        try:
+                            try:
+                                result = self.systemctl_run(tuple(json.loads(line)))
+                            except subprocess.CalledProcessError as error:
+                                result = error
+                            reply = [
+                                result.returncode, (result.stdout or b"").decode("latin1"),
+                                (result.stderr or b"").decode("latin1"),
+                            ]
+                        except BaseException as error:
+                            # A simulated dispatcher crash (or assertion) must reach the caller, not
+                            # get mistaken for a systemd failure because it happened in this thread.
+                            failures.append(error)
+                            reply = [1, "", ""]
+                        connection.sendall(json.dumps(reply).encode())
+
+            worker = threading.Thread(target=serve)
+            worker.start()
+            try:
+                env = self.env | {"SLOTCTL_TEST_SOCKET": os.fsdecode(address[1:])}
+                return subprocess.run(argv, env=env, **options)
+            finally:
+                with socket.socket(socket.AF_UNIX) as wakeup:
+                    wakeup.connect(address)
+                worker.join()
+                if failures:
+                    raise failures[0]
 
 
-def command_slot(config, systemctl_run):
-    slotctl = InProcessSlotctl(config, systemctl_run)
-    return D.CommandSlot(("slotctl",), slotctl), slotctl
+def command_slot(config, systemctl_run, *, lock_fd=None):
+    slotctl = SlotctlProcess(config, systemctl_run)
+    return D.CommandSlot((SLOTCTL_BINARY,), slotctl, lock_fd=lock_fd), slotctl
 
 
 class FakeForge:
@@ -411,21 +460,14 @@ class FakeSystemctl:
         self.on_reset = None
         self.reset_fails = 0
         self.watchdogs = set()
-        self.watchdog_arm_fails = False
-        self.watchdog_cancel_fails = False
-        self.on_watchdog_cancel = None
         # The trusted egress oneshot: its ExecMainStatus after a start ("0" succeeds), and whether it is up.
         self.egress_exit = "0"
         self.egress_active = False
-        # Whether a failed start ran ExecStart; if not, show reports the previous run's status.
-        self.egress_runs = True
         self.egress_exited = 0  # ExecMainExitTimestampMonotonic: advances when a main process exits
         self.egress_result = "success"
         self.egress_status = "0"
-        self.egress_show_fails = False
         # The root cleanup unit (withdraw, scrub) fails while a rule or flow is left.
         self.egress_cleanup_fails = False
-        self.cleanup_timeouts = []  # What slotctl waits for each cleanup start
 
     def egress_calls(self, verb):
         return [argv for argv in self.calls if argv[-1] == EGRESS and verb in argv]
@@ -436,18 +478,15 @@ class FakeSystemctl:
     def set(self, unit=None, *, active="inactive", pending="", result="success", loaded="loaded"):
         self.states[unit or self.vm] = f"LoadState={loaded}\nActiveState={active}\nJob={pending}\nResult={result}\n".encode()
 
-    def run(self, argv, **options):
+    def run(self, argv):
         self.calls.append(argv)
-        assert options["check"] and options["timeout"] and options["stderr"] == subprocess.DEVNULL
         if argv[0] == SYSTEMD_RUN:
-            if self.watchdog_arm_fails:
-                raise subprocess.CalledProcessError(1, argv)
             stem = next(arg.removeprefix("--unit=") for arg in argv if arg.startswith("--unit="))
             self.watchdogs.update((f"{stem}.timer", f"{stem}.service"))
             return subprocess.CompletedProcess(argv, 0, stdout=b"")
         assert argv[:3] == (SYSTEMCTL, "--system", "--no-pager")
         if argv[-1] in (EGRESS, CLEANUP):
-            return self._egress(argv, options["timeout"])
+            return self._egress(argv)
         if "show" in argv:
             assert "--all" in argv and "--property=LoadState,ActiveState,Job,Result" in argv
             unit = argv[-1]
@@ -466,27 +505,19 @@ class FakeSystemctl:
             return subprocess.CompletedProcess(argv, 0, stdout=b"")
         if argv[-1].startswith("forgejo-slot-expiry-"):
             assert argv[-2] == "stop" and "--no-block" not in argv
-            if self.on_watchdog_cancel:
-                self.on_watchdog_cancel()
-            if self.watchdog_cancel_fails:
-                raise subprocess.CalledProcessError(1, argv)
             if argv[-1] not in self.watchdogs:
                 raise subprocess.CalledProcessError(5, argv)
             self.watchdogs.remove(argv[-1])
-            return subprocess.CompletedProcess(argv, 0, stdout=b"")
-        if argv == (SYSTEMCTL, "--system", "--no-pager", "stop", self.vm):
-            self.set()
             return subprocess.CompletedProcess(argv, 0, stdout=b"")
         assert "--no-block" in argv
         if "start" in argv:
             assert argv[-2:] == ("start", self.vm) and "--job-mode=fail" in argv
             if self.on_start:
                 self.on_start()
-            if self.start_mode == "failed":
-                raise subprocess.CalledProcessError(1, argv, stderr=TOKEN.encode())
             self.set(pending="71")
             if self.start_mode == "uncertain":
-                raise subprocess.TimeoutExpired(argv, options["timeout"], stderr=TOKEN.encode())
+                # PID 1 queued the start, but the reply failed; no need to wait out a real timeout.
+                raise subprocess.CalledProcessError(1, argv, stderr=TOKEN.encode())
             if self.start_mode == "crash":
                 raise Crash
         else:
@@ -497,15 +528,12 @@ class FakeSystemctl:
                 self.set(unit, active="deactivating", pending="72")
         return subprocess.CompletedProcess(argv, 0, stdout=b"")
 
-    def _egress(self, argv, timeout):
+    def _egress(self, argv):
         """Blocking start/stop of the oneshot, and the status slotctl reads after a failed start."""
         if argv[3:] == ("--property=Result,ExecMainStatus,ExecMainExitTimestampMonotonic", "show", EGRESS):
-            if self.egress_show_fails:
-                raise subprocess.CalledProcessError(1, argv)
             text = f"Result={self.egress_result}\nExecMainStatus={self.egress_status}\nExecMainExitTimestampMonotonic={self.egress_exited}\n"
             return subprocess.CompletedProcess(argv, 0, stdout=text.encode())
         if argv[3:] == ("--job-mode=fail", "start", CLEANUP):
-            self.cleanup_timeouts.append(timeout)
             # Stops the unit, then removes what is left, unless it cannot.
             self.egress_active = False
             if self.egress_cleanup_fails:
@@ -514,9 +542,8 @@ class FakeSystemctl:
             return subprocess.CompletedProcess(argv, 0, stdout=b"")
         assert argv[3:] == ("--job-mode=fail", "start", EGRESS), argv
         if self.egress_exit != "0":
-            if self.egress_runs:
-                self.egress_exited += 1
-                self.egress_result, self.egress_status = "exit-code", self.egress_exit
+            self.egress_exited += 1
+            self.egress_result, self.egress_status = "exit-code", self.egress_exit
             raise subprocess.CalledProcessError(1, argv)
         self.egress_active = True
         return subprocess.CompletedProcess(argv, 0, stdout=b"")
@@ -548,15 +575,19 @@ class DispatcherTests(unittest.TestCase):
         self.pool = D.Pool("ugalabugala", **PILOT_POOL)
         self.more_pools = []
         self.system = FakeSystemctl()
-        # For assertions on the slot's paths; the dispatcher itself goes through slotctl.
-        self.files = S.SlotFiles(
-            self.vm_dir, self.credential_dir, os.getuid(), os.getgid(), self.credential_dir.with_name("ryza-eph-1-trust"), False
-        )
-        self.config = write_slotctl_config(root / "slotctl.json", "ryza-eph-1", self.vm_dir, self.credential_dir)
+        self.staging = self.credential_dir.with_name(f".{self.credential_dir.name}.staging")
+        self.config = root / "slotctl.json"
+        self.write_config()
         self.clock = FakeClock()
         self.logs = io.StringIO()
         self.enterContext(contextlib.redirect_stderr(self.logs))
         self.restart()
+
+    def write_config(self, *, vm_dir=None, min_free_bytes=1):
+        write_slotctl_config(
+            self.config, D.SLOT, self.vm_dir if vm_dir is None else vm_dir, self.credential_dir,
+            min_free_bytes=min_free_bytes,
+        )
 
     def tearDown(self):
         surface = self.logs.getvalue() + repr(self.system.calls) + repr(self.slotctl.calls)
@@ -598,7 +629,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertFalse((self.vm_dir / "nix-store-overlay.img").exists())
         self.assertFalse((self.vm_dir / "var.img").exists())
         self.assertFalse(self.credential_dir.exists())
-        self.assertFalse(self.files.staging.exists())
+        self.assertFalse(self.staging.exists())
 
     @contextlib.contextmanager
     def second_slot(self):
@@ -814,19 +845,20 @@ class DispatcherTests(unittest.TestCase):
     def test_low_disk_space_leaves_waiting_job_unclaimed(self):
         waiting = job()
         self.forge.jobs = [waiting]
-        with patch.object(S.os, "fstatvfs", return_value=SimpleNamespace(f_bavail=0, f_frsize=4096)):
-            self.tick()
-            self.tick(D.POLL)
-            self.tick(D.POLL)
-        with patch.object(S.os, "fstatvfs", side_effect=OSError):
-            self.tick(D.POLL)
-            self.tick(D.POLL)
+        self.write_config(min_free_bytes=UNREACHABLE_FREE_SPACE)
+        self.tick()
+        self.tick(D.POLL)
+        self.tick(D.POLL)
+        self.write_config(vm_dir=self.vm_dir.with_name("missing-vm"))
+        self.tick(D.POLL)
+        self.tick(D.POLL)
         self.assertEqual(1, self.logs.getvalue().count("insufficient free space"))
         self.assertEqual(1, self.logs.getvalue().count("cannot check free space"))
         self.assertIsNone(self.state()["active"])
         self.assertFalse(self.claim_file(waiting["handle"]).exists())
         self.assertEqual([], self.forge.paths("POST"))
         self.assertEqual([], self.system.mutations("start"))
+        self.write_config()
         self.tick(D.POLL)
         self.assertEqual(1, self.logs.getvalue().count("pre-claim check-space recovered"))
         self.assertEqual([RUNNERS], self.forge.paths("POST"))
@@ -836,10 +868,12 @@ class DispatcherTests(unittest.TestCase):
         waiting = job()
         handle = waiting["handle"]
         self.forge.jobs = [waiting]
-        enough = SimpleNamespace(f_bavail=1, f_frsize=4096)
-        low = SimpleNamespace(f_bavail=0, f_frsize=4096)
-        with patch.object(S.os, "fstatvfs", side_effect=(enough, low)):
-            self.tick()
+        # The pre-claim probe succeeded. Make the real Go start gate see the new space requirement
+        # after Forgejo receives the registration, before the dispatcher can submit a VM start.
+        self.forge.observe_post = lambda: self.write_config(min_free_bytes=UNREACHABLE_FREE_SPACE)
+        self.tick()
+        self.forge.observe_post = None
+        self.write_config()
         self.assertEqual([RUNNERS], self.forge.paths("POST"))
         self.assertEqual([], self.system.mutations("start"))
         self.assertIn("insufficient free space", self.logs.getvalue())
@@ -892,7 +926,7 @@ class DispatcherTests(unittest.TestCase):
         def transport(argv, **options):
             _, command = argv
             args = shlex.split(command)
-            reply = real_slotctl(("slotctl", *args), **options)
+            reply = real_slotctl((SLOTCTL_BINARY, *args), **options)
             if args[2] == "stage" and len(calls) < 2:
                 # Lose the reply after remote staging; nothing submitted a start.
                 calls.append(args[2])
@@ -983,7 +1017,7 @@ class DispatcherTests(unittest.TestCase):
         for file in self.credential_dir.iterdir():
             info = file.stat()
             self.assertEqual((0o400, os.getuid(), os.getgid()), (stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid))
-        self.assertFalse(self.files.staging.exists())
+        self.assertFalse(self.staging.exists())
 
         self.leave_images()
         self.system.set(active="active")
@@ -1521,8 +1555,8 @@ class DispatcherTests(unittest.TestCase):
         unexpected = self.credential_dir / "do-not-delete"
         unexpected.touch()
         (self.credential_dir / "runner-token").write_text(TOKEN)
-        self.files.staging.mkdir()
-        (self.files.staging / "runner-token").write_text(TOKEN)
+        self.staging.mkdir()
+        (self.staging / "runner-token").write_text(TOKEN)
         sibling = self.credential_dir.with_name("other-vm")
         sibling.mkdir()
         self.tick()
@@ -1530,7 +1564,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(unexpected.is_file())
         self.assertTrue(sibling.is_dir())
         self.assertFalse((self.credential_dir / "runner-token").exists())
-        self.assertFalse(self.files.staging.exists())
+        self.assertFalse(self.staging.exists())
         self.assertFalse((self.vm_dir / "var.img").exists())
         self.assertEqual([], self.forge.calls)
 
@@ -2034,7 +2068,6 @@ class TrustedJobTests(unittest.TestCase):
         self.forge.tasks = [task(70, 6), task()]
         self.forge.runs = [run(6, commit_sha="old"), run()]
         self.system = FakeSystemctl()
-        self.files = S.SlotFiles(self.vm_dir, self.credential_dir, os.getuid(), os.getgid(), self.trust_dir, trusted)
         self.config = write_slotctl_config(
             root / "slotctl.json", "ryza-eph-1", self.vm_dir, self.credential_dir, self.trust_dir, deliver=trusted,
             trusted_egress=egress,
@@ -2902,7 +2935,7 @@ class TrustedJobTests(unittest.TestCase):
     # HOM-32 PR 8: trusted egress, the slot host's second SNAT source.
 
     def verbs(self):
-        """Every slotctl verb this test's dispatchers called, in order (argv: slotctl --slot SLOT VERB ...)."""
+        """Every slotctl verb this test's dispatchers called, in order (argv: BINARY --slot SLOT VERB ...)."""
         return [call[3] for slotctl in self.slotctls for call in slotctl.calls]
 
     def test_trusted_egress_starts_only_after_a_successful_delivery(self):
@@ -3098,7 +3131,7 @@ class SlotConfigurationTests(unittest.TestCase):
         forge.jobs = [job(14)]
         calls = []
 
-        def run(argv, **_options):
+        def run(argv):
             calls.append(argv)
             return subprocess.CompletedProcess(argv, 0, stdout=self.INACTIVE if "show" in argv else b"")
 
@@ -3158,617 +3191,6 @@ class SlotConfigurationTests(unittest.TestCase):
                     path.write_text(json.dumps(entries))
                     with self.assertRaisesRegex(D.StateError, "invalid dispatcher pool"):
                         D.load_pools(path)
-
-
-class SlotctlTests(unittest.TestCase):
-    """HOM-32: slotctl, the slot host side. Every input is checked there; secrets never reach argv or stderr."""
-
-    SLOT = "ryza-eph-1"
-    STAGE = {"uuid": uuid_for(100), "token": TOKEN, "handle": "opaque/attempt-1", "url": PILOT_URL, "label": LABEL}
-    DELIVER = {"ci-signing-key": base64.b64encode(SIGNING_KEY).decode(), "ncps-netrc": base64.b64encode(NETRC).decode()}
-    REFUSED = (2, b"", "invalid-request\n")
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.lock_root = self.root / "slot-locks"
-        create_slot_lock(self.lock_root, self.SLOT)
-        self.vm_dir = self.root / "vm"
-        self.credential_dir = self.root / "credentials" / self.SLOT
-        self.trust_dir = self.root / "credentials" / f"{self.SLOT}-trust"
-        for directory in (self.vm_dir, self.credential_dir.parent):
-            directory.mkdir(mode=0o700)
-        self.config = write_slotctl_config(
-            self.root / "slotctl.json", self.SLOT, self.vm_dir, self.credential_dir, self.trust_dir, deliver=True
-        )
-        self.off = write_slotctl_config(
-            self.root / "off.json", self.SLOT, self.vm_dir, self.credential_dir, self.trust_dir, deliver=False
-        )
-        self.egress = write_slotctl_config(
-            self.root / "egress.json", self.SLOT, self.vm_dir, self.credential_dir, self.trust_dir, deliver=True, trusted_egress=True,
-        )
-        self.egress_off = write_slotctl_config(
-            self.root / "egress-off.json", self.SLOT, self.vm_dir, self.credential_dir, self.trust_dir, deliver=False,
-            trusted_egress=True,
-        )
-        self.system = FakeSystemctl()
-        self.stderrs = []
-
-    def slotctl(self, *argv, payload=None, raw=None, config=None):
-        """slotctl as built, with `config` standing in for the path the build compiles in."""
-        out, err = io.BytesIO(), io.StringIO()
-        data = raw if raw is not None else (b"" if payload is None else json.dumps(payload).encode())
-        code = S.main(
-            list(argv), stdin=io.BytesIO(data), stdout=out, stderr=err, run=self.system.run,
-            config=str(config or self.config), systemctl_path=SYSTEMCTL, lock_root=self.lock_root,
-            systemd_run_path=SYSTEMD_RUN, python_path=sys.executable,
-        )
-        self.stderrs.append(err.getvalue())
-        return code, out.getvalue(), err.getvalue()
-
-    def tearDown(self):
-        for secret in (TOKEN, SIGNING_SECRET, NETRC_PASSWORD, SCCACHE_SECRET):
-            self.assertNotIn(secret, "".join(self.stderrs) + repr(self.system.calls))
-
-    def test_observe_reads_vm_then_support_then_vm_again(self):
-        self.system.set(D.SUPPORT[1], active="active")
-        code, out, _ = self.slotctl("--slot", self.SLOT, "observe")
-        self.assertEqual(0, code)
-        shown = [argv[-1] for argv in self.system.calls]
-        self.assertEqual([VM, *D.SUPPORT, VM], shown)
-        answer = json.loads(out)
-        self.assertEqual([True, "success"], answer["vm"])
-        self.assertEqual([[unit, unit != D.SUPPORT[1]] for unit in D.SUPPORT], answer["support"])
-        self.assertEqual([True, "success"], answer["again"])
-        self.assertIsNone(answer["run"])
-
-    def test_refuses_bad_command_lines_and_configs(self):
-        garbage = self.root / "garbage.json"
-        garbage.write_text("{not json")
-        entry = json.loads(self.config.read_text())["slots"][self.SLOT]
-        shapes = {}
-        for name, changes in (
-            ("relative", {"vm_dir": "vm"}),
-            ("no-trust", {"trust_dir": None}),
-            ("no-deliver", {"deliver": None}),
-            ("string-deliver", {"deliver": "true"}),
-            ("extra", {"extra": 1}),
-            ("bad-space", {"min_free_bytes": 0}),
-            ("bad-expiry", {"expiry_minutes": True}),
-            ("false-egress", {"trusted_egress": False}),
-            ("string-egress", {"trusted_egress": "true"}),
-        ):
-            shapes[name] = self.root / f"{name}.json"
-            shapes[name].write_text(json.dumps({"slots": {self.SLOT: {
-                key: value for key, value in (entry | changes).items() if value is not None
-            }}}))
-        closed = os.open(self.root / "fd", os.O_CREAT | os.O_RDWR)
-        os.close(closed)
-        for argv, config in (
-            (("--slot", "terra-eph-1", "observe"), None),
-            (("--slot", "Ryza", "observe"), None),
-            (("--slot", self.SLOT, "reboot"), None),
-            (("--slot", self.SLOT, "start", D.SUPPORT[0]), None),
-            (("--slot", self.SLOT, "--hold-fd", "1", "observe"), None),
-            (("--slo", self.SLOT, "observe"), None),
-            (("--slot", self.SLOT, "--slot", self.SLOT, "observe"), None),
-            (("--slot", self.SLOT, "--hold-fd", "3", "--hold-fd", "4", "observe"), None),
-            (("--config", "/one", "--slot", self.SLOT, "observe"), None),
-            (("--slot", self.SLOT, "--hold-fd", str(closed), "observe"), None),
-            (("--slot", self.SLOT, "--hold-fd", "x", "observe"), None),
-            (("observe",), None),
-            (("--slot", self.SLOT, "observe"), garbage),
-            (("--slot", self.SLOT, "observe"), self.root / "missing.json"),
-            (("--slot", self.SLOT, "observe"), "@config@"),
-            *((("--slot", self.SLOT, "observe"), path) for path in shapes.values()),
-        ):
-            with self.subTest(argv=argv, config=config):
-                self.assertEqual(self.REFUSED, self.slotctl(*argv, config=config))
-        self.assertEqual([], self.system.calls)
-
-    def test_the_caller_cannot_choose_the_config(self):
-        """The review's probe_argv.py: --config, repeated or abbreviated, used to win over the built-in one."""
-        victim = self.root / "victim"
-        victim.mkdir()
-        (victim / "var.img").write_text("precious")
-        evil = write_slotctl_config(self.root / "evil.json", self.SLOT, victim, self.root / "victim-cred" / "x")
-        for argv in (
-            ("--slot", self.SLOT, "--config", str(evil), "scrub", "none"),
-            ("--slot", self.SLOT, f"--config={evil}", "scrub", "none"),
-            ("--slot", self.SLOT, "--conf", str(evil), "scrub", "none"),
-            ("--slot", self.SLOT, f"--c={evil}", "scrub", "none"),
-            ("--config", str(evil), "--slot", self.SLOT, "scrub", "none"),
-        ):
-            with self.subTest(argv=argv):
-                self.assertEqual(self.REFUSED, self.slotctl(*argv))
-                self.assertTrue((victim / "var.img").exists())
-        self.assertEqual([], self.system.calls)
-
-    def test_each_option_once_and_spelled_out(self):
-        fd = os.open(self.root / "lock", os.O_CREAT | os.O_RDWR)
-        self.addCleanup(os.close, fd)
-        for argv in (
-            ("--slot", self.SLOT, "--slot", "terra-eph-1", "observe"),
-            (f"--slot={self.SLOT}", "--slot", self.SLOT, "observe"),
-            ("--slot", self.SLOT, f"--slot={self.SLOT}", "observe"),
-            ("--slot", self.SLOT, "--hold-fd", str(fd), "--hold-fd", str(fd), "observe"),
-            ("--slot", self.SLOT, f"--hold-fd={fd}", "--hold-fd", str(fd), "observe"),
-            ("--sl", self.SLOT, "observe"),
-            ("--slot", self.SLOT, "--hold", str(fd), "observe"),
-            ("--slot", self.SLOT, "-h"),
-            ("--slot", self.SLOT, "--help", "observe"),
-        ):
-            with self.subTest(argv=argv):
-                self.assertEqual(self.REFUSED, self.slotctl(*argv))
-        self.assertEqual([], self.system.calls)
-        # The = form of a single option is that same option.
-        self.assertEqual(0, self.slotctl(f"--slot={self.SLOT}", f"--hold-fd={fd}", "observe")[0])
-
-    def test_a_staged_token_cannot_become_a_config(self):
-        """The review's probe_chain.py: stage a token that is a slotctl config, then point --config at it."""
-        other = self.root / "other-vm"
-        other.mkdir()
-        (other / "var.img").write_text("another VM's persistent disk")
-        evil = json.loads(write_slotctl_config(self.root / "e.json", "stygies", other, self.root / "anywhere" / "new").read_text())
-        token = json.dumps(evil, separators=(",", ":"))
-        self.assertTrue(S.matches(S.TOKEN, token))  # Still a valid runner token: the defence is the config.
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE | {"token": token})[0])
-        staged = self.credential_dir / "runner-token"
-        self.assertEqual(token, staged.read_text())
-        other_run = SLOT_RUN.replace("-ryza-", "-stygies-")
-        for argv in (
-            ("--slot", "stygies", "--config", str(staged), "stop", other_run),
-            ("--slot", "stygies", f"--config={staged}", "scrub", "none"),
-            ("--slot", "stygies", "stop", other_run),
-            ("--slot", "stygies", "scrub", "none"),
-        ):
-            with self.subTest(argv=argv):
-                self.assertEqual(self.REFUSED, self.slotctl(*argv))
-        self.assertEqual([], self.system.mutations())
-        self.assertTrue((other / "var.img").exists())
-
-    def test_hold_fd_reaches_every_systemctl_call(self):
-        seen = []
-        run = self.system.run
-
-        def record(argv, **options):
-            seen.append(options["pass_fds"])
-            return run(argv, **options)
-
-        self.system.run = record
-        fd = os.open(self.root / "lock", os.O_CREAT | os.O_RDWR)
-        self.addCleanup(os.close, fd)
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "--hold-fd", str(fd), "observe")[0])
-        self.assertEqual(7, len(seen))
-        self.assertEqual(2, len(seen[0]))
-        self.assertEqual(fd, seen[0][0])
-        self.assertEqual([seen[0]] * 7, seen)
-
-    def test_every_verb_refuses_while_a_child_still_holds_the_slot_lock(self):
-        run = self.system.run
-        held = []
-
-        def keep_fd(argv, **options):
-            if not held:
-                held.append(os.dup(options["pass_fds"][-1]))
-            return run(argv, **options)
-
-        self.system.run = keep_fd
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "observe")[0])
-        calls = self.system.calls.copy()
-        try:
-            with patch.object(S, "LOCK_WAIT", 0.01):
-                for args in (
-                    ("observe",), ("check-space",), ("reset-failed",), ("stop-support", D.SUPPORT[0]),
-                    *((verb, SLOT_RUN) for verb in ("stage", "start", "stop", "scrub", "deliver", "withdraw", "expire")),
-                    ("egress", "trusted", SLOT_RUN),
-                ):
-                    with self.subTest(args=args):
-                        self.assertEqual((1, b"", "slot-busy\n"), self.slotctl("--slot", self.SLOT, *args))
-            self.assertEqual(calls, self.system.calls)
-            self.assertFalse(self.credential_dir.exists())
-        finally:
-            os.close(held[0])
-        self.system.run = run
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "observe")[0])
-
-    def test_forced_command_uses_the_same_grammar_without_local_flags(self):
-        commands = []
-        launcher = "/nix/store/test-slotctl-launcher"
-
-        def execv(executable, argv):
-            commands.append((executable, argv))
-
-        def forced(command):
-            stderr = io.StringIO()
-            code = S.forced_main(
-                launchers={self.SLOT: launcher}, environ={"SSH_ORIGINAL_COMMAND": command}, stderr=stderr, execv=execv,
-            )
-            return code, stderr.getvalue()
-
-        for command in (
-            "", f"--slo {self.SLOT} observe", f"--slot {self.SLOT} --slot {self.SLOT} observe",
-            f"--slot {self.SLOT} --hold-fd 9 observe", f"--config /one --slot {self.SLOT} observe",
-            f"--slot unknown observe", f"--slot {self.SLOT} start none", f"--slot {self.SLOT} deliver",
-            f"--slot {self.SLOT} stop-support microvm-virtiofsd@other.service", f"--slot '{self.SLOT} observe",
-            f"--slot {self.SLOT} check-space {SLOT_RUN}",
-            f"--slot {self.SLOT} observe {TOKEN}", "x" * 2048,
-            f"--slot {self.SLOT} expire {SLOT_RUN}",
-            f"--slot {self.SLOT} egress {SLOT_RUN}", f"--slot {self.SLOT} egress untrusted {SLOT_RUN}",
-            f"--slot {self.SLOT} egress trusted", f"--slot {self.SLOT} egress trusted none",
-        ):
-            with self.subTest(command=command[:100]):
-                self.assertEqual((2, "invalid-request\n"), forced(command))
-        self.assertEqual([], commands)
-        self.assertEqual((0, ""), forced(f"--slot '{self.SLOT}' stage '{SLOT_RUN}'"))
-        self.assertEqual([(launcher, [launcher, "--slot", self.SLOT, "stage", SLOT_RUN])], commands)
-        self.assertEqual((0, ""), forced(f"--slot {self.SLOT} check-space"))
-        self.assertEqual((launcher, [launcher, "--slot", self.SLOT, "check-space"]), commands[-1])
-        self.assertEqual((0, ""), forced(f"--slot {self.SLOT} egress trusted {SLOT_RUN}"))
-        self.assertEqual((launcher, [launcher, "--slot", self.SLOT, "egress", "trusted", SLOT_RUN]), commands[-1])
-
-    def test_named_verbs_refuse_delayed_commands_from_a_previous_run(self):
-        next_run = SLOT_RUN[:-1] + "b"
-        args = ("--slot", self.SLOT)
-        marker = self.credential_dir.parent / f"{self.SLOT}.run"
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE)[0])
-        self.assertEqual(SLOT_RUN, marker.read_text())
-        self.assertEqual(0o600, stat.S_IMODE(marker.stat().st_mode))
-        self.assertEqual(SLOT_RUN, json.loads(self.slotctl(*args, "observe")[1])["run"])
-        self.assertEqual((1, b"", "run-exists\n"), self.slotctl(*args, "stage", next_run, payload=self.STAGE))
-        self.assertEqual(0, self.slotctl(*args, "scrub", SLOT_RUN)[0])
-        self.assertFalse(marker.exists())
-        self.assertIsNone(json.loads(self.slotctl(*args, "observe")[1])["run"])
-        self.assertEqual(0, self.slotctl(*args, "stage", next_run, payload=self.STAGE)[0])
-        calls = self.system.calls.copy()
-        for verb in ("start", "stop", "deliver", "withdraw", "scrub"):
-            with self.subTest(verb=verb):
-                self.assertEqual((1, b"", "run-mismatch\n"), self.slotctl(*args, verb, SLOT_RUN, payload=self.DELIVER))
-        self.assertEqual((1, b"", "run-mismatch\n"), self.slotctl(*args, "scrub", "none"))
-        self.assertEqual((1, b"", "run-mismatch\n"), self.slotctl(*args, "egress", "trusted", SLOT_RUN, config=self.egress))
-        self.assertEqual(calls, self.system.calls)
-        self.assertEqual(next_run, marker.read_text())
-        self.assertTrue((self.credential_dir / "runner-token").exists())
-        self.assertEqual([], list(self.trust_dir.iterdir()))
-
-    def test_check_space_requires_no_run_and_does_not_query_systemd(self):
-        args = ("--slot", self.SLOT, "check-space")
-        with patch.object(S.os, "fstatvfs", return_value=SimpleNamespace(f_bavail=0, f_frsize=4096)):
-            self.assertEqual((1, b"", "disk-space-low\n"), self.slotctl(*args))
-        self.assertEqual((0, b"", ""), self.slotctl(*args))
-        self.assertEqual(self.REFUSED, self.slotctl(*args, SLOT_RUN))
-        self.assertEqual([], self.system.calls)
-
-    def test_start_checks_available_space_on_image_filesystem(self):
-        gib = 1024 ** 3
-        config = write_slotctl_config(self.config, self.SLOT, self.vm_dir, self.credential_dir, min_free_bytes=80 * gib)
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE)[0])
-        args = ("--slot", self.SLOT, "start", SLOT_RUN)
-        fd_inodes = []
-
-        def free_space(fd):
-            fd_inodes.append(os.fstat(fd).st_ino)
-            return SimpleNamespace(f_bavail=79, f_frsize=gib, f_bfree=100)
-
-        with patch.object(S.os, "fstatvfs", side_effect=free_space):
-            code, _, diagnostic = self.slotctl(*args, config=config)
-        self.assertEqual(1, code)
-        self.assertEqual("disk-space-low\n", diagnostic)
-        self.assertEqual([self.vm_dir.stat().st_ino], fd_inodes)
-        self.assertEqual([], self.system.calls)
-
-        with patch.object(S.os, "fstatvfs", side_effect=OSError):
-            code, _, diagnostic = self.slotctl(*args, config=config)
-        self.assertEqual(1, code)
-        self.assertEqual("disk-space-check\n", diagnostic)
-        self.assertEqual([], self.system.calls)
-
-        with patch.object(S.os, "fstatvfs", return_value=SimpleNamespace(f_bavail=80, f_frsize=gib)):
-            self.assertEqual(0, self.slotctl(*args, config=config)[0])
-        self.assertEqual(1, len(self.system.mutations("start")))
-
-    def test_watchdog_arms_before_start_and_arm_failure_cannot_boot(self):
-        args = ("--slot", self.SLOT)
-        config = write_slotctl_config(self.config, self.SLOT, self.vm_dir, self.credential_dir, expiry_minutes=77)
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE, config=config)[0])
-        self.system.watchdog_arm_fails = True
-        self.assertEqual((1, b"", "watchdog-arm-failed\n"), self.slotctl(*args, "start", SLOT_RUN, config=config))
-        self.assertEqual([], self.system.mutations("start"))
-        self.system.watchdog_arm_fails = False
-        self.assertEqual(0, self.slotctl(*args, "start", SLOT_RUN, config=config)[0])
-        start = self.system.mutations("start")[0]
-        arm = self.system.calls[self.system.calls.index(start) - 1]
-        self.assertEqual(SYSTEMD_RUN, arm[0])
-        self.assertIn(f"--unit={WATCHDOG}", arm)
-        self.assertIn("--on-active=77min", arm)
-        self.assertIn("--property=Restart=on-failure", arm)
-        self.assertEqual((sys.executable, "-I", "-B", str(SLOTCTL), *args, "expire", SLOT_RUN), arm[-8:])
-
-    def test_only_successful_delivery_disarms_live_watchdog_and_redelivery_works(self):
-        args = ("--slot", self.SLOT)
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE)[0])
-        self.assertEqual(0, self.slotctl(*args, "start", SLOT_RUN)[0])
-        self.system.set(active="active")
-        self.assertEqual(self.REFUSED, self.slotctl(*args, "deliver", SLOT_RUN, payload={}))
-        self.assertIn(f"{WATCHDOG}.timer", self.system.watchdogs)
-        self.system.watchdog_cancel_fails = True
-        self.assertNotEqual(0, self.slotctl(*args, "deliver", SLOT_RUN, payload=self.DELIVER)[0])
-        self.assertIn(f"{WATCHDOG}.timer", self.system.watchdogs)
-        self.system.watchdog_cancel_fails = False
-        self.system.on_watchdog_cancel = lambda: self.assertEqual(set(S.TRUST_FILES), {p.name for p in self.trust_dir.iterdir()})
-        self.assertEqual(0, self.slotctl(*args, "deliver", SLOT_RUN, payload=self.DELIVER)[0])
-        self.assertEqual(set(), self.system.watchdogs)
-        self.assertEqual(0, self.slotctl(*args, "withdraw", SLOT_RUN)[0])
-        self.assertEqual(0, self.slotctl(*args, "deliver", SLOT_RUN, payload=self.DELIVER)[0])
-
-    def test_expiry_stops_only_its_run_and_scrub_cleans_the_timer(self):
-        args = ("--slot", self.SLOT)
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE)[0])
-        self.assertEqual(0, self.slotctl(*args, "start", SLOT_RUN)[0])
-        self.system.set(active="active")
-        self.assertEqual(0, self.slotctl(*args, "expire", SLOT_RUN)[0])
-        self.assertEqual([(SYSTEMCTL, "--system", "--no-pager", "stop", VM)], self.system.mutations("stop"))
-        self.assertEqual(0, self.slotctl(*args, "scrub", SLOT_RUN)[0])
-        self.assertEqual(set(), self.system.watchdogs)
-        next_run = SLOT_RUN[:-1] + "b"
-        self.assertEqual(0, self.slotctl(*args, "stage", next_run, payload=self.STAGE)[0])
-        self.assertEqual(0, self.slotctl(*args, "start", next_run)[0])
-        self.system.set(active="active")
-        self.assertEqual(0, self.slotctl(*args, "expire", SLOT_RUN)[0])
-        self.assertEqual(1, len(self.system.mutations("stop")))
-        self.assertEqual(0, self.slotctl(*args, "stop", next_run)[0])
-        self.system.set()
-        self.assertEqual(0, self.slotctl(*args, "scrub", next_run)[0])
-        self.assertEqual(set(), self.system.watchdogs)
-
-    def test_stop_support_only_stops_this_slots_support_units(self):
-        for units in ((), ("microvm@ryza-eph-1.service",), ("microvm-virtiofsd@other.service",), (D.SUPPORT[0], D.SUPPORT[0])):
-            with self.subTest(units=units):
-                self.assertEqual(self.REFUSED, self.slotctl("--slot", self.SLOT, "stop-support", *units))
-        self.assertEqual([], self.system.mutations())
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stop-support", D.SUPPORT[3], D.SUPPORT[0])[0])
-        self.assertEqual([(SYSTEMCTL, "--system", "--no-pager", "--no-block", "stop", D.SUPPORT[3], D.SUPPORT[0])], self.system.mutations())
-        self.system.set(pending="71")
-        self.assertEqual((1, b"", "vm-not-stopped\n"), self.slotctl("--slot", self.SLOT, "stop-support", D.SUPPORT[0]))
-        self.assertEqual(1, len(self.system.mutations("stop")))
-
-    def test_stage_checks_every_field_before_writing(self):
-        for payload, raw in (
-            (None, b"{"),
-            (None, b"x" * (S.MAX_INPUT + 1)),
-            ([self.STAGE], None),
-            ({k: v for k, v in self.STAGE.items() if k != "handle"}, None),
-            (self.STAGE | {"extra": 1}, None),
-            (self.STAGE | {"uuid": "../../etc"}, None),
-            (self.STAGE | {"token": TOKEN + " with space"}, None),
-            (self.STAGE | {"token": ""}, None),
-            (self.STAGE | {"handle": "line\nbreak"}, None),
-            (self.STAGE | {"handle": 7}, None),
-            (self.STAGE | {"url": "https://forge.noosphere.uk/other"}, None),
-            (self.STAGE | {"url": "https://other.example"}, None),
-            (self.STAGE | {"label": "nix-eph:docker"}, None),
-            (self.STAGE | {"label": "--other"}, None),
-        ):
-            with self.subTest(payload=payload, raw=raw and raw[:5]):
-                self.assertEqual(self.REFUSED, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=payload, raw=raw))
-                self.assertFalse(self.credential_dir.exists())
-                self.assertFalse(self.trust_dir.exists())
-        self.assertEqual((0, b"", ""), self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE))
-        self.assertEqual(TOKEN, (self.credential_dir / "runner-token").read_text())
-        self.assertEqual(0o400, stat.S_IMODE((self.credential_dir / "runner-uuid").stat().st_mode))
-        self.assertEqual(0o700, stat.S_IMODE(self.trust_dir.stat().st_mode))
-        self.assertEqual([], list(self.trust_dir.iterdir()))
-
-    def test_fixed_pilot_stages_only_the_existing_credentials_and_refuses_other_routes(self):
-        config = write_slotctl_config(
-            self.root / "fixed.json", self.SLOT, self.vm_dir, self.credential_dir, self.trust_dir, fixed_pilot=True,
-        )
-        for route in ({"url": NOOSPHERE_URL}, {"label": "nix-nightly"}):
-            with self.subTest(route=route):
-                self.assertEqual(self.REFUSED, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE | route, config=config))
-                self.assertFalse(self.credential_dir.exists())
-        self.assertEqual((0, b"", ""), self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE, config=config))
-        self.assertEqual({"runner-token", "runner-uuid", "job-handle"}, {path.name for path in self.credential_dir.iterdir()})
-
-    def test_scrub_waits_for_the_vm_and_refuses_a_symlinked_slot_dir(self):
-        for name in S.IMAGES:
-            (self.vm_dir / name).touch()
-        self.system.set(active="active")
-        self.assertEqual(
-            (1, b"", "vm-not-stopped\n"),
-            self.slotctl("--slot", self.SLOT, "scrub", "none"),
-        )
-        self.assertTrue((self.vm_dir / "var.img").exists())
-        self.system.set()
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "scrub", "none")[0])
-        self.assertFalse((self.vm_dir / "var.img").exists())
-        # O_NOFOLLOW covers only the slot directory itself, the last path component. That suffices because
-        # its parents are root-owned on the host (controlDir root:microvm-eph 0750, credParent root 0755).
-        elsewhere = self.root / "elsewhere"
-        elsewhere.mkdir()
-        (elsewhere / "var.img").touch()
-        linked = write_slotctl_config(self.root / "linked.json", self.SLOT, self.root / "linked-vm", self.credential_dir)
-        (self.root / "linked-vm").symlink_to(elsewhere)
-        code, _, err = self.slotctl("--slot", self.SLOT, "scrub", "none", config=linked)
-        self.assertEqual(1, code)
-        self.assertEqual("scrub-failed\n", err)
-        self.assertTrue((elsewhere / "var.img").exists())
-
-    def test_cleanup_clears_the_trust_share_even_with_delivery_off(self):
-        # Also the sccache file on a slot without trusted egress: a host whose sccache
-        # prerequisites were turned off must not strand a key delivered before (PR 10 L1).
-        leftovers = (*S.TRUST_FILES, ".ncps-netrc.tmp", "sccache-credentials", ".sccache-credentials.tmp")
-        for verb in ("withdraw", "scrub"):
-            with self.subTest(verb=verb):
-                self.trust_dir.mkdir(mode=0o700, exist_ok=True)
-                for name in leftovers:
-                    (self.trust_dir / name).write_bytes(b"left over from when trust was on")
-                self.assertEqual(0, self.slotctl("--slot", self.SLOT, verb, "none", config=self.off)[0])
-                self.assertEqual(verb == "withdraw", self.trust_dir.exists())
-                if verb == "withdraw":
-                    self.assertEqual([], list(self.trust_dir.iterdir()))
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE, config=self.off)[0])
-        self.assertFalse(self.trust_dir.exists())
-        self.system.set(active="active")
-        self.assertEqual((1, b"", "no-trust-share\n"), self.slotctl(
-            "--slot", self.SLOT, "deliver", SLOT_RUN, payload=self.DELIVER, config=self.off,
-        ))
-        self.assertFalse(self.trust_dir.exists())
-
-    def test_deliver_checks_shapes_share_and_a_settled_running_vm(self):
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE)[0])
-        deliver = ("--slot", self.SLOT, "deliver", SLOT_RUN)
-        for payload in (
-            {"ci-signing-key": self.DELIVER["ci-signing-key"]},
-            self.DELIVER | {"extra": "eA=="},
-            self.DELIVER | {"ci-signing-key": "not base64!"},
-            self.DELIVER | {"ncps-netrc": base64.b64encode(b"machine evil.example\nlogin x\npassword y\n").decode()},
-            self.DELIVER | {"ci-signing-key": base64.b64encode(b"no-colon-here").decode()},
-        ):
-            with self.subTest(payload=sorted(payload)):
-                self.assertEqual(self.REFUSED, self.slotctl(*deliver, payload=payload))
-        self.assertEqual([], list(self.trust_dir.iterdir()))
-        for state in (
-            {}, {"active": "failed"}, {"pending": "71"}, {"active": "activating", "pending": "71"},
-            {"active": "activating"}, {"active": "deactivating", "pending": "72"},
-            {"active": "active", "pending": "73"}, {"active": "reloading"},
-        ):
-            with self.subTest(state=state):
-                self.system.set(**state)
-                self.assertEqual((1, b"", "vm-not-running\n"), self.slotctl(*deliver, payload=self.DELIVER))
-                self.assertEqual([], list(self.trust_dir.iterdir()))
-        self.system.set(active="active")
-        self.assertEqual((1, b"", "no-trust-share\n"), self.slotctl(*deliver, payload=self.DELIVER, config=self.off))
-        self.assertEqual(0, self.slotctl(*deliver, payload=self.DELIVER)[0])
-        self.assertEqual(SIGNING_KEY, (self.trust_dir / "ci-signing-key").read_bytes())
-        self.assertEqual(0o400, stat.S_IMODE((self.trust_dir / "ncps-netrc").stat().st_mode))
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "withdraw", SLOT_RUN, config=self.off)[0])
-        self.assertEqual([], list(self.trust_dir.iterdir()))
-        # A trust share that is a symlink is refused, and its target stays empty.
-        target = self.root / "target"
-        target.mkdir(mode=0o700)
-        self.trust_dir.rmdir()
-        self.trust_dir.symlink_to(target)
-        self.assertEqual((1, b"", "trust-dir-missing\n"), self.slotctl(*deliver, payload=self.DELIVER))
-        self.assertEqual([], list(target.iterdir()))
-
-    def test_sccache_delivery_shape_egress_gate_and_cleanup(self):
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE, config=self.egress)[0])
-        self.system.set(active="active")
-        deliver = ("--slot", self.SLOT, "deliver", SLOT_RUN)
-        cache = "sccache-credentials"
-        temporary = self.trust_dir / f".{cache}.tmp"
-        with_key = self.DELIVER | {cache: base64.b64encode(SCCACHE_CREDENTIALS).decode()}
-        self.assertEqual(self.REFUSED, self.slotctl(*deliver, payload=with_key))
-        for malformed in (b"garbage", SCCACHE_CREDENTIALS + b"another = line\n",
-                          SCCACHE_CREDENTIALS.replace(b"GKab", b"XXXa"), SCCACHE_CREDENTIALS[:-2]):
-            payload = with_key | {cache: base64.b64encode(malformed).decode()}
-            self.assertEqual(self.REFUSED, self.slotctl(*deliver, payload=payload, config=self.egress))
-        self.assertEqual([], list(self.trust_dir.iterdir()))
-        for verb in ("withdraw", "scrub"):
-            with self.subTest(verb=verb):
-                self.assertEqual(0, self.slotctl(*deliver, payload=with_key, config=self.egress)[0])
-                delivered = self.trust_dir / cache
-                self.assertEqual(SCCACHE_CREDENTIALS, delivered.read_bytes())
-                self.assertEqual(0o400, stat.S_IMODE(delivered.stat().st_mode))
-                temporary.touch()
-                if verb == "scrub":
-                    self.system.set()
-                self.assertEqual(0, self.slotctl("--slot", self.SLOT, verb, SLOT_RUN, config=self.egress)[0])
-                self.assertFalse(delivered.exists())
-                self.assertFalse(temporary.exists())
-
-    def test_deliver_writes_the_upload_pair_first_in_order_then_sccache(self):
-        self.assertEqual(0, self.slotctl("--slot", self.SLOT, "stage", SLOT_RUN, payload=self.STAGE, config=self.egress)[0])
-        self.system.set(active="active")
-        payload = self.DELIVER | {"sccache-credentials": base64.b64encode(SCCACHE_CREDENTIALS).decode()}
-        with patch.object(S.os, "rename", wraps=os.rename) as rename:
-            self.assertEqual(0, self.slotctl("--slot", self.SLOT, "deliver", SLOT_RUN, payload=payload, config=self.egress)[0])
-        self.assertEqual(["ncps-netrc", "ci-signing-key", "sccache-credentials"], [call.args[1] for call in rename.call_args_list])
-
-    def test_egress_needs_a_trusted_host_a_running_vm_and_delivered_credentials(self):
-        args = ("--slot", self.SLOT)
-        egress = (*args, "egress", "trusted", SLOT_RUN)
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE, config=self.egress)[0])
-        for argv in (
-            (*args, "egress", SLOT_RUN), (*args, "egress", "untrusted", SLOT_RUN), (*args, "egress", "trusted"),
-            (*args, "egress", "trusted", SLOT_RUN, SLOT_RUN), (*args, "egress", "trusted", "none"), (*args, "egress"),
-        ):
-            with self.subTest(argv=argv):
-                self.assertEqual(self.REFUSED, self.slotctl(*argv, config=self.egress))
-        self.system.set(active="active")
-        # Gate off: a host without a second source refuses before looking at anything else.
-        self.assertEqual((1, b"", "no-trusted-egress\n"), self.slotctl(*egress))
-        self.assertEqual((1, b"", "no-trust-share\n"), self.slotctl(*egress, config=self.egress_off))
-        for state in (
-            {}, {"active": "failed"}, {"active": "activating", "pending": "71"},
-            {"active": "deactivating", "pending": "72"}, {"active": "active", "pending": "73"},
-        ):
-            with self.subTest(state=state):
-                self.system.set(**state)
-                self.assertEqual((1, b"", "vm-not-running\n"), self.slotctl(*egress, config=self.egress))
-        self.system.set(active="active")
-        self.assertEqual((1, b"", "egress-not-delivered\n"), self.slotctl(*egress, config=self.egress))
-        (self.trust_dir / "ci-signing-key").symlink_to(self.root / "elsewhere")
-        (self.trust_dir / "ncps-netrc").write_bytes(NETRC)
-        self.assertEqual((1, b"", "egress-not-delivered\n"), self.slotctl(*egress, config=self.egress))
-        self.assertEqual([], self.system.egress_calls("start"))
-        self.assertEqual(0, self.slotctl(*args, "withdraw", SLOT_RUN, config=self.egress)[0])
-        self.assertEqual(0, self.slotctl(*args, "deliver", SLOT_RUN, payload=self.DELIVER, config=self.egress)[0])
-        # The unit's exit status is the reason; only the fixed codes reach the dispatcher.
-        for code, status, show_fails in (
-            ("egress-address-conflict", "10", False), ("egress-address-missing", "11", False),
-            ("egress-failed", "1", False), ("egress-failed", "10", True),
-        ):
-            with self.subTest(code=code, status=status, show_fails=show_fails):
-                self.system.egress_exit, self.system.egress_show_fails = status, show_fails
-                self.assertEqual((1, b"", f"{code}\n"), self.slotctl(*egress, config=self.egress))
-                self.assertFalse(self.system.egress_active)
-        # A start that never ran ExecStart (a failed dependency, a start limit) leaves the last run's 10 in
-        # place: that is not this run's conflict.
-        self.system.egress_exit, self.system.egress_show_fails = "10", False
-        self.assertEqual((1, b"", "egress-address-conflict\n"), self.slotctl(*egress, config=self.egress))
-        self.system.egress_runs = False
-        self.assertEqual((1, b"", "egress-failed\n"), self.slotctl(*egress, config=self.egress))
-        self.system.egress_runs = True
-        self.system.egress_exit = "0"
-        self.assertEqual((0, b"", ""), self.slotctl(*egress, config=self.egress))
-        self.assertTrue(self.system.egress_active)
-        self.assertEqual([SYSTEMCTL, "--system", "--no-pager", "--job-mode=fail", "start", EGRESS], list(self.system.egress_calls("start")[-1]))
-
-    def test_withdraw_and_scrub_run_the_egress_cleanup_and_refuse_while_it_fails(self):
-        args = ("--slot", self.SLOT)
-        marker = self.credential_dir.parent / f"{self.SLOT}.run"
-        self.assertEqual(0, self.slotctl(*args, "stage", SLOT_RUN, payload=self.STAGE, config=self.egress)[0])
-        self.system.set(active="active")
-        self.assertEqual(0, self.slotctl(*args, "deliver", SLOT_RUN, payload=self.DELIVER, config=self.egress)[0])
-        self.assertEqual(0, self.slotctl(*args, "egress", "trusted", SLOT_RUN, config=self.egress)[0])
-        self.system.egress_cleanup_fails = True
-        self.assertEqual((1, b"", "egress-cleanup-failed\n"), self.slotctl(*args, "withdraw", SLOT_RUN, config=self.egress))
-        self.assertEqual([], list(self.trust_dir.iterdir()))  # The credentials go even so.
-        self.system.egress_cleanup_fails = False
-        self.assertEqual(0, self.slotctl(*args, "withdraw", SLOT_RUN, config=self.egress)[0])
-        self.assertFalse(self.system.egress_active)
-        self.assertEqual([SYSTEMCTL, "--system", "--no-pager", "--job-mode=fail", "start", CLEANUP], list(self.system.cleanups()[-1]))
-        # The cleanup may stop the unit (ExecStop and ExecStopPost, 25 s each) and then clean up inside its
-        # own 60 s TimeoutStartSec: slotctl must wait longer than that, within the remote sandbox's 95 s.
-        self.assertEqual({70}, set(self.system.cleanup_timeouts))
-        self.assertTrue(60 < S.CLEANUP_WAIT < 95)
-        # ExecStop failed and left something: scrub refuses and keeps the run marker, so nothing boots.
-        self.system.set()
-        self.system.egress_cleanup_fails = True
-        self.assertEqual((1, b"", "egress-cleanup-failed\n"), self.slotctl(*args, "scrub", SLOT_RUN, config=self.egress))
-        self.assertEqual(SLOT_RUN, marker.read_text())
-        self.assertFalse(self.trust_dir.exists())  # Files are scrubbed anyway.
-        self.system.egress_cleanup_fails = False
-        self.assertEqual(0, self.slotctl(*args, "scrub", SLOT_RUN, config=self.egress)[0])
-        self.assertFalse(marker.exists())
-        # Hosts without a second source never touch either unit (gate off).
-        before = len(self.system.calls)
-        self.assertEqual(0, self.slotctl(*args, "withdraw", "none")[0])
-        self.assertEqual(0, self.slotctl(*args, "scrub", "none")[0])
-        self.assertEqual([], [argv for argv in self.system.calls[before:] if argv[-1] in (EGRESS, CLEANUP)])
 
 
 class CommandSlotTests(unittest.TestCase):
@@ -3902,7 +3324,9 @@ class CommandSlotTests(unittest.TestCase):
         self.assertEqual(("stage", SLOT_RUN), stage_argv[-2:])
         self.assertEqual(("deliver", SLOT_RUN), deliver_argv[-2:])
         self.assertNotIn(TOKEN, repr(stage_argv) + repr(deliver_argv))
-        self.assertEqual(SlotctlTests.STAGE, json.loads(stage["input"]))
+        self.assertEqual({
+            "uuid": uuid_for(100), "token": TOKEN, "handle": "opaque/attempt-1", "url": PILOT_URL, "label": LABEL,
+        }, json.loads(stage["input"]))
         self.assertEqual(NETRC, base64.b64decode(json.loads(deliver["input"])["ncps-netrc"]))
         slot, calls = self.call()
         with self.assertRaisesRegex(D.ApiError, "invalid runner token"):
@@ -3938,67 +3362,52 @@ class CommandSlotTests(unittest.TestCase):
         self.assertEqual([("/nix/store/x-ssh-slotctl", f"--slot {D.SLOT} egress trusted {SLOT_RUN}")], remote)
 
 
-class SharedConstantsTests(unittest.TestCase):
-    """HOM-32: what the dispatcher and slotctl both define must agree; drift would fail closed, but quietly."""
-
-    def test_dispatcher_and_slotctl_agree(self):
-        self.assertEqual(D.SUPPORT_UNITS, S.SUPPORT_UNITS)
-        self.assertEqual(D.RESULTS, (*S.RESULTS, "other result"))
-        self.assertEqual(D.TRUST_FILES, S.TRUST_FILES)
-        self.assertEqual({f"https://{host}" for host in D.FORGES.values()}, set(S.FORGE_URLS))
-        self.assertEqual(D.LABEL_NAME.pattern, S.LABEL_NAME.pattern)
-        self.assertEqual({k: v.pattern for k, v in D.TRUST_SHAPES.items()}, {k: v.pattern for k, v in S.TRUST_SHAPES.items()})
-        for name in ("TOKEN", "UUID", "SLOT_NAME"):
-            self.assertEqual(getattr(D, name).pattern, getattr(S, name).pattern, name)
-        for value in ("opaque/attempt-1", "", "x" * 1024, "x" * 1025, "line\nbreak", "\ud800", 7, None):
-            self.assertEqual(D.handle_ok(value), S.handle_ok(value), repr(value)[:20])
-
-    def test_every_refusal_code_has_the_dispatchers_words(self):
-        slot = D.CommandSlot(("slotctl",))
-        for code in S.CODES:
-            with self.subTest(code=code):
-                self.assertIsNotNone(slot._refusal("scrub", code.encode() + b"\n"))
-        unknown_state = {code for code in S.CODES if code.startswith("unknown-state-")}
-        self.assertEqual(set(D.CommandSlot.REFUSALS), set(S.CODES) - unknown_state - {"systemctl-failed"})
-        self.assertEqual(set(D.CommandSlot.ACTIONS), set(S.VERBS) - {"check-space", "stage", "withdraw"})
+def dump_slotctl_constants():
+    """Provide the dispatcher side of the contract to the Go package check."""
+    slot = D.CommandSlot(("slotctl",))
+    codes = sorted({
+        *slot.REFUSALS, "systemctl-failed",
+        *(f"unknown-state-{kind}" for kind in ("vm", *D.SUPPORT_UNITS)),
+    })
+    for code in codes:
+        if not slot._refusal("scrub", code.encode() + b"\n"):
+            raise AssertionError(f"unmapped slotctl refusal: {code}")
+    json.dump({
+        "regexes": {
+            **{name: getattr(D, name).pattern for name in ("TOKEN", "UUID", "SLOT_NAME", "LABEL_NAME")},
+            "RUN_PILOT": D.runner_pattern("ryza-eph-1").pattern,
+            "RUN_PEER": D.runner_pattern("terra-eph-1").pattern,
+        },
+        "codes": codes,
+        "support_units": D.SUPPORT_UNITS,
+        "forge_urls": sorted(f"https://{host}" for host in D.FORGES.values()),
+        "trust_shapes": {name: pattern.pattern.decode("ascii") for name, pattern in D.TRUST_SHAPES.items()},
+        "results": D.RESULTS,
+        "trust_files": D.TRUST_FILES,
+        "actions": sorted(slot.ACTIONS),
+        "handle_cases": [
+            {"value": value, "ok": D.handle_ok(value)}
+            for value in ("opaque/attempt-1", "", "x" * 1024, "x" * 1025, "line\nbreak", "\ud800", 7, None)
+        ],
+    }, sys.stdout)
+    sys.stdout.write("\n")
 
 
 class SlotctlProcessTests(unittest.TestCase):
-    """Real slotctl child with the Nix-style baked config and a stand-in absolute systemctl."""
+    """Real CommandSlot round trip with the dispatcher's state-lock descriptor."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        bin_dir = root / "bin"
-        bin_dir.mkdir()
-        systemctl = bin_dir / "systemctl"
-        systemctl.write_text(
-            f"#!{sys.executable}\n"
-            "import sys\n"
-            "if 'show' in sys.argv:\n"
-            "    print('LoadState=loaded\\nActiveState=inactive\\nJob=\\nResult=success')\n"
-        )
-        systemd_run = bin_dir / "systemd-run"
-        systemd_run.write_text(f"#!{sys.executable}\n")
-        systemd_run.chmod(0o755)
-        systemctl.chmod(0o755)
+        self.system = FakeSystemctl()
         self.vm_dir, self.credential_dir = root / "vm", root / "credentials" / D.SLOT
         for directory in (self.vm_dir, self.credential_dir.parent):
             directory.mkdir(mode=0o700)
         self.config = write_slotctl_config(root / "slotctl.json", D.SLOT, self.vm_dir, self.credential_dir)
-        self.script = root / "_forgejo-slotctl.py"
-        self.lock = os.open(root / "lock", os.O_CREAT | os.O_RDWR)
+        self.lock = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
         self.addCleanup(os.close, self.lock)
-        lock_root = root / "slot-locks"
-        create_slot_lock(lock_root, D.SLOT)
-        source = SLOTCTL.read_text()
-        self.script.write_text(
-            source.replace("@config@", str(self.config)).replace("@systemctl@", str(systemctl))
-            .replace("@systemd_run@", str(systemd_run)).replace("@python@", sys.executable)
-            .replace('"/run/forgejo-slotctl"', json.dumps(str(lock_root)))
-        )
-        self.slot = D.CommandSlot((sys.executable, "-I", "-B", str(self.script)), lock_fd=self.lock)
+        self.slot, self.slotctl = command_slot(self.config, self.system.run, lock_fd=self.lock)
 
     def test_round_trip(self):
         snapshot = self.slot.observe()
@@ -4011,6 +3420,7 @@ class SlotctlProcessTests(unittest.TestCase):
         self.assertEqual(TOKEN, (self.credential_dir / "runner-token").read_text())
         self.assertEqual(NOOSPHERE_URL, (self.credential_dir / "forgejo-url").read_text())
         self.assertEqual("nix-machines", (self.credential_dir / "runner-label").read_text())
+        self.system.set()
         (self.vm_dir / "var.img").touch()
         self.slot.scrub(SLOT_RUN)
         self.assertFalse(self.credential_dir.exists())
@@ -4022,16 +3432,20 @@ class SlotctlProcessTests(unittest.TestCase):
         with self.assertRaisesRegex(D.SlotError, "^this slot does not deliver CI credentials"):
             self.slot.deliver(SLOT_RUN, {"ci-signing-key": SIGNING_KEY, "ncps-netrc": NETRC})
         forged = subprocess.run(
-            (sys.executable, "-I", "-B", str(self.script), "--config", str(self.config), "--slot", D.SLOT, "observe"),
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
+            (SLOTCTL_BINARY, "--config", str(self.config), "--slot", D.SLOT, "observe"),
+            env=self.slotctl.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
         )
         self.assertEqual((2, b"", b"invalid-request\n"), (forged.returncode, forged.stdout, forged.stderr))
 
-    def test_an_unbuilt_slotctl_never_runs(self):
-        unbuilt = D.CommandSlot((sys.executable, "-I", "-B", str(SLOTCTL)))
+    def test_an_unconfigured_slotctl_never_runs(self):
+        env = {name: value for name, value in self.slotctl.env.items() if name not in ("SLOTCTL_CONFIG", "SLOTCTL_SELF")}
+        unconfigured = D.CommandSlot((SLOTCTL_BINARY,), lambda argv, **options: subprocess.run(argv, env=env, **options))
         with self.assertRaisesRegex(D.SlotError, "^slotctl observe failed \\(exit 2\\)"):
-            unbuilt.observe()
+            unconfigured.observe()
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--dump-slotctl-constants"]:
+        dump_slotctl_constants()
+    else:
+        unittest.main()

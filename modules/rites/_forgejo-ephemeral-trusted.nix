@@ -199,7 +199,7 @@
 let
   ccfg = config.services.imperium.ciCredentials;
   guestTrustDir = "/run/ci-trust";
-  # Every name slotctl may write (TRUST_NAMES in _forgejo-slotctl.py), the
+  # Every name slotctl may write (trustNames in forgejo-slotctl/slotctl.go), the
   # sccache file included even where it is never delivered: a slot host
   # whose sccache prerequisites were turned off must still remove a key
   # delivered before that.
