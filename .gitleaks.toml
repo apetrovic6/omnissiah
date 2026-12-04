@@ -105,6 +105,11 @@ regexTarget = "line"
 regexes = ['''^\s*(?:-\s+)?image:\s*["']?[\w./-]+(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?["']?\s*$''']
 
 [[allowlists]]
+description = "Go runtime memory limits in rke2 extra-env flags (GOMEMLIMIT=<size>): a size, not a credential"
+regexTarget = "line"
+regexes = ['''^\s*"--[\w-]+-extra-env=GOMEMLIMIT=[0-9]+(?:[KMGT]iB|B)?"\s*$''']
+
+[[allowlists]]
 description = "Public material and hashes: age recipients, Nix SRI hashes, Nix store paths"
 regexes = [
   '''^age1[02-9ac-hj-np-z]{58}$''',
