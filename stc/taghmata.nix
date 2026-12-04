@@ -243,6 +243,21 @@ in
 
               extraFlags = [
                 "--ingress-controller=traefik"
+                # kube-apiserver ran at 2.4-2.7 GiB RSS on every server
+                # (2026-12-01) with no Go memory limit: a ~1.0 GB live heap
+                # left to double under GOGC=100. The limit makes the GC run
+                # earlier. Watch go_memstats_heap_alloc_bytes after a change:
+                # a live heap near the limit costs GC CPU (mars has 2 vCPU).
+                # Its request: rke2.server.apiserverMemoryRequest, per node.
+                "--kube-apiserver-extra-env=GOMEMLIMIT=1800MiB"
+                # The metrics API is served by the metrics-server ArgoCD app
+                # (enginarium); rke2's copy only cost a pod. Its helm uninstall
+                # deletes APIService v1beta1.metrics.k8s.io (still annotated
+                # with the rke2 release), and that app doesn't self-heal:
+                # `argocd app sync metrics-server` right after the first
+                # server runs this (not-yet-updated servers don't reinstall
+                # the chart), and once more after the last.
+                "--disable=rke2-metrics-server"
               ];
 
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;

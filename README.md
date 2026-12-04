@@ -4206,17 +4206,24 @@ the host store the slot **reads** through virtiofs (the image writes do
 not go there). That makes the read-side etcd gate during the canary
 (etcd WAL fsync latency, below) the one that matters most.
 
-Kubelet's `system-reserved` and allocatable stay unchanged. The guest
-is the node's CI memory reservation
+The guest is the node's CI memory reservation
 (`services.imperium.forgejoEphemeral.nodeMemory` since PR 14, formerly the
-host runner's `resources.memory`: 3 GiB on Luna and 4 GiB on
-Sol/Terra, the same value as `system-reserved`, asserted at evaluation).
-The slice's `MemoryMax` is 1 GiB above the guest, for QEMU and support
-processes. That extra GiB is **not reserved**; it can put
-pods under pressure. What protects etcd is `MemoryMax` (a hard cap) and
-`OOMScoreAdjust=1000` on the slot VM and every support process, making
-the slot the first target under global OOM rather than etcd (Burstable
-etcd and apiserver pods sit around 930–970). `MemoryHigh` is 256 MiB
+host runner's `resources.memory`: 3 GiB on Luna and 4 GiB on Sol/Terra,
+asserted at evaluation). The slice's `MemoryMax` is 1 GiB above the guest,
+for QEMU and support processes, and kubelet's `system-reserved` is that
+whole cap (4 GiB on Luna, 5 GiB on Sol/Terra). Nodes also take a
+`kube-reserved` (1 GiB by default; none yet on Luna and Terra) and a hard
+eviction at `memory.available` < 100 MiB, per node in
+`modules/taghmata/rke2/kubelet.nix`. These are **real limits on the
+pods**, not just scheduler accounting: kubelet sets `kubepods.slice`'s
+`memory.max` to capacity minus both reservations and evicts pods within
+the threshold of it, and pods don't swap. Read the pods' working set
+with the slot busy before raising any of them (that file's header). The
+slot slice itself is not limited by them. What protects etcd is
+`MemoryMax` (a hard cap) and `OOMScoreAdjust=1000` on the slot VM and
+every support process, making the slot the first target under global
+OOM rather than etcd (Burstable etcd and apiserver pods sit around
+930–970). `MemoryHigh` is 256 MiB
 under `MemoryMax` (guest + 768 MiB, e.g. 3840M on Luna): it only
 throttles QEMU, virtiofsd and page-cache overhead in the last 256 MiB
 before the cap. It must stay above the guest size: the guest's memfd is
@@ -4225,9 +4232,8 @@ guest size a guest that has touched its RAM keeps the slice over `high`
 for good and every further charge (virtiofsd's store reads, image
 writes through the page cache) is throttled to a crawl (measured: cold
 reads from about 2 GiB/s to under 1 MiB/s). The canary records the
-slice's `high` events (below). **Follow-up, not in this rollout:** raise
-`system-reserved` by 1 GiB per node, as its own one-node-at-a-time RKE2
-change (it restarts `rke2-server`), so the extra GiB is reserved too.
+slice's `high` events (below). Changing any of the kubelet values
+restarts `rke2-server`: roll it out one node at a time.
 For CPU, the slice's `CPUQuota` (200 %) is only a ceiling. Under
 contention, `forgejo.slice`'s `CPUWeight=20` protects pods. The slot's
 host-side I/O is capped by the node slot write limit
