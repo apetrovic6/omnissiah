@@ -121,7 +121,7 @@ in
   # ~/.cache/codebase-memory-mcp. /home is persistent here (no impermanence).
   environment.systemPackages = [
     hermesWorkspaceMigrate
-    self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default
+    self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.codebase-memory-mcp
   ];
   system.activationScripts.hermes-workspace-migrate = {
     deps = [ "users" ];

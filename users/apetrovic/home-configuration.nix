@@ -192,7 +192,7 @@ in
       codebase-memory = {
         type = "stdio";
         command =
-          lib.getExe' self.inputs.codebase-memory-mcp.packages.${pkgs.stdenv.hostPlatform.system}.default
+          lib.getExe' self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.codebase-memory-mcp
             "codebase-memory-mcp";
         args = [ "--tool-profile=analysis" ];
       };
