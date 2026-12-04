@@ -110,7 +110,11 @@ let
   reviewBot = "review-bot";
   reviewCredential = "ocr-review-bot";
   manageReviewBot = builtins.pathExists (vars.shared reviewCredential reviewCredential);
-  reviewRepos = [ repos.rust-app-template.name ];
+  # nopresh isn't in `repos` (no Hermes grant, no branch rule).
+  reviewRepos = [
+    repos.rust-app-template.name
+    "nopresh"
+  ];
 in
 {
   reliquary.ntfy_access = {
@@ -127,6 +131,14 @@ in
   scriptorium.repos.cuda-packages = {
     forge = "cerberus";
     description = "CUDA builds for the omnissiah workstations, built in CI and served from ncps";
+  };
+
+  # An existing repository, adopted 2026-12-04 with
+  #   nix run .#tofunix -- import forgejo_repository.nopresh manjo/nopresh
+  # Not in `repos` either (no Hermes grant); review-bot reads it (reviewRepos).
+  scriptorium.repos.nopresh = {
+    forge = "cerberus";
+    description = "";
   };
 
   # Unrelated plans must still work before the bot password is generated.
@@ -404,8 +416,10 @@ in
             provider = "gitea.cerberus";
             depends_on = [
               "gitea_user.${reviewBot}"
-              "gitea_repository_branch_protection.${repo}"
-            ];
+            ]
+            # After the rule or the repository, whichever tofunix manages.
+            ++ lib.optional (repos ? ${repo}) "gitea_repository_branch_protection.${repo}"
+            ++ lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
             inherit owner repo;
             username = reviewBot;
             permission = "read";

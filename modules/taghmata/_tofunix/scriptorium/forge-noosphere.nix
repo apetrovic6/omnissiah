@@ -61,6 +61,23 @@ let
       org = (config.scriptorium.repos.${repo} or { }).org or null;
     in
     if org != null then org else owner;
+  # review-bot posts the automatic PR reviews from ryza
+  # (machines/ryza/ocr-reviewer.nix), here as on forge.ugalabugala.org
+  # (./forge-cerberus.nix), with the same password: the shared
+  # `ocr-review-bot` var, so ryza logs in to both with one file. Restricted
+  # and read only: it sees just the repos granted here. Owner: the repo's org,
+  # else manjo (upstreamOwner); keep the ryza `repos` list the same.
+  reviewBot = "review-bot";
+  manageReviewBot = builtins.pathExists (vars.shared "ocr-review-bot" "ocr-review-bot");
+  reviewRepos = [
+    "lustrum"
+    "auspex"
+    "tally"
+    "inanna"
+    "mushroom-farmer"
+    "macropad"
+    "sabnzbd-tui"
+  ];
 in
 {
   reliquary.hermes_noosphere_password = lib.mkIf manageBot {
@@ -109,6 +126,26 @@ in
         must_change_password = false;
         lifecycle.ignore_changes = [ "password" ];
       };
+    }
+    // lib.optionalAttrs manageReviewBot {
+      review_bot_noosphere = {
+        provider = "gitea.noosphere";
+        username = reviewBot;
+        login_name = reviewBot;
+        email = "review-bot@forge.${noosphere.domain}";
+        # Defined in ./forge-cerberus.nix (generator ocr-review-bot).
+        password = relic "review_bot_password" "password";
+        restricted = true;
+        admin = false;
+        active = true;
+        max_repo_creation = 0;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      };
     };
 
   resource.gitea_repository_collaborator =
@@ -142,6 +179,25 @@ in
             permission = "read";
           }
         ) hermesRepos
+      )
+    )
+    # Read only: enough to fetch PRs and post reviews.
+    // lib.optionalAttrs manageReviewBot (
+      builtins.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-review-bot-noosphere" {
+            provider = "gitea.noosphere";
+            owner = upstreamOwner repo;
+            inherit repo;
+            depends_on = [
+              "gitea_user.review_bot_noosphere"
+            ]
+            ++ lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
+            inherit (ref.gitea_user.review_bot_noosphere) username;
+            permission = "read";
+          }
+        ) reviewRepos
       )
     );
 
