@@ -2746,7 +2746,7 @@ empty `job/` directory stays for reuse.
 
 Both classes collect the writable store below 20% free, targeting 50%.
 Workflow timeouts still apply (60 min for the pilot probe). The dispatcher
-stops any job that has not received a trusted verdict 65 min after first
+stops any job that has not received a trusted verdict 90 min after first
 observing pickup. If polling fell behind, it counts from the last known
 waiting poll or the recorded VM start. The timestamp survives dispatcher
 restarts. A separate slot-host timer queues a stop after 75 min from boot
@@ -3099,7 +3099,7 @@ The guest sees that directory as a read-only virtiofs share at `/run/ci-trust`,
 readable only by guest root. The nix-daemon's post-build hook then uploads
 builds to ncps. Fork PRs, AGit PRs (Hermes's included), fork re-runs or
 approvals by manjo, every `pull_request*` event, lookup errors and 403s get
-nothing. The job can still run up to the untrusted 65 min limit, and
+nothing. The job can still run up to the untrusted 90 min limit, and
 the dispatcher logs the reason. Builds finished before delivery are not
 uploaded. sccache remains off unless the pool separately enables it (see below).
 The full rule, the API fields it
@@ -3929,7 +3929,7 @@ read anonymously from both forges. Private repos and the non-public
 before taking `nix`, because `"owner"` dispatches them too. No job sets
 `timeout-minutes` except `machines.yml`. Runner caps apply: host runners
 get 3 h on Cerberus (6 h after PR 11) and 6 h on noosphere. A slot allows
-65 min untrusted and 3 h trusted.
+90 min untrusted and 3 h trusted.
 
 | Repo (id) | Workflow / job | Label | Trigger | Host credentials or egress it uses | In a slot, untrusted |
 |---|---|---|---|---|---|
@@ -4296,7 +4296,7 @@ Per forge (slots are shared by both forges' user pools):
   it when no Machines run or deploy is expected; announce it.
 - After Terra, the 3-day Machines run (13 builds of up to 350 minutes)
   can hold all three large slots for hours. Untrusted fork PRs on `nix`
-  can also take a large slot for up to 65 minutes each, ahead of a
+  can also take a large slot for up to 90 minutes each, ahead of a
   trusted Machines job. A per-label `maxSlots` that reserves a large
   slot for `nix-machines` is a possible follow-up, not part of this PR.
 - **Recommendation (done in #95):** add `nix` to Ryza's labels (above)
@@ -4795,7 +4795,7 @@ No RKE2 restart is expected.
    `trustedEgress`, or that node's explicit `untrustedTakeover = true`.
    Do not use the override for this rollout: without trust there is no
    CI upload, the Machines closure check fails on a cache miss, and
-   the dispatcher stops the untrusted job after 65 minutes. Without
+   the dispatcher stops the untrusted job after 90 minutes. Without
    trusted egress, Harbor, Garage S3 and ntfy are blocked. The flag
    accepts a service degradation, not a passing canary.
 2. Drain both host runners. In both forges' Actions views, wait for

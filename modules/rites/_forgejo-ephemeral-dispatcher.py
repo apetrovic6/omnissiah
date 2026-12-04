@@ -1341,7 +1341,7 @@ class Queue:
         self._begin_revalidation()
         remaining = self._until_untrusted_limit()
         if remaining <= 0:
-            self._stop("trust revalidation timed out" if self._revalidating() else "untrusted job reached its 65 min limit")
+            self._stop("trust revalidation timed out" if self._revalidating() else f"untrusted job reached its {self.untrusted_limit // 60} min limit")
             return POLL
         if now >= self.busy_after:
             queued_at = self.store.data["active"]["queued_at"]
@@ -1529,7 +1529,7 @@ class Queue:
                 if "picked_up_at" not in active:
                     now = self.wall()
                     timely = now - self.last_waiting_at <= BUSY_POLL + 3 * REQUEST_TIMEOUT
-                    # A poll after an outage must not give an already-running job a fresh 65 minutes.
+                    # A poll after an outage must not give an already-running job a fresh untrusted limit.
                     picked_up_at = now if timely else self.last_waiting_at
                     self.store.save(active=active | {"picked_up_at": picked_up_at})
                     self.pre_start_retries.pop(active["handle"], None)

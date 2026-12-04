@@ -52,14 +52,14 @@ in
             }
             {
               assertion = !state.slotsEnabled || trusted || state.untrustedTakeover;
-              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), jobs stop after 65 min, and trusted endpoints including Harbor and ntfy are denied.";
+              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), untrusted jobs stop after 90 min, and trusted endpoints including Harbor and ntfy are denied.";
             }
           ]
         ) nodes
       );
       largeActive = lib.any (state: state.slotsEnabled) (builtins.attrValues nodes);
       # manjo/omnissiah is in that queue, and machines.yml's 5 h builds,
-      # pushes and ntfy can't run in an untrusted 65-minute slot: it must be
+      # pushes and ntfy can't run in an untrusted 90-minute slot: it must be
       # off the served labels (PR 11 moves it to nix-machines). Only this one
       # file: another omnissiah workflow on a slot label just runs in a slot,
       # and must not make the dispatcher and slot hosts undeployable.
@@ -696,7 +696,7 @@ in
       '';
       pickupSeconds = 5 * 60;
       reportingMarginMinutes = 5;
-      untrustedLimitSeconds = 65 * 60;
+      untrustedLimitSeconds = 90 * 60;
       # Slot-host fail-safe starts at boot submission, not observed pickup.
       expiryBootMarginMinutes = 5;
       expiryMinutes = (untrustedLimitSeconds + pickupSeconds) / 60 + expiryBootMarginMinutes;

@@ -45,7 +45,7 @@ LIST = RUNNERS + "?visible=false&page={}&limit=50"
 SLOT_RUN = f"eph-{'0' * 12}-ryza-{'a' * 32}"
 VM = "microvm@ryza-eph-1.service"
 STD_DEADLINE, LARGE_DEADLINE = 11820, 22620
-UNTRUSTED_LIMIT = 65 * 60
+UNTRUSTED_LIMIT = 90 * 60
 REPO, OWNER = 17, 42
 PAT = "synthetic-dispatcher-pat-not-a-secret"
 TOKEN = "synthetic-ephemeral-runner-token-not-a-secret"
@@ -1022,7 +1022,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue((self.vm_dir / "var.img").exists())
         self.assertEqual([], self.forge.paths("DELETE"))
         self.assertEqual(1, len(self.system.mutations("stop")))
-        self.assertIn("untrusted job reached its 65 min limit", self.logs.getvalue())
+        self.assertIn("untrusted job reached its 90 min limit", self.logs.getvalue())
         self.system.set(active="deactivating", pending="8", result="timeout")
         self.tick(7)
         self.assertTrue(self.credential_dir.exists())
@@ -2595,7 +2595,7 @@ class TrustedJobTests(unittest.TestCase):
         self.assertEqual([], self.system.mutations("stop"))
         self.tick(1)
         self.assertEqual(1, len(self.system.mutations("stop")))
-        self.assertIn("untrusted job reached its 65 min limit", self.logs.getvalue())
+        self.assertIn("untrusted job reached its 90 min limit", self.logs.getvalue())
         self.assertEqual([], self.lookups())
         self.assertFalse(self.trust_dir.exists())
 
@@ -2967,7 +2967,7 @@ class TrustedJobTests(unittest.TestCase):
         self.pick_up()
         self.tick(D.POLL)
         self.tick(UNTRUSTED_LIMIT)
-        self.assertIn("untrusted job reached its 65 min limit", self.logs.getvalue())
+        self.assertIn("untrusted job reached its 90 min limit", self.logs.getvalue())
         self.system.set()
         self.tick(D.POLL)
         self.restart()

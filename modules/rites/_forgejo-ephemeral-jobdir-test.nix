@@ -380,7 +380,7 @@ let
     assert deadline.runner * 60 + internal.pickupSeconds + 5 * 60 <= deadline.guest * 60;
     assert lib.hasInfix " --untrusted-limit ${toString untrustedLimitSeconds} "
       dispatcher.serviceConfig.ExecStart;
-    assert untrustedLimitSeconds == 65 * 60 && pickupSeconds == 5 * 60 && expiryBootMarginMinutes == 5;
+    assert untrustedLimitSeconds == 90 * 60 && pickupSeconds == 5 * 60 && expiryBootMarginMinutes == 5;
     assert
       slotctl.expiry_minutes * 60 == untrustedLimitSeconds + pickupSeconds + expiryBootMarginMinutes * 60;
     assert deadline.guest < deadline.host;

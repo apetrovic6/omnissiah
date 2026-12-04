@@ -102,7 +102,7 @@
 #   Any error (including 403 from missing scope, visibility or repo permission),
 #   timeout or mismatch fails closed. Transient lookup and delivery errors
 #   retry for up to 10 minutes after pickup. Untrusted jobs get no upload
-#   credentials and are stopped at 65 minutes after observed pickup.
+#   credentials and are stopped at 90 minutes after observed pickup.
 #   Both upload sources are mandatory LoadCredential entries on the
 #   dispatcher, as is the sccache source if any pool enables it. If any
 #   source was not generated or deployed, systemd refuses to start the
