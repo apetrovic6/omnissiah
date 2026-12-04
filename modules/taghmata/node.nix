@@ -1,6 +1,6 @@
 # What the bare-metal taghmata machines (terra, luna, sol) have in common as
 # hosts, apart from their cluster roles (stc/taghmata.nix): the static address
-# on the LAN NIC and the CI runner they each carry.
+# on the LAN NIC and the large CI slot they each carry.
 #
 # A machine sets only what differs, in machines/<name>/configuration.nix.
 { self, ... }: {
@@ -14,7 +14,6 @@
     let
       inherit (config.networking) hostName;
       state = (args.ciNodes or self.lib.ciNodes).${hostName};
-      runner = config.services.imperium.forgejoRunner;
       slot = config.services.imperium.forgejoEphemeral;
       host = slot.inventory.${hostName};
       inherit (host) uplink;
@@ -53,11 +52,6 @@
       cleanup = "rke2-clean-dangling-store-links";
     in
     {
-      imports = [
-        self.nixosModules.forgejo-runner
-        self.nixosModules.sccache
-      ];
-
       # The address is the machine's entry in modules/cartographa/_chart.nix.
       networking.interfaces.enp1s0 = {
         useDHCP = false;
@@ -165,8 +159,8 @@
 
       # Tmpfiles installs RKE2's links into the store (nixpkgs
       # services/cluster/rancher) but never removes those of deleted entries.
-      # Once the automatic GC is back (from the stage on, taghmata runner
-      # storeCache off), it collects their targets, and a single dangling
+      # With the automatic GC on (back since the host runners' storeCache
+      # went, HOM-32 PR 13), it collects their targets, and a single dangling
       # manifest stalls the deploy controller for every bundled chart
       # (README "Large slots on Luna, Sol and Terra"). Only removes links,
       # never touches rke2-server; the controller picks up the next pass.
@@ -209,33 +203,24 @@
       };
       networking.nameservers = self.lib.lan.resolvers;
 
-      # Host-step cargo builds cache into the `sccache` bucket on garage-main
-      # (modules/rites/sccache.nix); wired into the runner by forgejo-runner.nix.
-      services.imperium.sccache.enable = state.hostRunnerEnabled;
+      # The node's CI memory: the large slot's guest size, held back from
+      # kubelet whether or not the slot is enabled, so toggling slotsEnabled
+      # never changes the flag and never restarts rke2. Changing the amount
+      # does; roll that out one etcd member at a time.
+      services.imperium.forgejoEphemeral.nodeMemory = lib.mkDefault 4;
+      assertions = [
+        {
+          assertion = slot.nodeMemory != null;
+          message = "taghmata-node: services.imperium.forgejoEphemeral.nodeMemory must be set; kubelet's system-reserved and the node's large slot use it.";
+        }
+      ];
 
-      services.imperium.forgejoRunner = {
-        enable = state.hostRunnerEnabled;
-        # Both forges: keep general CI and accept the long Machines jobs.
-        labels = [
-          "nix:host"
-          "nix-machines:host"
-        ];
-        # 1.6 TB of free disk: keep CI's store until it gets tight.
-        storeCache = lib.mkIf state.hostRunnerEnabled {
-          minFree = 200;
-          maxFree = 400;
-        };
-        resources = {
-          cpus = lib.mkDefault 2;
-          memory = lib.mkDefault 4;
-        };
-      };
-
-      # Keep the exact flag ordering and reservation set by the host runner
-      # even in the intermediate generation without a runner or slot.
-      services.rke2.extraFlags = lib.mkIf (!runner.enable && config.services.rke2.enable) (
+      # mkAfter pins the flag to the end of the command line. Without it the
+      # position follows module import order, and moving an import would
+      # change the unit and restart rke2 for nothing.
+      services.rke2.extraFlags = lib.mkIf config.services.rke2.enable (
         lib.mkAfter [
-          "--kubelet-arg=system-reserved=memory=${toString runner.resources.memory}Gi"
+          "--kubelet-arg=system-reserved=memory=${toString slot.nodeMemory}Gi"
         ]
       );
 

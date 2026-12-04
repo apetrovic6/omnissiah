@@ -61,13 +61,12 @@
           # `|>` in this repository's Nix. Every Nix that evaluates the flake
           # needs it, or the file does not parse: these machines here (the
           # `base` tag; alfrost and cypramundi lack it, and are only ever
-          # deployed from a workstation), the CI guests
-          # (forgejo-runner-microvm.nix, forgejo-runner-ephemeral.nix) in
-          # their own lists, and genetor's Lix as `pipe-operator`. Lix's
-          # precedence differs where `|>` meets other operators, so write
-          # plain chains and parenthesise anything mixed. Keep it out of
-          # magos and the rust-app-template: whatever evaluates those would
-          # need the feature as well.
+          # deployed from a workstation), the CI slot guests
+          # (forgejo-runner-ephemeral.nix) in their own list, and genetor's Lix
+          # as `pipe-operator`. Lix's precedence differs where `|>` meets other
+          # operators, so write plain chains and parenthesise anything mixed.
+          # Keep it out of magos and the rust-app-template: whatever evaluates
+          # those would need the feature as well.
           extra-experimental-features = [ "pipe-operators" ];
 
           # cache.nixos.org is deliberately absent: nixos/modules/config/nix.nix

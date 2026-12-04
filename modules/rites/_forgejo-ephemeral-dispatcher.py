@@ -1643,9 +1643,10 @@ class Queue:
             verdict["since"] = self.monotonic()
         remaining = verdict["since"] + TRUST_DEADLINE - self.monotonic()
         if not verdict.get("pickup"):
-            # A label shared with other runners (`nix` on the node host runners) lets one of them take
-            # the claimed job: it is running, but not here. Then this VM runs nothing until the
-            # bounded pickup ends; deliver nothing and open no egress for it.
+            # A label shared with other runners (`nix` on the node host runners until HOM-32
+            # PR 14) lets one of them take the claimed job: it is running, but not here. Then
+            # this VM runs nothing until the bounded pickup ends; deliver nothing and open no
+            # egress for it.
             try:
                 if remaining <= 0:
                     raise ApiError("trust lookup deadline reached")

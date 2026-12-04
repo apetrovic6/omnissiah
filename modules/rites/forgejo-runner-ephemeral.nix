@@ -13,7 +13,6 @@ in
     args@{
       config,
       lib,
-      options,
       pkgs,
       ...
     }:
@@ -32,28 +31,11 @@ in
       hostsSlots = builtins.hasAttr hostName inventory;
       dispatches = if fleet.remote then hostName == fleet.host else hostsSlots;
       active = hostsSlots || dispatches;
-      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve these
-      # labels for the owner's whole queue (_ci-slots.nix).
+      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve `nix`
+      # for the owner's whole queue (_ci-slots.nix). PR 16 dropped the
+      # `nix-vm` and `nix-eph` aliases: nothing serves them any more.
       takeover = fleet.takeover or false;
-      takeoverLabels =
-        fleet.takeoverLabels or [
-          "nix-vm"
-          "nix-eph"
-        ];
-      takesNix = builtins.elem "nix" takeoverLabels;
-      validLabels = lib.any (set: lib.sort builtins.lessThan takeoverLabels == set) [
-        [
-          "nix-eph"
-          "nix-vm"
-        ]
-        [
-          "nix"
-          "nix-eph"
-          "nix-vm"
-        ]
-      ];
-      nodeConfigured =
-        name: state: state.slotsEnabled || !state.hostRunnerEnabled || (fleet.remote && fleet.host == name);
+      takeoverLabels = [ "nix" ];
       nodeChecks = lib.concatLists (
         lib.mapAttrsToList (
           machine: state:
@@ -63,21 +45,14 @@ in
               && state.trustedEgress
               && (!state.slotsEnabled || (inventory.${machine}.egress.trusted or null) != null);
           in
-          lib.optionals (hostName == machine || (dispatches && nodeConfigured machine state)) [
+          lib.optionals (hostName == machine || (dispatches && state.slotsEnabled)) [
             {
-              assertion =
-                !state.slotsEnabled
-                || (!state.hostRunnerEnabled && fleet.remote && takeover && builtins.hasAttr machine inventory);
-              message = "forgejoEphemeral: ${machine} large slots require hostRunnerEnabled = false and the remote Ryza takeover fleet.";
+              assertion = !state.slotsEnabled || (fleet.remote && takeover && builtins.hasAttr machine inventory);
+              message = "forgejoEphemeral: ${machine} large slots require the remote Ryza takeover fleet.";
             }
             {
-              assertion = state.hostRunnerEnabled || trusted || state.untrustedTakeover;
-              message = "forgejoEphemeral: retiring ${machine}'s host runner requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), jobs stop after 65 min, and trusted endpoints including Harbor and ntfy are denied.";
-            }
-            {
-              assertion =
-                hostName != machine || config.services.imperium.forgejoRunner.enable == state.hostRunnerEnabled;
-              message = "forgejoEphemeral: ${machine}'s host runner gate must match the shared node data in _ci-slots.nix (including on the dispatcher host).";
+              assertion = !state.slotsEnabled || trusted || state.untrustedTakeover;
+              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), jobs stop after 65 min, and trusted endpoints including Harbor and ntfy are denied.";
             }
           ]
         ) nodes
@@ -140,6 +115,17 @@ in
           services.imperium.forgejoEphemeral.enable = true;
           services.imperium.forgejoEphemeral.trustedJobs.enable = lib.mkDefault fleet.trustedJobs;
         })
+        (lib.mkIf dispatches {
+          assertions = [
+            {
+              # Since HOM-32 PR 14 only the large node slots serve
+              # nix-machines; no host runner is left to. Without one, every
+              # Machines job waits until Forgejo cancels it after 24 h.
+              assertion = largeActive || !(builtins.elem "nix-machines" machinesLabels);
+              message = "forgejoEphemeral: machines.yml uses nix-machines but no node slot is enabled (_ci-slots.nix `nodes`): nothing serves it, and every Machines job would wait until Forgejo cancels it after 24 h.";
+            }
+          ];
+        })
         (lib.mkIf (fleet.remote && active) {
           assertions = [
             {
@@ -165,17 +151,12 @@ in
               message = "forgejoEphemeral: the takeover needs the remote dispatcher (HOM-32 PR 7), so the slot host keeps no PAT or pool.";
             }
             {
-              assertion = validLabels;
-              message = "forgejoEphemeral: takeoverLabels must be [\"nix-vm\" \"nix-eph\"] or [\"nix\" \"nix-vm\" \"nix-eph\"] (_ci-slots.nix).";
-            }
-            {
-              # The inventory decision (README "Ryza takeover"). Only a `nix` job
+              # The inventory decision (README "Ryza takeover"). A `nix` job
               # breaks untrusted: pilot's master publish (Harbor is reachable
               # from the trusted source only). Turning trust or trusted egress
               # off later needs only the acknowledgement, never a code edit.
               assertion =
-                !takesNix
-                || fleet.untrustedTakeover or false
+                fleet.untrustedTakeover or false
                 || (
                   fleet.trustedJobs
                   && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts
@@ -199,24 +180,8 @@ in
               assertion = !largeActive || lib.unique machinesLabels == [ "nix-machines" ];
               message = "forgejoEphemeral: every Machines job must use nix-machines when large node slots are enabled.";
             }
-            {
-              # The label rule (forgejo-runner.nix): nothing else may take these
-              # labels on a slot host, nor keep the guests' CI credentials.
-              assertion =
-                !(
-                  hostsSlots
-                  && !(builtins.hasAttr hostName nodes)
-                  && (config.services.imperium.forgejoRunner.enable or false)
-                );
-              message = "forgejoEphemeral: the takeover retires ${hostName}'s persistent runner; remove it from the machine (machines/${hostName}/forgejo-runner.nix).";
-            }
           ];
         })
-        (lib.mkIf (fleet.remote && dispatches) (
-          lib.optionalAttrs (options.services.imperium ? forgejoRunner) {
-            services.imperium.forgejoRunner.enable = lib.mkForce false;
-          }
-        ))
         (lib.mkIf (fleet.remote && dispatches && (fleet.sccacheCi or false)) {
           # Provision independently of pool activation and trustedJobs.
           clan.core.vars.generators.${sccacheCiKey.generatorName} = import ./_sccache-garage-key.nix {
@@ -283,7 +248,9 @@ in
             noosphere-org = {
               forge = "noosphere";
               scope.org = "monolith-softworks";
-              labels = [ "nix-eph" ];
+              # `nix` like every slot since HOM-32 PR 16; the gate-off pilot
+              # keeps its `nix-eph`.
+              labels = if takeover then takeoverLabels else [ "nix-eph" ];
               # This non-public org's entire queue is dispatched untrusted.
               dispatch = "owner";
             };
@@ -571,7 +538,7 @@ in
         LimitCORE = 0;
         NoNewPrivileges = true;
       };
-      # The job's PATH besides nix. A superset of the host runners' toolset
+      # The job's PATH besides nix. A superset of the shared CI toolset
       # (_ci-toolset.nix, asserted below) in its own order, which the unit
       # already has: reordering would change it for nothing.
       slotToolset =
@@ -753,9 +720,9 @@ in
         slot: declared:
         let
           nodeSlot = nodeHost;
-          # The guest is the CI memory kubelet's system-reserved already holds
-          # back (taghmata/node.nix); asserted below, never declared per slot.
-          reservedMemory = config.services.imperium.forgejoRunner.resources.memory;
+          # The guest is the node's CI memory, which kubelet's system-reserved
+          # already holds back (nodeMemory, taghmata/node.nix); asserted below.
+          reservedMemory = cfg.nodeMemory;
           spec = declared // lib.optionalAttrs nodeSlot { memory = declared.memory or reservedMemory; };
           protectSlot = nodeSlot || (fleet.protectStdSlots or false);
           slotOOM = lib.optionalAttrs protectSlot { OOMScoreAdjust = 1000; };
@@ -1375,7 +1342,7 @@ in
                 max-jobs = 1;
                 cores = spec.vcpu;
                 # Collect below a fifth of the overlay free, up to half, as the
-                # persistent CI guests do (forgejo-runner-microvm.nix).
+                # retired persistent CI guests did.
                 min-free = class.overlayGiB / 5 * 1024 * 1024 * 1024;
                 max-free = class.overlayGiB / 2 * 1024 * 1024 * 1024;
               };
@@ -1502,7 +1469,7 @@ in
             group = slotUser;
             # No kvm group: /dev/kvm, /dev/vhost-net and /dev/net/tun are 0666 on
             # Ryza. Without it the slot can't write the microvm:kvm 0775 state
-            # dir or the persistent guests' dirs, even outside its sandbox.
+            # dir or the legacy guests' dirs, even outside its sandbox.
           };
           # Keep the upstream GC link, but the installer creates the directories:
           # tmpfiles refuses the owner transition from the microvm-owned parent.
@@ -1838,8 +1805,8 @@ in
     in
     {
       imports = [
-        # A path module, so importing it here as well as in
-        # forgejo-runner-microvm.nix loads it once.
+        # A path module, so a second import elsewhere on the host
+        # would load it only once.
         self.inputs.microvm.nixosModules.host
         self.nixosModules.ci-credentials
         (import ./_forgejo-ephemeral-trusted.nix {
@@ -1860,6 +1827,16 @@ in
           default = self.lib.ciSlots;
           defaultText = lib.literalExpression "self.lib.ciSlots";
           description = "Shared slot inventory (modules/rites/_ci-slots.nix). A host's dispatcher defaults to itself.";
+        };
+        nodeMemory = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.positive;
+          default = null;
+          description = ''
+            GiB of a bare-metal cluster node's CI memory (taghmata/node.nix): the
+            size of its large slot's guest, which kubelet's system-reserved holds
+            back. Slots on such a node take their memory from here, never from
+            _ci-slots.nix.
+          '';
         };
         dispatcherPublicKeyFile = lib.mkOption {
           type = lib.types.nullOr lib.types.path;
@@ -2031,7 +2008,7 @@ in
 
       config = lib.mkMerge [
         # Override the upstream option default (true), but not another host
-        # module's mkDefault opt-in, such as the persistent Forgejo runner.
+        # module's mkDefault opt-in.
         { microvm.host.enable = lib.mkOverride 1100 false; }
         (lib.mkIf cfg.enable {
           assertions = [
@@ -2090,17 +2067,20 @@ in
               message = "forgejoEphemeral needs the iptables firewall (networking.firewall without nftables).";
             }
             {
-              # The label rule (forgejo-runner.nix) requires a compatible toolset.
+              # The label rule (_ci-toolset.nix) requires a compatible toolset.
               assertion = lib.all (p: builtins.elem p (slotToolset pkgs)) (ciToolset pkgs);
               message = "forgejoEphemeral: the slot's PATH must carry the whole shared CI toolset (_ci-toolset.nix).";
             }
             {
               assertion =
                 !nodeHost
-                || lib.all (
-                  spec: !(spec ? memory) || spec.memory == config.services.imperium.forgejoRunner.resources.memory
-                ) (builtins.attrValues (host.slots or { }));
-              message = "forgejoEphemeral: a node slot's memory is services.imperium.forgejoRunner.resources.memory (kubelet's system-reserved); leave it out of _ci-slots.nix.";
+                || (
+                  cfg.nodeMemory != null
+                  && lib.all (spec: !(spec ? memory) || spec.memory == cfg.nodeMemory) (
+                    builtins.attrValues (host.slots or { })
+                  )
+                );
+              message = "forgejoEphemeral: a node slot's memory is services.imperium.forgejoEphemeral.nodeMemory (kubelet's system-reserved, taghmata/node.nix); set it there and leave it out of _ci-slots.nix.";
             }
             {
               # Node slot images are opened with O_DIRECT (volumes.direct).

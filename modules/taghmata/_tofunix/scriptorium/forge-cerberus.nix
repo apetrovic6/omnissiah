@@ -71,10 +71,12 @@ let
   # own fork (rust-app-template RT-122), so it can read the base repository but
   # not write it. A write collaborator outside the trusted-CI users makes every
   # master run untrusted (HOM-32). The read grant applies without the
-  # credential; the fork and the job's secret wait for it.
+  # credential; the account, the fork, the token and the job's secret wait for
+  # it. Like ci-bot below: a generated password, and tofunix logs in as
+  # advisory-bot to fork and to mint the PAT, so none is made by hand.
   advisoryBot = "advisory-bot";
   advisoryRepo = repos.rust-app-template.name;
-  advisoryCredential = "tofunix-advisory-bot-forgejo";
+  advisoryCredential = "tofunix-advisory-bot-forgejo-password";
   manageAdvisory = builtins.pathExists (vars.shared advisoryCredential advisoryCredential);
 
   # ci-bot opens omnissiah's CI pull requests (flake.lock, rendered
@@ -91,6 +93,13 @@ let
   ciBot = "ci-bot";
   ciCredential = "tofunix-ci-bot-forgejo-password";
   manageCiBot = builtins.pathExists (vars.shared ciCredential ciCredential);
+
+  # fishing (ci.yml) and nopresh (build.yaml) push images to
+  # forge.<domain>/manjo/ with REGISTRY_TOKEN. One PAT of manjo's for both;
+  # it can't be minted here (see the var's generator). Before the var exists
+  # the secrets stay hand-made.
+  registryCredential = "tofunix-forgejo-registry-token";
+  manageRegistry = builtins.pathExists (vars.shared registryCredential registryCredential);
 in
 {
   reliquary.ntfy_access = {
@@ -161,6 +170,31 @@ in
         must_change_password = false;
         lifecycle.ignore_changes = [ "password" ];
       };
+    }
+    # advisory-bot existed before tofunix managed it (made by hand, user id 3),
+    # so its first apply is an import, not a create (README "Advisory bot").
+    # Unrestricted as it was made; it writes only its own fork, and its
+    # template grant stays at read.
+    // lib.optionalAttrs manageAdvisory {
+      ${advisoryBot} = {
+        provider = "gitea.cerberus";
+        username = advisoryBot;
+        login_name = advisoryBot;
+        email = "advisory-bot@forge.ugalabugala.org";
+        password = relic "advisory_bot_password" "password";
+        restricted = false;
+        admin = false;
+        active = true;
+        # Its one fork. Caps forks only because cerberus sets
+        # ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false (machines/cerberus/forgejo.nix).
+        max_repo_creation = 1;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      };
     };
 
   reliquary.ci_bot_password = lib.mkIf manageCiBot {
@@ -176,14 +210,30 @@ in
   # write:repository is what a push needs, AGit included (Forgejo checks
   # it in githttp for receive-pack); nothing else. The account's read grant
   # bounds it to opening pull requests on omnissiah.
-  resource.gitea_token = lib.optionalAttrs manageCiBot {
-    ci-bot-omnissiah = {
-      provider = "gitea.ci_bot";
-      depends_on = [ "gitea_repository_collaborator.omnissiah-ci-bot" ];
-      name = "omnissiah-machines-ci";
-      scopes = [ "write:repository" ];
+  resource.gitea_token =
+    lib.optionalAttrs manageCiBot {
+      ci-bot-omnissiah = {
+        provider = "gitea.ci_bot";
+        depends_on = [ "gitea_repository_collaborator.omnissiah-ci-bot" ];
+        name = "omnissiah-machines-ci";
+        scopes = [ "write:repository" ];
+      };
+    }
+    # The scopes advisories.yaml asks for and nothing more: write:repository
+    # for the push to the fork and the pull request's POST and PATCH here,
+    # read:user for GET /api/v1/user. It can't merge (ADR 0023). Rotating it
+    # is `-replace=gitea_token.advisory-bot-rust-app-template`.
+    // lib.optionalAttrs manageAdvisory {
+      "advisory-bot-${advisoryRepo}" = {
+        provider = "gitea.advisory";
+        depends_on = [ "gitea_user.${advisoryBot}" ];
+        name = "${advisoryRepo}-advisories";
+        scopes = [
+          "write:repository"
+          "read:user"
+        ];
+      };
     };
-  };
 
   # Gitea forks into the authenticated user's namespace, not the upstream
   # owner's. Keep the operator token separate from the token on Stygies.
@@ -195,17 +245,18 @@ in
     token = relic "hermes_fork_secrets" "forgejo_token";
   };
 
-  # One PAT for both of advisory-bot's jobs: forking here, and pushing to the
-  # fork and opening the pull request in the nightly. It needs the same power
-  # for both.
-  reliquary.advisory_bot_secrets = lib.mkIf manageAdvisory {
+  # Logs in as advisory-bot (basic auth) to fork the template and to mint the
+  # nightly's PAT. Like ci-bot's provider it logs in on every plan, so the
+  # account's password must match the var: never regenerate the var alone
+  # (README "Machines pull requests", same rule).
+  reliquary.advisory_bot_password = lib.mkIf manageAdvisory {
     generator = advisoryCredential;
   };
   provider.gitea.advisory = lib.mkIf manageAdvisory {
     inherit (config.provider.gitea.cerberus) base_url;
-    token = relic "advisory_bot_secrets" "forgejo_token";
+    username = advisoryBot;
+    password = relic "advisory_bot_password" "password";
   };
-
   resource.forgejo_repository_actions_secret."${advisoryRepo}-advisory-pr-token" =
     lib.mkIf manageAdvisory
       {
@@ -213,7 +264,7 @@ in
         inherit owner;
         repository = advisoryRepo;
         name = "ADVISORY_PR_TOKEN";
-        data = relic "advisory_bot_secrets" "forgejo_token";
+        data = "\${gitea_token.advisory-bot-${advisoryRepo}.token}";
       };
 
   # NTFY_TOKEN lets the Machines workflow announce the "render manifests" pull
@@ -239,6 +290,26 @@ in
     repository = "omnissiah";
     name = "CI_PUSH_TOKEN";
     data = "\${gitea_token.ci-bot-omnissiah.token}";
+  };
+
+  # REGISTRY_TOKEN for fishing and nopresh, from the one hand-made PAT.
+  # Rotating it: mint a new PAT, `clan vars set` it, apply, revoke the old one.
+  reliquary.registry_token = lib.mkIf manageRegistry {
+    generator = registryCredential;
+  };
+  resource.forgejo_repository_actions_secret.fishing-registry-token = lib.mkIf manageRegistry {
+    provider = "forgejo.cerberus";
+    inherit (config.scriptorium) owner;
+    repository = "fishing";
+    name = "REGISTRY_TOKEN";
+    data = relic "registry_token" "forgejo_token";
+  };
+  resource.forgejo_repository_actions_secret.nopresh-registry-token = lib.mkIf manageRegistry {
+    provider = "forgejo.cerberus";
+    inherit (config.scriptorium) owner;
+    repository = "nopresh";
+    name = "REGISTRY_TOKEN";
+    data = relic "registry_token" "forgejo_token";
   };
 
   # The public key is absent until stygies has generated its Clan vars.

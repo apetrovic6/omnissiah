@@ -2139,48 +2139,57 @@ egress policy still blocks direct access to the Traefik VIP.
 
 ### Forgejo Actions runners
 
-Terra, Luna and Sol run `forgejo-runner-noosphere.service` and
-`forgejo-runner-ugalabugala.service` on the host. Cerberus's host runners
-stay off. On Ryza, the corresponding units run in separate
-`ryza-ci-noosphere` and `ryza-ci-ugalabugala` guests.
-Each unit has one forge token and capacity for one job. On hosts, the
-two runners and their shared `nix-daemon` run under the existing machine
-cap, with one Nix build slot per runner. The Ryza guests each have 3 vCPUs,
-7 GiB RAM and one Nix build slot. Only Ryza separates jobs by kernel. The
-sccache key, CI signing key and ncps upload credentials are still shared.
+Every CI job runs in a throwaway one-job microVM slot
+(`modules/rites/forgejo-runner-ephemeral.nix`, inventory in
+`modules/rites/_ci-slots.nix`). No persistent runner exists any more, on a
+host or in a long-lived guest (HOM-32 PR 14). The slots:
 
-The split does not change the machine name, UUID or secret registered with
-either forge. No re-registration or manual state migration is needed. Let
-active jobs finish before changing generations. Each new unit creates
-`/var/lib/forgejo-runner/<forge>` and its job `tmp` directory. Workspaces,
-local action caches and per-forge Cargo homes start cold. The existing host
-Nix stores and ncps cache stay in use. The first Cargo builds after the
-split are cold in sccache, and the two forges no longer share sccache
-entries because their Cargo paths differ. Do not copy a legacy `.runner`
-file into the new state.
+| Slot | Host | Class | Labels |
+|---|---|---|---|
+| `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
+| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`; `nix` for `noosphere-org` |
 
-The old host state at `/var/lib/private/forgejo-runner/<machine>` and the
-old Cargo home at `/var/lib/private/forgejo-runner-cargo` are unused. On
-Ryza, `/var/lib/microvms/ryza-ci` holds the stopped legacy guest's two disk
-images; the new guests have separate sparse 50 GiB overlay and 20 GiB
-`/var` images. Check allocated space and free space on Ryza before rollout:
-the old images and new caches compete with the host store. Retain old
-state for rollback, or archive/remove it after verifying the cutover and
-deciding it is no longer needed. Do not start the old guest alongside the
-replacement pair.
+The dispatchers run on Cerberus. For each queued job one of them registers
+an ephemeral runner, boots a slot with that runner's single-use token, and
+deletes the row once the job ends. Both forges' **Actions → Runners** lists
+therefore show only `eph-<digest>-<slot>-<rand>` rows, at most one per busy
+slot. A row with any other name is a leftover persistent runner: delete it
+(see "Retire the persistent runners" below). There is no registration step
+and no per-machine runner var.
 
-Inspect either Ryza guest's console with
-`journalctl -u microvm@ryza-ci-<forge>.service` on Ryza.
+**Only `nix` and `nix-machines` are served** (HOM-32 PR 16 dropped the
+`nix-vm` and `nix-eph` aliases). A job on any other label, `nix-vm` and
+`nix-eph` included, is never dispatched: no runner and no pool has the
+label, so it shows *waiting* until Forgejo's `cancel_abandoned_jobs`
+cancels it after 24 h. Move such a workflow to `runs-on: nix`. Only the
+gate-off pilot (`takeover = false`, "Ryza one-job pilot") still uses
+`nix-eph`.
+
+**Every slot carrying a label must be able to run every job on it.** Forgejo
+hands a job to whichever runner with the label asks first, a std slot on Ryza
+or a large node slot. That is why the slot PATH is one shared list
+(`modules/rites/_ci-toolset.nix`) and the slot module asserts it.
+
+A node's CI memory is `services.imperium.forgejoEphemeral.nodeMemory`
+(`modules/taghmata/node.nix`). kubelet's `system-reserved` holds it back
+whether or not the node's slot is enabled, so toggling `slotsEnabled` never
+restarts rke2. Changing the amount does: roll that out one etcd member at a
+time.
+
+For the Forgejo admin CLI on Cerberus, `ssh root@<cerberus> forgejo-admin
+forgejo-cli ...` runs `forgejo` as the service user with the service's work
+dir, custom dir and DB password (`machines/cerberus/forgejo.nix`).
 
 #### Machines workflow (`nix-machines`)
 
 On `forge.ugalabugala.org`, the Machines workflow uses `nix-machines` for
-all three jobs. Terra, Luna and Sol advertise `nix-machines:host` alongside
-`nix:host` on both forges. The runner and Forgejo ceilings are six hours;
-the workflow's build limit is five. `forge.noosphere.uk` runs in the
-taghmata cluster and already has the six-hour ceiling.
+all three jobs. Only the large slots on Terra, Luna and Sol serve
+`nix-machines`, on both forges. The large slot class and Forgejo ceilings are
+six hours; the workflow's build limit is five. `forge.noosphere.uk` runs in
+the taghmata cluster and already has the six-hour ceiling.
 
-**Rollout (operator only):**
+**Rollout (operator only, HOM-32 PR 11; historical: it ran on the host
+runners that PR 14 retired):**
 
 Deploy Luna, Sol and Terra from the PR branch **before merging** so the
 new label is ready when the workflow switches. If already merged, deploy
@@ -2191,7 +2200,8 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
 1. On `forge.ugalabugala.org`, check `manjo/omnissiah` → Settings → Actions
    → Secrets and `manjo`'s user Settings → Actions → Secrets. Delete
    `NCPS_NETRC` and `NCPS_SIGNING_KEY` from both scopes if present, and leave
-   them unset. PR 15 rotates both credentials to cover any past exposure.
+   them unset. PR 15 rotates both credentials to cover any past exposure
+   ([Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)).
 2. Deploy Luna, Sol and Terra in that order, following the
    [one-node-at-a-time rule](#the-taghmata-cluster-roles). On those nodes,
    this PR changes only the runner units, but the live generation can
@@ -2275,10 +2285,10 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
 4. In Actions → Runners on both forges, check that each of the three existing
    runner rows is online and lists `nix` and `nix-machines`. On startup,
    forgejo-runner 13.2.1 declares the configured label names, and Forgejo 15
-   writes them to the existing runner row. No re-registration is needed:
-   `forgejo-runner-register` uses `--keep-labels`, so rerunning it does not
-   change the row's labels. If a label is missing, fix the affected unit's
-   config or connection error, restart it while idle, and recheck the row.
+   writes them to the existing runner row. No re-registration was needed
+   (the register helper, removed in PR 14, used `--keep-labels`). If a
+   label is missing, fix the affected unit's config or connection error,
+   restart it while idle, and recheck the row.
    If deploying from the PR branch, merge the PR after this check passes.
 5. On `forge.ugalabugala.org`, open `manjo/omnissiah` → Actions → Machines
    and dispatch on `master` with `machines: cerberus` and `update: no`.
@@ -2286,8 +2296,10 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
    closure is in ncps** logged HTTP 200 for the toplevel's `.narinfo`.
    `update: no` skips the input update, not the manifests job.
 
-The runner's Nix daemon signs and uploads builds via its post-build hook.
-PR 14 removes the workflow's `nix copy` fallback.
+A trusted slot's Nix daemon signs and uploads builds via its post-build
+hook (`modules/rites/_forgejo-ephemeral-trusted.nix`). PR 14 removed the
+workflow's `nix copy` fallback: keep `NCPS_NETRC` and `NCPS_SIGNING_KEY`
+unset as Actions secrets.
 
 #### Machines pull requests
 
@@ -2342,6 +2354,48 @@ charts: read the commits, not the description.
 Both pull requests trigger the Secret scan workflow (below). ci-bot is a
 restricted account, which Forgejo never trusts with pull request runs, so
 click **Approve** on each run (every force-push makes a new one).
+
+#### Advisory bot
+
+**advisory-bot** opens rust-app-template's nightly advisory pull requests
+from its own fork (rust-app-template RT-122, `advisories.yaml`). It is
+managed like ci-bot: tofunix holds the account, its read grant on the
+template, its fork, and its PAT (`write:repository` and `read:user`, the
+scopes `advisories.yaml` asks for), minted by logging in as advisory-bot
+with the `tofunix-advisory-bot-forgejo-password` var and written straight
+into the template's `ADVISORY_PR_TOKEN` secret. No PAT is made by hand.
+To rotate the PAT: `nix run .#tofunix -- apply
+-replace=gitea_token.advisory-bot-rust-app-template`. The rule for ci-bot's
+password var applies here too: never regenerate it on its own.
+
+The account predates this (made by hand, user id 3, with a hand-made PAT in
+the old `tofunix-advisory-bot-forgejo` var), so taking it over is an
+import, once, before any full plan. The `advisory` provider logs in with
+the password on every plan, so the account's password must match the var
+first:
+
+1. `clan vars generate terra --generator tofunix-advisory-bot-forgejo-password`,
+   then commit the var.
+2. Set advisory-bot's password to it: **Site Administration → User
+   Accounts → advisory-bot → Edit**, with **Require user to change
+   password** off. Decrypt it only to paste it:
+
+   ```sh
+   sops decrypt --input-type yaml --extract '["password"]' \
+     vars/shared/tofunix-advisory-bot-forgejo-password/tofunix-advisory-bot-forgejo-password/value
+   ```
+3. `nix run .#tofunix -- import gitea_user.advisory-bot 3`.
+4. `nix run .#tofunix -- plan`. Expect `gitea_user.advisory-bot` updated
+   in place (only attributes that differ from how it was made, such as its
+   email or `max_repo_creation`), `gitea_token.advisory-bot-rust-app-template`
+   created, and `ADVISORY_PR_TOKEN` updated. The fork must stay unchanged:
+   it moves from the PAT to the password login under the same provider.
+   Apply.
+5. Sign in as advisory-bot and delete the old hand-made PAT under
+   **Settings → Applications**; keep `rust-app-template-advisories`. Then
+   `git rm -r vars/shared/tofunix-advisory-bot-forgejo` and commit.
+6. Dispatch rust-app-template's `advisories` workflow and check that its
+   pull request step authenticates (it fails naming the token if not).
 
 #### Secret scanning
 
@@ -2478,11 +2532,9 @@ and a verb. Secrets travel on stdin.
   logs its own message for it, the same text as before; slotctl's output is
   never logged.
 
-With remote dispatch off, existing persistent runners and labels (including
-`nix-vm`) are unchanged. They are **not** safe for arbitrary untrusted
-workflows: they accept jobs that request their credential-bearing labels.
-Review the entire workflow before approving a fork run; do not open up fork
-scheduling more broadly.
+No persistent runner remains (HOM-32 PR 14), so no label reaches a
+credential-bearing runner. Fork approvals stay manual until HOM-32 step 17:
+review the entire workflow before approving a fork run.
 
 **Enroll a local pilot pool (operator only, before remote cutover).**
 
@@ -2965,12 +3017,12 @@ capacity; Ryza's `nix-vm` scheduling never changed.
 
 **Move the dispatcher role again.** Change only `dispatcher.host` in
 `modules/rites/_ci-slots.nix` to a base-tagged NixOS host with a chart
-address. Drain its persistent runners if present; they stop when it
-becomes the dispatcher. Cerberus's own runners stay off for good once
-`remote = true`, even when the dispatcher moves elsewhere, so moving the
-role to Terra requires explicitly staging its host runner off (with
-trust and trusted egress, or the per-node acknowledgement described
-below). A node hosting an active slot cannot be the dispatcher.
+address. The fleet refuses a dispatcher that is also a slot host
+(`forgejo-runner-ephemeral.nix`, "choose a base-tagged dispatcher with a
+chart address, separate from the slot hosts"). Since HOM-32 PR 14 every
+node hosts a large slot, so the role cannot move to Terra, Luna or Sol
+unless that node's slot is off (`slotsEnabled = false`). No persistent
+runner is left to drain on any candidate.
 Generate fresh PATs and a `forgejo-slotctl-ssh` key for the new
 dispatcher (do not copy the old private key). If trust is already
 enabled, ensure the shared CI credentials can deploy there.
@@ -2995,8 +3047,11 @@ instead of `fix`
 (`clan vars generate "$new" --generator sccache-ci-garage-key --regenerate`),
 then render and sync. Either way,
 `ls vars/shared/sccache-ci-garage-key/credentials/machines/` must list
-only `$new`. PR 15 handles rotation; check the import snapshot
-first, since the operator may need to recreate the `GarageKey`.
+only `$new`. A regenerated key needs a recreated `GarageKey`: the
+operator imports from an immutable snapshot of the import Secret and never
+rereads the Secret. Delete the `GarageKey` as in step 8 of
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)
+(`sccache-ci` instead of `sccache`).
 
 Pause the new host and deploy slot hosts first so they replace the old
 source/key, then deploy the new dispatcher. Repeat the SSH and job checks
@@ -3123,7 +3178,9 @@ build of `master`. Ryza's `rust-app-template` pool has it off.
    pinned Nixpkgs and a name keyed by `GITHUB_RUN_ID` and
    `GITHUB_RUN_ATTEMPT`, with `--no-substitute --print-out-paths`.
    Require `trusted: run #N (workflow_dispatch); delivered CI upload credentials`
-   and check the resulting path's narinfo on ncps for `ci.noosphere.uk-1`.
+   and check the resulting path's narinfo on ncps for the current CI key
+   (the `vars/shared/nix-ci-signing-key/key.pub/value` prefix, such as
+   `ci.noosphere.uk-2:`).
    Existing default-branch workflows use `nix` or `nix-vm`; a plain
    master merge does not exercise this test.
 
@@ -3173,20 +3230,230 @@ CLAN_NO_COMMIT=1 clan vars fix phalanx --generator sccache-garage-key
 Verify the three `machines/ryza` links are gone and no recipient group
 still grants Ryza access; commit the links and re-encrypted files.
 Neither that cleanup nor Git deletion invalidates old ciphertext or
-keys already copied. PR 15 rotates the CI signing key, ncps netrc and
-sccache key after persistent runners are retired. If you see unexpected
-delivery: pause, rotate the CI key and netrc, and audit recent uploads.
+keys already copied. The CI signing key, ncps netrc and sccache key are
+rotated after the persistent runners are retired, in
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only). If you
+see unexpected delivery: pause, follow that section for the CI key and
+netrc, and audit recent uploads.
 
 **Trust-only rollback.** Pause first: `sudo touch /run/forgejo-ephemeral/pause`
 on the dispatcher host is the immediate kill switch, and it stops new
 dispatches. Drain all slots, and verify their trust directories are gone.
 Set `dispatcher.trustedJobs = false` without changing `dispatcher.remote`
-or `dispatcher.host`. If the Ryza takeover is on with `nix` in
-`takeoverLabels`, set `untrustedTakeover = true` in the same commit. That
+or `dispatcher.host`. If the Ryza takeover is on (it always takes `nix`
+since HOM-32 PR 16), set `untrustedTakeover = true` in the same commit. That
 is a data change in `_ci-slots.nix`, never a code edit, and the takeover
 stays (README "Ryza takeover"). Deploy both ends, check that
 `--trusted-jobs` and the share are gone, then unpause the same dispatcher.
 After verification, rotate the PATs to remove `read:repository`.
+
+#### Rotate the CI keys (HOM-32 PR 15, operator only)
+
+Rotate three credentials: the CI signing key (`nix-ci-signing-key`, now
+named `ci.noosphere.uk-2`), the ncps upload password (`ncps-upload-auth`)
+and the shared workstation sccache key (`sccache-garage-key`). Rotate,
+don't just re-encrypt. Removing a recipient doesn't revoke what that host
+could already read, for two reasons:
+
+- The persistent runners handed the key, the netrc and the sccache RW key
+  to every job they ran, approved fork PRs included, and kept job-written
+  executables between jobs.
+- `mars` was a stale recipient of `ncps-upload-auth` until 16a0d950. The
+  old ciphertext is still in Git history and opens with mars's key, so the
+  password must change.
+
+**No overlap is needed for the signing key.** ncps checks
+`trustedUploadKeys` only on upload. It then keeps the uploader's
+signature, adds its own, and clients trust only ncps's key
+(`ncps.noosphere.uk-1`). Paths uploaded with `-1` keep substituting, no
+machine's nix.conf changes, and ncps lists only the current key. An upload
+still signed `-1` would also carry the old netrc and fail basic auth first.
+
+Work from a clean, up-to-date `master` checkout. Run every step to the end
+before you start the next.
+
+1. **Preconditions.** PR 14 is deployed, and on both forges
+   **Site Administration → Actions → Runners** shows only `eph-*` rows.
+   This PR is merged. On its own it changes no machine and no manifest:
+   the new key name applies only on the next generation.
+2. **Pause.** On the dispatcher host
+   (`nix eval --raw .#lib.ciDispatcher.host`, currently cerberus), run
+   `sudo touch /run/forgejo-ephemeral/pause` and wait until every slot is
+   idle, as in "Pause before maintenance, rotation or disable".
+3. **Prune stale recipients.** Clan re-encrypts a regenerated var to every
+   recipient link that exists, so first remove the links of machines that
+   no longer declare the generator. PR 13 and PR 14 leave them behind on
+   the nodes and cerberus:
+
+   ```bash
+   declared=$(mktemp) stale=$(mktemp)
+   nix eval --json .#nixosConfigurations --apply \
+     'cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.clan.core.vars.generators) cs' >"$declared"
+   for gen in nix-ci-signing-key ncps-upload-auth sccache-garage-key; do
+     for link in vars/shared/"$gen"/*/machines/*; do
+       [ -e "$link" ] || continue # an unmatched glob is not a link
+       m=${link##*/}
+       jq -e --arg m "$m" --arg g "$gen" '(.[$m] // []) | any(. == $g)' "$declared" >/dev/null ||
+         echo "$link"
+     done
+   done >"$stale"
+   cat "$stale"
+   ```
+
+   The expected lists assume PR 14 is merged **and deployed**. Before
+   that, the nodes and cerberus still declare these generators, the loop
+   lists less, and the rotation would re-encrypt to them. In that case,
+   stop and finish PR 14 first. After PR 14, expect luna, sol and terra on
+   the two CI vars, and cerberus, luna, sol and terra on
+   `sccache-garage-key`. The links left should be the dispatcher host for
+   the CI pair and the workstations for sccache. Review the list. Keep the
+   `users/` links.
+
+   Removing links alone breaks Clan. Its health check compares a secret's
+   sops recipients with its links, and fewer links counts as a mismatch.
+   `clan vars generate` and `clan machines update` (which checks **every**
+   machine) then abort with "recipient keys were added … could have been
+   a malicious actor". That message is expected if you skip the
+   re-encryption. Re-encrypt each var from a machine that still declares
+   it, as in the Ryza cleanup under **Rotation** above:
+
+   ```bash
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   ws=phalanx                                       # any workstation that declares sccache-garage-key
+   xargs -a "$stale" git rm -q --
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator nix-ci-signing-key
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator ncps-upload-auth
+   CLAN_NO_COMMIT=1 clan vars fix "$ws" --generator sccache-garage-key
+   git status -- vars sops
+   ```
+
+   Commit the removed links and the re-encrypted files of the three vars.
+   This only stops new reads of the current ciphertext. The rotation
+   itself follows.
+4. **Regenerate the CI pair** on the dispatcher host (`$host` from step 3):
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator nix-ci-signing-key --regenerate
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator ncps-upload-auth --regenerate
+   cat vars/shared/nix-ci-signing-key/key.pub/value
+   ls vars/shared/nix-ci-signing-key/key/machines vars/shared/ncps-upload-auth/netrc/machines
+   git status -- vars sops
+   ```
+
+   Require `ci.noosphere.uk-2:` and only `$host` in both listings. Leave
+   unrelated var changes out. Commit `vars/shared/nix-ci-signing-key` and
+   `vars/shared/ncps-upload-auth`.
+5. **Render ncps.** Copy only the ncps manifests from the render. The
+   other apps may carry unrelated drift:
+
+   ```bash
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/ncps
+   install -m 0644 "$out"/ncps/*.yaml "$dst"/
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Require exactly four modified files: `ConfigMap-ncps` (the `-2` key),
+   `SopsSecret-ncps-upload-auth`, and the `checksum/config` annotations in
+   `StatefulSet-ncps` and `CronJob-ncps-fsck`. Commit them, merge, and
+   sync `ncps` in ArgoCD. ncps restarts. From then on, an upload needs
+   the `-2` signature and the new password. Nothing uploads while paused.
+6. **Deploy the dispatcher host**, still paused:
+   `clan machines update "$host"`. The service reads the key and netrc
+   through LoadCredential only at startup, and a secret-only deploy
+   doesn't restart it. Restart every slot's dispatcher, check that they
+   are all active again, then unpause:
+
+   ```bash
+   sudo systemctl restart 'forgejo-ephemeral-dispatcher@*.service'
+   systemctl list-units 'forgejo-ephemeral-dispatcher@*.service'
+   sudo rm /run/forgejo-ephemeral/pause
+   ```
+7. **Verify the CI pair.** After the next trusted run, take a path it
+   uploaded and fetch its narinfo:
+   `curl -s https://ncps.noosphere.uk/<hash>.narinfo | grep ^Sig:`.
+   Require both `ci.noosphere.uk-2:` and `ncps.noosphere.uk-1:`. Paths
+   uploaded before the rotation still show `-1`, which is expected. A 401
+   or `rejecting untrusted narinfo` in the job's upload hook means the
+   host and ncps disagree: repeat steps 5 and 6. Don't restore the old
+   ciphertext, because that is the exposed material.
+8. **Rotate the workstation sccache key.** Step 3 already pruned and
+   re-encrypted the links. Use the same `$ws`, a workstation that declares
+   the var:
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$ws" --generator sccache-garage-key --regenerate
+   ls vars/shared/sccache-garage-key/credentials/machines
+   ```
+
+   Render as in step 5, but copy only
+   `garage-operator/SopsSecret-sccache-s3-import.yaml`. Commit the var and
+   that manifest, merge, and sync `garage-operator`. **The `GarageKey`
+   doesn't follow the new Secret.** The operator imports from its own
+   immutable snapshot of the import Secret and never rereads the Secret,
+   so delete the `GarageKey`. Its finalizer deletes the old key in Garage
+   and the snapshot goes with it. ArgoCD recreates the `GarageKey`, which
+   then imports the new pair. `GarageBucket/sccache` is a separate object,
+   so the bucket and its objects stay.
+
+   The recreated key snapshots whatever the import Secret holds at that
+   moment, so check the live Secret first. Print the access key IDs only,
+   never the secret:
+
+   ```bash
+   live=$(kubectl --context default -n garage-operator get secret sccache-s3-import \
+     -o jsonpath='{.data.access-key-id}' | base64 -d)
+   new=$(clan vars get "$ws" sccache-garage-key/credentials | awk '$1 == "aws_access_key_id" {print $3}')
+   echo "live=$live new=$new"
+   ```
+
+   Require `live` = `new`. If they differ, the SopsSecret hasn't synced
+   yet. Don't delete the `GarageKey` then: the new one would snapshot the
+   old pair, whose key the finalizer has just deleted. Once they match:
+
+   ```bash
+   kubectl --context default -n garage-operator delete garagekey sccache
+   # ArgoCD recreates it (sync garage-operator if it does not)
+   kubectl --context default -n garage-operator get garagekey sccache -o json |
+     jq '{ready: .status.conditions, accessKeyId: .status.accessKeyId, buckets: .status.buckets}'
+   ```
+
+   Require Ready, `.status.accessKeyId` equal to `$new`, and only `sccache` (read and write, not owner) in
+   the buckets. Until each workstation is deployed, its sccache fails
+   against Garage. Deploy every machine still listed under
+   `vars/shared/sccache-garage-key/credentials/machines` right away, then
+   check that a cargo build on one of them gets cache hits
+   (`sccache --show-stats`). The rotation stops new writes with the old
+   key. Objects an old holder already wrote expire under the bucket's
+   7-day lifecycle: wait 7 days, or empty the bucket.
+9. **Repository Actions secrets** (plan D10). Jobs on the persistent
+   runners could read these too. Rotate the write-capable ones:
+   - **Harbor robots** (`HARBOR_PASSWORD`): regenerate
+     `tofunix-harbor-robot-<product>`, bump that robot's `secretVersion`
+     (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
+     keeps the old secret), then plan and apply.
+   - **`CI_PUSH_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.ci-bot-omnissiah`.
+   - **`ADVISORY_PR_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.advisory-bot-rust-app-template`
+     (see [Advisory bot](#advisory-bot); before that takeover, mint a new
+     PAT by hand and revoke the old one).
+   - **`NTFY_TOKEN`**: it is the `ntfy-access` publisher token, shared with
+     Alertmanager. Regenerate that var, then render, sync and apply.
+   - **`REGISTRY_TOKEN`** (fishing, nopresh): one PAT of manjo's with
+     `write:package` only, in the `tofunix-forgejo-registry-token` var;
+     tofunix writes it to both repositories. Mint a new one under manjo's
+     **Settings → Applications**, paste it at the prompt of `clan vars
+     generate terra --generator tofunix-forgejo-registry-token --regenerate`
+     (a Forgejo PAT is 40 hex characters; check the length with `sops
+     decrypt --input-type yaml --extract '["forgejo_token"]'
+     vars/shared/tofunix-forgejo-registry-token/tofunix-forgejo-registry-token/value
+     | wc -c`), commit, apply, then delete the old PAT. It can't be minted by tofunix or replaced by the
+     Actions token: only a user can push packages under its own name
+     (Forgejo 15 `services/packages/perm.go`; the Actions user gets read).
+
+PR 16 then only drops the label aliases: ncps never trusted more than the
+current CI key.
 
 #### Trusted slot egress (HOM-32 PR 8, opt-in)
 
@@ -3354,8 +3621,8 @@ router's DHCP pool**; do it as soon as someone has router access.
    left ens18; back to the untrusted source`.
 
 **Rollback.** Pause on Cerberus and wait for every slot on the host to go
-idle. If the Ryza takeover is on with `nix` in `takeoverLabels`, set
-`untrustedTakeover = true` in the same commit that sets the gate to null.
+idle. If the Ryza takeover is on (it always takes `nix` since HOM-32
+PR 16), set `untrustedTakeover = true` in the same commit that sets the gate to null.
 That's data in `_ci-slots.nix`, not a code edit (README "Ryza takeover").
 Then, **before** setting the gate to null, check on Ryza that no rule or
 flow is left (with the takeover's extra slots, check each
@@ -3596,19 +3863,22 @@ from a slot with trusted egress.
 
 #### Ryza takeover (HOM-32 PR 12, operator flip)
 
-Four settings, the arguments at the top of `modules/rites/_ci-slots.nix`.
+Three settings, the arguments at the top of `modules/rites/_ci-slots.nix`.
 Change them there, never per machine:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `takeover` | `false` | Off: nothing changes. |
-| `takeoverLabels` | `["nix-vm" "nix-eph"]` | What the user pools serve. The alternative is `["nix" "nix-vm" "nix-eph"]` (see below). |
 | `untrustedTakeover` | `false` | Your acknowledgement that `nix` is taken while trust or trusted egress is off. |
 | `ryzaSlots` | `2` | 2 or 3 std slots on Ryza. |
 
+The fourth, `takeoverLabels`, is gone since HOM-32 PR 16: the takeover
+serves `nix` only. It used to choose between `["nix-vm" "nix-eph"]` and
+`["nix" "nix-vm" "nix-eph"]`; the label discussion below is that history.
+
 With `takeover = true`:
 
-- Pools `ugalabugala` and `noosphere-user` serve `takeoverLabels` for the
+- Pools `ugalabugala` and `noosphere-user` serve `nix` for the
   owner's whole queue (`"owner"`) and get a trust allowlist with
   `trust.users = ["manjo"]`:
   - ugalabugala: rust-app-template 9, pilot 30, fishing 8, nopresh 7 and
@@ -3616,7 +3886,8 @@ With `takeover = true`:
   - noosphere: auspex 221 and mushroom-farmer 188.
 
   No repo trusts its schedules. sccache stays the separate per-pool PR 10
-  gate. `noosphere-org` stays as it is (`nix-eph`, untrusted).
+  gate. `noosphere-org` stays untrusted; it serves `nix` too since PR 16
+  (before: `nix-eph`).
 - Ryza gets `ryza-eph-2` (and `ryza-eph-3` with `ryzaSlots = 3`). These are
   std slots: 2 vCPU, 4 GiB, 50 + 20 GiB sparse, taps `vm-eph-2`/`-3`,
   subnets `10.99.3.0/24`/`10.99.4.0/24`. Cerberus gets one dispatcher
@@ -3628,8 +3899,7 @@ With `takeover = true`:
   `sccache-garage-key` on Ryza. The guests' state directories stay hidden
   from the slots (`legacyVMs`) until you remove them.
 
-Ryza serves `nix-vm` and `nix-eph` by default, not `nix-machines`.
-A guest registers only its job's own label. The Machines workflow can
+Ryza serves `nix`, not `nix-machines`. A guest registers only its job's own label. The Machines workflow can
 run on large node slots, never on these std slots.
 
 **Capacity.** Each std slot's slice is 2 vCPU / 5 GiB (guest memory plus
@@ -3644,10 +3914,9 @@ QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
 
 Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
 These are caps, not reservations, and the guests balloon. Still, 3 slots
-leave no margin when every cap is in use at once. With the default labels
-there is little demand: only rust-app-template's `ci-impure` uses `nix-vm`,
-and `nix-eph` jobs are probes. So the default is 2 slots. Use 3 only if you
-take `nix`, and run the memory check under **Verify**. Each claim also
+leave no margin when every cap is in use at once. So the default is 2
+slots (it was chosen when only `nix-vm`/`nix-eph` were served and demand
+was low). With 3, run the memory check under **Verify**. Each claim also
 needs 80 GiB free on Ryza's 200 GiB disk (overlay 50 + var 20 + 10).
 There is no reservation: three worst-case std jobs (210 GiB sparse) don't
 fit together, and a fork PR can fill its images on purpose. That's the
@@ -3690,9 +3959,12 @@ Every slot reaches the forges and ncps reads. Harbor, ntfy and Garage
 answer only the trusted source. PR runs are untrusted by design: no upload
 and no sccache.
 
-**Which labels.**
+**Which labels (history; PR 16 settled it).** Since PR 16 the takeover
+always serves `nix` alone: the "with `nix`" rules below always apply, and
+taking `nix` needs trust plus trusted egress, or `untrustedTakeover`. The
+two former choices were:
 
-- **`["nix-vm" "nix-eph"]` (default).**
+- **`["nix-vm" "nix-eph"]` (the PR 12 default).**
   - Only the slots serve these labels.
   - Nothing breaks untrusted. The one `nix-vm` job, rust-app-template's
     `ci-impure`, compiles uncached and uploads nothing, as any untrusted
@@ -3729,16 +4001,15 @@ and gives up untrusted after 10 min.
 `sudo touch /run/forgejo-ephemeral/pause` on Cerberus (see "Pause before
 maintenance"). To turn trust or trusted egress off, change only data in
 `_ci-slots.nix`: `dispatcher.trustedJobs = false` and/or
-`egress.trusted = null`. With `nix` in `takeoverLabels`, also set
-`untrustedTakeover = true` in the same commit. Then deploy as in
+`egress.trusted = null`, and set `untrustedTakeover = true` in the same
+commit (the takeover always takes `nix`). Then deploy as in
 "Trust-only rollback". No code edit, and no rollback of the takeover.
 
 **Assertions** (fleet module, both ends):
 
 1. `dispatcher.remote = true` (PR 7).
-2. `takeoverLabels` is one of the two sets above.
-3. With `nix`: trust plus trusted egress, or `untrustedTakeover`.
-4. `.forgejo/workflows/machines.yml` exists and runs on no std label.
+2. Trust plus trusted egress, or `untrustedTakeover` (the takeover takes `nix`).
+3. `.forgejo/workflows/machines.yml` exists and runs on no std label.
    Only `runs-on: <label>`, optionally with a leading `- ` and a comment, is
    understood. Any other line naming `runs-on` and any quoted key with an
    escape fails closed. A merge key copies a mapping whose own `runs-on`
@@ -3747,7 +4018,7 @@ maintenance"). To turn trust or trusted egress off, change only data in
    another omnissiah workflow on a slot label just runs in a slot, and must
    not make Ryza and Cerberus undeployable. The guard is for the operator;
    the served label set is the real boundary.
-5. No persistent runner on a slot host.
+4. No persistent runner on a slot host.
 
 A trusted repo also needs the following before trust helps it. Otherwise
 its runs stay untrusted and the dispatcher logs why:
@@ -3841,7 +4112,8 @@ auto-merges of fork PRs in these repos.
   Expect `eph-*` rows for busy slots and persistent rows only for nodes
   not yet retired by the large-slot rollout below.
 
-**Rollback.**
+**Rollback.** Since HOM-32 PR 14 this needs PR 14 reverted first: it
+removed the persistent runner modules and `forgejo-runner-register`.
 
 1. Pause and drain all slots on Cerberus.
 2. Do all the vars work first, before any Ryza deploy. Skip whatever steps
@@ -3935,11 +4207,12 @@ not go there). That makes the read-side etcd gate during the canary
 (etcd WAL fsync latency, below) the one that matters most.
 
 Kubelet's `system-reserved` and allocatable stay unchanged. The guest
-is the node's existing runner memory reservation
-(`services.imperium.forgejoRunner.resources.memory`: 3 GiB on Luna and
-4 GiB on Sol/Terra, the same value as `system-reserved`, asserted at
-evaluation). The slice's `MemoryMax` is 1 GiB above the guest, for QEMU
-and support processes. That extra GiB is **not reserved**; it can put
+is the node's CI memory reservation
+(`services.imperium.forgejoEphemeral.nodeMemory` since PR 14, formerly the
+host runner's `resources.memory`: 3 GiB on Luna and 4 GiB on
+Sol/Terra, the same value as `system-reserved`, asserted at evaluation).
+The slice's `MemoryMax` is 1 GiB above the guest, for QEMU and support
+processes. That extra GiB is **not reserved**; it can put
 pods under pressure. What protects etcd is `MemoryMax` (a hard cap) and
 `OOMScoreAdjust=1000` on the slot VM and every support process, making
 the slot the first target under global OOM rather than etcd (Burstable
@@ -3963,8 +4236,8 @@ the ncps relay is capped by its tap limits. See the 2026-11-30 lesson
 below.
 Large slots replace both user pools' (`ugalabugala` and `noosphere-user`)
 labels with `nix` and `nix-machines`, preserving both forges' former
-host-runner labels. The org pool keeps `nix-eph`. Std slots retain PR 12's
-labels by default. The dispatcher selects a job using the slot's pool
+host-runner labels. The org pool keeps its std labels (`nix` since PR 16,
+`nix-eph` before), and so do the user pools on std slots. The dispatcher selects a job using the slot's pool
 labels; only a large slot can take a 350-minute Machines build. A host
 runner on another node can still take it until that node is retired.
 
@@ -3988,8 +4261,9 @@ the merge does not change Ryza). It is safe to flip now that
 `MemoryHigh` sits above the guest (4864M for Ryza's 4 GiB guests, 5G
 cap); Ryza's slots get `OOMScoreAdjust=1000` and that throttle only.
 With Ryza trust and trusted egress
-verified, also add `nix` to `takeoverLabels` as in
-[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip). Pause and
+verified, also add `nix` to Ryza's labels as in
+[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip) (done in #95;
+since PR 16 the takeover serves `nix` only, with no setting). Pause and
 drain, switch Ryza and then the dispatcher from the same pinned
 revision, and verify trusted `nix` pickup and upload on Ryza before
 retiring the first node's runners. Do not use `untrustedTakeover`.
@@ -4019,7 +4293,7 @@ Per forge (slots are shared by both forges' user pools):
   can also take a large slot for up to 65 minutes each, ahead of a
   trusted Machines job. A per-label `maxSlots` that reserves a large
   slot for `nix-machines` is a possible follow-up, not part of this PR.
-- **Recommendation:** add `nix` to Ryza's `takeoverLabels` (above)
+- **Recommendation (done in #95):** add `nix` to Ryza's labels (above)
   **before staging Luna**, not after Terra: it costs nothing on the
   labels' isolation (fork PRs already reach the node host runners on
   `nix` until they are retired), and it keeps general `nix` capacity
@@ -4496,7 +4770,9 @@ No RKE2 restart is expected.
     `IP=192.168.1.251` (Traefik); `h2 … 1` for HTTP/2 with a second
     stream. Still open: Range support in ncps, a longer stat timeout.
 
-**Stage one node (no slot yet).**
+**Stage one node (no slot yet).** Valid only before HOM-32 PR 14: since then
+`hostRunnerEnabled` does not exist, and an absent entry runs no CI at all
+(see "Retire the persistent runners" below).
 
 1. In the `nodes` argument of `_ci-slots.nix`, commit the entry below,
    substituting the current node name. Keep the fleet's verified
@@ -4854,7 +5130,7 @@ default branch, `machines: enginseer`, `update: no`. Check that the
 trusted credential delivery and PR 8 trusted egress, and that **Confirm
 the closure is in ncps** logs HTTP 200 for the Enginseer toplevel narinfo.
 Confirm the upload for this run in the hook log (or verify a fresh
-output and its `ci.noosphere.uk-1` signature as in the Ryza trust
+output and its signature by the current CI key (the `key.pub` prefix) as in the Ryza trust
 probe; a previously cached closure alone is not proof of upload).
 Afterwards confirm the VM, credentials and images are gone, its
 registration is deleted, and the trusted-egress unit, rule and flows are
@@ -4911,7 +5187,15 @@ and trusted egress already verified, pause and drain, then switch Ryza
 and the dispatcher from the same pinned revision. This keeps general
 `nix` capacity on every user-pool slot; `nix-machines` remains large only.
 
-**Rollback one node.** Pause immediately on the dispatcher, drain
+**Rollback one node.** Since HOM-32 PR 14, restoring a host runner needs
+PR 14 reverted first: it removed the runner module, `hostRunnerEnabled` and
+`forgejo-runner-register`. The revert must also re-add
+`hostRunnerEnabled = false;` to every other node that keeps its slot (see
+"Retire the persistent runners" below), or evaluation fails. Without the
+revert, the rollback is `slotsEnabled = false` for the node, which leaves it
+with no CI and its kubelet reservation unchanged; at least one node must keep
+its slot, or the dispatcher refuses machines.yml's `nix-machines`.
+Otherwise: pause immediately on the dispatcher, drain
 globally, and verify registration, VM/support, image, trust and PR 8 rule
 and flow cleanup **before** removing any units. Leave Caddy's matchers
 in place until both slot sources are gone from the node. Commit a
@@ -4953,6 +5237,126 @@ reviewed, and first revoke Hermes's **Approve always** in each repo (see
 [Hermes on Cerberus Forgejo](#hermes-on-cerberus-forgejo)). If disabling
 trust separately while any other node runner is off, first restore those runners or explicitly acknowledge degradation
 with `untrustedTakeover = true` for each affected node.
+
+#### Retire the persistent runners (HOM-32 PR 14, operator only)
+
+PR 14 removes the persistent runner code: the host and microVM runner
+modules, `forgejo-runner-register`, Cerberus's runner, and the node gate
+`hostRunnerEnabled`. Merge it only once all three nodes run their large
+slots (the rollout above), rebased onto those commits. The rebase drops
+`hostRunnerEnabled = false;` from each `nodes` entry in
+`modules/rites/_ci-slots.nix`; an unknown attribute there fails evaluation.
+Merged early, the dispatcher refuses to evaluate instead: machines.yml uses
+`nix-machines`, and no node slot would serve it.
+
+On the nodes and Ryza the system toplevels don't change. On Cerberus the
+system packages' order changes, because `forgejo-admin` moved to
+`machines/cerberus/forgejo.nix` (the package set is the same, so only
+`dbus-broker` and `polkit` change), and the dispatcher units change, because a
+comment in `_forgejo-ephemeral-dispatcher.py` did. Cerberus's runner units
+have been off since the dispatcher moved there (PR 7), so no job runs on it.
+
+**Delete, don't rotate.** Forgejo soft-deletes a deleted runner and
+rewrites its UUID, and from then on refuses its old token as an
+"unregistered runner" (Forgejo `models/actions/runner.go`,
+`routers/api/actions/runner/interceptor.go`). Nothing is left to rotate.
+
+1. Check that Cerberus's runner units are gone or inactive:
+   `ssh root@<cerberus> systemctl list-units 'forgejo-runner*'`. The deploy
+   restarts the dispatchers: pause on Cerberus
+   (`sudo touch /run/forgejo-ephemeral/pause`), wait until no slot runs a job,
+   deploy Cerberus, then unpause (`sudo rm /run/forgejo-ephemeral/pause`).
+2. Delete the persistent row named `cerberus` on **each** forge, from
+   manjo's **User settings → Actions → Runners** (or **Site Administration →
+   Actions → Runners**). Match the UUID to
+   `vars/per-machine/cerberus/forgejo-runner-ugalabugala/uuid/value` on
+   `forge.ugalabugala.org` and `.../forgejo-runner-noosphere/uuid/value` on
+   `forge.noosphere.uk`. Don't touch any `eph-*` row. Then commit the removal
+   of Cerberus's runner vars, including the pre-HOM-29 `forgejo-runner-token`,
+   which nothing declares any more:
+
+   ```bash
+   git rm -r -- vars/per-machine/cerberus/forgejo-runner-ugalabugala \
+     vars/per-machine/cerberus/forgejo-runner-noosphere \
+     vars/per-machine/cerberus/forgejo-runner-token
+   ```
+
+3. Remove the retired runners' state on Cerberus: registration files,
+   checkouts and job-written Cargo homes. They are `DynamicUser` state, so
+   the data is under `/var/lib/private`:
+
+   ```bash
+   ssh root@<cerberus> bash -s <<'SH'
+   set -euo pipefail
+   for forge in ugalabugala noosphere; do
+     for dir in "forgejo-runner/$forge" "forgejo-runner-cargo-$forge"; do
+       rm -rf -- "/var/lib/$dir" "/var/lib/private/$dir"
+     done
+   done
+   rm -rf -- /var/lib/private/forgejo-runner-cargo /var/lib/private/forgejo-runner/cerberus
+   rmdir --ignore-fail-on-non-empty /var/lib/forgejo-runner /var/lib/private/forgejo-runner 2>/dev/null || true
+   ls -d /var/lib/forgejo-runner* /var/lib/private/forgejo-runner* 2>/dev/null || echo 'runner state gone'
+   SH
+   ```
+
+   Require `runner state gone`.
+4. On **both** forges, **Site Administration → Actions → Runners** shows only
+   `eph-<digest>-<slot>-<rand>` rows: no row named after a machine, and no
+   instance-wide or offline leftover. Delete any other row the same way.
+5. In **Site Administration → Actions → Runs** on both forges, look for jobs
+   waiting on a label no slot serves. Served are `nix` and `nix-machines`
+   (until PR 16 also `nix-vm` and `nix-eph`). `dagger` in `acme` was already unserved before
+   PR 14. Move such workflows to a served label, or accept that they wait
+   (Forgejo cancels them after 24 h).
+6. Review obsolete recipient links, such as Cerberus on
+   `vars/shared/sccache-garage-key` and any node links left from PR 13.
+   Deleting a link or its ciphertext doesn't revoke a key a host already
+   read; PR 15 rotates them.
+
+**Rollback.** Revert PR 14, and in the same commit re-add
+`hostRunnerEnabled = false;` to every `nodes` entry in `_ci-slots.nix` that
+keeps its slot. After the revert the attribute defaults to `true` again, and
+the fleet refuses a node slot beside its host runner ("large slots require
+hostRunnerEnabled = false"), so the revert alone fails evaluation. Then
+deploy Cerberus. Its persistent runners stay off regardless (remote
+dispatch), so a rollback only matters for restoring a node's host runner
+(see "Rollback one node" above).
+
+#### Drop the label aliases (HOM-32 PR 16, operator only)
+
+PR 16 removes `takeoverLabels` from `_ci-slots.nix`. With the takeover on,
+all three pools (`ugalabugala`, `noosphere-user`, `noosphere-org`) serve
+`nix` on the std slots; the large slots serve `nix` and `nix-machines` as
+before. Only Cerberus's toplevel changes (the dispatchers' pools files):
+the slot hosts never see pool labels, a guest registers its job's own
+label. A job on `nix-vm` or `nix-eph` is never dispatched afterwards and
+waits until Forgejo cancels it after 24 h.
+
+**Merge preconditions** (audit of 2026-11-29: every branch and open PR
+of both forges' public repos; manjo has no private repo on either). The
+`monolith-softworks` org has only tally and inanna (confirmed by the
+owner; the org isn't readable with a user token), and neither has a
+workflow.
+
+1. rust-app-template #162 merged: `ci-impure` runs on `nix`
+   (`.forgejo/workflows/ci.yaml:65`, its last `nix-vm` job).
+2. rust-app-template PR #161 rebased onto that (its head still has
+   `nix-vm`), PR #157 (the HOM-30 `nix-eph` pilot) closed, and the
+   `advisory-bot/rust-app-template` fork synced so new advisory PRs carry
+   `nix`. Two stale `hermes/rust-app-template` branches still name
+   `nix-vm` (`switch-to-new-microvm-backed-runner`,
+   `hermes/rt35-unavailable-is-transport-only`); a PR from them would
+   wait.
+3. No queued `nix-vm` or `nix-eph` job on either forge (**Site
+   Administration → Actions → Runs**).
+
+**Deploy.** Pause and drain (`sudo touch /run/forgejo-ephemeral/pause` on
+Cerberus, see "Pause before maintenance"), deploy Cerberus, unpause.
+Verify that each dispatcher's pools file lists `"labels": ["nix"]` for the
+std pools and that a rust-app-template `ci-impure` run is picked up.
+
+**Rollback.** Revert PR 16 and deploy Cerberus the same way; the aliases
+are served again by the std slots.
 
 ### Hermes on Cerberus Forgejo
 
@@ -5009,12 +5413,11 @@ that the head SHA matches what you reviewed and that there is only one
 pending run: Forgejo approves all pending runs for the PR at once. Before
 merging, verify in Actions that the run for that head passed the required jobs.
 
-**Before handing Hermes its credentials:** let active CI jobs finish, then
-run `nix run .#forgejo-runner-register -- --all --forge ugalabugala` from the repo root.
-This re-registers the existing Cerberus runners under `manjo`, preserving
-their labels. In Cerberus Forgejo's **Site Administration → Actions →
-Runners**, verify that no runner is instance-wide. An instance-wide runner
-could pick up jobs from a Hermes-owned fork without upstream PR approval.
+**Before handing Hermes its credentials:** in Cerberus Forgejo's **Site
+Administration → Actions → Runners**, verify that only `eph-*` rows exist
+(HOM-32 PR 14 retired every persistent runner) and that no runner is
+instance-wide. An instance-wide runner could pick up jobs from a
+Hermes-owned fork without upstream PR approval.
 
 1. Run `clan vars generate terra --generator tofunix-hermes-forgejo-password`
    and commit the SOPS-encrypted var. Only the operator needs this password;
@@ -5130,28 +5533,13 @@ credentials or `fj` login, and a project with `forge = "noosphere"` fails
 evaluation. Follow the steps below in order; set the flag to `true` in the same
 commit as the generated PAT var (step 2).
 
-**Scope the runners before handing Hermes credentials.** First check
-**Site Administration → Actions → Runs** on noosphere for workflow runs of any
-owner other than `manjo` (for example the `monolith-softworks` org). Owner-scoped
-`manjo` runners take no jobs from other owners, so those would queue forever
-after scoping; scope them separately or accept the loss before continuing.
-Drain noosphere CI. In noosphere **Site Administration → Actions → Runners**, compare the UUID
-for each machine with its existing `forgejo-runner-noosphere/uuid` Clan var.
-Stop and reconcile any missing/mismatched running identity before continuing.
-From the updated checkout, run:
-
-```sh
-nix run .#forgejo-runner-register -- --all --forge noosphere
-```
-
-Forgejo 15.0.12 re-scopes same-UUID runners in place. No runner secret
-rotation, restart, or redeploy is needed, and the command does not contact
-ugalabugala. Check for exactly one row per machine (Cerberus, Terra, Luna,
-Sol, Ryza), with the same UUID and labels and owner `manjo`. If an identified
-legacy row remains, stop its old daemon if still running, then delete only
-that row via its trash action in the noosphere runner list. Do not proceed
-with any instance-wide row, even offline. Check a normal `manjo` Actions
-run still schedules. Do not revert to global while a Hermes fork exists.
+**Check the runners before handing Hermes credentials.** In noosphere
+**Site Administration → Actions → Runners**, expect only `eph-*` rows: the
+dispatchers register every runner scoped to `manjo` (pool `noosphere-user`)
+or to the `monolith-softworks` org (pool `noosphere-org`), and HOM-32 PR 14
+retired the persistent ones. Delete any other row via its trash action. Do
+not proceed with any instance-wide row, even offline. Check a normal `manjo`
+Actions run still schedules.
 
 1. Run `clan vars generate terra --generator tofunix-hermes-noosphere-password`
    and commit the SOPS-encrypted var. Review the OpenTofu plan and apply the

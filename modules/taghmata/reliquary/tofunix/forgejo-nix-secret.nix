@@ -13,11 +13,21 @@
         prompts.forgejo-token.description = "Operator-only Cerberus PAT belonging to hermes (all repositories, write:repository, read:organization, read:user)";
         data.forgejo_token = "$forgejo_token";
       };
-      # advisory-bot's own PAT. tofunix forks the template with it and writes it
-      # to the template's ADVISORY_PR_TOKEN secret, which the nightly advisory
-      # job uses to push to that fork (rust-app-template RT-122).
-      tofunix-advisory-bot-forgejo = {
-        prompts.forgejo-token.description = "Cerberus PAT belonging to advisory-bot (all repositories, write:repository, read:user, read:organization)";
+      # advisory-bot's password, as for ci-bot below. tofunix manages the account
+      # with it, logs in as advisory-bot to fork the template and to mint the
+      # PAT it writes to the template's ADVISORY_PR_TOKEN secret (the nightly
+      # advisory job, rust-app-template RT-122), so no PAT is made by hand.
+      tofunix-advisory-bot-forgejo-password = {
+        random.password = "-hex 16";
+        data.password = "$password";
+      };
+      # manjo's registry PAT, written by tofunix to the REGISTRY_TOKEN secret of
+      # every repo that pushes images to forge.<domain>/manjo/. Made by hand:
+      # packages under a user can be pushed only by that user (Forgejo 15
+      # services/packages/perm.go; the Actions token gets read), and tofunix
+      # would need manjo's password to mint a token for it.
+      tofunix-forgejo-registry-token = {
+        prompts.forgejo-token.description = "Cerberus PAT belonging to manjo, write:package only (REGISTRY_TOKEN for fishing and nopresh)";
         data.forgejo_token = "$forgejo_token";
       };
       # ci-bot's password. tofunix creates the account with it and logs in as

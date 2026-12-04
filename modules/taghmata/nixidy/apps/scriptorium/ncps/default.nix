@@ -229,8 +229,8 @@
 
               hostname = "ncps.${domain}";
               server.addr = ":8501";
-              # Forgejo runners push their builds here from a post-build-hook
-              # (modules/rites/forgejo-runner.nix).
+              # Trusted CI slots push their builds here from a post-build-hook
+              # (modules/rites/_forgejo-ephemeral-trusted.nix).
               permissions.allowPut = true;
 
               signing = {
@@ -245,6 +245,13 @@
                 # its narinfo is signed by the runners' CI key (the
                 # `nix-ci-signing-key` clan var). Fail-closed: an empty key list
                 # rejects every upload.
+                #
+                # ncps checks this list only on PUT, then keeps the uploader's
+                # signature and adds its own (`sign-narinfo`), and clients
+                # trust only ncps' key. A CI key rotation therefore needs no
+                # overlap here and no client change: only the current key is
+                # listed, and paths signed by an older one keep substituting
+                # (README "Rotate the CI keys").
                 requireTrustedSignature = true;
                 trustedUploadKeys = [
                   (lib.removeSuffix "\n" (builtins.readFile (vars.shared "nix-ci-signing-key" "key.pub")))

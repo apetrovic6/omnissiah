@@ -369,11 +369,11 @@
         "strata": "strata"
       },
       "locked": {
-        "lastModified": 1796295967,
-        "narHash": "sha256-j53/JvyQwese0ph/CeEs4vGrCRVtDKF2sZHYBZxWqxk=",
+        "lastModified": 1796381970,
+        "narHash": "sha256-ENc6yN8abU6JN/9+u7a5VNzj9ZuagWnNyB7oMR9xhnw=",
         "ref": "refs/heads/master",
-        "rev": "02260af726c231f5690e6d712d5ddbaafa30b094",
-        "revCount": 4,
+        "rev": "c49f74689a0b47e140224a63131fe590ffc430b2",
+        "revCount": 6,
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/cuda-packages"
       },
@@ -389,11 +389,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796097184,
-        "narHash": "sha256-ODt8fCTzG7Ijfja5S9j9Ea9Gle0XJrbeVRwuCG58ut8=",
+        "lastModified": 1796352728,
+        "narHash": "sha256-WCJhx2FSyKfD6WUafVV0uQdMSzxHh6deihCY1P5zvRg=",
         "owner": "nix-darwin",
         "repo": "nix-darwin",
-        "rev": "1722c669c27ac41528d73e4933f4bbede026f34b",
+        "rev": "577bc862f3874459327c8b4cdf40c276c7e3f496",
         "type": "github"
       },
       "original": {
@@ -954,11 +954,11 @@
     "garage-operator": {
       "flake": false,
       "locked": {
-        "lastModified": 1796232222,
-        "narHash": "sha256-gHSHz39mx0rZsYxnmuSJRMJtxY+a6gjXebnU3eh9H7k=",
+        "lastModified": 1796343323,
+        "narHash": "sha256-uLxEBO0VzNcmQVlCfZBe5ZVvC8lhwQtzNOrqjc/hnWQ=",
         "owner": "rajsinghtech",
         "repo": "garage-operator",
-        "rev": "3e788eddd72b91d5e995e8c97cd155b505fc7aa8",
+        "rev": "6935ab1bcbb27ff90538cac943394ab98bc4b51c",
         "type": "github"
       },
       "original": {
@@ -1186,11 +1186,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796271879,
-        "narHash": "sha256-6Z1TGu7XPMSZEXnRZM9VyoWw6y3qiJp6RNUXbZVXj48=",
+        "lastModified": 1796309565,
+        "narHash": "sha256-iWVYnOfaPAyAwOsmObU2mZxdvAm70yruQ+hnThl5syw=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "2804134ce5809d705ea299e4f98ad4552b065788",
+        "rev": "782454e2b534532bf0dfbd23227cd9c98a7a7f28",
         "type": "github"
       },
       "original": {
@@ -1355,11 +1355,11 @@
     "homebrew-cask": {
       "flake": false,
       "locked": {
-        "lastModified": 1796297623,
-        "narHash": "sha256-erWNYp+86b5qaWFkYTZVL54aXrx8d8P88Fkh5NTrbKU=",
+        "lastModified": 1796356936,
+        "narHash": "sha256-krsgwWxveBwfisZz5F1FhQhXzF3uuWkSWHcnRKObGfw=",
         "owner": "homebrew",
         "repo": "homebrew-cask",
-        "rev": "90b5d486c002868fc6aab8f65ebf7723818c847b",
+        "rev": "6030546dc0edb7e904b217aaa708208c900cb686",
         "type": "github"
       },
       "original": {
@@ -1371,11 +1371,11 @@
     "homebrew-core": {
       "flake": false,
       "locked": {
-        "lastModified": 1796297601,
-        "narHash": "sha256-kNY1TSR9864/5XbWnw23rXt4gqI1rfbiL71XWyQoI9A=",
+        "lastModified": 1796353079,
+        "narHash": "sha256-TN8e7qV/Lm2owEVgYAY4UiXS6l8Lb92CxG3kB2BZU2Q=",
         "owner": "homebrew",
         "repo": "homebrew-core",
-        "rev": "93e64ea16e45eeaa1aa00dc845cc3f8a80588a42",
+        "rev": "1c823864eca9af4246cfdc335d88ed035ab99e76",
         "type": "github"
       },
       "original": {
@@ -2297,6 +2297,7 @@
         ],
         "nixpkgs-opencode": "nixpkgs-opencode",
         "noctalia": "noctalia",
+        "omarchy-themes-backgrounds": "omarchy-themes-backgrounds",
         "stylix": "stylix",
         "tree-sitter-rstml": "tree-sitter-rstml",
         "treefmt-nix": "treefmt-nix_4",
@@ -2304,11 +2305,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1796297761,
-        "narHash": "sha256-KlwwHyMuwwN6k4RicjFKqz/fkChwfFQ8L95l6wSEuEs=",
+        "lastModified": 1796382896,
+        "narHash": "sha256-vw19Sa+uwt8jXN3zY4639Iab0nCk4SlaTpWAvnGPi1Y=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "8d937f7f8841890c28143c15d914e4e4d95f67da",
+        "rev": "c6d7bb19021fcbc1a171b8cb77b4465dda4caec8",
         "type": "github"
       },
       "original": {
@@ -3223,11 +3224,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796241723,
-        "narHash": "sha256-hHLVz+eOGzGijVgk/x5BZRr0H0OCD83pCAJ5n+Usmm4=",
+        "lastModified": 1796341442,
+        "narHash": "sha256-+M3C+rhZAHNhb6y5pgBmQs8KRguKgKtqaenLbXqQzdQ=",
         "owner": "nix-community",
         "repo": "nixhelm",
-        "rev": "13fa1adc5e9af445c6e60f1ee8ebdbfd9b158ab1",
+        "rev": "ddcd3b46f6d7f945534e5dc62943aafc2e0460b6",
         "type": "github"
       },
       "original": {
@@ -3952,6 +3953,22 @@
         "type": "github"
       }
     },
+    "omarchy-themes-backgrounds": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796135485,
+        "narHash": "sha256-L21F5bg6/A1Fjy1yEtdoakQRO3EXQ7zpgr0lPMR8LNg=",
+        "owner": "omacom",
+        "repo": "omarchy-themes-backgrounds",
+        "rev": "9296ce85bd77913e15ec20176d72e6d57d698295",
+        "type": "github"
+      },
+      "original": {
+        "owner": "omacom",
+        "repo": "omarchy-themes-backgrounds",
+        "type": "github"
+      }
+    },
     "omnishell": {
       "inputs": {
         "flake-parts": "flake-parts_12",
@@ -4303,11 +4320,11 @@
         "rust-overlay": "rust-overlay_6"
       },
       "locked": {
-        "lastModified": 1796286966,
-        "narHash": "sha256-e3ft9A0c7GqjRC5ajIORp2i01bpfMLavSoEmwOd6Wjc=",
+        "lastModified": 1796351836,
+        "narHash": "sha256-l2eJh/Ljt2vqtTaiZd8ZG+uTsUgEJfAfzE9P4T6SRcQ=",
         "owner": "rustfs",
         "repo": "rustfs",
-        "rev": "782cba11a1ac4f1ae87c9cc7651a98c6a4ed6c63",
+        "rev": "e59a63c0938bd5e5dd219b36ef680eedbfec2cbe",
         "type": "github"
       },
       "original": {
@@ -4378,16 +4395,16 @@
     "strata": {
       "flake": false,
       "locked": {
-        "lastModified": 1796175002,
-        "narHash": "sha256-+8cLd0v9By4UkIjYvJlEmZruvFONseZGHxMpzlOUsLE=",
+        "lastModified": 1796328755,
+        "narHash": "sha256-x8C99llXhHJWGsaHHqLq2vIS9qgweB/Kyl2i6CZ7l9w=",
         "owner": "Niko1221",
         "repo": "Strata",
-        "rev": "70ac2f24647cbd6c645de9e8916ea30435aa9f86",
+        "rev": "781d7d55abe30e99eb9394a8601f68536cf99f6c",
         "type": "github"
       },
       "original": {
         "owner": "Niko1221",
-        "ref": "v0.2.24",
+        "ref": "v0.2.25",
         "repo": "Strata",
         "type": "github"
       }

@@ -1,16 +1,16 @@
-robot_secret: ENC[AES256_GCM,data:A1XuIWI0Kxou1DXjMRkeGmuaxmvIw2LQzOf9XzFWL6o=,iv:9J9OqczkFkdbfLsVZjcoodq4lFG01Ic13docBayn/m8=,tag:Ag/dCE16jACXLFMEUPRO3w==,type:str]
+robot_secret: ENC[AES256_GCM,data:onNilEccdB7elAkvo7G0lzQ5Pt7qE0naEel1jCdc/wU=,iv:+MiHMwyT0551lg6M0uIMw1OAqCB9rrCHwkkEdggxa2Q=,tag:9qOlF7x+clNPM266o3eZjg==,type:str]
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTYUg4eWVYREk3SFdTYXR6
-            VUdraXloeVZGWFdpNzF0NkZFZjg0eGRsSmhJCjZwM2lheXUwNzRLVmg5bXQ4R3Ni
-            TkxOUUJYN3hGNCtsYnk3TmxlYm9NTWsKLS0tIEhNTUVVWUIvWHdxblV6NVphREZl
-            dkJxZDQ4bVNBd2Y0YnpZQ1FNSG9EbHMKa4MCxmIhtU48ROuJOH7Me8L6jKduhrtH
-            bMSAzOinrBWhhvTM6p1GSxOKTLzjpPxbprtg/0EXMy5Hezbn0gQ5sA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA4WWV4WHg5M3lLWnFPcDdy
+            TDRocTZjcHdiQ3RtaHA3bFZiQkVqcDdvbW5nCk93Y2E1MnYwUnRyaDQ2UkRJQU9k
+            cUxTWmcrQm4rZFM5S1NLcHMrRVNlTVUKLS0tIFh6Ri9RMkp2WFE1anhtc0x4WlVI
+            MzF5WjJWYVNiYWN2dndGdzBwRnEydzgKQZ3UPtKwdhuHrqfBrtHQ1yrCaLEfqUJ0
+            ici6Ma9JZndiJvapOwOlItS2ipI+yS6V/KwdlElrdrtGUqq1bnTPmQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
-    lastmodified: "2026-11-10T11:44:11Z"
-    mac: ENC[AES256_GCM,data:/OuhORHX1blONnZLYAVfqdkxfOBfMjQaxm30GWbXedJ0bl29NGY4CS72hEY4yp1ScM/vGyFJITN7r0c/Zjz5G+iZx1Suqe6btoPnU4LCCkgfI3rQU7LcWA8G5S0fHrVcNyRoQlo7vhBpV7M3HGPSM+myE/pksSElSifCttaBV4g=,iv:0VpW5gptLnvLviPvarZzztJC0G8FrRPcx3LyOgnbH/8=,tag:0BhwrPVBgCcnHDcWq3Pcjg==,type:str]
+    lastmodified: "2026-12-04T11:38:24Z"
+    mac: ENC[AES256_GCM,data:G0iRc0+Jz/Z/qjqTKOKYCY0DktS4j6fXyPeac0Jh6jaILjLOLZ0I3XWPbxBRhxaBh2XOUNR3on6pXIizly/nbcUk//ZnEenxUVZLf/IZpPY4Z/bESFbosaeilG/B7+GW/WVx4jIp3pSIDp1U+URuGs+zEpYFawqhdWIbShUgLC4=,iv:l6ixJahn3TZhHzy99HtcAwhTlAYhqK0b5x/DIs0R9Pg=,tag:0oW+4NtClp6ezLD5fsPZGg==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3

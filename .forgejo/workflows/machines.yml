@@ -16,9 +16,8 @@
 # each of those runs waits for an Approve click on the pull request before it
 # starts, and the pull request can't be merged until it has run green.
 #
-# Jobs use nix-machines. Before HOM-32 PR 13 flips, they run on remaining
-# host runners; afterwards they run in the nodes' large one-job slots.
-# The trusted runner signs builds and uploads them to ncps from its Nix
+# Jobs use nix-machines and run in the nodes' large one-job slots. The
+# trusted slot signs builds and uploads them to ncps from its Nix
 # post-build hook. The last step fails if the toplevel is not in ncps.
 #
 # Both paths substitute from ncps: a warm cache turns these builds into
@@ -328,8 +327,7 @@ jobs:
     # reports (two chains of 10 attempts, 9 doubling delays from 0.1 s), and some time
     # removing the job workdir. Keep this <= runnerMinutes - 10
     # (checks.forgejo-ephemeral-upload-spool asserts it). Forgejo's
-    # ENDLESS_TASK_TIMEOUT (6h, both forges) and the remaining host runners'
-    # runner.timeout (6h) sit above it.
+    # ENDLESS_TASK_TIMEOUT (6h, both forges) sits above it.
     timeout-minutes: 350
     strategy:
       # One machine's broken build must not cancel the others: they are the
@@ -365,21 +363,19 @@ jobs:
             ".#checks.x86_64-linux.${{ matrix.machine }}" \
             > "${RUNNER_TEMP:-$GITHUB_WORKSPACE}/outpath"
 
+      # Uploads come only from a trusted slot's post-build-hook
+      # (modules/rites/_forgejo-ephemeral-trusted.nix). There is no workflow
+      # fallback: keep NCPS_NETRC and NCPS_SIGNING_KEY unset as Actions
+      # secrets, since every non-fork run in this repo could read them.
       - name: Confirm the closure is in ncps
-        env:
-          # Keep NCPS_NETRC and NCPS_SIGNING_KEY unset as Actions secrets:
-          # every non-fork run in this repo can read them (and every non-fork
-          # run in every manjo repo if set at user level). Uploads use the
-          # runner's nix-daemon post-build-hook, not the workflow fallback.
-          NCPS_NETRC: ${{ secrets.NCPS_NETRC }}
-          NCPS_SIGNING_KEY: ${{ secrets.NCPS_SIGNING_KEY }}
         run: |
           set -euo pipefail
 
           tmp="${RUNNER_TEMP:-$GITHUB_WORKSPACE}"
 
-          # The runners' shared hostPackages (forgejo-runner.nix) has nix, git,
-          # jq and nodejs, but no curl: ask node when curl is not installed.
+          # The slot PATH (slotToolset, forgejo-runner-ephemeral.nix) has curl;
+          # the shared minimum (_ci-toolset.nix) does not, so ask node when curl
+          # is not installed.
           http_code() {
             if command -v curl >/dev/null 2>&1; then
               curl -sSo "$tmp/narinfo" -w '%{http_code}' "$1"
@@ -395,22 +391,8 @@ jobs:
           code=$(http_code "$narinfo")
           echo "$out -> $narinfo (HTTP $code)"
 
-          if [ "$code" != 200 ] && [ -n "${NCPS_NETRC:-}" ] && [ -n "${NCPS_SIGNING_KEY:-}" ]; then
-            printf '%s\n' "$NCPS_NETRC" > "$tmp/netrc"
-            printf '%s\n' "$NCPS_SIGNING_KEY" > "$tmp/key"
-            chmod 600 "$tmp/netrc" "$tmp/key"
-            # Same flags the post-build-hook uses: zstd, not the http store's
-            # default xz, which is too slow for a system closure.
-            nix copy --option connect-timeout 5 \
-              --option netrc-file "$tmp/netrc" \
-              --to "https://ncps.noosphere.uk/upload?compression=zstd&parallel-compression=true&secret-key=$tmp/key" \
-              "$out"
-            code=$(http_code "$narinfo")
-            echo "$out -> $narinfo (HTTP $code after an explicit push)"
-          fi
-
           if [ "$code" != 200 ]; then
-            echo "::error::$hash.narinfo is not in ncps: a runner without a working post-build-hook built this, or the push failed."
+            echo "::error::$hash.narinfo is not in ncps: an untrusted slot built this (no upload), or the push failed."
             exit 1
           fi
 

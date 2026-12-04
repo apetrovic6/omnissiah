@@ -283,9 +283,25 @@ let
             "noexec"
             "nofail"
           ];
-          # Uploads only once both credentials are present and well formed. The URL's
-          # secret-key signs on upload, so no secret-key-files (forgejo-runner.nix
-          # explains why the persistent runners pass it the same way).
+          # Uploads only once both credentials are present and well formed. Only
+          # daemon builds count: a cargo build run directly by a job step never
+          # goes through the daemon.
+          #
+          # `secret-key` in the URL, not nix.settings.secret-key-files: a narinfo
+          # goes up with whatever signature the local store already holds for it,
+          # and the daemon records one only for paths it built itself. A path that
+          # arrived another way (the host store, a substitution from
+          # cache.nixos.org that ncps never proxied) holds none, so ncps answers
+          #   HTTP 500 rejecting untrusted narinfo: narinfo has no trusted signature
+          # nix aborts the copy mid-closure, and the root of that closure (a system
+          # toplevel, always copied last) never lands. With the key in the URL the
+          # copy signs those paths too. Measured on the retired persistent runners
+          # (HOM-32 PR 14): a 10 GB cerberus closure, toplevel included, in 32 s.
+          #
+          # zstd, not the http store's default xz: single-threaded xz could not get
+          # crane's 1.7 GB dependency artifacts through in 600 s. Synchronous: the
+          # daemon waits for the hook before its next build, hence the timeouts,
+          # and a failed push never fails the build.
           nix.settings.post-build-hook = pkgs.writeShellScript "push-to-ncps" ''
             set -u
             key=${guestTrustDir}/ci-signing-key

@@ -66,7 +66,12 @@ in_ncps() {
 
 redist='^/nix/store/[0-9a-z]{32}-cuda[0-9]+\.[0-9]+-[^/]*\.drv$'
 for machine in "$@"; do
-  arch=$(nix eval --json "$flake#legacyPackages.$system.cudaArch.$machine" | jq -r '. // empty')
+  # Machines' build matrix also holds checks that are not machines
+  # (forgejo-ephemeral-*, hermes-delegation-tiers, ...). cudaArch only has
+  # nixosConfigurations, so a plain attribute path fails evaluation for them;
+  # they have no arch, and their closure is still scanned below.
+  arch=$(nix eval --json "$flake#legacyPackages.$system.cudaArch" \
+    --apply "a: a.\"$machine\" or null" | jq -r '. // empty')
   drv=$(nix path-info --derivation "$flake#checks.$system.$machine")
   nix-store --query --requisites "$drv" | sort >"$tmp/closure"
   grep -E "$redist" "$tmp/closure" >"$tmp/redist" || true

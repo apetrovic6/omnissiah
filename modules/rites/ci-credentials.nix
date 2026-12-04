@@ -1,8 +1,7 @@
 # The CI upload credentials: the key that signs what CI builds, and the netrc
 # for ncps' /upload. Declared only on machines that upload, because whatever
-# declares a generator gets its secret deployed: the persistent runners
-# (forgejo-runner.nix) and trusted nix-eph jobs (_forgejo-ephemeral-trusted.nix)
-# set `enable`.
+# declares a generator gets its secret deployed: the dispatcher host of trusted
+# nix-eph jobs (_forgejo-ephemeral-trusted.nix) sets `enable`.
 #
 # CI signing key, shared by every machine that uploads. ncps (taghmata nixidy
 # apps/scriptorium/ncps) accepts a PUT only when the narinfo carries this key's
@@ -18,14 +17,17 @@
 { self, ... }:
 let
   generator = "nix-ci-signing-key";
-  # `<name>-<n>`: bump the suffix to rotate while the old key is still trusted.
-  ciKeyName = "ci.noosphere.uk-1";
+  # `<name>-<n>`: bump the suffix with every rotation (`-1` until HOM-32 PR 15,
+  # README "Rotate the CI keys"), so a narinfo's `Sig:` shows which key signed
+  # it. No client trusts this key and ncps needs no overlap: ncps checks it
+  # only on upload and adds its own signature, the one clients trust, so
+  # cached paths signed by an older key keep substituting.
+  ciKeyName = "ci.noosphere.uk-2";
 in
 {
   flake.nixosModules.ci-credentials = {
-    # More than one module imports this on the same machine (ryza: the
-    # persistent runner and nix-eph). With a key, the module system loads it
-    # once; without one, its options would be declared twice.
+    # With a key, the module system loads this once however many modules
+    # import it; without one, a second import would declare its options twice.
     key = "omnissiah#nixosModules.ci-credentials";
     imports = [
       self.nixosModules.reliquary-ncps-upload

@@ -83,12 +83,12 @@ in
       ...
     }:
     {
-      # Basic auth on ncps' /upload, so only the Forgejo runners can reach the
+      # Basic auth on ncps' /upload, so only trusted CI slots can reach the
       # upload endpoint at all. ncps also rejects an upload not signed by the CI
       # key; this closes the endpoint itself (uploads of junk, load on it).
-      #   - netrc               (secret) the runners' credential, which nix sends
-      #                         through nix.settings.netrc-file (modules/rites/
-      #                         forgejo-runner.nix).
+      #   - netrc               (secret) the upload hook's credential, delivered to
+      #                         trusted slots only (modules/rites/
+      #                         _forgejo-ephemeral-trusted.nix).
       #   - ncps-upload-auth    (non-secret) sops-encrypted SopsSecret with the
       #                         bcrypt htpasswd line, read by Traefik's basicAuth
       #                         middleware in the ncps app. Traefik reads the
