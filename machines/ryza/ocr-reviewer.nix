@@ -1,0 +1,122 @@
+# Automatic PR reviews (modules/rites/ocr-reviewer, plan in
+# ~/.herdr/notes/open-code-review-plan.md): every 5 minutes, review each open
+# pull request in the listed repos with two models and post each result as
+# its own Forgejo review, as `review-bot`. Advisory only: never a merge gate.
+#
+# State (which commits were reviewed, the month's Claude spend) lives in the
+# service's DynamicUser state dir under /var/lib/private, which ryza already
+# keeps across reboots (configuration.nix).
+{
+  self,
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  vars = config.clan.core.vars.generators;
+
+  # review-bot's password, needed twice: tofunix creates the account with it
+  # (it reads the sops-encrypted `ocr-review-bot` file, like every tofunix
+  # var) and the service here logs in with it (the deployed `password` file).
+  # One generator writes both from the same random value, so they can't drift.
+  # tofunix keeps the account's password after creation (ignore_changes), so
+  # never regenerate this alone: README "Machines pull requests" has the rule.
+  reviewBotBase =
+    (self.lib.mkSopsGenerators pkgs {
+      ocr-review-bot = {
+        random.password = "-hex 24";
+        data.password = "$password";
+      };
+    }).ocr-review-bot;
+in
+{
+  imports = [ self.nixosModules.ocr-reviewer ];
+
+  clan.core.vars.generators = {
+    ocr-review-bot = reviewBotBase // {
+      files = reviewBotBase.files // {
+        password = {
+          secret = true;
+          mode = "0400";
+        };
+      };
+      script = reviewBotBase.script + ''
+        printf '%s' "$password" > "$out/password"
+      '';
+    };
+
+    # The Anthropic Console key `ocr-reviewer`, for the Claude reviewer only.
+    # Set it from the clipboard rather than the hidden prompt, which has
+    # mangled long tokens before:
+    #   wl-paste | clan vars set ryza ocr-reviewer-anthropic/api-key
+    ocr-reviewer-anthropic = {
+      prompts.api-key = {
+        description = "Anthropic API key for the PR reviewer (Console key `ocr-reviewer`, sk-ant-...)";
+        type = "hidden";
+      };
+      files.api-key = {
+        secret = true;
+        mode = "0400";
+      };
+      runtimeInputs = [ pkgs.coreutils ];
+      script = ''
+        key="$(tr -d '\r\n' < "$prompts/api-key")"
+        case "$key" in
+          sk-ant-*) ;;
+          *) echo "not an Anthropic API key (expected sk-ant-...)" >&2; exit 1 ;;
+        esac
+        printf '%s' "$key" > "$out/api-key"
+      '';
+    };
+  };
+
+  services.imperium.ocrReviewer = {
+    enable = true;
+
+    forges.ugalabugala = {
+      url = "https://forge.ugalabugala.org";
+      username = "review-bot";
+      passwordFile = vars.ocr-review-bot.files.password.path;
+      # Phase 1. Every repo listed here also needs review-bot's read grant
+      # in tofunix (_tofunix/scriptorium/forge-cerberus.nix `reviewRepos`):
+      # the account is restricted and sees nothing else.
+      repos = [ "manjo/rust-app-template" ];
+    };
+
+    reviewers = {
+      # Alibaba Model Studio token plan, Singapore endpoint (the Hermes key,
+      # pi-api-keys/qwen-api-key). OCR's default protocol is Anthropic, so it
+      # has to be set: without it OCR posts to .../v1/messages and gets a 400.
+      qwen = {
+        label = "Qwen 3.8 Max";
+        protocol = "openai";
+        url = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+        model = "qwen3.8-max";
+        tokenFile = vars.pi-api-keys.files.qwen-api-key.path;
+      };
+
+      # Paid per token from the Console's API credit; the org's monthly spend
+      # limit ($100) is the hard cap, this budget the soft one just below it.
+      # Thinking can't be disabled on Opus 5.5 (a 400), so no `thinking` in
+      # extraBody, unlike upstream's CI example; effort defaults to medium.
+      claude = {
+        label = "Claude Opus 5.5";
+        protocol = "anthropic";
+        url = "https://api.anthropic.com";
+        model = "claude-opus-5-5";
+        tokenFile = vars.ocr-reviewer-anthropic.files.api-key.path;
+        extraBody.output_config.effort = "high";
+        monthlyBudgetUsd = 95;
+        # USD per million tokens. Cache writes at 1.25x input, Anthropic's
+        # usual rate for 5-minute cache writes.
+        prices = {
+          input = 4.0;
+          output = 20.0;
+          cacheRead = 0.2;
+          cacheWrite = 5.0;
+        };
+      };
+    };
+  };
+}

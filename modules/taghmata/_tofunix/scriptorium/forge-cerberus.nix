@@ -100,6 +100,17 @@ let
   # the secrets stay hand-made.
   registryCredential = "tofunix-forgejo-registry-token";
   manageRegistry = builtins.pathExists (vars.shared registryCredential registryCredential);
+
+  # review-bot posts the automatic PR reviews from ryza
+  # (machines/ryza/ocr-reviewer.nix). Restricted, so it sees only the repos it
+  # is granted read on here: list each repo the reviewer covers. Read only: a
+  # writer would make every master run of that repo untrusted (HOM-32). It
+  # logs in with its password (Forgejo's API takes basic auth), from the
+  # `ocr-review-bot` var that ryza also deploys, so no token is minted.
+  reviewBot = "review-bot";
+  reviewCredential = "ocr-review-bot";
+  manageReviewBot = builtins.pathExists (vars.shared reviewCredential reviewCredential);
+  reviewRepos = [ repos.rust-app-template.name ];
 in
 {
   reliquary.ntfy_access = {
@@ -195,7 +206,31 @@ in
         must_change_password = false;
         lifecycle.ignore_changes = [ "password" ];
       };
+    }
+    // lib.optionalAttrs manageReviewBot {
+      ${reviewBot} = {
+        provider = "gitea.cerberus";
+        username = reviewBot;
+        login_name = reviewBot;
+        email = "review-bot@forge.ugalabugala.org";
+        password = relic "review_bot_password" "password";
+        # Restricted: it sees only the repositories it is a collaborator of.
+        restricted = true;
+        admin = false;
+        active = true;
+        max_repo_creation = 0;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      };
     };
+
+  reliquary.review_bot_password = lib.mkIf manageReviewBot {
+    generator = reviewCredential;
+  };
 
   reliquary.ci_bot_password = lib.mkIf manageCiBot {
     generator = ciCredential;
@@ -359,6 +394,25 @@ in
         permission = "read";
       };
     }
+    # Read only, like ci-bot: a writer would make the repo's master runs
+    # untrusted. Read is enough to fetch, and to post reviews and comments.
+    // lib.optionalAttrs manageReviewBot (
+      lib.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-review-bot" {
+            provider = "gitea.cerberus";
+            depends_on = [
+              "gitea_user.${reviewBot}"
+              "gitea_repository_branch_protection.${repo}"
+            ];
+            inherit owner repo;
+            username = reviewBot;
+            permission = "read";
+          }
+        ) reviewRepos
+      )
+    )
     // lib.optionalAttrs manageCiBot {
       # Read is all AGit needs; anything more would make ci-bot a writer and
       # every omnissiah run untrusted.
