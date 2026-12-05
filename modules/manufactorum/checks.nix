@@ -1224,7 +1224,10 @@
           hermes-review-loop = pkgs.writeText "hermes-review-loop.json" (
             builtins.unsafeDiscardStringContext (
               builtins.toJSON (
-                import ../rites/_hermes-review-loop-test.nix { inherit (self.nixosConfigurations) ryza cerberus; }
+                import ../rites/_hermes-review-loop-test.nix {
+                  inherit (self.nixosConfigurations) ryza cerberus;
+                  machines = self.nixosConfigurations;
+                }
               )
             )
           );

@@ -1,7 +1,11 @@
 # Eval check for the HOM-64 review loop's security-relevant config (README "Hermes review loop").
 # Runs as the flake check checks.x86_64-linux.hermes-review-loop. Only evaluates; the package build
 # runs the behavioural tests (_hermes-review-loop/test_review_loop.py).
-{ ryza, cerberus }:
+{
+  ryza,
+  cerberus,
+  machines,
+}:
 let
   inherit (ryza.pkgs) lib;
   extend = module: (ryza.extendModules { modules = [ module ]; }).config;
@@ -61,11 +65,35 @@ let
   ) refused;
   gateway = ryza.config.systemd.services.hermes-gateway;
   tmp = ryza.config.systemd.tmpfiles.settings.hermes-review-loop."/run/hermes-review-loop".d;
-  # ntfy: a dedicated write-only publisher on one topic, the phone read-only, each host its own half.
-  reviewVarCerberus = cerberus.config.clan.core.vars.generators."ntfy-hermes-review";
-  reviewVarRyza = ryza.config.clan.core.vars.generators."ntfy-hermes-review";
-  ntfy = cerberus.config.services.ntfy-sh;
-  compose = cerberus.config.systemd.services.ntfy-auth-compose;
+  # ntfy: a dedicated write-only publisher on one topic, the phone read-only.
+  vars = host: host.config.clan.core.vars.generators;
+  serverVar = (vars cerberus)."ntfy-hermes-review-server";
+  accessPath = (vars cerberus)."ntfy-access".files."ntfy.env".path;
+  # Until the var is committed ntfy reads ntfy-access directly; with it, the composed file.
+  composed =
+    (cerberus.extendModules { modules = [ { imperium.ntfyHermesReview.compose = true; } ]; }).config;
+  compose = composed.systemd.services.ntfy-auth-compose;
+  # Clan refuses a shared generator whose definition differs between any two machines of the flake
+  # (clan_lib/vars/generator.py find_generator_differences: files' secret/deploy/neededFor,
+  # prompts, dependencies, validationHash; owner/group/mode are machine-specific). Same view here.
+  sharedView = gen: {
+    files = lib.mapAttrs (_: f: { inherit (f) secret deploy neededFor; }) gen.files;
+    inherit (gen) prompts dependencies validationHash;
+  };
+  shared = lib.mapAttrs (
+    _: m:
+    lib.mapAttrs (_: sharedView) (lib.filterAttrs (_: g: g.share) m.config.clan.core.vars.generators)
+  ) machines;
+  sharedNames = lib.unique (lib.concatMap lib.attrNames (lib.attrValues shared));
+  sharedConflicts = lib.filter (
+    name:
+    let
+      views = lib.concatMap (m: lib.optional (shared.${m} ? ${name}) shared.${m}.${name}) (
+        lib.attrNames shared
+      );
+    in
+    lib.any (view: view != lib.head views) views
+  ) sharedNames;
   check = cond: msg: lib.assertMsg cond "hermes-review-loop: ${msg}";
 in
 assert check (
@@ -116,24 +144,33 @@ assert check (
   lib.length rules == lib.length sources
   && lib.all (ip: lib.any (lib.hasInfix "-d 192.168.1.45 --dport 8644 -s ${ip}/32 ") rules) sources
 ) "the listener port is open to the forge sources only";
+assert check (sharedConflicts == [ ])
+  "shared generators differ between machines (clan refuses every generate/update): ${toString sharedConflicts}";
 assert check (
-  lib.hasInfix "NTFY_AUTH_ACCESS='hermes-review:hermes-review-approvals:wo,apetrovic:hermes-review-approvals:ro'" reviewVarCerberus.script
-  && !(lib.hasInfix "homelab-alerts" reviewVarCerberus.script)
+  (vars cerberus) ? "ntfy-hermes-review"
+  && (vars ryza) ? "ntfy-hermes-review"
+  && lib.attrNames (vars ryza)."ntfy-hermes-review".files == [ "publisher-token" ]
+  && !((vars ryza) ? "ntfy-hermes-review-server")
+  && serverVar.dependencies == [ "ntfy-hermes-review" ]
+  && !serverVar.share
+) "the token is shared, server.env is cerberus-only and derived from it";
+assert check (
+  lib.hasInfix "NTFY_AUTH_ACCESS='hermes-review:hermes-review-approvals:wo,apetrovic:hermes-review-approvals:ro'" serverVar.script
+  && !(lib.hasInfix "homelab-alerts" serverVar.script)
 ) "ntfy ACL: publisher write-only and phone read-only on hermes-review-approvals only";
 assert check (
-  !reviewVarCerberus.files.publisher-token.deploy
-  && reviewVarCerberus.files."server.env".deploy
-  && reviewVarRyza.files.publisher-token.deploy
-  && !reviewVarRyza.files."server.env".deploy
-) "each host gets only its half of ntfy-hermes-review";
+  cerberus.config.imperium.ntfyHermesReview.compose
+  || (
+    cerberus.config.services.ntfy-sh.environmentFile == accessPath
+    && !(cerberus.config.systemd.services ? ntfy-auth-compose)
+  )
+) "without the review var, ntfy reads ntfy-access directly";
 assert check (
-  ntfy.environmentFile == "/run/ntfy-auth/ntfy.env"
-  &&
-    lib.hasInfix cerberus.config.clan.core.vars.generators."ntfy-access".files."ntfy.env".path
-      compose.serviceConfig.ExecStart
-  && lib.hasInfix reviewVarCerberus.files."server.env".path compose.serviceConfig.ExecStart
+  composed.services.ntfy-sh.environmentFile == "/run/ntfy-auth/ntfy.env"
+  && lib.hasInfix "${accessPath} ${serverVar.files."server.env".path}" compose.serviceConfig.ExecStart
   && lib.elem "ntfy-sh.service" compose.requiredBy
-) "cerberus composes both vars into one EnvironmentFile before ntfy-sh";
+  && lib.elem "ntfy-sh.service" compose.partOf
+) "cerberus composes ntfy-access (mandatory, first) and the review var into one EnvironmentFile";
 {
   inherit (rl) config;
   listener = webhook;
