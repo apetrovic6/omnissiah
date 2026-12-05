@@ -234,7 +234,8 @@ in
               forge = "noosphere";
               scope.user = "manjo";
               labels = if takeover then takeoverLabels else [ "nix-eph" ];
-              # manjo/auspex, manjo/mushroom-farmer
+              # manjo/auspex, manjo/mushroom-farmer (logios: dispatched as "owner"
+              # under takeover, like every repo here)
               dispatch =
                 if takeover then
                   "owner"
@@ -249,6 +250,10 @@ in
                 repos = {
                   "221" = repo "manjo" "auspex";
                   "188" = repo "manjo" "mushroom-farmer";
+                  # Hermes interface (2026-12-05). Needs the README's master rule on
+                  # forge.noosphere.uk (merge and push allowlists: manjo only), or
+                  # its runs stay untrusted.
+                  "234" = repo "manjo" "logios";
                 };
                 users = [ "manjo" ];
               };

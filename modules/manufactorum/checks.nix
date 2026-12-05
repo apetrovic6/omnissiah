@@ -1967,6 +1967,7 @@
               lib.mapAttrs (_: repo: "${repo.owner}/${repo.name}") pools.noosphere-user.trust.repos == {
                 "188" = "manjo/mushroom-farmer";
                 "221" = "manjo/auspex";
+                "234" = "manjo/logios";
               };
             assert lib.all (pool: pools.${pool}.trust.users == [ "manjo" ] && !pools.${pool}.sccache.enable) [
               "ugalabugala"
