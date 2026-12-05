@@ -102,7 +102,7 @@ func (r *Runner) RunPass(ctx context.Context) error {
 	// cannot bypass either the failure cap or the monthly budget.
 	if st.InFlight != nil {
 		inf := st.InFlight
-		count := st.recordFailure(inf.Key, inf.Reviewer, inf.Head)
+		count := st.recordFailure(inf.Key, inf.Reviewer, inf.Head, failureUnclassified)
 		var est float64
 		if rev := r.findReviewer(inf.Reviewer); rev != nil && rev.Prices != nil {
 			var ok bool
@@ -260,15 +260,6 @@ func (r *Runner) attemptPostPending(
 	if handledAt.IsZero() {
 		handledAt = now
 	}
-	// Recover a completed review from pending if the runner stopped before
-	// saving the baseline. Retrying an older post must not roll it back.
-	last := st.lastReview(pending.Key, pending.Reviewer)
-	if last.Head == "" || handledAt.After(last.At) {
-		st.recordReviewed(pending.Key, pending.Reviewer, pending.Head, handledAt)
-		if err := r.persistState(st); err != nil {
-			return err
-		}
-	}
 	if !pending.CreatedAt.IsZero() && now.Sub(pending.CreatedAt) >= maxPendingAge {
 		r.logf("%s %s: pending review for %s expired (>24h), dropping", pending.Key, pending.Reviewer, shortSHA(pending.Head))
 		st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
@@ -323,6 +314,7 @@ func (r *Runner) attemptPostPending(
 	}
 
 	st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
+	st.recordReviewPosted(pending, handledAt)
 	if err := r.persistState(st); err != nil {
 		return err
 	}
@@ -511,14 +503,19 @@ func (r *Runner) processRepo(
 }
 
 func needsGate(st *State, key, head string, rev ReviewerConfig) bool {
-	return rev.Gate != nil && st.lastReview(key, rev.Name).Head == "" &&
-		(rev.Gate.FallbackFor == "" || st.failureCount(key, rev.Gate.FallbackFor, head) < maxFailuresPerHead)
+	return rev.Gate != nil && !st.lastReview(key, rev.Name).Posted &&
+		!fallbackEligible(st, key, head, rev)
+}
+
+func fallbackEligible(st *State, key, head string, rev ReviewerConfig) bool {
+	return rev.Gate != nil && rev.Gate.FallbackFor != "" &&
+		st.prSpecificFailureCount(key, rev.Gate.FallbackFor, head) >= maxFailuresPerHead
 }
 
 func (r *Runner) reviewerBlocked(st *State, key, head string, rev ReviewerConfig) bool {
 	return st.isHandled(key, rev.Name, head) ||
 		st.failureCount(key, rev.Name, head) >= maxFailuresPerHead ||
-		(st.gateSkipped(key, rev.Name, head) && needsGate(st, key, head, rev)) ||
+		(st.gateSkipped(key, rev.Name, head) && !fallbackEligible(st, key, head, rev)) ||
 		hasPendingReview(r.cfg.StateDir, key, rev.Name, head)
 }
 
@@ -624,16 +621,19 @@ func (r *Runner) processReviewer(
 	}
 
 	if needsGate(st, key, headSHA, rev) {
+		var reason string
 		var diff diffStats
 		if rev.Gate.MinChangedLines != nil || len(rev.Gate.Paths) > 0 {
 			var err error
 			diff, err = loadDiff()
 			if err != nil {
-				r.logf("%s %s: gate diff failed: %v", key, rev.Name, err)
-				return nil
+				reason = fmt.Sprintf("gate diff failed: %v", err)
 			}
 		}
-		if reason := rev.Gate.gateSkipReason(diff); reason != "" {
+		if reason == "" {
+			reason = rev.Gate.gateSkipReason(diff)
+		}
+		if reason != "" {
 			st.markGateSkipped(key, rev.Name, headSHA)
 			if err := r.persistState(st); err != nil {
 				return err
@@ -654,7 +654,7 @@ func (r *Runner) processReviewer(
 
 	token, err := readSecretFile(rev.TokenFile)
 	if err != nil {
-		count := st.recordFailure(key, rev.Name, headSHA)
+		count := st.recordFailure(key, rev.Name, headSHA, failureUnclassified)
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -666,7 +666,7 @@ func (r *Runner) processReviewer(
 	// Check out the exact head commit before invoking ocr (it may read the work
 	// tree). PR code is never built or executed.
 	if err := checkoutDetached(ctx, r.cfg.Git, repoDir, headSHA, localEnv, r.knownSecrets); err != nil {
-		count := st.recordFailure(key, rev.Name, headSHA)
+		count := st.recordFailure(key, rev.Name, headSHA, failureUnclassified)
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -677,7 +677,7 @@ func (r *Runner) processReviewer(
 	// Remove any PR-controlled .opencodereview directory so the PR cannot supply
 	// custom review rules or invalid rule.json to bypass/break ocr.
 	if err := os.RemoveAll(filepath.Join(repoDir, ".opencodereview")); err != nil {
-		count := st.recordFailure(key, rev.Name, headSHA)
+		count := st.recordFailure(key, rev.Name, headSHA, failureUnclassified)
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -698,11 +698,11 @@ func (r *Runner) processReviewer(
 		return err
 	}
 
-	res, parsed, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, from, headSHA, pr, r.ocrTimeout(), r.knownSecrets)
+	res, kind, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, from, headSHA, pr, r.ocrTimeout(), r.knownSecrets)
 
 	var cost float64
 	var hasCost bool
-	if parsed && res != nil && res.Summary.hasTokens() {
+	if res != nil && res.Summary.hasTokens() {
 		cost, hasCost = calculateCost(res.Summary, rev.Prices)
 	} else if runErr != nil || (res != nil && !isUsableStatus(res.Status) && res.Status != "skipped") {
 		// Failure without a parsed token summary: charge a conservative estimate.
@@ -717,7 +717,7 @@ func (r *Runner) processReviewer(
 
 	if runErr != nil {
 		st.InFlight = nil
-		count := st.recordFailure(key, rev.Name, headSHA)
+		count := st.recordFailure(key, rev.Name, headSHA, kind)
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -737,7 +737,7 @@ func (r *Runner) processReviewer(
 
 	if !isUsableStatus(res.Status) {
 		st.InFlight = nil
-		count := st.recordFailure(key, rev.Name, headSHA)
+		count := st.recordFailure(key, rev.Name, headSHA, kind)
 		if perr := r.persistState(st); perr != nil {
 			return perr
 		}
@@ -757,6 +757,7 @@ func (r *Runner) processReviewer(
 		Label:           rev.Label,
 		Head:            headSHA,
 		IncrementalFrom: incrementalFrom,
+		ScopeVerified:   incrementalFrom != "",
 		CreatedAt:       r.now().UTC(),
 		Result:          *res,
 		Cost:            cost,
@@ -767,7 +768,6 @@ func (r *Runner) processReviewer(
 		return fmt.Errorf("save pending review %q: %w", pPath, err)
 	}
 
-	st.recordReviewed(key, rev.Name, headSHA, pending.CreatedAt)
 	st.InFlight = nil
 	if err := r.persistState(st); err != nil {
 		return err

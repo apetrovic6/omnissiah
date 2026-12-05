@@ -138,8 +138,14 @@ type diffStats struct {
 }
 
 func fullDiffStats(ctx context.Context, gitBin, repoDir, base, head string, env, secrets []string) (diffStats, error) {
+	// Read attributes from an empty tree, not the last PR checked out in
+	// this shared clone. PR attributes must not suppress line counts.
+	emptyTree, err := runGit(ctx, gitBin, repoDir, env, gitLocalTimeout, secrets, "hash-object", "-t", "tree", "--stdin")
+	if err != nil {
+		return diffStats{}, err
+	}
 	raw, err := runGit(ctx, gitBin, repoDir, env, gitLocalTimeout, secrets,
-		"diff", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, head, "--")
+		"--attr-source="+emptyTree, "diff", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, head, "--")
 	if err != nil {
 		return diffStats{}, err
 	}
@@ -161,22 +167,24 @@ func parseNumstat(raw string) (diffStats, error) {
 			// Both paths count for sensitive-path matching.
 			old, rest, hasOld := strings.Cut(raw, "\x00")
 			newName, rest, hasNew := strings.Cut(rest, "\x00")
-			if !hasOld || !hasNew {
+			if !hasOld || !hasNew || old == "" || newName == "" {
 				return diffStats{}, fmt.Errorf("invalid git numstat rename")
 			}
 			stats.paths = append(stats.paths, old)
 			name, raw = newName, rest
 		}
 		stats.paths = append(stats.paths, name)
-		if added == "-" && deleted == "-" || !countsTowardSize(name) {
+		if added == "-" && deleted == "-" {
 			continue
 		}
 		a, addErr := strconv.Atoi(added)
 		d, delErr := strconv.Atoi(deleted)
-		if addErr != nil || delErr != nil {
+		if addErr != nil || delErr != nil || a < 0 || d < 0 {
 			return diffStats{}, fmt.Errorf("invalid git numstat line counts")
 		}
-		stats.changedLines += a + d
+		if countsTowardSize(name) {
+			stats.changedLines += a + d
+		}
 	}
 	return stats, nil
 }
@@ -187,15 +195,33 @@ func countsTowardSize(name string) bool {
 		!strings.HasPrefix(name, "generated/") && !strings.Contains(name, "/generated/")
 }
 
+// Keep the glob syntax in sync with the Nix module's assertion.
+func validGateGlob(pattern string) bool {
+	for part := range strings.SplitSeq(pattern, "/") {
+		if !validGlobComponent(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func validGlobComponent(part string) bool {
+	return part != "" && !strings.ContainsAny(part, " \t\r\n\v\f[]\\") &&
+		(part == "**" || !strings.Contains(part, "**"))
+}
+
 // matchGlob matches slash-separated paths, including dotfiles. A ** component
-// consumes zero or more path components; other components use path.Match.
+// consumes zero or more components except at the end, where it needs at least one.
 func matchGlob(pattern, name string) bool {
 	var globTail, globRest string
 	for {
 		part, tail, more := strings.Cut(pattern, "/")
+		if !validGlobComponent(part) {
+			return false
+		}
 		if part == "**" {
 			if !more {
-				return true
+				return name != ""
 			}
 			globTail, globRest = tail, name
 			pattern = tail

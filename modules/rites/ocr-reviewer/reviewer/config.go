@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 )
@@ -224,17 +223,15 @@ func (c *Config) validate() error {
 			return fmt.Errorf("config: reviewer %q: gate.min_changed_lines must be positive", r.Name)
 		}
 		for _, glob := range gate.Paths {
-			if strings.TrimSpace(glob) == "" {
-				return fmt.Errorf("config: reviewer %q: gate.paths must not contain blank globs", r.Name)
-			}
-			for part := range strings.SplitSeq(glob, "/") {
-				if _, err := path.Match(part, ""); err != nil {
-					return fmt.Errorf("config: reviewer %q: invalid gate glob %q: %w", r.Name, glob, err)
-				}
+			if !validGateGlob(glob) {
+				return fmt.Errorf("config: reviewer %q: invalid gate glob %q", r.Name, glob)
 			}
 		}
 		if gate.FallbackFor != "" && !seenReviewers[gate.FallbackFor] {
 			return fmt.Errorf("config: reviewer %q: gate.fallback_for names unknown reviewer %q", r.Name, gate.FallbackFor)
+		}
+		if gate.FallbackFor == r.Name {
+			return fmt.Errorf("config: reviewer %q: gate.fallback_for must name another reviewer", r.Name)
 		}
 		if gate.MinChangedLines == nil && len(gate.Paths) == 0 && gate.FallbackFor == "" {
 			return fmt.Errorf("config: reviewer %q: gate needs at least one condition", r.Name)

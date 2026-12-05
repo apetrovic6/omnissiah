@@ -82,14 +82,38 @@
             );
           eval = evalWithGate {
             minChangedLines = 300;
-            paths = [ "**/db/**" ];
+            paths = [
+              "**/db/**"
+              ".forgejo/*?.yml"
+            ];
             fallbackFor = "qwen";
           };
           evalFallbackOnly = evalWithGate { fallbackFor = "qwen"; };
           evalEmptyGate = evalWithGate { };
-          evalEmptyGatePath = evalWithGate { paths = [ "" ]; };
+          malformedGatePaths = [
+            ""
+            " \t"
+            (builtins.fromJSON ''"\u00a0"'')
+            "src/has space"
+            "/src"
+            "src/"
+            "src//file"
+            "src/[ab]"
+            "src/]"
+            "src/\\*"
+            "src/foo**"
+            "src/***"
+          ];
           evalUnknownFallback = evalWithGate { fallbackFor = "missing"; };
-          evalZeroGateThreshold = evalWithGate { minChangedLines = 0; };
+          evalSelfFallback = evalWithGate { fallbackFor = "claude"; };
+          gateThresholdAccepted =
+            threshold:
+            let
+              gate =
+                (evalWithGate { minChangedLines = threshold; })
+                .config.services.imperium.ocrReviewer.reviewers.claude.gate;
+            in
+            (builtins.tryEval gate.minChangedLines).success;
           unit = eval.config.systemd.services.ocr-reviewer;
           svc = unit.serviceConfig;
           timer = eval.config.systemd.timers.ocr-reviewer.timerConfig;
@@ -216,18 +240,33 @@
               msg = "empty gate assertion did not fire";
             }
             {
-              ok = builtins.any (lib.hasInfix "non-empty glob") (failedAssertions evalEmptyGatePath);
-              msg = "empty gate glob assertion did not fire";
+              ok =
+                let
+                  wronglyAccepted = builtins.filter (
+                    pattern:
+                    !builtins.any (lib.hasInfix "well-formed repository-relative globs") (
+                      failedAssertions (evalWithGate {
+                        paths = [ pattern ];
+                      })
+                    )
+                  ) malformedGatePaths;
+                in
+                wronglyAccepted == [ ];
+              msg = "malformed gate glob assertion did not fire for every invalid path";
             }
             {
               ok = builtins.any (lib.hasInfix "existing reviewer") (failedAssertions evalUnknownFallback);
               msg = "unknown gate fallback reviewer assertion did not fire";
             }
             {
-              ok =
-                !(builtins.tryEval evalZeroGateThreshold.config.services.imperium.ocrReviewer.reviewers.claude.gate.minChangedLines)
-                .success;
-              msg = "gate minChangedLines accepted zero";
+              ok = builtins.any (lib.hasInfix "must not name the gated reviewer itself") (
+                failedAssertions evalSelfFallback
+              );
+              msg = "self gate fallback reviewer assertion did not fire";
+            }
+            {
+              ok = !(gateThresholdAccepted 0) && !(gateThresholdAccepted (-1));
+              msg = "gate minChangedLines accepted zero or a negative threshold";
             }
             {
               ok = actualCreds == expectedCreds;
@@ -323,7 +362,10 @@
                 &&
                   claudeCfg.gate == {
                     min_changed_lines = 300;
-                    paths = [ "**/db/**" ];
+                    paths = [
+                      "**/db/**"
+                      ".forgejo/*?.yml"
+                    ];
                     fallback_for = "qwen";
                   };
               msg = "unexpected claude reviewer config JSON: ${builtins.toJSON claudeCfg}";
@@ -377,6 +419,21 @@
         ;
       cfg = config.services.imperium.ocrReviewer;
       gates = builtins.filter (g: g != null) (map (r: r.gate) (builtins.attrValues cfg.reviewers));
+
+      # Match Go's unicode.IsSpace without relying on the evaluator's locale.
+      forbiddenGateGlobChars = builtins.fromJSON ''
+        ["[", "]", "\\", " ", "\t", "\n", "\u000b", "\f", "\r", "\u0085", "\u00a0",
+         "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005",
+         "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029",
+         "\u202f", "\u205f", "\u3000"]
+      '';
+      validGateGlob =
+        pattern:
+        builtins.replaceStrings forbiddenGateGlobChars (map (_: "") forbiddenGateGlobChars) pattern
+        == pattern
+        && lib.all (part: part != "" && (part == "**" || !lib.hasInfix "**" part)) (
+          lib.splitString "/" pattern
+        );
 
       ruleFile = pkgs.writeText "ocr-rule.json" (builtins.toJSON { include = cfg.ruleIncludes; });
 
@@ -576,18 +633,35 @@
                         paths = mkOption {
                           type = types.listOf types.str;
                           default = [ ];
-                          description = "Repository-relative glob patterns (including `**`); any matching changed path passes the gate.";
+                          description = ''
+                            Case-sensitive repository-relative globs; any matching changed path
+                            passes the gate. Use one or more non-empty slash-separated components
+                            without whitespace, brackets or backslashes. Within a component, `*`
+                            matches zero or more characters and `?` matches one. Adjacent stars
+                            are only allowed as a whole `**` component, which matches zero or
+                            more components before another component and one or more at the end.
+                          '';
                         };
                         fallbackFor = mkOption {
                           type = types.nullOr types.str;
                           default = null;
-                          description = "Reviewer whose failure cap on the current head also passes the gate.";
+                          description = ''
+                            Another reviewer whose two PR-specific OCR failures on the current head
+                            also pass the gate. Infrastructure failures, such as provider errors,
+                            quota errors or timeouts, do not count.
+                          '';
                         };
                       };
                     }
                   );
                   default = null;
-                  description = "Optional gate for this reviewer's first review of a pull request. At least one configured condition must pass; subsequent reviews are not gated.";
+                  description = ''
+                    Optional gate until this reviewer has posted its first review of a pull
+                    request. At least one configured condition must pass. A recorded skip
+                    stays in effect until the next push even if the gate's line threshold
+                    or path patterns change; `fallbackFor` may still independently qualify
+                    the same head.
+                  '';
                 };
                 prices = mkOption {
                   type = types.nullOr (
@@ -662,14 +736,24 @@
             message = "services.imperium.ocrReviewer: configure at least one gate condition per enabled gate.";
           }
           {
-            assertion = lib.all (g: lib.all (p: p != "") g.paths) gates;
-            message = "services.imperium.ocrReviewer: reviewer gate paths must be non-empty glob strings.";
+            assertion = lib.all (g: lib.all validGateGlob g.paths) gates;
+            message = "services.imperium.ocrReviewer: reviewer gate paths must be well-formed repository-relative globs; use non-empty slash-separated components without whitespace, brackets or backslashes, with ** allowed only as a whole component.";
           }
           {
             assertion = lib.all (
               g: g.fallbackFor == null || builtins.hasAttr g.fallbackFor cfg.reviewers
             ) gates;
             message = "services.imperium.ocrReviewer: reviewer gate fallbackFor must name an existing reviewer.";
+          }
+          {
+            assertion = lib.all (
+              name:
+              let
+                gate = cfg.reviewers.${name}.gate;
+              in
+              gate == null || gate.fallbackFor != name
+            ) (builtins.attrNames cfg.reviewers);
+            message = "services.imperium.ocrReviewer: reviewer gate fallbackFor must not name the gated reviewer itself.";
           }
           {
             assertion = lib.all (n: builtins.match "[a-z0-9][a-z0-9-]*" n != null) (

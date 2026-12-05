@@ -49,17 +49,26 @@ type PRState struct {
 	ClosedAt       *time.Time                 `json:"closed_at,omitempty"`
 }
 
-// reviewRecord tracks usable OCR results independently of the posting queue.
+// reviewRecord separates a posted review from a complete, trusted delta baseline.
 type reviewRecord struct {
-	Head string    `json:"head"`
-	At   time.Time `json:"at"`
+	Head   string    `json:"head"`
+	At     time.Time `json:"at"`
+	Posted bool      `json:"posted,omitempty"`
 }
 
 // FailureRecord counts consecutive failed attempts for a specific head SHA.
 type FailureRecord struct {
-	SHA   string `json:"sha"`
-	Count int    `json:"count"`
+	SHA             string `json:"sha"`
+	Count           int    `json:"count"`
+	PRSpecificCount int    `json:"pr_specific_count,omitempty"`
 }
+
+type failureKind bool
+
+const (
+	failureUnclassified failureKind = false
+	failurePRSpecific   failureKind = true
+)
 
 // DailyRunRecord counts ocr invocations for one (PR, reviewer) on a UTC day.
 type DailyRunRecord struct {
@@ -79,6 +88,7 @@ type PendingReview struct {
 	Label           string    `json:"label"`
 	Head            string    `json:"head"`
 	IncrementalFrom string    `json:"incremental_from,omitempty"`
+	ScopeVerified   bool      `json:"scope_verified,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	Result          OCRResult `json:"result"`
 	Cost            float64   `json:"cost"`
@@ -233,21 +243,29 @@ func (s *State) isHandled(key, reviewer, head string) bool {
 
 func (s *State) lastReview(key, reviewer string) reviewRecord {
 	if ps := s.PRs[key]; ps != nil {
-		if rec, ok := ps.Reviewed[reviewer]; ok {
+		if rec := ps.Reviewed[reviewer]; rec.Posted {
 			return rec
 		}
-		// Old state didn't distinguish reviewed heads from other handled heads.
-		return reviewRecord{Head: ps.Handled[reviewer], At: ps.HandledAt[reviewer]}
 	}
+	// Legacy handled entries and the first incremental release's reviewed
+	// entries cannot prove that the review was posted in full.
 	return reviewRecord{}
 }
 
-func (s *State) recordReviewed(key, reviewer, head string, at time.Time) {
-	ps := s.ensurePR(key)
+func (s *State) recordReviewPosted(p *PendingReview, at time.Time) {
+	ps := s.ensurePR(p.Key)
+	last := s.lastReview(p.Key, p.Reviewer)
+	last.Posted = true
+	// A partial review leaves uncovered changes. So can a delta prepared
+	// by the old runner, which did not require a posted baseline.
+	if p.Result.Status != "partial" && (p.IncrementalFrom == "" || p.ScopeVerified) {
+		last.Head, last.At = p.Head, at.UTC()
+	}
+	reviewer := p.Reviewer
 	if ps.Reviewed == nil {
 		ps.Reviewed = make(map[string]reviewRecord)
 	}
-	ps.Reviewed[reviewer] = reviewRecord{Head: head, At: at.UTC()}
+	ps.Reviewed[reviewer] = last
 	delete(ps.GateSkipped, reviewer)
 }
 
@@ -266,11 +284,6 @@ func (s *State) markGateSkipped(key, reviewer, head string) {
 
 func (s *State) markHandled(key, reviewer, head string, at time.Time) {
 	ps := s.ensurePR(key)
-	if _, ok := ps.Reviewed[reviewer]; !ok {
-		// Remember the old baseline (possibly empty) before changing Handled.
-		last := s.lastReview(key, reviewer)
-		s.recordReviewed(key, reviewer, last.Head, last.At)
-	}
 	if ps.Handled == nil {
 		ps.Handled = make(map[string]string)
 	}
@@ -306,18 +319,32 @@ func (s *State) isSupersededByNewerHead(key, reviewer, pendingHead string, pendi
 }
 
 func (s *State) failureCount(key, reviewer, head string) int {
-	ps := s.PRs[key]
-	if ps == nil || ps.Failures == nil {
-		return 0
-	}
-	rec := ps.Failures[reviewer]
-	if rec == nil || rec.SHA != head {
+	rec := s.headFailure(key, reviewer, head)
+	if rec == nil {
 		return 0
 	}
 	return rec.Count
 }
 
-func (s *State) recordFailure(key, reviewer, head string) int {
+func (s *State) prSpecificFailureCount(key, reviewer, head string) int {
+	rec := s.headFailure(key, reviewer, head)
+	if rec == nil {
+		return 0
+	}
+	return rec.PRSpecificCount
+}
+
+func (s *State) headFailure(key, reviewer, head string) *FailureRecord {
+	ps := s.PRs[key]
+	if ps != nil {
+		if rec := ps.Failures[reviewer]; rec != nil && rec.SHA == head {
+			return rec
+		}
+	}
+	return nil
+}
+
+func (s *State) recordFailure(key, reviewer, head string, kind failureKind) int {
 	ps := s.ensurePR(key)
 	if ps.Failures == nil {
 		ps.Failures = make(map[string]*FailureRecord)
@@ -328,6 +355,9 @@ func (s *State) recordFailure(key, reviewer, head string) int {
 		ps.Failures[reviewer] = rec
 	}
 	rec.Count++
+	if kind == failurePRSpecific {
+		rec.PRSpecificCount++
+	}
 	return rec.Count
 }
 

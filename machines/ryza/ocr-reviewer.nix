@@ -1,9 +1,9 @@
 # Automatic PR reviews (modules/rites/ocr-reviewer, plan in
 # ~/.herdr/notes/open-code-review-plan.md): start a pass five minutes after the
 # last one finishes. Qwen reviews every PR; Claude joins for large or sensitive
-# changes or when Qwen reaches its failure cap. Both review new commits
-# incrementally where possible and post separate Forgejo reviews as
-# `review-bot`. Advisory only: never a merge gate.
+# changes or when Qwen fails twice on the same head for PR-specific reasons.
+# Both review new commits incrementally where possible and post separate
+# Forgejo reviews as `review-bot`. Advisory only: never a merge gate.
 #
 # State (which commits were reviewed, the month's Claude spend) lives in the
 # service's DynamicUser state dir under /var/lib/private, which ryza already
@@ -140,6 +140,7 @@ in
           paths = [
             "**/migrations/**"
             "**/*migration*"
+            "**/*migration*/**"
             "**/db/**"
             "**/*_pg.rs"
             "**/sql/**"
@@ -147,12 +148,17 @@ in
             "**/auth*/**"
             "**/oidc/**"
             "**/*session*"
+            "**/*session*/**"
             "**/*cookie*"
+            "**/*cookie*/**"
             "**/crypto/**"
             "**/*secret*"
+            "**/*secret*/**"
             "**/*token*"
+            "**/*token*/**"
             "**/jobs/**"
             "**/*queue*"
+            "**/*queue*/**"
             "**/worker*/**"
             ".forgejo/**"
             "**/*.nix"
