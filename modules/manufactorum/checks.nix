@@ -1813,9 +1813,14 @@
                   enabled.fileSystems."/mnt/storage".fsType == "ext4"
                   && enabled.fileSystems."/".device != enabled.fileSystems."/mnt/storage".device;
                 # N5: 100 GiB above the images for Garage and swap on that disk.
+                # The /var share is the large class's (HOM-57), read from the
+                # slot's class value, never pinned here.
                 assert
-                  enabled.services.imperium.forgejoEphemeral.internal.slotctlSlots.${slot}.min_free_bytes
-                  == (150 + 20 + 10 + 100) * 1024 * 1024 * 1024;
+                  let
+                    nodeInternal = enabled.services.imperium.forgejoEphemeral.internal;
+                  in
+                  nodeInternal.slotctlSlots.${slot}.min_free_bytes
+                  == (150 + nodeInternal.slots.${slot}.varGiB + 10 + 100) * 1024 * 1024 * 1024;
                 # N2: the returning timer never catches up on a stale stamp.
                 assert lib.all (cfg: !cfg.nix.gc.persistent && !cfg.systemd.timers.nix-gc.timerConfig.Persistent) [
                   staged
@@ -1938,12 +1943,16 @@
               && s.high == null
               && s.MemoryMax == "5G"
             ) (ryzaProtection sc);
-            # Ryza's free-space floor is unchanged (std overlay + /var + 10 GiB).
+            # Ryza's free-space floor is unchanged (std overlay + /var + 10 GiB);
+            # the /var share is the std class's (HOM-57), not inventory data.
             assert lib.all
               (
                 spec:
-                sc.services.imperium.forgejoEphemeral.internal.slotctlSlots.${spec}.min_free_bytes
-                == (50 + on.hosts.ryza.slots.${spec}.var + 10) * 1024 * 1024 * 1024
+                let
+                  scInternal = sc.services.imperium.forgejoEphemeral.internal;
+                in
+                scInternal.slotctlSlots.${spec}.min_free_bytes
+                == (50 + scInternal.slots.${spec}.varGiB + 10) * 1024 * 1024 * 1024
               )
               [
                 "ryza-eph-1"

@@ -598,9 +598,13 @@ in
       #              all slots together load the node holding ncps-0. They
       #              bound each slot's share; all five slots together can
       #              still reach 3 x 30 + 2 x 20 = 130 MB/s there.
+      # Sizes are the class's, never a slot's: /var holds the runner's whole
+      # state dir (workspace, TMPDIR, CARGO_HOME), and HOM-57 was a large job
+      # filling a per-slot 20 GiB /var that the class said nothing about.
       slotClasses = {
         std = {
           overlayGiB = 50;
+          varGiB = 20;
           # Disk swap behind zram, on the overlay volume (swapfile below).
           swapGiB = 8;
           runnerMinutes = 180;
@@ -608,6 +612,8 @@ in
         };
         large = {
           overlayGiB = 150;
+          # HOM-57: a check-template round trip's target/ needs 25-35 GiB.
+          varGiB = 60;
           swapGiB = 16;
           runnerMinutes = 360;
           netMBps = 30;
@@ -1141,7 +1147,7 @@ in
             group = slotUser;
             # A node's /mnt/storage also holds Garage data and swap, which can
             # grow during a long job: leave them 100 GiB more there.
-            min_free_bytes = (class.overlayGiB + spec.var + 10 + nodeFloorGiB) * 1024 * 1024 * 1024;
+            min_free_bytes = (class.overlayGiB + class.varGiB + 10 + nodeFloorGiB) * 1024 * 1024 * 1024;
             expiry_minutes = expiryMinutes;
           }
           # Only with a second source: `egress trusted` and its cleanup in withdraw/scrub.
@@ -1338,7 +1344,7 @@ in
                   {
                     image = builtins.elemAt images 1;
                     mountPoint = "/var";
-                    size = spec.var * 1024;
+                    size = class.varGiB * 1024;
                   }
                 ];
                 interfaces = [
@@ -1483,7 +1489,7 @@ in
             egressCleanup
             egressPreflight
             ;
-          inherit (class) runnerMinutes netMBps;
+          inherit (class) runnerMinutes netMBps varGiB;
           inherit tap shapePreflight ioPreflight;
           writeMBps = if nodeSlot then nodeWriteMBps else null;
           users.groups.${slotUser} = { };
@@ -1978,6 +1984,7 @@ in
                 prepareDirs
                 runnerMinutes
                 netMBps
+                varGiB
                 tap
                 shapePreflight
                 ioPreflight

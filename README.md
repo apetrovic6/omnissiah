@@ -2746,10 +2746,10 @@ creates the slot directories and refuses a pre-existing symlink; tmpfiles
 cannot create them, because `/var/lib/microvms` is owned by `microvm`. The
 empty `job/` directory stays for reuse.
 
-| Slot class | Writable store | Runner timeout | Guest limit | Host VM limit |
-|---|---:|---:|---:|---:|
-| `std` (Ryza) | 50 GiB | 180 min | 190 min | 195 min |
-| `large` | 150 GiB | 360 min | 370 min | 375 min |
+| Slot class | Writable store | /var | Runner timeout | Guest limit | Host VM limit |
+|---|---:|---:|---:|---:|---:|
+| `std` (Ryza) | 50 GiB | 20 GiB | 180 min | 190 min | 195 min |
+| `large` | 150 GiB | 60 GiB | 360 min | 370 min | 375 min |
 
 Both classes collect the writable store below 20% free, targeting 50%.
 Workflow timeouts still apply (60 min for the pilot probe). The dispatcher
@@ -4163,9 +4163,11 @@ separate roles. Check `dispatcher.host` and `guard` in
 | Sol | `sol-eph-1` | 4 / 5 GiB | `192.168.1.244` / `192.168.1.245` |
 | Terra | `terra-eph-1` | 4 / 5 GiB | `192.168.1.246` / `192.168.1.247` |
 
-Each node gets one 2-vCPU slot with 150 + 20 GiB sparse images. A job
-is claimed only with at least 280 GiB free on `/mnt/storage`: the
-images, a 10 GiB margin, and 100 GiB for the disk's other tenants
+Each node gets one 2-vCPU slot with 150 + 60 GiB sparse images (HOM-57
+raised the large class's `/var` from 20 GiB; both sizes are the class's,
+never a slot's). A job is claimed only with at least 320 GiB free on
+`/mnt/storage`: the images, a 10 GiB margin, and 100 GiB for the disk's
+other tenants
 (Garage's local-path data and the 50 GiB swapfile), which keep growing
 during a 5-hour job, partly from that job's own ncps uploads. Slot
 state and images live in `/mnt/storage/microvms`; the slot requires
@@ -4188,8 +4190,8 @@ three nodes, and consider a tighter absolute threshold there (Garage has
 no alerting of its own, and 30 minutes at 3 % is late for a disk that
 also holds Garage's data).
 
-Those alerts fire far below the slot's own 280 GiB floor. If ncps or
-unbounded Garage buckets push `/mnt/storage` under 280 GiB, the large
+Those alerts fire far below the slot's own 320 GiB floor. If ncps or
+unbounded Garage buckets push `/mnt/storage` under 320 GiB, the large
 slot quietly stops claiming: the dispatcher logs `pre-claim check-space
 failed: disk-space-low` once and nothing alerts, so `nix-machines` jobs
 just queue. When large jobs queue, check `df -h /mnt/storage` on the
@@ -4978,7 +4980,7 @@ No RKE2 restart is expected.
    ever runs longer than the 600 s window, lengthen the window in
    `fsync_p99`, not the chunk size.
    Verify no private CI output remains and `df -B1 --output=avail
-   /mnt/storage` gives at least `300647710720` bytes (280 GiB: the
+   /mnt/storage` gives at least `343597383680` bytes (320 GiB: the
    images, 10 GiB margin and 100 GiB for Garage and swap; the slot
    refuses to claim below that).
 
