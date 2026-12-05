@@ -149,6 +149,32 @@ in
       };
     };
 
+  # The master rule the CI dispatcher requires before it trusts a repo's
+  # default-branch runs (README "Precondition for `trust.repos`"): merges and
+  # pushes by manjo alone, no teams, no unprotected files. Keep this list
+  # equal to the noosphere-user pool's trust.repos in
+  # modules/rites/forgejo-runner-ephemeral.nix; a repo listed there without
+  # its rule here just stays untrusted. Hermes has read access and pushes
+  # to its forks, so it needs no push rights.
+  # A rule that already exists (made by hand) must be imported once:
+  #   nix run .#tofunix -- import gitea_repository_branch_protection.<repo> manjo/<repo>/master
+  resource.gitea_repository_branch_protection =
+    lib.genAttrs [ "auspex" "mushroom-farmer" "logios" ]
+      (repo: {
+        provider = "gitea.noosphere";
+        name = repo;
+        username = owner;
+        rule_name = "master";
+        # Forgejo's CanUserPush denies even the owner when pushes are disabled,
+        # so pushes stay enabled for the owner only.
+        enable_push = true;
+        push_whitelist_users = [ owner ];
+        merge_whitelist_users = [ owner ];
+        required_approvals = 0;
+        status_check_patterns = [ ];
+        depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
+      });
+
   resource.gitea_repository_collaborator =
     assert ownersMatchData;
     lib.optionalAttrs manageBot (
