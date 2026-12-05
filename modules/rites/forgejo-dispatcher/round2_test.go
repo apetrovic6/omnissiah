@@ -184,7 +184,9 @@ func TestProcessMain_CloexecSweepAndSIGPIPE(t *testing.T) {
 			"--vm-deadline", "11820",
 			"--untrusted-limit", "5400",
 		)
-		cmd.ExtraFiles = []*os.File{rExtra}
+		// Two stray descriptors (fd 3 and 4): slotctl's hold-fd duplicate lands on fd 3 and would
+		// hide a single leaked fd 3, so fd 4 is what proves the sweep ran (Fable N1, HOM-62 round 2).
+		cmd.ExtraFiles = []*os.File{rExtra, wExtra}
 		cmd.Env = append(
 			os.Environ(),
 			"DISPATCHER_PROCESS_MAIN_TEST=1",
