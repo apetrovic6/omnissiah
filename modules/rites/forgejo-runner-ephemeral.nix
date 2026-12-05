@@ -220,7 +220,11 @@ in
               dispatch = if takeover then "owner" else [ 9 ];
               trust = {
                 repos = {
-                  "9" = repo "manjo" "rust-app-template";
+                  # The nightly advisories run (schedule) uploads and gets the CI
+                  # sccache key like a push. Safe under the trust precondition:
+                  # master takes pushes and merges by manjo alone (tofunix
+                  # forge-cerberus.nix `repos.rust-app-template`).
+                  "9" = repo "manjo" "rust-app-template" // lib.optionalAttrs largeActive { schedules = true; };
                 }
                 // lib.optionalAttrs takeover {
                   "30" = repo "manjo" "pilot";

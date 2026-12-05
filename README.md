@@ -3156,7 +3156,7 @@ off by default). A scheduled run's trigger is always `forgejo-actions`, so
 trusting it means trusting whoever last wrote the default branch. Enable it
 only for a repo that meets the precondition and has a scheduled workflow
 that needs the cache, such as a nightly `nix flake update` or a cache-warming
-build of `master`. Ryza's `rust-app-template` pool has it off.
+build of `master`. rust-app-template has it on since 2026-12-05 (its nightly `advisories` run), with large slots active.
 
 **Opt in separately (operator only).**
 
