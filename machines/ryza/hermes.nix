@@ -451,12 +451,10 @@ in
         settings.terminal = sshTerminal // {
           cwd = "~/personal";
         };
-        # As for work: cronjob (toolsets.py: cronjob_manage) is off. A cron
-        # `script:` job runs locally on RYZA, outside the ssh terminal, with the
-        # gateway's environment, so a coder turn talked into scheduling one
-        # (prompt injection from a repo, PR or review) would escape stygies.
-        # agent.disabled_toolsets is subtracted last from every turn's tools.
-        settings.agent.disabled_toolsets = [ "cronjob" ];
+        # Prompt cron runs on the profile's SSH backend. Cron scripts would bypass it on ryza.
+        cron.allowScripts = false;
+        # Replace the persisted list: the profile config merge never deletes omitted keys.
+        settings.agent.disabled_toolsets = [ ];
         # Core /review runs through the delegation backend unless this slot is set, which would
         # put it on the `implement` tier (Sonnet). Keep it on Opus, like the coder itself.
         settings.auxiliary.review = {

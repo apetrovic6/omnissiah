@@ -1198,6 +1198,19 @@
               )
             )
           );
+          hermes-cron-policy =
+            let
+              inherit (self.nixosConfigurations.ryza.config.services.imperium.hermes.profiles) coder work;
+            in
+            assert lib.assertMsg (
+              coder.cron.allowScripts == false
+            ) "The coder profile must reject gateway-local cron scripts.";
+            assert lib.assertMsg (
+              !(lib.elem "cronjob" (coder.settings.agent.disabled_toolsets or [ ]))
+            ) "The coder profile must allow prompt-only cron jobs.";
+            assert lib.assertMsg (lib.elem "cronjob" work.settings.agent.disabled_toolsets)
+              "The work profile must keep the cron tool disabled.";
+            pkgs.writeText "hermes-cron-policy" "coder: prompt-only; work: cron tool disabled\n";
           forgejo-ephemeral-sccache =
             let
               inherit (self.lib) ciDispatcher sccacheCiKey;

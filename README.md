@@ -226,6 +226,9 @@ engine, change the Strata input and its matching llama.cpp pin together.
 The ryza gateway serves `coder` only after a host key is pinned. Its terminal
 tools run over SSH as `hermes` in `~/personal` on stygies (layout and its
 one-time migration: [Hermes workspaces on stygies](#hermes-workspaces-on-stygies)).
+The `coder` profile can schedule prompt jobs using those same terminal tools.
+It refuses `script` and script-backed `monitor` jobs, including existing
+jobs, because cron scripts would run locally on ryza.
 
 1. Generate `hermes-stygies-ssh` on ryza with
    `clan vars generate ryza --generator hermes-stygies-ssh`. Stygies needs only

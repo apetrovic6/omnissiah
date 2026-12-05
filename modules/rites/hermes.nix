@@ -160,7 +160,14 @@
             max_iterations = d.maxIterations;
           };
         };
-      profileSettings = profile: lib.recursiveUpdate profile.settings (delegationSettings profile);
+      profileSettings =
+        profile:
+        lib.recursiveUpdate profile.settings (
+          delegationSettings profile
+          // lib.optionalAttrs (profile.cron.allowScripts != null) {
+            cron.allow_scripts = profile.cron.allowScripts;
+          }
+        );
       # Read-only copy of each profile's allowlist, keyed by profile home. The backend intersects it
       # with config.yaml's, so a hand edit there can narrow a profile's providers, never widen them.
       # Keyed like the merge writes each profile (`${home}/.hermes` + profiles/<name>); `allowlist`
@@ -416,6 +423,7 @@
           # hermes-agent.unwrapped and refuses overrideAttrs: patch the unwrapped core, rewrap.
           default = llm.hermes-agent.override {
             hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
+              patches = (old.patches or [ ]) ++ [ ./_hermes-cron-script-policy.patch ];
               postPatch = (old.postPatch or "") + ''
                 cp ${./_hermes-ssh-host-cwd.py} tools/nixos_ssh_host_cwd.py
                 substituteInPlace tools/terminal_tool_config.py \
@@ -462,6 +470,12 @@
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
                   python3 -B ${./_hermes-delegation-tiers-smoke.py}
+                rm -rf "$smokeHome"
+
+                smokeHome="$(mktemp -d)"
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
+                  python3 -B ${../../tests/test_hermes_cron_script_policy.py} -v
                 rm -rf "$smokeHome"
               '';
             });
@@ -517,6 +531,16 @@
                   type = types.attrsOf yaml.type;
                   default = { };
                   description = "Non-secret settings merged into this named Hermes profile's config.yaml.";
+                };
+                cron.allowScripts = mkOption {
+                  type = types.nullOr types.bool;
+                  default = null;
+                  description = ''
+                    Allow gateway-local scripts in this profile's cron jobs. False allows prompt jobs
+                    but blocks script and monitor_script jobs, including existing ones. Null leaves
+                    cron.allow_scripts unmanaged (Hermes permits scripts when the key is absent).
+                    Set true explicitly to undo a previous false in the persisted config.
+                  '';
                 };
                 claudeOAuthTokenFile = mkOption {
                   type = types.nullOr types.str;
