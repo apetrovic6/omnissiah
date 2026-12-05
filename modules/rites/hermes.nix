@@ -435,6 +435,10 @@
           default = llm.hermes-agent.override {
             hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
               patches = (old.patches or [ ]) ++ [ ./_hermes-cron-policy.patch ];
+              # The assertion below checks this marker: a package without it has no cron policy.
+              passthru = (old.passthru or { }) // {
+                nixosCronPolicy = cronPolicy;
+              };
               postPatch = (old.postPatch or "") + ''
                 cp ${./_hermes-cron-policy.py} cron/nixos_cron_policy.py
                 substituteInPlace cron/nixos_cron_policy.py \
@@ -788,6 +792,12 @@
           ++ lib.optional hasClaudeTokenFiles {
             assertion = !(builtins.hasAttr claudeTokenKey allKeys);
             message = "Scoped Hermes Claude Code tokens cannot also be configured in apiKeys or secrets.";
+          }
+          ++ lib.optional (lib.any (profile: profile.cron.restricted == true) (lib.attrValues cfg.profiles)) {
+            # The policy lives only in the patched package (its default). An override that drops
+            # the patch would silently lift every restriction, so it must carry this exact map.
+            assertion = toString (cfg.package.unwrapped.passthru.nixosCronPolicy or "") == toString cronPolicy;
+            message = "services.imperium.hermes.package lacks the cron policy patch for this configuration (restricted profiles: their cron would be unrestricted). Override `hermes-agent.unwrapped` like the option default does, including its patches and passthru.nixosCronPolicy.";
           }
           ++ lib.optional (cfg.optionalSkills != [ ]) {
             # The default config.yaml is merged in preStart only when a profile is enabled.
