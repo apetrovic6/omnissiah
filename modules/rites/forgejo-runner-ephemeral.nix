@@ -1685,12 +1685,13 @@ in
         unset SLOTCTL_FORCED_LAUNCHERS GODEBUG GOTRACEBACK
         SLOTCTL_CONFIG=${slotctlConfig} SLOTCTL_SELF=${placeholder "out"} exec ${slotctlBinary} "$@"
       '';
-      forcedCommand = pkgs.writeShellScript "forgejo-slotctl-forced-command" ''
-        unset SLOTCTL_CONFIG SLOTCTL_SELF GODEBUG GOTRACEBACK
-        SLOTCTL_FORCED_LAUNCHERS=${
-          lib.escapeShellArg (builtins.toJSON (lib.mapAttrs (_: data: "${data.remoteAction}") localSlots))
-        } exec ${slotctlBinary}
-      '';
+      forcedCommand = import ./_forgejo-slotctl-forced-command.nix {
+        inherit lib pkgs slotctlBinary;
+        launchers = lib.mapAttrs (_: data: "${data.remoteAction}") localSlots;
+      };
+      # Under /etc: the stable path root's forced command names (see the
+      # authorized key below for why).
+      forcedCommandEtc = "forgejo-slotctl/forced-command";
       # A single ed25519 key per file; don't copy comments or arbitrary lines
       # into either the server's authorized_keys or the client's known_hosts.
       readEd25519 =
@@ -2000,6 +2001,7 @@ in
               poolsFile
               trustedEgressHosts
               forcedCommand
+              forcedCommandEtc
               ;
             inherit largePoolsFile;
             inherit untrustedLimitSeconds pickupSeconds expiryBootMarginMinutes;
@@ -2286,8 +2288,19 @@ in
               message = "forgejoEphemeral: remote slotctl requires an existing SSH policy permitting forced root keys.";
             }
           ];
+          # The key's forced command is a fixed /etc path, not the store path.
+          # The dispatcher multiplexes its SSH sessions (ControlMaster), and
+          # sshd binds the forced command string at authentication: with a
+          # store path, every session on a master opened before a slot-host
+          # deploy kept running the OLD slotctl and config (2026-12-05: a new
+          # expiry config never applied), and that path is eventually
+          # garbage-collected (exit 127). The /etc path resolves through
+          # /etc/static on each exec, so it always runs the current wrapper,
+          # whatever the master's age. Masters bound to an older store path
+          # still need one reconnect (restart the dispatchers once).
+          environment.etc.${forcedCommandEtc}.source = forcedCommand;
           users.users.root.openssh.authorizedKeys.keys = [
-            ''command="${forcedCommand}",restrict,from="${
+            ''command="/etc/${forcedCommandEtc}",restrict,from="${
               self.lib.hosts.${sourceDispatcher}
             }" ${readEd25519 cfg.dispatcherPublicKeyFile}''
           ];

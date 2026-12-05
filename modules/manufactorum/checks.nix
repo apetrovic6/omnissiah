@@ -982,11 +982,17 @@
                 ssh = client.services.imperium.forgejoEphemeral.internal.sshClients.${node};
                 exec = client.systemd.services."forgejo-ephemeral-dispatcher@${slot}".serviceConfig.ExecStart;
                 authorized = server.users.users.root.openssh.authorizedKeys.keys;
+                serverInternal = server.services.imperium.forgejoEphemeral.internal;
               in
               lib.hasInfix (builtins.unsafeDiscardStringContext "--ssh-command ${ssh} ") (
                 builtins.unsafeDiscardStringContext exec
               )
-              && lib.any (lib.hasInfix ''",restrict,from="${self.lib.hosts.${self.lib.ciDispatcher.host}}" ssh-ed25519 '') authorized
+              # The forced command is the stable /etc path, never a store path
+              # (a multiplexed session keeps the string it authenticated with),
+              # and that /etc entry is the current wrapper.
+              && lib.any (lib.hasPrefix ''command="/etc/${serverInternal.forcedCommandEtc}",restrict,from="${self.lib.hosts.${self.lib.ciDispatcher.host}}" ssh-ed25519 '') authorized
+              && !(lib.any (lib.hasInfix ''command="/nix/store/'') authorized)
+              && server.environment.etc.${serverInternal.forcedCommandEtc}.source == serverInternal.forcedCommand
               && !(server.clan.core.vars.generators ? forgejo-slotctl-ssh)
             ) largeNodes;
             pkgs.runCommand "forgejo-ephemeral-ssh" { } ''
