@@ -159,14 +159,19 @@ in
     inherit takeover untrustedTakeover;
     # Std uses `nix` (or the pilot's labels); large slots replace
     # the user pool labels without changing scope, claim or credential IDs.
+    # `nix-kvm`: a node slot runs on bare metal, so a NixOS VM test inside it
+    # is one nesting level down; on Ryza (itself a VM on pve2) it is two, and
+    # rust-app-template's api-module-vm test timed out there twice (HOM-67).
     largeLabels = {
       ugalabugala = [
         "nix"
         "nix-machines"
+        "nix-kvm"
       ];
       noosphere-user = [
         "nix"
         "nix-machines"
+        "nix-kvm"
       ];
     };
   };

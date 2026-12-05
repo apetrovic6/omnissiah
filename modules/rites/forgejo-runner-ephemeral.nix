@@ -464,8 +464,10 @@ in
       );
       classPoolAssertions = [
         {
-          assertion = lib.all (pool: !(builtins.elem "nix-machines" pool.labels)) pools;
-          message = "forgejoEphemeral: nix-machines is exclusive to the large class label overrides.";
+          assertion = lib.all (
+            pool: !(lib.elem "nix-machines" pool.labels || lib.elem "nix-kvm" pool.labels)
+          ) pools;
+          message = "forgejoEphemeral: nix-machines and nix-kvm are exclusive to the large class label overrides.";
         }
       ];
       # The one LAN host guests reach: DNS and HTTPS through its Caddy guard.

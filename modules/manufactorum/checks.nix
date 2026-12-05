@@ -1581,7 +1581,10 @@
                       "noosphere-user"
                     ]
                 && lib.all (
-                  pool: pool.maxSlots == lib.length slots && !(builtins.elem "nix-machines" pool.labels)
+                  pool:
+                  pool.maxSlots == lib.length slots
+                  && !(builtins.elem "nix-machines" pool.labels)
+                  && !(builtins.elem "nix-kvm" pool.labels)
                 ) (builtins.attrValues (poolsOf cfg));
               # A node with its slot off (no CI at all since HOM-32 PR 14) and on.
               stage = node: nodeEval node (nodeData node { trustedEgress = true; }) true;
@@ -1865,6 +1868,7 @@
                       largePools.${name}.labels == [
                         "nix"
                         "nix-machines"
+                        "nix-kvm"
                       ]
                   )
                   [
