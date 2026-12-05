@@ -43,6 +43,8 @@ let
         "ci / ci-android (pull_request)"
         # Its own job since rust-app-template #176 (was part of ci-pure).
         "ci / ci-archetypes (pull_request)"
+        # Builds the shared dependency layers before the jobs above (rust-app-template #180).
+        "ci / ci-deps (pull_request)"
       ];
     };
     pilot = {
