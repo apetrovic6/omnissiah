@@ -1363,7 +1363,42 @@ def cmd_clear(cfg, store, now, origin, target):
             "live": len(store.tasks), "max_live": cfg.max_live}
 
 
+def origin_idle_main():
+    """task-origin-idle: read-only probe for the review loop on ryza (HOM-64). Request on stdin:
+    {"version": 1, "room": ..., "thread": ...}; answers whether that Matrix origin has a live task,
+    with its project and branch. Reads the atomically replaced state file without the lock and
+    never writes anything (task-status with an origin would bump last_active)."""
+    parser = argparse.ArgumentParser(prog="task-origin-idle")
+    if sys.argv[2:]:
+        parser.exit(2, "task-origin-idle takes its request on stdin.\n")
+    try:
+        request = json.loads(sys.stdin.read(4096))
+    except ValueError:
+        request = None
+    if (not isinstance(request, dict) or request.get("version") != 1
+            or not isinstance(request.get("room"), str) or not ROOM_ID.fullmatch(request["room"])
+            or not isinstance(request.get("thread"), str) or not THREAD_ID.fullmatch(request["thread"])):
+        parser.exit(2, "Invalid task-origin-idle request.\n")
+    cfg = worktree_config(parser)
+    answer = {"version": 1, "result": "unknown"}
+    if any((cfg.state / name).exists() for name in LEGACY_FILES):
+        answer["reason"] = "legacy task slot present"
+    else:
+        try:
+            tasks = load_live(cfg)
+        except (OSError, ValueError):
+            answer["reason"] = "invalid task state"
+        else:
+            task = next((t for t in tasks if origin_of(t) == (request["room"], request["thread"])), None)
+            answer = {"version": 1, "result": "idle"} if task is None else {
+                "version": 1, "result": "active", "project": task["project"], "branch": task["branch"]}
+    print(json.dumps(answer), flush=True)
+
+
 def worktree_main():
+    if sys.argv[1:2] == ["task-origin-idle"]:
+        origin_idle_main()
+        return
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     status = commands.add_parser("task-status")
