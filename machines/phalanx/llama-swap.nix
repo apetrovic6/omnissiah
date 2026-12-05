@@ -112,17 +112,6 @@ in
       healthCheckTimeout = 600;
 
       models = {
-        # 35B-A3B, 16.5GB of weights. Measured: ~960 tok/s prefill, 67 tok/s
-        # decode. Hybrid attention -- only 10 of 40 layers are full attention
-        # (full_attention_interval 4), each with 2 KV heads x 256, so KV is
-        # ~11KB/token at q8_0 and long context is cheap. Native max 262144.
-        #
-        # Keep in sync with contextWindow in magos modules/features/pi/default.nix.
-        "qwen36-35b-q4" = mkModel {
-          file = "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf";
-          ctxSize = 131072;
-        };
-
         # Qwen4-35B-A3B (unsloth GGUF, added 2026-12-04): qwen4exp, the Qwen3.8-
         # Flash-Next architecture at 35B-A3B -- 256 experts, 8 routed + 1 shared,
         # 10 of 40 layers sparse attention (2 KV heads x 256), the rest Gated
