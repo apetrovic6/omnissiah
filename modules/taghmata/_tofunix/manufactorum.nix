@@ -68,7 +68,7 @@ in
       mac = "BC:24:11:5A:6E:02";
       cores = 6;
       memory = 16;
-      disk = 150;
+      disk = 250;
       diskSpeed = null; # ladder.A, only per the runbook
     };
   };
