@@ -23,10 +23,10 @@ buildGoModule {
 
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [
+    fileset = lib.fileset.difference (lib.fileset.unions [
       ./go.mod
       (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
-    ];
+    ]) (lib.fileset.maybeMissing ./harness);
   };
 
   vendorHash = null;
