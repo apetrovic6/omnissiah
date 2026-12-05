@@ -1857,6 +1857,7 @@
                   lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) stdPools
                   == lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) largePools;
                 assert largePools.ugalabugala.trust.repos."1".schedules;
+                assert largePools.ugalabugala.trust.repos."9".schedules;
                 {
                   inherit enrollment;
                   inherit (rke2 enabled)
