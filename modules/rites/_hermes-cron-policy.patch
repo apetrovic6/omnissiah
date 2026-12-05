@@ -1,0 +1,236 @@
+diff --git a/cron/bot_chat_legacy.py b/cron/bot_chat_legacy.py
+--- a/cron/bot_chat_legacy.py
++++ b/cron/bot_chat_legacy.py
+@@ -12,6 +12,7 @@
+ import json
+ import logging
+ from pathlib import Path
++from cron.nixos_cron_policy import restricted_origin_rooms
+ from hermes_dir_acl import make_user_dir
+ 
+ from hermes_constants import get_hermes_home
+@@ -63,6 +64,9 @@
+ 
+ def _dispose(path: Path, record: dict) -> bool:
+     """Decide one queued record in place; False leaves it queued for a later tick."""
++    if restricted_origin_rooms() is not None:
++        record.update(status="suppressed", error="Cron restriction: Bot Chat delivery is disabled for this profile.")
++        return True
+     from cron.scheduler_delivery import BOT_CHAT_POLICY_PLATFORM, bot_chat_message
+     from gateway.warning_notifications import warning_notifications_enabled
+     from hermes_cli.config_effective import load_user_config_effective
+diff --git a/cron/scheduler.py b/cron/scheduler.py
+--- a/cron/scheduler.py
++++ b/cron/scheduler.py
+@@ -40,6 +40,7 @@
+ from hermes_constants import get_hermes_home, hermes_home_key
+ from hermes_cli.observability.shared_metrics_gateway import note_cron_execution, note_cron_skipped
+ from cron.env_settings import cron_env_setting
++from cron.nixos_cron_policy import job_policy_error, restricted_origin_rooms
+ from hermes_cli._subprocess_compat import windows_hide_flags
+ from hermes_cli.config import (
+     load_config, load_config_readonly)
+@@ -2558,6 +2559,14 @@
+     ``extra_prompt``: optional per-run context from ``cronjob(action='run', prompt=...)`` (#57331). Appended
+     to the stored prompt for this fire only — never persisted to the job definition.
+     """
++    job_id = job["id"]
++    job_name = str(job.get("name") or job.get("prompt") or job_id or "cron job")
++    # Refuse persisted jobs before local work or canonical admission; the owner
++    # also enters run_job with its own frozen copy of the job.
++    if error := job_policy_error(job, restricted_origin_rooms()):
++        logger.warning("Job '%s' (ID: %s): refusing to run — %s", job_name, job_id, error)
++        return False, f"# Cron Job: {job_name}\n\nError: {error}\n", "", error
++
+     from gateway.session_cron import current_execution
+     owner_execution = current_execution()
+     if owner_execution is not None and owner_execution[2:] != (job['id'], execution_id):
+@@ -2566,9 +2575,6 @@
+         from cron.scheduler_authority import run_canonical_job
+         return run_canonical_job(job, extra_prompt=extra_prompt, cancel_event=cancel_event,
+                                  execution_id=execution_id)
+-    job_id = job["id"]
+-    job_name = str(job.get("name") or job.get("prompt") or job_id or "cron job")
+-
+     early, prompt = _prepare_job_prompt(job, job_id, job_name, extra_prompt, cancel_event)
+     if early is not None:
+         return early
+@@ -4043,22 +4049,23 @@
+         if (install_root / ".git").exists():
+             repos.add(str(install_root))
+ 
+-    with contextlib.suppress(Exception):
+-        from cron.jobs import load_jobs
++    if restricted_origin_rooms() is None:
++        with contextlib.suppress(Exception):
++            from cron.jobs import load_jobs
+ 
+-        for job in load_jobs():
+-            workdir = str(job.get("workdir") or "").strip()
+-            if not workdir or not Path(workdir).is_dir():
+-                continue
+-            try:
+-                probe = subprocess.run(
+-                    ["git", "rev-parse", "--show-toplevel"],
+-                    capture_output=True, text=True, encoding="utf-8",
+-                    errors="replace", timeout=5, cwd=workdir, check=False)
+-                if probe.returncode == 0 and probe.stdout.strip():
+-                    repos.add(probe.stdout.strip())
+-            except Exception:
+-                continue
++            for job in load_jobs():
++                workdir = str(job.get("workdir") or "").strip()
++                if not workdir or not Path(workdir).is_dir():
++                    continue
++                try:
++                    probe = subprocess.run(
++                        ["git", "rev-parse", "--show-toplevel"],
++                        capture_output=True, text=True, encoding="utf-8",
++                        errors="replace", timeout=5, cwd=workdir, check=False)
++                    if probe.returncode == 0 and probe.stdout.strip():
++                        repos.add(probe.stdout.strip())
++                except Exception:
++                    continue
+ 
+     return [r for r in sorted(repos) if (Path(r) / ".worktrees").is_dir()]
+ 
+diff --git a/cron/scheduler_delivery.py b/cron/scheduler_delivery.py
+--- a/cron/scheduler_delivery.py
++++ b/cron/scheduler_delivery.py
+@@ -18,6 +18,7 @@
+ from dataclasses import dataclass
+ from typing import Any, List, Optional
+ 
++from cron.nixos_cron_policy import delivery_policy_error, restricted_origin_rooms
+ 
+ # Log-record parity with the origin module.
+ logger = logging.getLogger("cron.scheduler")
+@@ -877,6 +878,10 @@
+     thread_id). ``for_failure=True`` (failure summaries, interrupted-run notices, drift/preflight
+     alerts) resolves from ``failure_deliver`` INSTEAD when the job carries one —
+     ``failure_deliver: local`` is the structural opt-out; absent, failures follow ``deliver``."""
++    rooms = restricted_origin_rooms()
++    if error := delivery_policy_error(job, rooms):
++        logger.warning("Job '%s': refusing delivery — %s", job.get("id", "?"), error)
++        return []
+     deliver = _normalize_deliver_value(_delivery_lane_value(job, for_failure=for_failure))
+     if deliver == "local":
+         return []
+@@ -887,6 +892,9 @@
+         raw = raw.strip()
+         if not raw:
+             continue
++        # A restricted job without an origin is local; never guess a home channel.
++        if raw == "origin" and rooms is not None and _resolve_origin(job) is None:
++            continue
+         from_broadcast = raw.lower() in _ROUTING_TOKENS
+         for part in _expand_routing_tokens(raw):
+             target = _resolve_single_delivery_target(job, part, from_broadcast=from_broadcast)
+@@ -1789,6 +1797,9 @@
+     targets = _resolve_delivery_targets(job, for_failure=for_failure)
+     if not targets:
+         _record_delivery_verification(job, [])
++        rooms = restricted_origin_rooms()
++        if rooms is not None:
++            return delivery_policy_error(job, rooms)
+         return _unresolved_delivery_outcome(job, for_failure)
+ 
+     # Restart-safe workers have no live gateway adapters: hand the send back through a durable
+diff --git a/gateway/session_cron.py b/gateway/session_cron.py
+--- a/gateway/session_cron.py
++++ b/gateway/session_cron.py
+@@ -103,6 +103,7 @@
+ 
+ def _create(authority, actor, params):
+     from cron.jobs import get_job
++    from cron.nixos_cron_policy import job_policy_error, restricted_origin_rooms
+     from gateway.session_local_recovery import local_identity, restore_local_session
+     from gateway.session_policy import build_policy, bind_launch_key
+     from gateway.run import _load_gateway_config
+@@ -129,6 +130,8 @@
+     job = get_job(jid)
+     if job is None or job.get('no_agent'):
+         raise RuntimeStoreError('not_found')
++    if error := job_policy_error(job, restricted_origin_rooms()):
++        raise RuntimeStoreError(error)
+     config = _load_gateway_config()
+     private = {}
+     launch = {'source': 'cli', 'request_id': request_id, 'toolsets': []}
+diff --git a/tools/cronjob_tools.py b/tools/cronjob_tools.py
+--- a/tools/cronjob_tools.py
++++ b/tools/cronjob_tools.py
+@@ -45,6 +45,8 @@
+     resume_job,
+     trigger_job,
+     update_job)
++from cron.nixos_cron_policy import (
++    DELIVERY_FIELDS, LOCAL_FIELDS, job_policy_error, restricted_origin_rooms)
+ from tools.cronjob_prompt_scan import _scan_cron_prompt
+ from tools.cronjob_job_args import (
+     _apply_continuity,
+@@ -678,6 +680,16 @@
+     deliver = _normalize_deliver_param(a["deliver"])
+     if not a["schedule"]:
+         return tool_error("schedule is required for create", success=False)
++    failure_deliver = _normalize_deliver_param(a["failure_deliver"])
++    resolved_deliver = _resolve_cron_context_deliver(deliver)
++    resolved_failure = _resolve_cron_context_deliver(failure_deliver)
++    origin = _origin_from_env(a["schedule"])
++    rooms = restricted_origin_rooms()
++    if rooms is not None:
++        candidate = dict(a, origin=origin, deliver=resolved_deliver or ("origin" if origin else "local"),
++                         failure_deliver=resolved_failure)
++        if error := job_policy_error(candidate, rooms):
++            return tool_error(error, success=False)
+     canonical_skills = _canonical_skills(a["skill"], a["skills"])
+     _no_agent = bool(a["no_agent"])
+     # no_agent=True -> the script IS the job (prompt/skills optional); else prompt or skills.
+@@ -702,7 +714,7 @@
+         # bot-chat targets are machine-local: fail the CREATE, not the run.
+         or _validate_bot_chat_deliver(deliver)
+         # failure_deliver shares deliver's grammar and validators.
+-        or _validate_bot_chat_deliver(_normalize_deliver_param(a["failure_deliver"]))
++        or _validate_bot_chat_deliver(failure_deliver)
+         or (a["context_from"] and _validate_context_from_refs(
+             [a["context_from"]] if isinstance(a["context_from"], str) else a["context_from"])))
+     if error:
+@@ -716,8 +728,7 @@
+     try:
+         job = create_job_with_scheduler_registration(
+             prompt=prompt or "", schedule=a["schedule"], name=a["name"], repeat=a["repeat"],
+-            deliver=_resolve_cron_context_deliver(deliver),
+-            origin=_origin_from_env(a["schedule"]),
++            deliver=resolved_deliver, origin=origin,
+             skills=canonical_skills,
+             model=_normalize_optional_job_value(a["model"]), provider=_normalize_optional_job_value(a["provider"]),
+             base_url=_normalize_optional_job_value(a["base_url"], strip_trailing_slash=True),
+@@ -733,7 +744,7 @@
+             timezone=_normalize_optional_job_value(a["timezone"]),
+             grace_minutes=a["grace_minutes"],
+             pinned=bool(a["pinned"]),
+-            failure_deliver=_resolve_cron_context_deliver(_normalize_deliver_param(a["failure_deliver"])),
++            failure_deliver=resolved_failure,
+             catch_up=a["catch_up"],
+             **({"paused": a["paused"], "paused_reason": a["paused_reason"]}
+                if a["paused"] is not False or a["paused_reason"] is not None else {}))
+@@ -991,6 +1002,20 @@
+ 
+ 
+ def _action_update(job: dict[str, Any], a: dict[str, Any]) -> str:
++    rooms = restricted_origin_rooms()
++    if rooms is not None:
++        # Check the effective job before upstream's path/target validators inspect ryza.
++        candidate = dict(job)
++        for field in LOCAL_FIELDS:
++            if a[field] is not None:
++                candidate[field] = a[field]
++        for field in DELIVERY_FIELDS:
++            if a[field] is not None:
++                value = _normalize_deliver_param(a[field])
++                candidate[field] = (
++                    _resolve_cron_context_deliver(value) if field == "deliver" or value else None)
++        if error := job_policy_error(candidate, rooms):
++            return tool_error(error, success=False)
+     updates: dict[str, Any] = {}
+     for step in _UPDATE_STEPS:
+         error = step(job, a, updates)

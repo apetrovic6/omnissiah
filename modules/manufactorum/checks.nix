@@ -1198,6 +1198,26 @@
               )
             )
           );
+          hermes-cron-policy =
+            let
+              ryza = self.nixosConfigurations.ryza.config;
+              inherit (ryza.services.imperium.hermes) profiles;
+              inherit (profiles) coder work;
+              sshProfiles = lib.filterAttrs (
+                _: profile: (profile.settings.terminal.backend or null) == "ssh"
+              ) profiles;
+              home = "${ryza.users.users.hermes.home}/.hermes";
+              pinned = name: builtins.hasAttr "${home}/profiles/${name}" ryza.system.build.hermesCronPolicy.homes;
+            in
+            assert lib.assertMsg (
+              lib.all pinned (lib.attrNames sshProfiles) && pinned "coder" && pinned "work"
+            ) "Every SSH-backed Hermes profile (including coder and work) must have a pinned cron restriction.";
+            assert lib.assertMsg (
+              !(lib.elem "cronjob" (coder.settings.agent.disabled_toolsets or [ ]))
+            ) "The coder profile must allow prompt-only cron jobs.";
+            assert lib.assertMsg (lib.elem "cronjob" work.settings.agent.disabled_toolsets)
+              "The work profile must keep the cron tool disabled.";
+            pkgs.writeText "hermes-cron-policy" "coder: prompt-only; work: cron tool disabled\n";
           forgejo-ephemeral-sccache =
             let
               inherit (self.lib) ciDispatcher sccacheCiKey;

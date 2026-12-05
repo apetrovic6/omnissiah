@@ -451,12 +451,10 @@ in
         settings.terminal = sshTerminal // {
           cwd = "~/personal";
         };
-        # As for work: cronjob (toolsets.py: cronjob_manage) is off. A cron
-        # `script:` job runs locally on RYZA, outside the ssh terminal, with the
-        # gateway's environment, so a coder turn talked into scheduling one
-        # (prompt injection from a repo, PR or review) would escape stygies.
-        # agent.disabled_toolsets is subtracted last from every turn's tools.
-        settings.agent.disabled_toolsets = [ "cronjob" ];
+        # Prompt cron runs on the profile's SSH backend; cron cannot act on ryza or send elsewhere.
+        cron.restricted = true;
+        # Replace the persisted list: the profile config merge never deletes omitted keys.
+        settings.agent.disabled_toolsets = [ ];
         # Core /review runs through the delegation backend unless this slot is set, which would
         # put it on the `implement` tier (Sonnet). Keep it on Opus, like the coder itself.
         settings.auxiliary.review = {
@@ -478,6 +476,7 @@ in
         # Hermes answers a room without a route as `default`, on the personal
         # login. Without the pin only the terminal goes away (see settings).
         enable = true;
+        cron.restricted = true;
         claudeOAuthTokenFile = config.clan.core.vars.generators.hermes-work-claude-token.files.token.path;
         soul = builtins.replaceStrings [ "@companies@" "@repos@" ] [ workCompanyRows workRepoRows ] (
           builtins.readFile ./hermes-work-soul.md
@@ -507,8 +506,7 @@ in
           # gateway/run_turn.py), and the file and code tools run through the
           # same backend. The key is always written: the merge never deletes,
           # so the shorter list is what lifts the block once the pin exists.
-          # cronjob (toolsets.py: cronjob_manage) is always off: a cron `script:`
-          # job runs locally on ryza with the work token in its environment.
+          # Keep the cron tool disabled even though the scheduler enforces cron.restricted.
           agent.disabled_toolsets = [
             "cronjob"
           ]

@@ -226,6 +226,11 @@ engine, change the Strata input and its matching llama.cpp pin together.
 The ryza gateway serves `coder` only after a host key is pinned. Its terminal
 tools run over SSH as `hermes` in `~/personal` on stygies (layout and its
 one-time migration: [Hermes workspaces on stygies](#hermes-workspaces-on-stygies)).
+The `coder` profile can schedule prompt jobs using those same terminal tools.
+Cron cannot run scripts, poll monitor URLs, or set a job workdir on ryza.
+Results and failure notices stay local or return to the job's origin: a local
+chat in `coder` or its routed Matrix room. An origin-less job saves its
+output locally; cron never falls back to another room or profile.
 
 1. Generate `hermes-stygies-ssh` on ryza with
    `clan vars generate ryza --generator hermes-stygies-ssh`. Stygies needs only
@@ -783,10 +788,9 @@ issuing refresh tokens, its tools go missing until you repeat its login.
   in under `default` would be borrowed from the root `auth.json` and bill the
   personal account. All `auxiliary.*` slots are pinned to Anthropic Opus 5.5
   for the same reason.
-- The cron tool is disabled for `work` (`cronjob` in `agent.disabled_toolsets`):
-  a cron `script:` job would run locally on ryza as `hermes`, with the DevZero
-  token in its environment, outside the stygies boundary. This stops the agent
-  creating jobs; an admin using the CLI or dashboard still could.
+- The cron tool stays disabled for `work` (`cronjob` in `agent.disabled_toolsets`).
+  Jobs added through the CLI or dashboard are subject to the same cron
+  restrictions as `coder`.
 - The dashboard's environment page can reveal the work token (`POST
   /api/env/reveal?profile=work`) to any authenticated admin session.
 - The work terminal logs in to stygies as the same `hermes` user as `coder`.
