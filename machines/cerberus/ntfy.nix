@@ -25,10 +25,17 @@
 {
   self,
   config,
+  lib,
+  pkgs,
   ...
 }:
 let
   access = config.clan.core.vars.generators."ntfy-access";
+  # HOM-64: the review loop's publish-only account (_hermes-review-generator.nix). Its ACL lines are
+  # composed with ntfy-access's at start; without it ntfy reads ntfy-access's file directly.
+  hermesReview = config.clan.core.vars.generators."ntfy-hermes-review";
+  composeReviewAuth = true;
+  composedEnv = "/run/ntfy-auth/ntfy.env";
 in
 {
   imports = [
@@ -99,7 +106,42 @@ in
     # putting them in the Nix store".
     #
     # Read-only here: `settings` above holds non-secret switches only.
-    environmentFile = access.files."ntfy.env".path;
+    environmentFile = if composeReviewAuth then composedEnv else access.files."ntfy.env".path;
+  };
+
+  clan.core.vars.generators."ntfy-hermes-review" = lib.mkIf composeReviewAuth (
+    lib.recursiveUpdate
+      (import ../../modules/taghmata/reliquary/ntfy/_hermes-review-generator.nix { inherit pkgs; })
+      {
+        files."server.env".restartUnits = [ "ntfy-sh.service" ];
+        # Ryza's half: the publisher holds it, cerberus only needs the declarations.
+        files.publisher-token.deploy = false;
+      }
+  );
+
+  # One EnvironmentFile from both vars: two files with the same NTFY_AUTH_* keys would not add up
+  # (the later replaces the earlier lists), dropping the Alertmanager or phone accounts. Root, before
+  # ntfy-sh; PartOf, so every ntfy-sh restart (a var rotation) recomposes first.
+  systemd.services.ntfy-auth-compose = lib.mkIf composeReviewAuth {
+    description = "Compose ntfy's declarative accounts from the ntfy-access and ntfy-hermes-review vars";
+    before = [ "ntfy-sh.service" ];
+    requiredBy = [ "ntfy-sh.service" ];
+    partOf = [ "ntfy-sh.service" ];
+    after = lib.optional (config.sops.useSystemdActivation or false) "sops-install-secrets.service";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      RuntimeDirectory = "ntfy-auth";
+      RuntimeDirectoryMode = "0700";
+      ExecStart = lib.escapeShellArgs [
+        (lib.getExe pkgs.python3)
+        "-I"
+        ../../modules/taghmata/reliquary/ntfy/_ntfy-auth-compose.py
+        composedEnv
+        access.files."ntfy.env".path
+        hermesReview.files."server.env".path
+      ];
+    };
   };
 
   # The accounts and ACLs come from the var, so `settings` above never carries a
