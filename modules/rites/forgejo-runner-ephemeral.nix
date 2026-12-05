@@ -1369,6 +1369,11 @@ in
                 ];
                 build-dir = "${overlay}/builds";
                 substituters = [ "https://${cacheHost}" ];
+                # Nix opens 25 by default. Each is a stream in ncps, whose kernel
+                # socket memory counts against its 2Gi limit outside GOMEMLIMIT;
+                # five cold slots at 25 each OOM-killed it at 1Gi (2026-12-05).
+                # Bandwidth, not parallelism, bounds a cold pull.
+                http-connections = 16;
                 trusted-public-keys = [
                   (builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))
                 ];
