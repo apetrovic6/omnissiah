@@ -309,6 +309,7 @@ let
             guest = 190;
             host = 195;
             overlayGiB = 50;
+            varGiB = 20;
           }
         else
           {
@@ -316,6 +317,7 @@ let
             guest = 370;
             host = 375;
             overlayGiB = 150;
+            varGiB = 60;
           };
       estimate = deadline.host * 60 + 90 + 30;
       gib = 1024 * 1024 * 1024;
@@ -385,14 +387,22 @@ let
       slotctl.expiry_minutes * 60 == untrustedLimitSeconds + pickupSeconds + expiryBootMarginMinutes * 60;
     assert deadline.guest < deadline.host;
     assert lib.hasInfix "--wait-timeout ${toString internal.pickupSeconds}s" guestRunner.script;
-    assert deadline == builtins.removeAttrs expected [ "overlayGiB" ];
+    assert
+      deadline == builtins.removeAttrs expected [
+        "overlayGiB"
+        "varGiB"
+      ];
     assert lib.hasSuffix " --vm-deadline ${toString estimate}" dispatcher.serviceConfig.ExecStart;
     assert
       (lib.findFirst (volume: volume.image == "nix-store-overlay.img") null guest.microvm.volumes).size
       == expected.overlayGiB * 1024;
+    # HOM-57: /var is the class's size, in the volume and in the claim floor.
+    assert
+      (lib.findFirst (volume: volume.image == "var.img") null guest.microvm.volumes).size
+      == expected.varGiB * 1024;
     assert guest.nix.settings.min-free == expected.overlayGiB / 5 * gib;
     assert guest.nix.settings.max-free == expected.overlayGiB / 2 * gib;
-    assert slotctl.min_free_bytes == (expected.overlayGiB + 20 + 10) * gib;
+    assert slotctl.min_free_bytes == (expected.overlayGiB + expected.varGiB + 10) * gib;
     assert lib.all (
       path:
       builtins.elem path vm.serviceConfig.InaccessiblePaths
@@ -505,6 +515,13 @@ let
     assert lib.all (name: builtins.elem name transientAllowlist) internal.remotePropertyNames.${slot};
     assert guest.microvm.vcpu == 2 && guest.microvm.mem == (if node == "luna" then 3072 else 4096);
     assert details.runnerMinutes == 360 && vm.serviceConfig.RuntimeMaxSec == "375min";
+    # HOM-57: the large class's /var, in the volume and in the claim floor
+    # (overlay + /var + 10 GiB margin + the node's 100 GiB).
+    assert details.varGiB == 60;
+    assert
+      (lib.findFirst (volume: volume.image == "var.img") null guest.microvm.volumes).size
+      == details.varGiB * 1024;
+    assert entry.min_free_bytes == (150 + details.varGiB + 10 + 100) * 1024 * 1024 * 1024;
     assert lib.last guest.fileSystems."/nix/.ro-store".options == "ro";
     assert entry.deliver && entry.trusted_egress && !entry.fixed_pilot;
     assert lib.all

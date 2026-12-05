@@ -42,9 +42,12 @@
 #                     it is the node's forgejoEphemeral.nodeMemory
 #                     (taghmata/node.nix, asserted). The host slice allows one GiB
 #                     more for QEMU and virtiofsd.
-#     class           std (50 GiB overlay, 3 h runner) or large (150 GiB, 6 h).
-#                     The overlay also holds Nix's build dir.
-#     var             GiB for /var (workspace, TMPDIR, CARGO_HOME).
+#     class           std (50 GiB overlay + 20 GiB /var, 3 h runner) or large
+#                     (150 GiB + 60 GiB /var, 6 h). Both sizes are the class's
+#                     (forgejo-runner-ephemeral.nix `slotClasses`), never a
+#                     slot's, so "large" cannot mean a small /var (HOM-57).
+#                     The overlay also holds Nix's build dir; /var the
+#                     workspace, TMPDIR and CARGO_HOME.
 #
 # The takeover (HOM-32 PR 12, operator flip; README "Ryza takeover"): the
 # arguments below. Flip them here, never per machine: dispatcher and slot
@@ -97,7 +100,6 @@ let
     vcpu = 2;
     memory = 4;
     class = "std";
-    var = 20;
   };
   nodeNames = [
     "luna"
@@ -132,8 +134,7 @@ let
           index = 1;
           vcpu = 2;
           class = "large";
-          var = 20;
-          # memory: the CI share kubelet already reserves (system-reserved).
+          # memory: the CI share kubelet already reserves (nodeMemory).
         };
       })
       (
