@@ -246,5 +246,62 @@ class Merge(unittest.TestCase):
         self.assertEqual(config, {"delegation": {"profile": ""}})
 
 
+
+class ReviewLoopConfig(unittest.TestCase):
+    """HOM-64: the managed review listener and the coder's managed plugin list."""
+
+    ROUTE = {"queue_only": "review-loop", "profile": "coder", "secret_file": "/run/credentials/x"}
+
+    def desired(self, *names):
+        return {"enabled": True, "extra": {"host": "192.168.1.45", "port": 8644, "nixos_review_loop": True,
+                                           "routes": {name: dict(self.ROUTE) for name in names}}}
+
+    def apply(self, root, overlay, live=None):
+        path = Path(root) / "config.yaml"
+        if live is not None:
+            path.write_text(json.dumps(live))
+        overlay = {"gateway": {"profile_routes": []}, **json.loads(json.dumps(overlay))}
+        merge.update_config(path, overlay, default_profile=True)
+        config = json.loads(path.read_text())
+        config.pop("gateway", None)
+        return config
+
+    def test_listener_is_installed_updated_and_retired_without_touching_the_rest(self):
+        root = self.enterContext(TemporaryDirectory())
+        live = {"platforms": {"telegram": {"enabled": True}}, "model": "x"}
+        config = self.apply(root, {"_nixos_review_webhook": self.desired("nixos-review-a", "nixos-review-b")}, live)
+        self.assertEqual(sorted(config["platforms"]["webhook"]["extra"]["routes"]), ["nixos-review-a", "nixos-review-b"])
+        self.assertNotIn("_nixos_review_webhook", config)
+        self.assertEqual((config["platforms"]["telegram"], config["model"]), ({"enabled": True}, "x"))
+        config = self.apply(root, {"_nixos_review_webhook": self.desired("nixos-review-a")})
+        self.assertEqual(list(config["platforms"]["webhook"]["extra"]["routes"]), ["nixos-review-a"])
+        config["platforms"]["webhook"]["extra"]["routes"]["mine"] = {"secret": "s"}
+        config = self.apply(root, {"_nixos_review_webhook": None}, config)
+        webhook = config["platforms"]["webhook"]
+        self.assertEqual((webhook["enabled"], webhook["extra"]["routes"]), (False, {"mine": {"secret": "s"}}))
+        self.assertNotIn("nixos_review_loop", webhook["extra"])
+        self.assertEqual(config["platforms"]["telegram"], {"enabled": True})
+
+    def test_an_unmanaged_listener_is_left_alone_when_disabled(self):
+        root = self.enterContext(TemporaryDirectory())
+        live = {"platforms": {"webhook": {"enabled": True, "extra": {"routes": {"gh": {"secret": "s"}}}}}}
+        self.assertEqual(self.apply(root, {"_nixos_review_webhook": None}, live), live)
+
+    def test_managed_plugins_join_and_leave_the_enabled_list(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root / "config.yaml"
+        path.write_text(json.dumps({"plugins": {"enabled": ["mine"]}}))
+        merge.update_config(path, {"_nixos_plugins": ["review-loop"], "plugins": {"entries": {"review-loop": {
+            "allow_gateway_injection": True}}}})
+        config = json.loads(path.read_text())
+        self.assertEqual(config["plugins"]["enabled"], ["mine", "review-loop"])
+        self.assertTrue(config["plugins"]["entries"]["review-loop"]["allow_gateway_injection"])
+        merge.update_config(path, {"_nixos_plugins": []})
+        self.assertEqual(json.loads(path.read_text())["plugins"]["enabled"], ["mine"])
+        other = root / "other.yaml"
+        merge.update_config(other, {"_nixos_plugins": [], "model": "m"})
+        self.assertNotIn("plugins", json.loads(other.read_text()))
+
+
 if __name__ == "__main__":
     unittest.main()

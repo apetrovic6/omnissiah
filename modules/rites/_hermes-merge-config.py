@@ -1,6 +1,7 @@
 """Apply the Nix settings without taking ownership of Hermes's other settings."""
 
 import codecs
+import copy
 import fcntl
 import hashlib
 import json
@@ -64,8 +65,80 @@ def route_name(route):
     return str(route.get("name", "")) if isinstance(route, MutableMapping) else ""
 
 
+# Plugins Nix enables per profile (`_nixos_plugins` in the overlay): only these names are added to or
+# dropped from plugins.enabled; anything else there (enabled by hand) is kept.
+MANAGED_PLUGINS = frozenset({"review-loop"})
+# The HOM-64 review listener (`_nixos_review_webhook` in the default overlay): Nix owns the routes with
+# this prefix and, while marked nixos_review_loop, the listener's host/port/enabled.
+REVIEW_ROUTE_PREFIX = "nixos-review-"
+
+
+def apply_managed_plugins(path, config, desired):
+    plugins = config.get("plugins")
+    if plugins is not None and not isinstance(plugins, MutableMapping):
+        raise ValueError(f"{path}: plugins must be a mapping")
+    current = (plugins or {}).get("enabled")
+    if current is not None and not isinstance(current, list):
+        raise ValueError(f"{path}: plugins.enabled must be a list")
+    kept = [name for name in current or [] if name not in MANAGED_PLUGINS]
+    result = kept + [name for name in desired if name not in kept]
+    if (current is None and not result) or result == current:
+        return False
+    if plugins is None:
+        config["plugins"] = plugins = {}
+    plugins["enabled"] = result
+    return True
+
+
+def apply_review_webhook(path, config, desired):
+    """Install, update or retire the managed review listener; other platforms are untouched. Routes
+    configured by hand on the same listener are kept, and the listener's guard refuses to start with
+    them (README "Hermes review loop")."""
+    platforms = config.get("platforms")
+    if platforms is not None and not isinstance(platforms, MutableMapping):
+        raise ValueError(f"{path}: platforms must be a mapping")
+    webhook = (platforms or {}).get("webhook")
+    if webhook is not None and not isinstance(webhook, MutableMapping):
+        raise ValueError(f"{path}: platforms.webhook must be a mapping")
+    extra = (webhook or {}).get("extra")
+    if extra is not None and not isinstance(extra, MutableMapping):
+        raise ValueError(f"{path}: platforms.webhook.extra must be a mapping")
+    routes = (extra or {}).get("routes")
+    if routes is not None and not isinstance(routes, MutableMapping):
+        raise ValueError(f"{path}: platforms.webhook.extra.routes must be a mapping")
+    before = copy.deepcopy(webhook)
+    if desired is None:
+        if not (extra or {}).get("nixos_review_loop"):
+            return False
+        for name in [name for name in routes or {} if str(name).startswith(REVIEW_ROUTE_PREFIX)]:
+            del routes[name]
+        del extra["nixos_review_loop"]
+        webhook["enabled"] = False
+        return True
+    if platforms is None:
+        config["platforms"] = platforms = {}
+    if webhook is None:
+        platforms["webhook"] = webhook = {}
+    if extra is None:
+        webhook["extra"] = extra = {}
+    if routes is None:
+        extra["routes"] = routes = {}
+    for name in [name for name in routes if str(name).startswith(REVIEW_ROUTE_PREFIX)]:
+        if name not in desired["extra"]["routes"]:
+            del routes[name]
+    for name, route in desired["extra"]["routes"].items():
+        routes[name] = route
+    for key, value in desired["extra"].items():
+        if key != "routes":
+            extra[key] = value
+    webhook["enabled"] = desired["enabled"]
+    return webhook != before
+
+
 def update_config(path, settings, *, default_profile=False):
     config = read_config(path, missing_ok=True)
+    managed_plugins = settings.pop("_nixos_plugins", None)
+    review_webhook = settings.pop("_nixos_review_webhook", None)
     if default_profile:
         # Keep routes configured outside Nix, and drop stale Nix room routes on switch.
         gateway, routes = gateway_state(path, config)
@@ -74,7 +147,12 @@ def update_config(path, settings, *, default_profile=False):
         if desired or "profile_routes" in gateway:
             settings["gateway"]["profile_routes"] = desired
 
-    if merge(config, settings) or not path.exists():
+    changed = merge(config, settings)
+    if managed_plugins is not None:
+        changed = apply_managed_plugins(path, config, managed_plugins) or changed
+    if default_profile:
+        changed = apply_review_webhook(path, config, review_webhook) or changed
+    if changed or not path.exists():
         write_config(path, config)
 
 
