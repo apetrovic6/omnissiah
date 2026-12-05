@@ -2524,6 +2524,13 @@ Each call names a slot and one verb (`observe`, `check-space`, `start`,
 and binds it to the slotctl wrapper. slotctl has no option to point elsewhere,
 and repeated or abbreviated options are refused, so a caller can only pick a
 declared slot and a verb. Secrets travel on stdin.
+The forced command is the fixed path `/etc/forgejo-slotctl/forced-command`, not
+the wrapper's store path. The dispatcher multiplexes its SSH sessions, and sshd
+keeps the command string a master authenticated with: with a store path, a
+slot-host deploy did not reach sessions on an older master (they ran the old
+slotctl and config until the dispatchers restarted). The `/etc` path always
+resolves to the current wrapper. Masters bound to a store path from before
+this change need one dispatcher restart.
 - `scrub` refuses unless the VM is stopped, and it also clears the trust
   share.
 - `deliver` refuses unless the slot delivers and its VM is `active` with no
