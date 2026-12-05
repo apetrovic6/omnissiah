@@ -364,12 +364,19 @@
             # memory max 298Mi. The CPU request is for weight under contention
             # during a CI burst, not for p95. No CPU limit: throttling would
             # starve it on purpose.
+            #
+            # Memory: 1Gi was too little under a CI burst. On 2026-12-05 12:12
+            # five cold slots pulled closures at once and ncps hit the limit
+            # (anon RSS ~740Mi plus page cache) and was OOM-killed; every running
+            # download got a 502. 2Gi, not more: ncps runs on sol, whose pods have
+            # ~2 GiB of headroom under kubelet's line since #203. The 512Mi
+            # request reserves part of the burst for scheduling.
             resources = {
               requests = {
                 cpu = "250m";
-                memory = "128Mi";
+                memory = "512Mi";
               };
-              limits.memory = "1Gi";
+              limits.memory = "2Gi";
             };
 
             # The chart would set GOMEMLIMIT to the whole memory limit, leaving
@@ -380,7 +387,7 @@
             extraEnvVars = [
               {
                 name = "GOMEMLIMIT";
-                value = "900MiB";
+                value = "1700MiB";
               }
             ];
 
