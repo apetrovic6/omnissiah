@@ -48,6 +48,8 @@
           port = 12345;
           tlsSecret = "alloy-tls";
           issuer = false;
+          # The Alloy UI has no login of its own.
+          sso.groups = [ "admin" ];
         };
 
         resources.alloys.default = {

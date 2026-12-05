@@ -42,7 +42,6 @@ in
     2222
     53
     22
-    8123
   ];
   networking.firewall.allowedUDPPorts = [
     80
