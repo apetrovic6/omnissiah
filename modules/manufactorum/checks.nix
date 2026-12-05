@@ -1218,6 +1218,16 @@
             assert lib.assertMsg (lib.elem "cronjob" work.settings.agent.disabled_toolsets)
               "The work profile must keep the cron tool disabled.";
             pkgs.writeText "hermes-cron-policy" "coder: prompt-only; work: cron tool disabled\n";
+          # Fails at eval if the HOM-64 review loop's security-relevant config drifts: listener
+          # routes and bind, the firewall sources, autoApprove, the pause dir, the ntfy ACL
+          # (README "Hermes review loop").
+          hermes-review-loop = pkgs.writeText "hermes-review-loop.json" (
+            builtins.unsafeDiscardStringContext (
+              builtins.toJSON (
+                import ../rites/_hermes-review-loop-test.nix { inherit (self.nixosConfigurations) ryza cerberus; }
+              )
+            )
+          );
           forgejo-ephemeral-sccache =
             let
               inherit (self.lib) ciDispatcher sccacheCiKey;

@@ -504,6 +504,44 @@ After deploying ryza:
 1. Set `workTiersEnabled = true`, deploy, and send `/new` in the work rooms.
 2. Repeat the billing comparison from [Hermes work profile](#hermes-work-profile-ryza--stygies) step 4 with a delegated `quick` task. Only DevZero usage should move.
 
+### Hermes review loop
+
+HOM-64. A signed Forgejo review of one of the coder's PRs from a Matrix task wakes that task's own thread. Hermes posts a plan there (`fix` / `decline` / `ask` per finding and the posted review-cost estimate), and an ntfy notice links to the thread. Nothing is implemented until manjo replies `go` in that thread. Then the coder claims the round, works on the PR branch in a fresh task, pushes to its fork only, replies on the PR and runs `task-done`. There is no auto approval (`reviewLoop.autoApprove` must stay `false`), no merge and no app origins.
+
+**Parts** (`services.imperium.hermes.reviewLoop`, set in `machines/ryza/hermes.nix`):
+- **Ledger, on ryza:** `/var/lib/hermes/review-loop/state.sqlite3` (`0700` dir, `0600` file). It holds the PR → thread bindings, deliveries, seen review IDs, bot batches, plans, approvals, round counts and notifications. The coder's tools run on stygies and can't reach it.
+- **Listener:** the default profile's webhook platform on `192.168.1.45:8644`, marked `nixos_review_loop`, with two static routes `/p/coder/webhooks/nixos-review-{cerberus,noosphere}`. Each route has its own HMAC secret file. The patched adapter (`modules/rites/_hermes-review-loop/patch.py`) refuses to start the listener on a missing, short, shared or literal secret, a wildcard bind, or any other route. It never loads `webhook_subscriptions.json`, refuses `hermes webhook subscribe`, serves no `/p/<profile>/<tail>` ingress and never runs the agent for a delivery. A delivery only queues a ledger row; the answer is 2xx once recorded, `503` otherwise (redeliver from the hook's Recent Deliveries). Only `terra`, `luna`, `sol`, `mars` and `cerberus` may connect. **Off until the hooks PR** provides the secrets and Forgejo hooks.
+- **Worker,** in the gateway after the adapters start. It reads PR state through `task-round-findings` on stygies over the coder's pinned ssh key: GET only with the bot PATs, filtered to submitted reviews by `review-bot` and `manjo` on the current head, with bodies truncated. Review IDs from the API are the replay guard, so a replayed or restamped delivery never yields a second plan, notice or round.
+  - Bot reviews of a head are planned once both expected OCR reviewers have posted, or 30 minutes after the first, naming the missing one.
+  - Which reviewers to expect comes from OCR's gate config: Claude if it posted on the PR before, the diff has ≥ `minChangedLines`, or a gate path matches. The loop counts every file, including lock and generated files the gate leaves out, so it may wait for a Claude review that never comes; that costs the 30-minute wait, never an early plan.
+  - A new review by manjo wakes a plan at once. On an older head it only gets a notice.
+  - After 3 granted rounds a PR gets a notice instead of a plan.
+- **Plans** come from the coder's `review` auxiliary model with no tools, transcript or delegation. Review text is data. The plan is rendered from validated fields only, without links, mentions or markup.
+- **Approval:** only `go` from `@kumamte`, as a plain message in the plan's thread or a reply to the plan, approves the single open plan, once per Matrix event. The worker re-checks pause, the round cap, an idle thread and task, and the PR head, then injects a `[review-loop]` message with a one-time handle. The coder must claim it with `claim_review_round` (SOUL step 8).
+- **ntfy:** after the plan is confirmed in Matrix, one notice to `hermes-review-approvals`. The title is fixed ("Hermes review needs approval"). The body is the PR URL and the `matrix.to` thread link, and tapping opens the thread. The publish-only account comes from the shared var `ntfy-hermes-review`; cerberus composes its ACL with `ntfy-access`'s (`ntfy-auth-compose.service`). A lost HTTP acknowledgement can repeat a notice; ntfy never approves anything.
+
+**Pause without a deploy** (checked on every delivery, before every plan, notice and dispatch, and on `go`):
+
+```sh
+sudo touch /run/hermes-review-loop/pause   # deliveries are ignored (200 "paused"), queued work waits
+sudo rm /run/hermes-review-loop/pause      # resume
+```
+
+`/run` does not survive a reboot. For a lasting stop, set `reviewLoop.receiver.enable = false` (the merge sets the listener `enabled: false`), or set the Forgejo hooks `active = false`. Pausing does not stop a round already running: use `/stop` in its thread. Deliveries that arrived while paused are not replayed. After resuming, the next review on that PR, or a redelivery from Forgejo, picks up everything, because the worker reconciles against the API.
+
+**What manjo does** (generators run by hand; never paste the values anywhere):
+1. `clan vars generate cerberus --generator ntfy-hermes-review` (shared var; ryza deploys `publisher-token`, cerberus `server.env`).
+2. Deploy stygies first (`task-round-findings`, `task-origin-idle`), then cerberus (ntfy accounts; check that `homelab-alerts` still works from Alertmanager and the phone), then ryza.
+3. On the phone, subscribe the ntfy app (existing `apetrovic` login) to `hermes-review-approvals` and check that a notice opens the Matrix thread.
+4. Before the canary (hooks PR): generate the two route secrets, set `receiver.enable`, deploy ryza, apply the hooks for one Matrix-origin PR per forge, and check that a real review produces a plan, a notice and, after `go`, a fork-only push.
+
+**Accepted residual risks** (manjo, 2026-12-05):
+- After `go`, the coder runs as the same UID `hermes` on stygies as the work profile. It can reach `~/work` tokens and repos, both forge PATs and `fj` logins (public PR comments), Kaneo, and delegation spend. The SOUL's rules are not OS isolation; separate stygies UIDs would be the real boundary.
+- On ryza the default profile's local terminal runs as `hermes` too. It can read the ledger, the route secrets and the ntfy token, and could edit the ledger. This is **not a sandbox**.
+- Deliveries are plain HTTP with an HMAC over the body only. The LAN can see payloads and replay them; the review-ID ledger stops replays from doing anything new. Internal HTTPS is HOM-66.
+- `ALLOWED_HOST_LIST` on the forges is per host, not per port. HMAC stays mandatory, and other workloads on the nodes share the allowed source addresses.
+- PR URLs show in phone notification previews and the ntfy cache (24 h).
+
 ### Hermes workspaces on stygies
 
 Both profiles run as `hermes` on stygies (home `/home/hermes`), in separate
