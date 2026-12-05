@@ -1,0 +1,52 @@
+# Ephemeral Forgejo CI job dispatcher (`forgejo-dispatcher`, stdlib-only Go)
+# for disposable microVM CI slots (HOM-30..32, HOM-62).
+{
+  lib,
+  buildGoModule,
+  callPackage,
+  forgejo-slotctl ? callPackage ../forgejo-slotctl/_package.nix { },
+}:
+let
+  testRoot = "/build/slotctl-test";
+  testSlotctl = forgejo-slotctl.overrideAttrs (_: {
+    doCheck = false;
+    ldflags = [
+      "-X main.defaultSystemctlPath=${testRoot}/systemctl"
+      "-X main.defaultSystemdRunPath=${testRoot}/systemd-run"
+      "-X main.defaultLockRoot=${testRoot}/locks"
+    ];
+  });
+in
+buildGoModule {
+  pname = "forgejo-dispatcher";
+  version = "0.1.0";
+
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./go.mod
+      (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
+    ];
+  };
+
+  vendorHash = null;
+
+  env.CGO_ENABLED = 0;
+
+  preCheck = ''
+    export SLOTCTL_TEST_BINARY=${lib.getExe testSlotctl}
+    export SLOTCTL_TEST_ROOT=${testRoot}
+    go vet ./...
+  '';
+
+  ldflags = [
+    "-s"
+    "-w"
+  ];
+
+  meta = {
+    description = "Targeted Forgejo ephemeral runner dispatcher for microVM CI slots";
+    mainProgram = "forgejo-dispatcher";
+    platforms = lib.platforms.linux;
+  };
+}
