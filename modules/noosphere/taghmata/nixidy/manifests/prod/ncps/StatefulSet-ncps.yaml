@@ -63,7 +63,7 @@ spec:
                   key: password
                   name: ncps-redis-password
             - name: GOMEMLIMIT
-              value: 900MiB
+              value: 1700MiB
           image: ghcr.io/kalbasit/ncps:v0.10.0-rc18
           imagePullPolicy: IfNotPresent
           livenessProbe:
@@ -89,10 +89,10 @@ spec:
             timeoutSeconds: 3
           resources:
             limits:
-              memory: 1Gi
+              memory: 2Gi
             requests:
               cpu: 250m
-              memory: 128Mi
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
