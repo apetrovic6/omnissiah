@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -175,15 +176,15 @@ func runOCR(
 	r ReviewerConfig,
 	token string,
 	repoDir string,
-	baseCommit string,
+	fromCommit string,
 	headSHA string,
 	pr PullRequest,
 	timeout time.Duration,
 	secrets []string,
-) (*OCRResult, bool, error) {
+) (*OCRResult, failureKind, error) {
 	ocrHome := filepath.Join(cfg.StateDir, "ocr-home", r.Name)
 	if err := os.MkdirAll(ocrHome, 0o700); err != nil {
-		return nil, false, fmt.Errorf("create ocr home: %w", err)
+		return nil, failureUnclassified, fmt.Errorf("create ocr home: %w", err)
 	}
 
 	// Remove ocr's config.json before each run (verified in ocr v1.14.9
@@ -191,7 +192,7 @@ func runOCR(
 	// extra_body back to null clears any previously saved setting.
 	cfgPath := filepath.Join(ocrHome, "config.json")
 	if err := os.Remove(cfgPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, false, fmt.Errorf("remove ocr config.json: %w", err)
+		return nil, failureUnclassified, fmt.Errorf("remove ocr config.json: %w", err)
 	}
 
 	env := ocrMinimalEnv(ocrHome, cfg.Git, r, token)
@@ -201,22 +202,22 @@ func runOCR(
 	allSecrets := append(append([]string{}, secrets...), token)
 
 	if extraJSON, hasExtra, err := compactExtraBody(r.ExtraBody); err != nil {
-		return nil, false, fmt.Errorf("compact extra_body: %w", err)
+		return nil, failureUnclassified, fmt.Errorf("compact extra_body: %w", err)
 	} else if hasExtra {
 		_, stderr, err := runCmdWithProcessGroup(runCtx, cfg.OCR, repoDir, env, "config", "set", "llm.extra_body", extraJSON)
 		if err != nil {
 			errSnip := snippet(string(stderr), maxErrorBodyBytes, allSecrets...)
 			if errSnip != "" {
-				return nil, false, fmt.Errorf("ocr config set llm.extra_body: %w: %s", err, errSnip)
+				return nil, failureUnclassified, fmt.Errorf("ocr config set llm.extra_body: %w: %s", err, errSnip)
 			}
-			return nil, false, fmt.Errorf("ocr config set llm.extra_body: %w", err)
+			return nil, failureUnclassified, fmt.Errorf("ocr config set llm.extra_body: %w", err)
 		}
 	}
 
 	background := buildBackground(pr.Title, pr.Body)
 	args := []string{
 		"review",
-		"--from", baseCommit,
+		"--from", fromCommit,
 		"--to", headSHA,
 		"--rule", cfg.RuleFile,
 		"--format", "json",
@@ -229,28 +230,74 @@ func runOCR(
 
 	// Always try to parse stdout even when ocr exited non-zero, because a failed
 	// run may still report token usage in its summary for budget accounting.
-	var res OCRResult
-	parsed := false
-	if len(bytes.TrimSpace(stdout)) > 0 {
-		if err := json.Unmarshal(stdout, &res); err == nil {
-			parsed = true
+	var output struct {
+		OCRResult
+		Error     json.RawMessage `json:"error"`
+		ErrorCode json.RawMessage `json:"error_code"`
+	}
+	var res *OCRResult
+	kind := failureUnclassified
+	if len(bytes.TrimSpace(stdout)) > 0 && json.Unmarshal(stdout, &output) == nil {
+		res = &output.OCRResult
+		var exitErr *exec.ExitError
+		// OCR uses non-zero exits for review failures. Signals and context
+		// cancellation are not OCR results, even if they left JSON behind.
+		normalExit := runErr == nil || (errors.As(runErr, &exitErr) && exitErr.ExitCode() >= 0)
+		if normalExit && runCtx.Err() == nil && isPRSpecificFailure(res, stderr, output.Error, output.ErrorCode) {
+			kind = failurePRSpecific
 		}
 	}
 
 	if runErr != nil {
 		errSnip := snippet(string(stderr), maxErrorBodyBytes, allSecrets...)
 		if errSnip != "" {
-			return &res, parsed, fmt.Errorf("ocr review: %w: %s", runErr, errSnip)
+			return res, kind, fmt.Errorf("ocr review: %w: %s", runErr, errSnip)
 		}
-		return &res, parsed, fmt.Errorf("ocr review: %w", runErr)
+		return res, kind, fmt.Errorf("ocr review: %w", runErr)
 	}
 
-	if !parsed {
+	if res == nil {
 		outSnip := snippet(string(stdout), maxErrorBodyBytes, allSecrets...)
-		return nil, false, fmt.Errorf("ocr review produced invalid JSON: %s", outSnip)
+		return nil, failureUnclassified, fmt.Errorf("ocr review produced invalid JSON: %s", outSnip)
 	}
 
-	return &res, true, nil
+	return res, kind, nil
+}
+
+// OCR can return status=failed and usage from earlier calls even when the
+// final error came from the provider. Treat known infrastructure diagnostics
+// as unclassified instead of taking the failure status alone as evidence.
+var infrastructureFailure = regexp.MustCompile(
+	`(?i)\b(?:http(?:[ _-]+(?:status|error|response))?|status(?:[ _-]+code)?|(?:error[ _-]+)?code)["':= \t]+[45][0-9]{2}\b` +
+		`|^\s*"?[45][0-9]{2}"?\s*$` +
+		`|\b(?:[45][0-9]{2}\s+(?:too many requests|internal server error|bad gateway|service unavailable|gateway timeout)|` +
+		`(?:insufficient[ _-]*)?quota(?:[ _-]*(?:exceeded|exhausted))?|rate[ _-]*limit(?:ed|ing)?|` +
+		`insufficient[ _-]*(?:balance|credits)|resource[ _-]*exhausted|too many requests|` +
+		`service[ _-]*unavailable|(?:server|provider)[ _-]*(?:error|unavailable|outage)|bad gateway|` +
+		`(?:network|transport)(?:[ _-]*error)?|timed? out|timeout|deadline exceeded|context cancel(?:ed|led)|` +
+		`connection (?:refused|reset|closed)|no such host|(?:unexpected )?eof|tls handshake|` +
+		`unauthorized|authentication failed)\b`,
+)
+
+func isPRSpecificFailure(res *OCRResult, stderr, detail, code []byte) bool {
+	if res.Status != "budget_exceeded" && res.Status != "failed" {
+		return false
+	}
+	budgetExceeded := res.Status == "budget_exceeded" ||
+		bytes.Equal(code, []byte(`"budget_exceeded"`)) || strings.TrimSpace(res.Message) == "budget_exceeded"
+	if !budgetExceeded && res.Summary.FilesReviewed <= 0 && !res.Summary.hasTokens() {
+		return false
+	}
+	if infrastructureFailure.MatchString(res.Message) || infrastructureFailure.Match(stderr) ||
+		infrastructureFailure.Match(detail) || infrastructureFailure.Match(code) {
+		return false
+	}
+	if len(res.Warnings) != 0 {
+		// They came from JSON, so they can be encoded again.
+		warnings, _ := json.Marshal(res.Warnings)
+		return !infrastructureFailure.Match(warnings)
+	}
+	return true
 }
 
 func isUsableStatus(status string) bool {
@@ -459,6 +506,7 @@ func formatFindingBullet(c OCRComment, includeLine bool) string {
 func buildReviewPayload(
 	label string,
 	headSHA string,
+	incrementalFrom string,
 	res *OCRResult,
 	cost float64,
 	hasCost bool,
@@ -503,13 +551,15 @@ func buildReviewPayload(
 		metrics += fmt.Sprintf(" · ~$%.2f", cost)
 	}
 
-	shortHead := headSHA
-	if len(shortHead) > 8 {
-		shortHead = shortHead[:8]
+	shortHead := shortSHA(headSHA)
+	scope := "Full review"
+	if incrementalFrom != "" {
+		scope = "Incremental review of " + shortSHA(incrementalFrom) + ".." + shortHead
 	}
 
 	sections := []string{
 		fmt.Sprintf("### 🤖 %s review", neutralizeMentions(label)),
+		scope,
 	}
 	if res.Status == "partial" {
 		sections = append(sections, "Incomplete review (token budget reached)")

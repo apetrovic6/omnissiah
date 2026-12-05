@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,8 +237,13 @@ func (r *testGitRepo) pushPRCommit(prNum int, filename, content, message string)
 	r.writeFile(filename, content)
 	r.run(r.workDir, "add", filename)
 	r.run(r.workDir, "commit", "-m", message)
+	return r.pushPRHead(prNum)
+}
+
+func (r *testGitRepo) pushPRHead(prNum int) string {
+	r.t.Helper()
 	sha := r.run(r.workDir, "rev-parse", "HEAD")
-	r.run(r.workDir, "push", "origin", fmt.Sprintf("HEAD:refs/pull/%d/head", prNum), "--force")
+	r.run(r.workDir, "push", "--force", "origin", fmt.Sprintf("HEAD:refs/pull/%d/head", prNum))
 	return sha
 }
 
@@ -468,7 +474,7 @@ func TestSanitizePostedContentMentionsCapsAndBackticks(t *testing.T) {
 		Comments: comments,
 	}
 
-	payload := buildReviewPayload("Claude", "abcdef1234567890", res, 0.50, true, false)
+	payload := buildReviewPayload("Claude", "abcdef1234567890", "", res, 0.50, true, false)
 
 	if len(payload.Comments) != maxInlineComments {
 		t.Fatalf("inline comment count = %d, want %d", len(payload.Comments), maxInlineComments)
@@ -515,7 +521,7 @@ func TestSanitizePostedContentMentionsCapsAndBackticks(t *testing.T) {
 			EndLine:   1,
 		})
 	}
-	hugePayload := buildReviewPayload("Claude", "abcdef1234567890", &OCRResult{
+	hugePayload := buildReviewPayload("Claude", "abcdef1234567890", "", &OCRResult{
 		Status:   "complete",
 		Summary:  OCRSummary{FilesReviewed: 30, Comments: 30, TotalTokens: 1000},
 		Comments: hugeComments,
@@ -543,7 +549,7 @@ func TestStateRoundTripAtomicWriteAndRetention(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	st.markHandled("forge/org/repo#1", "qwen", "sha1111", t0)
 	st.markHandled("forge/org/repo#2", "qwen", "sha2222", t0)
-	st.recordFailure("forge/org/repo#1", "claude", "sha1111")
+	st.recordFailure("forge/org/repo#1", "claude", "sha1111", failureUnclassified)
 	st.markBudgetNotified("forge/org/repo#1", "claude", "2026-12")
 	st.addSpend("2026-12", "claude", 12.34)
 
@@ -795,6 +801,9 @@ esac
 		if !strings.Contains(rev.Payload.Body, "commit "+sha1[:8]) {
 			t.Fatalf("review %d summary missing short commit:\n%s", i, rev.Payload.Body)
 		}
+		if !strings.Contains(rev.Payload.Body, "Full review") {
+			t.Fatalf("review %d missing full review header:\n%s", i, rev.Payload.Body)
+		}
 	}
 
 	if strings.Contains(forge.reviews[0].Payload.Body, "~$") {
@@ -894,17 +903,934 @@ esac
 		t.Fatalf("expected still 2 reviews after pass 2, got %d", len(forge.reviews))
 	}
 
-	// Pass 3 (new head pushed to PR #10): reviewed again by both reviewers.
-	sha2 := repo.pushPRCommit(10, "feature.go", "package main\n\nfunc feature() int { return 2 }\n", "rename feature")
-	forge.pullsByRepo["manjo/app"][0].Head.SHA = sha2
-	if err := runner.RunPass(context.Background()); err != nil {
-		t.Fatalf("pass 3 failed: %v", err)
+	// Review a linear update, a force-push, then a merge of an updated master.
+	checkNewHead := func(head, from, incrementalFrom string, previousReviews int) {
+		t.Helper()
+		forge.pullsByRepo["manjo/app"][0].Head.SHA = head
+		if err := runner.RunPass(context.Background()); err != nil {
+			t.Fatalf("review %s: %v", head, err)
+		}
+		if len(forge.reviews) != previousReviews+2 {
+			t.Fatalf("expected two new reviews for %s, got %d\n%s", head, len(forge.reviews)-previousReviews, logs.String())
+		}
+		for i, rev := range forge.reviews[previousReviews:] {
+			args, err := os.ReadFile(filepath.Join(recordDir, fmt.Sprintf("review-args-%d.log", previousReviews+i+1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertReviewRange(t, rev.Payload, string(args), from, head, incrementalFrom)
+		}
 	}
-	if len(forge.reviews) != 4 {
-		t.Fatalf("expected 4 reviews after new head, got %d", len(forge.reviews))
+
+	repo.run(repo.workDir, "checkout", "--detach", sha1)
+	repo.writeFile("feature.go", "package main\n\nfunc f() int { return 2 }\n")
+	repo.run(repo.workDir, "commit", "-am", "update feature")
+	checkNewHead(repo.pushPRHead(10), sha1, sha1, 2)
+
+	forceSHA := repo.pushPRCommit(10, "feature.go", "package main\n\nfunc feature() int { return 3 }\n", "replace feature")
+	checkNewHead(forceSHA, repo.baseSHA, "", 4)
+
+	repo.run(repo.workDir, "checkout", "master")
+	repo.writeFile("upstream.go", "package main\n")
+	repo.run(repo.workDir, "add", "upstream.go")
+	repo.run(repo.workDir, "commit", "-m", "upstream change")
+	repo.run(repo.workDir, "push", "origin", "master")
+	updatedBase := repo.run(repo.workDir, "rev-parse", "HEAD")
+	repo.run(repo.workDir, "checkout", "--detach", forceSHA)
+	repo.run(repo.workDir, "merge", "--no-ff", "--no-edit", "master")
+	checkNewHead(repo.pushPRHead(10), updatedBase, "", 6)
+}
+
+func assertReviewRange(t *testing.T, payload ReviewPayload, args, from, head, incrementalFrom string) {
+	t.Helper()
+	if !strings.Contains(args, "--from "+from+" ") || !strings.Contains(args, "--to "+head+" ") {
+		t.Fatalf("ocr args = %q, want --from %s --to %s", args, from, head)
 	}
-	if forge.reviews[2].Payload.CommitID != sha2 || forge.reviews[3].Payload.CommitID != sha2 {
-		t.Fatalf("expected new reviews to target %s", sha2)
+	if payload.CommitID != head {
+		t.Fatalf("review commit_id = %q, want %q", payload.CommitID, head)
+	}
+	header := "Full review"
+	if incrementalFrom != "" {
+		header = "Incremental review of " + incrementalFrom[:8] + ".." + head[:8]
+	}
+	if !strings.Contains(payload.Body, header) {
+		t.Fatalf("review missing %q:\n%s", header, payload.Body)
+	}
+}
+
+func TestMatchGlob(t *testing.T) {
+	for _, tt := range []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"*.sql", "schema.sql", true},
+		{"*.sql", "db/schema.sql", false},
+		{"**/*.sql", "schema.sql", true},
+		{"**/*.sql", "src/db/schema.sql", true},
+		{"**/*.sql", "src/db/schema.sql.bak", false},
+		{"**/*.sql", "src/db/schema.SQL", false},
+		{"**/*.nix", "flake.nix", true},
+		{"**/*.nix", "src/.generated.nix", true},
+		{"**/Dockerfile*", "docker/dockerfile", false},
+		{"src/m?in.go", "src/main.go", true},
+		{"src/m?in.go", "src/m/in.go", false},
+		{"**/auth*/**", "auth/login.go", true},
+		{"**/auth*/**", "src/authz/internal/check.go", true},
+		{"**/auth*/**", "src/oauth/login.go", false},
+		{"**/auth*/**", "authors.md", false},
+		{"**/auth*/**", "docs/authors.md", false},
+		{"**/auth*/**", "src/auth.rs", false},
+		{"**/db/**", "db", false},
+		{"**", "", false},
+		{"**", "file", true},
+		{"a/**/b/**/c", "a/b/x/b/c", true},
+		{"a/**/b/c", "a/b/b/c", true},
+		{"**/a/**/a/b", "a/a/a/b", true},
+		{".forgejo/**", ".forgejo/workflows/pr.yml", true},
+		{".forgejo/**", "tools/.forgejo/workflows/pr.yml", false},
+		{".forgejo/**", ".forgejo", false},
+	} {
+		if got := matchGlob(tt.pattern, tt.path); got != tt.want {
+			t.Errorf("matchGlob(%q, %q) = %t, want %t", tt.pattern, tt.path, got, tt.want)
+		}
+	}
+	for _, name := range []string{"token", "secret", "session", "cookie", "migration", "queue"} {
+		pattern := "**/*" + name + "*"
+		file := "src/" + name + "s.go"
+		descendant := "src/" + name + "s/internal/store.go"
+		if !matchGlob(pattern, file) || matchGlob(pattern, descendant) ||
+			matchGlob(pattern+"/**", file) || !matchGlob(pattern+"/**", descendant) {
+			t.Errorf("%q and %q must match the name and its descendants respectively", pattern, pattern+"/**")
+		}
+	}
+}
+
+func TestFullDiffStatsIgnoresWorktreeAttributes(t *testing.T) {
+	repo := newTestGitRepo(t)
+	head := repo.pushPRCommit(91, "big.go", strings.Repeat("line\n", 500), "large PR")
+	// Another PR's checkout must not influence the gate for this PR.
+	attributesHead := repo.pushPRCommit(90, ".gitattributes", "* -diff\n", "classify all files as binary")
+	for _, checkout := range []string{attributesHead, repo.baseSHA} {
+		repo.run(repo.workDir, "checkout", "--detach", checkout)
+		stats, err := fullDiffStats(context.Background(), repo.gitBin, repo.workDir, repo.baseSHA, head, gitLocalEnv(), nil)
+		if err != nil || stats.changedLines != 500 || !slices.Equal(stats.paths, []string{"big.go"}) {
+			t.Fatalf("diff with %s checked out = %+v, %v; want 500 lines in big.go", checkout, stats, err)
+		}
+	}
+}
+
+func TestParseNumstat(t *testing.T) {
+	raw := "2\t3\tfile\twith\nwhitespace.go\x00" +
+		"4\t1\t\x00old/sensitive.go\x00new/ordinary.go\x00" +
+		"-\t-\timage.png\x00" +
+		"90\t0\tflake.lock\x00" +
+		"100\t0\tsrc/generated/schema.go\x00"
+	wantPaths := []string{"file\twith\nwhitespace.go", "old/sensitive.go", "new/ordinary.go", "image.png", "flake.lock", "src/generated/schema.go"}
+	stats, err := parseNumstat(raw)
+	if err != nil || stats.changedLines != 10 || !slices.Equal(stats.paths, wantPaths) {
+		t.Fatalf("parseNumstat = %+v, %v; want 10 lines across %q", stats, err, wantPaths)
+	}
+
+	for _, raw := range []string{
+		"2\t3\tfile.go",        // missing terminator
+		"2\tfile.go\x00",       // missing count
+		"1\t0\t\x00old.go\x00", // missing rename destination
+		"-\t2\tfile.go\x00",    // only one binary marker
+		"bad\t2\tfile.go\x00",  // invalid count
+	} {
+		if _, err := parseNumstat(raw); err == nil {
+			t.Errorf("parseNumstat(%q) accepted malformed input", raw)
+		}
+	}
+}
+
+func TestReviewerGateConfigValidation(t *testing.T) {
+	// No command needs to exist: validation must reject this before a pass.
+	cfg := Config{
+		StateDir: "state", OCR: "ocr", Git: "git", RuleFile: "rule",
+		MaxTokensBudget: 1, ReviewTimeoutMinutes: 1,
+		Reviewers: []ReviewerConfig{
+			{Name: "claude", Label: "Claude", Protocol: "openai", URL: "https://example.invalid", Model: "claude", TokenFile: "token"},
+			{Name: "qwen", Label: "Qwen", Protocol: "openai", URL: "https://example.invalid", Model: "qwen", TokenFile: "token"},
+		},
+	}
+	gate := &GateConfig{Paths: []string{"**/auth?/**", ".forgejo/*", "**/*.nix"}, FallbackFor: "qwen"}
+	cfg.Reviewers[0].Gate = gate
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("valid globs and fallback: %v", err)
+	}
+	for _, pattern := range []string{"", " ", "a b", "a\tb", "a\nb", "/a", "a/", "a//b", "[", "a[bc]", "a]", `a\*`, "a**", "**a", "***"} {
+		gate.Paths = []string{pattern}
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "glob") {
+			t.Errorf("validate invalid glob %q = %v; want glob error", pattern, err)
+		}
+	}
+	gate.Paths, gate.FallbackFor = nil, "claude"
+	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "fallback_for") {
+		t.Fatalf("validate self fallback = %v; want fallback_for error", err)
+	}
+}
+
+type reviewTestRun struct {
+	t      *testing.T
+	runner *Runner
+	forge  *fakeForgejo
+	logs   bytes.Buffer
+	calls  string
+}
+
+func newReviewTestRun(t *testing.T, repo *testGitRepo, beforeResult string, reviewers ...ReviewerConfig) *reviewTestRun {
+	t.Helper()
+	run := &reviewTestRun{
+		t:     t,
+		forge: newFakeForgejo("bot", "test-forge-password"),
+		calls: filepath.Join(t.TempDir(), "ocr-calls"),
+	}
+	server := httptest.NewServer(run.forge)
+	t.Cleanup(server.Close)
+	ocr := writeFakeOCR(t, fmt.Sprintf(`
+printf '%%s %%s\n' "$OCR_LLM_MODEL" "$*" >> %q
+%s
+echo '{"status":"complete","message":"ok","summary":{"files_reviewed":1,"input_tokens":1000000}}'
+`, run.calls, beforeResult))
+	token := writeTempSecret(t, "tok", "test-reviewer-token")
+	for i := range reviewers {
+		reviewers[i].Model = reviewers[i].Name
+		reviewers[i].Protocol = "openai"
+		reviewers[i].URL = "https://example.invalid"
+		reviewers[i].TokenFile = token
+	}
+	run.runner = newRunner(&Config{
+		StateDir:             t.TempDir(),
+		OCR:                  ocr,
+		Git:                  repo.gitBin,
+		RuleFile:             writeTempRule(t),
+		MaxTokensBudget:      100000,
+		ReviewTimeoutMinutes: 5,
+		Forges: []ForgeConfig{{
+			Name:             "f",
+			URL:              server.URL,
+			Username:         "bot",
+			PasswordFile:     writeTempSecret(t, "pw", "test-forge-password"),
+			Repos:            []string{"org/repo"},
+			CloneURLOverride: map[string]string{"org/repo": repo.bareDir},
+		}},
+		Reviewers: reviewers,
+	})
+	run.runner.logOut = &run.logs
+	run.runner.now = func() time.Time { return time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC) }
+	return run
+}
+
+func (run *reviewTestRun) openHead(number int, head string) {
+	pr := PullRequest{Number: number, Title: "Test PR"}
+	pr.Head.SHA = head
+	pr.Base.Ref = "master"
+	run.forge.pullsByRepo["org/repo"] = []PullRequest{pr}
+}
+
+func (run *reviewTestRun) pass() {
+	run.t.Helper()
+	if err := run.runner.RunPass(context.Background()); err != nil {
+		run.t.Fatalf("run pass: %v", err)
+	}
+}
+
+func (run *reviewTestRun) ocrCalls() []string {
+	run.t.Helper()
+	data, err := os.ReadFile(run.calls)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		run.t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+func (run *reviewTestRun) assertNoPostsOrSpend(reviewer string) {
+	run.t.Helper()
+	if run.forge.reviewPostAttempts != 0 || len(run.forge.issueComments) != 0 {
+		run.t.Fatalf("expected no posts, got %d review attempts and %d issue comments\n%s",
+			run.forge.reviewPostAttempts, len(run.forge.issueComments), run.logs.String())
+	}
+	st, err := loadState(run.runner.statePath())
+	if err != nil {
+		run.t.Fatal(err)
+	}
+	if spend := st.spendFor("2026-12", reviewer); spend != 0 {
+		run.t.Fatalf("%s spend = $%v, want $0", reviewer, spend)
+	}
+}
+
+func TestReviewerGateSizePathAndLaterHeads(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 80
+	// One insertion and one deletion count as two lines. Each excluded file
+	// alone would pass the gate if its lines were counted.
+	repo.writeFile("main.go", "package main\n\nfunc main() { println(1) }\n")
+	files := []string{
+		"Cargo.lock", "flake.lock", "deps/tool.lock", "web/package-lock.json",
+		"web/pnpm-lock.yaml", "generated/root.txt", "src/generated/nested/output.txt",
+	}
+	for _, file := range files {
+		repo.writeFile(file, "one\ntwo\nthree\n")
+	}
+	repo.run(repo.workDir, "add", "main.go")
+	repo.run(repo.workDir, append([]string{"add", "--"}, files...)...)
+	repo.run(repo.workDir, "commit", "-m", "small source change with generated files")
+	headA := repo.pushPRHead(pr)
+
+	minLines := 3
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{
+		Name: "claude", Label: "Claude", Prices: samplePrices(),
+		Gate: &GateConfig{MinChangedLines: &minLines, Paths: []string{".forgejo/**"}},
+	})
+	run.openHead(pr, headA)
+	run.pass()
+	run.pass()
+	run.assertNoPostsOrSpend("claude")
+	if calls := run.ocrCalls(); len(calls) != 0 {
+		t.Fatalf("gate skip ran OCR: %v", calls)
+	}
+	logs := run.logs.String()
+	if strings.Count(logs, "gate skipped") != 1 || !strings.Contains(logs, "size 2 < 3, no sensitive path") {
+		t.Fatalf("expected one gate skip with size and path reasons:\n%s", logs)
+	}
+
+	// The additional line qualifies on the full PR diff, not on A..B.
+	repo.writeFile("notes.txt", "one line\n")
+	repo.run(repo.workDir, "add", "notes.txt")
+	repo.run(repo.workDir, "commit", "-m", "grow to threshold")
+	headB := repo.pushPRHead(pr)
+	run.openHead(pr, headB)
+	run.pass()
+
+	// Undo that addition: the full diff no longer passes size or paths, but
+	// Claude already reviewed the PR, so it must review B..C.
+	repo.run(repo.workDir, "rm", "notes.txt")
+	repo.run(repo.workDir, "commit", "-m", "shrink below threshold")
+	headC := repo.pushPRHead(pr)
+	run.openHead(pr, headC)
+	run.pass()
+
+	// A single sensitive line qualifies independently of size.
+	sensitiveHead := repo.pushPRCommit(81, ".forgejo/workflows/pr.yml", "name: Test\n", "sensitive path")
+	run.openHead(81, sensitiveHead)
+	run.pass()
+
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 3 || len(reviews) != 3 {
+		t.Fatalf("expected reviews for B, C, and the sensitive path: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[0], repo.baseSHA, headB, "")
+	assertReviewRange(t, reviews[1].Payload, calls[1], headB, headC, headB)
+	assertReviewRange(t, reviews[2].Payload, calls[2], repo.baseSHA, sensitiveHead, "")
+}
+
+func TestReviewerGateFallbackUsesCurrentHead(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 82
+	oldHead := repo.pushPRCommit(pr, "notes.txt", "old\n", "old head")
+	head := repo.pushPRCommit(pr, "notes.txt", "new\n", "new head")
+	minLines := 3
+	// Put Claude first, as in the generated config. It must run in the same
+	// pass that Qwen reaches its cap, even though its first gate check failed.
+	run := newReviewTestRun(t, repo, `
+if [ "$OCR_LLM_MODEL" = qwen ]; then
+    echo '{"status":"budget_exceeded"}'
+    exit 1
+fi`,
+		ReviewerConfig{
+			Name: "claude", Label: "Claude", Prices: samplePrices(),
+			Gate: &GateConfig{MinChangedLines: &minLines, FallbackFor: "qwen"},
+		},
+		ReviewerConfig{Name: "qwen", Label: "Qwen"},
+	)
+	st := newState()
+	st.recordFailure("f/org/repo#82", "qwen", oldHead, failurePRSpecific)
+	st.recordFailure("f/org/repo#82", "qwen", oldHead, failurePRSpecific)
+	if err := saveState(run.runner.statePath(), st); err != nil {
+		t.Fatal(err)
+	}
+	run.openHead(pr, head)
+	run.pass()
+	run.assertNoPostsOrSpend("claude")
+	if calls := run.ocrCalls(); len(calls) != 1 || !strings.HasPrefix(calls[0], "qwen ") {
+		t.Fatalf("expected only Qwen to attempt the new head in pass 1: %v", calls)
+	}
+
+	run.pass()
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 3 || len(reviews) != 1 || !strings.Contains(reviews[0].Payload.Body, "Claude review") {
+		t.Fatalf("expected the second Qwen failure and a Claude review in pass 2: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	if !strings.HasPrefix(calls[1], "qwen ") || !strings.HasPrefix(calls[2], "claude ") {
+		t.Fatalf("Claude must run only after both Qwen attempts: %v", calls)
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[2], repo.baseSHA, head, "")
+}
+
+func TestReviewerGateFallbackClassifiesOCRFailures(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 92
+	const key = "f/org/repo#92"
+	head := repo.pushPRCommit(pr, "notes.txt", "tiny\n", "small PR")
+	const failed = `echo '{"status":"failed","summary":{"files_reviewed":1}}'`
+	tests := []struct {
+		name         string
+		qwen         string
+		qualifies    bool
+		missingToken bool
+		timeout      bool
+		recoverPass  bool
+	}{
+		{name: "failed result with files reviewed", qwen: failed + "\nexit 0", qualifies: true},
+		{name: "failed result with token usage", qwen: `echo '{"status":"failed","summary":{"total_tokens":12}}'; exit 1`, qualifies: true},
+		{name: "failed result without summary evidence", qwen: `echo '{"status":"failed","summary":{}}'; exit 1`},
+		{name: "bad JSON", qwen: `echo '{"status":"budget_exceeded"'; exit 1`},
+		{name: "no result", qwen: "exit 1"},
+		{name: "provider outage without summary", qwen: `echo 'provider request failed: connection refused' >&2; exit 1`},
+		{name: "provider outage in result despite summary", qwen: `echo '{"status":"failed","message":"provider request failed: connection refused","summary":{"files_reviewed":1}}'; exit 0`},
+		{name: "provider error object despite summary", qwen: `echo '{"status":"failed","error":{"code":503},"summary":{"files_reviewed":1}}'; exit 0`},
+		{name: "provider 429 despite summary", qwen: failed + "\necho 'HTTP 429 Too Many Requests' >&2; exit 1"},
+		{name: "provider 5xx despite summary", qwen: failed + "\necho 'HTTP 503 Service Unavailable' >&2; exit 1"},
+		{name: "provider quota despite summary", qwen: failed + "\necho 'provider quota exhausted' >&2; exit 1"},
+		{name: "unreadable token", missingToken: true},
+		{name: "killed OCR despite summary", qwen: failed + "\nkill -KILL $$"},
+		{name: "OCR timeout despite summary", qwen: failed + "\nexec sleep 30", timeout: true},
+		{name: "killed pass recovered", recoverPass: true},
+		{name: "mixed PR and infrastructure failures", qwen: failed + `
+if [ -f "$HOME/first-failure" ]; then
+    echo 'HTTP 502 Bad Gateway' >&2
+else
+    : > "$HOME/first-failure"
+fi
+exit 1`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run := newReviewTestRun(t, repo, "if [ \"$OCR_LLM_MODEL\" = qwen ]; then\n:\n"+tt.qwen+"\nfi",
+				ReviewerConfig{Name: "claude", Label: "Claude", Prices: samplePrices(), Gate: &GateConfig{FallbackFor: "qwen"}},
+				ReviewerConfig{Name: "qwen", Label: "Qwen"},
+			)
+			if tt.missingToken {
+				run.runner.cfg.Reviewers[1].TokenFile = filepath.Join(t.TempDir(), "missing-token")
+			}
+			if tt.timeout {
+				run.runner.reviewTimeout = 250 * time.Millisecond
+			}
+			if tt.recoverPass {
+				st := newState()
+				st.recordFailure(key, "qwen", head, failurePRSpecific)
+				st.InFlight = &InFlightRecord{Key: key, Reviewer: "qwen", Head: head, StartedAt: run.runner.now()}
+				if err := saveState(run.runner.statePath(), st); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run.openHead(pr, head)
+			run.pass()
+			run.assertNoPostsOrSpend("claude")
+			run.pass()
+			run.pass() // the unchanged cap must prevent yet another Qwen attempt
+			st, err := loadState(run.runner.statePath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if count := st.failureCount(key, "qwen", head); count != 2 {
+				t.Fatalf("Qwen failures = %d, want 2\n%s", count, run.logs.String())
+			}
+			calls := run.ocrCalls()
+			if tt.qualifies {
+				reviews := run.forge.reviews
+				if len(calls) != 3 || !strings.HasPrefix(calls[0], "qwen ") ||
+					!strings.HasPrefix(calls[1], "qwen ") || !strings.HasPrefix(calls[2], "claude ") || len(reviews) != 1 {
+					t.Fatalf("want two Qwen attempts and then a posted Claude review: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+				}
+				assertReviewRange(t, reviews[0].Payload, calls[2], repo.baseSHA, head, "")
+				return
+			}
+			if tt.timeout && !strings.Contains(run.logs.String(), "signal: killed") {
+				t.Fatalf("Qwen failed without timing out:\n%s", run.logs.String())
+			}
+			run.assertNoPostsOrSpend("claude")
+			if tt.missingToken || tt.recoverPass {
+				if len(calls) != 0 {
+					t.Fatalf("OCR ran even though Qwen was blocked before launch: %v", calls)
+				}
+			} else if len(calls) != 2 || !strings.HasPrefix(calls[0], "qwen ") || !strings.HasPrefix(calls[1], "qwen ") {
+				t.Fatalf("expected only two Qwen OCR attempts: %v\n%s", calls, run.logs.String())
+			}
+		})
+	}
+}
+
+func TestReviewerGateDiffFailureIsRememberedUntilNewHead(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 93
+	headA := repo.pushPRCommit(pr, "notes.txt", "one\ntwo\n", "first head")
+	minLines := 1
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{
+		Name: "claude", Label: "Claude", Prices: samplePrices(),
+		Gate: &GateConfig{MinChangedLines: &minLines},
+	})
+	diffCalls := filepath.Join(t.TempDir(), "diff-calls")
+	run.runner.cfg.Git = writeFakeOCR(t, fmt.Sprintf(`
+case "${1:-}" in
+    --attr-source=*) subcommand=${2:-}; flag=${3:-} ;;
+    *) subcommand=${1:-}; flag=${2:-} ;;
+esac
+if [ "$subcommand" = diff ] && [ "$flag" = --numstat ]; then
+    if [ ! -f %[1]q ]; then
+        echo failed > %[1]q
+        echo 'simulated numstat failure' >&2
+        exit 1
+    fi
+    echo retried >> %[1]q
+fi
+exec %[2]q "$@"`, diffCalls, repo.gitBin))
+	run.openHead(pr, headA)
+	run.pass()
+	run.pass()
+	run.assertNoPostsOrSpend("claude")
+	if calls := run.ocrCalls(); len(calls) != 0 {
+		t.Fatalf("OCR ran despite the failed gate: %v", calls)
+	}
+	reason := "gate skipped " + shortSHA(headA) + ": gate diff failed:"
+	if logs := run.logs.String(); strings.Count(logs, reason) != 1 || !strings.Contains(logs, "simulated numstat failure") {
+		t.Fatalf("want exactly one logged skip with the diff error:\n%s", logs)
+	}
+	if data, err := os.ReadFile(diffCalls); err != nil || string(data) != "failed\n" {
+		t.Fatalf("same head did not stop after the failed diff: %q, %v", data, err)
+	}
+
+	headB := repo.pushPRCommit(pr, "notes.txt", "new\n", "new head")
+	run.openHead(pr, headB)
+	run.pass()
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 1 || len(reviews) != 1 {
+		t.Fatalf("expected a full review after retrying on the new head: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[0], repo.baseSHA, headB, "")
+	if data, err := os.ReadFile(diffCalls); err != nil || string(data) != "failed\nretried\n" {
+		t.Fatalf("expected one new diff on the new head: %q, %v", data, err)
+	}
+}
+
+func TestReviewerGateDiffTimeoutIsRemembered(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const prNumber = 95
+	const key = "f/org/repo#95"
+	head := repo.pushPRCommit(prNumber, "notes.txt", "one line\n", "qualifying change")
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{
+		Name: "claude", Label: "Claude", Prices: samplePrices(),
+		Gate: &GateConfig{Paths: []string{"notes.txt"}},
+	})
+	run.openHead(prNumber, head)
+
+	slowGit := writeFakeOCR(t, fmt.Sprintf(`
+case "${1:-}" in
+    --attr-source=*) exec sleep 30 ;;
+    *) exec %q "$@" ;;
+esac`, repo.gitBin))
+	loadDiff := func() (diffStats, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		defer cancel()
+		stats, err := fullDiffStats(ctx, slowGit, repo.workDir, repo.baseSHA, head, gitLocalEnv(), nil)
+		if ctx.Err() != context.DeadlineExceeded || err == nil {
+			t.Fatalf("expected a diff timeout, got %v (context: %v)", err, ctx.Err())
+		}
+		return stats, err
+	}
+	pr := run.forge.pullsByRepo["org/repo"][0]
+	rev := run.runner.cfg.Reviewers[0]
+	if err := run.runner.processReviewer(context.Background(), nil, "f", "org", "repo", pr, key,
+		repo.workDir, repo.baseSHA, rev, gitLocalEnv(), newState(), loadDiff); err != nil {
+		t.Fatal(err)
+	}
+	// The next pass uses working Git, but must not reconsider the same head.
+	run.pass()
+	run.assertNoPostsOrSpend("claude")
+	if calls := run.ocrCalls(); len(calls) != 0 || strings.Count(run.logs.String(), "gate diff failed") != 1 {
+		t.Fatalf("expected one logged diff failure and no OCR calls: %v\n%s", calls, run.logs.String())
+	}
+}
+
+func TestOverBudgetReviewerStillRequiresGate(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 94
+	headA := repo.pushPRCommit(pr, "notes.txt", "one\n", "small head")
+	minLines := 2
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{
+		Name: "claude", Label: "Claude", Prices: samplePrices(), MonthlyBudgetUSD: floatPtr(1),
+		Gate: &GateConfig{MinChangedLines: &minLines},
+	})
+	st := newState()
+	st.addSpend("2026-12", "claude", 2)
+	if err := saveState(run.runner.statePath(), st); err != nil {
+		t.Fatal(err)
+	}
+	run.openHead(pr, headA)
+	run.pass()
+	run.pass()
+	if len(run.forge.issueComments) != 0 {
+		t.Fatalf("gate skip posted a budget notice: %v", run.forge.issueComments)
+	}
+
+	headB := repo.pushPRCommit(pr, "notes.txt", "one\ntwo\n", "large enough")
+	run.openHead(pr, headB)
+	run.pass()
+	run.pass()
+	if comments := run.forge.issueComments; len(comments) != 1 || comments[0].PRNum != pr {
+		t.Fatalf("expected exactly one budget notice on #%d: %v\n%s", pr, comments, run.logs.String())
+	}
+	if calls := run.ocrCalls(); len(calls) != 0 || run.forge.reviewPostAttempts != 0 {
+		t.Fatalf("over-budget reviewer ran OCR or posted a review: %v, %d", calls, run.forge.reviewPostAttempts)
+	}
+}
+
+func TestLegacyHandledAndSkippedHeadsDoNotProvideBaseline(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 83
+	legacyHead := repo.pushPRCommit(pr, "notes.txt", "old\n", "legacy handled head")
+	run := newReviewTestRun(t, repo, `
+if [ -f skip.txt ]; then
+    echo '{"status":"skipped"}'
+    exit 0
+fi`, ReviewerConfig{Name: "qwen", Label: "Qwen"})
+	legacy := fmt.Sprintf(`{
+  "version": 1,
+  "prs": {"f/org/repo#83": {"handled": {"qwen": %q}, "handled_at": {"qwen": "2026-12-03T12:00:00Z"}}},
+  "spend": {}
+}`, legacyHead)
+	if err := os.WriteFile(run.runner.statePath(), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run.openHead(pr, legacyHead)
+	run.pass()
+
+	repo.writeFile("skip.txt", "skip\n")
+	repo.run(repo.workDir, "add", "skip.txt")
+	repo.run(repo.workDir, "commit", "-m", "head that OCR skips")
+	skippedHead := repo.pushPRHead(pr)
+	run.openHead(pr, skippedHead)
+	run.pass()
+
+	repo.run(repo.workDir, "rm", "skip.txt")
+	repo.writeFile("notes.txt", "new\n")
+	repo.run(repo.workDir, "add", "notes.txt")
+	repo.run(repo.workDir, "commit", "-m", "reviewable head")
+	head := repo.pushPRHead(pr)
+	run.openHead(pr, head)
+	run.pass()
+
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 2 || len(reviews) != 1 {
+		t.Fatalf("expected no rerun of the legacy head and no post for the skipped head: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[1], repo.baseSHA, head, "")
+}
+
+func TestPendingReviewUsesLastPostedBaseline(t *testing.T) {
+	for _, priorPosted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("prior_posted=%t", priorPosted), func(t *testing.T) {
+			repo := newTestGitRepo(t)
+			const pr = 84
+			run := newReviewTestRun(t, repo, "", ReviewerConfig{Name: "qwen", Label: "Qwen"})
+			from, baseline := repo.baseSHA, ""
+			if priorPosted {
+				baseline = repo.pushPRCommit(pr, "first.txt", "posted\n", "posted head")
+				from = baseline
+				run.openHead(pr, baseline)
+				run.pass()
+			}
+			previous := len(run.forge.reviews)
+
+			run.forge.failAllPostStatus = http.StatusBadGateway
+			repo.writeFile("notes.txt", "old\n")
+			repo.run(repo.workDir, "add", "notes.txt")
+			repo.run(repo.workDir, "commit", "-m", "first pending head")
+			headA := repo.pushPRHead(pr)
+			run.openHead(pr, headA)
+			run.pass()
+
+			repo.writeFile("notes.txt", "new\n")
+			repo.run(repo.workDir, "commit", "-am", "second head before first post")
+			headB := repo.pushPRHead(pr)
+			run.openHead(pr, headB)
+			now := run.runner.now().Add(time.Minute)
+			run.runner.now = func() time.Time { return now }
+			run.pass()
+
+			run.forge.failAllPostStatus = 0
+			run.pass()
+			calls, reviews := run.ocrCalls(), run.forge.reviews
+			if len(calls) != previous+2 || len(reviews) != previous+2 {
+				t.Fatalf("expected both pending results to post without reruns: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+			}
+			assertReviewRange(t, reviews[previous].Payload, calls[previous], from, headA, baseline)
+			assertReviewRange(t, reviews[previous+1].Payload, calls[previous+1], from, headB, baseline)
+		})
+	}
+}
+
+func TestDroppedPendingReviewDoesNotAdvanceBaseline(t *testing.T) {
+	for _, drop := range []string{"post retry cap", "expiry"} {
+		for _, priorPosted := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/prior_posted=%t", drop, priorPosted), func(t *testing.T) {
+				repo := newTestGitRepo(t)
+				const pr = 85
+				run := newReviewTestRun(t, repo, "", ReviewerConfig{Name: "qwen", Label: "Qwen"})
+				from, baseline := repo.baseSHA, ""
+				if priorPosted {
+					baseline = repo.pushPRCommit(pr, "first.txt", "posted\n", "posted head")
+					from = baseline
+					run.openHead(pr, baseline)
+					run.pass()
+				}
+				previous := len(run.forge.reviews)
+				repo.writeFile("notes.txt", "old\n")
+				repo.run(repo.workDir, "add", "notes.txt")
+				repo.run(repo.workDir, "commit", "-m", "head that will not post")
+				headA := repo.pushPRHead(pr)
+				run.openHead(pr, headA)
+				run.forge.failAllPostStatus = http.StatusBadGateway
+				run.pass()
+
+				if drop == "expiry" {
+					now := run.runner.now().Add(25 * time.Hour)
+					run.runner.now = func() time.Time { return now }
+					// The forge has recovered, but an expired review must not post.
+					run.forge.failAllPostStatus = 0
+					run.pass()
+				} else {
+					for i := 1; i < 5; i++ {
+						run.pass()
+					}
+				}
+				if hasPendingReview(run.runner.cfg.StateDir, "f/org/repo#85", "qwen", headA) || len(run.forge.reviews) != previous {
+					t.Fatalf("expected pending review to be dropped without posting\n%s", run.logs.String())
+				}
+
+				run.forge.failAllPostStatus = 0
+				repo.writeFile("notes.txt", "new\n")
+				repo.run(repo.workDir, "commit", "-am", "next reviewable head")
+				headB := repo.pushPRHead(pr)
+				run.openHead(pr, headB)
+				run.pass()
+				calls, reviews := run.ocrCalls(), run.forge.reviews
+				if len(calls) != previous+2 || len(reviews) != previous+1 {
+					t.Fatalf("expected only the new head to post: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+				}
+				assertReviewRange(t, reviews[previous].Payload, calls[previous+1], from, headB, baseline)
+			})
+		}
+	}
+}
+
+func TestSupersededPendingReviewDoesNotAdvanceBaseline(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 86
+	headA := repo.pushPRCommit(pr, "notes.txt", "old\n", "first head")
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{Name: "qwen", Label: "Qwen"})
+	run.forge.failAllPostStatus = http.StatusBadGateway
+	run.openHead(pr, headA)
+	run.pass()
+
+	// Keep A's post failing while B's OCR result is saved.
+	repo.writeFile("notes.txt", "new\n")
+	repo.run(repo.workDir, "commit", "-am", "second head before first post")
+	headB := repo.pushPRHead(pr)
+	run.openHead(pr, headB)
+	now := run.runner.now().Add(time.Minute)
+	run.runner.now = func() time.Time { return now }
+	run.pass()
+	oldPath := pendingPath(run.runner.cfg.StateDir, "f/org/repo#86", "qwen", headA)
+	deferredPath := filepath.Join(run.runner.cfg.StateDir, "deferred-pending.json")
+	if err := os.Rename(oldPath, deferredPath); err != nil {
+		t.Fatal(err)
+	}
+
+	run.forge.failAllPostStatus = 0
+	run.pass()
+	// Simulate encountering the older pending file after B was posted.
+	if err := os.Rename(deferredPath, oldPath); err != nil {
+		t.Fatal(err)
+	}
+	run.pass()
+	if hasPendingReview(run.runner.cfg.StateDir, "f/org/repo#86", "qwen", headA) {
+		t.Fatalf("expected superseded review to be dropped\n%s", run.logs.String())
+	}
+
+	repo.writeFile("notes.txt", "newer\n")
+	repo.run(repo.workDir, "commit", "-am", "third head")
+	headC := repo.pushPRHead(pr)
+	run.openHead(pr, headC)
+	run.pass()
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 3 || len(reviews) != 2 {
+		t.Fatalf("expected B and C to post, not A: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[1], repo.baseSHA, headB, "")
+	assertReviewRange(t, reviews[1].Payload, calls[2], headB, headC, headB)
+}
+
+func TestPartialReviewDoesNotAdvanceBaseline(t *testing.T) {
+	for _, priorPosted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("prior_posted=%t", priorPosted), func(t *testing.T) {
+			repo := newTestGitRepo(t)
+			const pr = 87
+			run := newReviewTestRun(t, repo, `
+if [ -f partial.txt ]; then
+    echo '{"status":"partial","message":"Stopped at token budget","summary":{"files_reviewed":1}}'
+    exit 0
+fi`, ReviewerConfig{
+				Name: "claude", Label: "Claude", Prices: samplePrices(),
+				Gate: &GateConfig{Paths: []string{"sensitive.txt", "partial.txt"}},
+			})
+			from, baseline := repo.baseSHA, ""
+			if priorPosted {
+				baseline = repo.pushPRCommit(pr, "sensitive.txt", "posted\n", "posted head")
+				from = baseline
+				run.openHead(pr, baseline)
+				run.pass()
+				repo.run(repo.workDir, "rm", "sensitive.txt")
+			}
+			previous := len(run.forge.reviews)
+			repo.writeFile("notes.txt", "not fully reviewed\n")
+			repo.writeFile("partial.txt", "partial\n")
+			repo.run(repo.workDir, "add", "notes.txt", "partial.txt")
+			repo.run(repo.workDir, "commit", "-m", "partially reviewed head")
+			partial := repo.pushPRHead(pr)
+			run.openHead(pr, partial)
+			run.pass()
+			run.pass()
+
+			// This head no longer passes any gate path. A posted partial review
+			// bypasses the gate, but is not the basis for an incremental review.
+			repo.run(repo.workDir, "rm", "partial.txt")
+			repo.writeFile("notes.txt", "reviewable\n")
+			repo.run(repo.workDir, "commit", "-am", "reviewable head")
+			head := repo.pushPRHead(pr)
+			run.openHead(pr, head)
+			run.pass()
+			calls, reviews := run.ocrCalls(), run.forge.reviews
+			if len(calls) != previous+2 || len(reviews) != previous+2 {
+				t.Fatalf("expected the partial head to post once and the next head to bypass the gate: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+			}
+			if !strings.Contains(reviews[previous].Payload.Body, "Incomplete review (token budget reached)") {
+				t.Fatalf("missing incomplete banner: %s", reviews[previous].Payload.Body)
+			}
+			assertReviewRange(t, reviews[previous].Payload, calls[previous], from, partial, baseline)
+			assertReviewRange(t, reviews[previous+1].Payload, calls[previous+1], from, head, baseline)
+		})
+	}
+}
+
+func TestFirstOCRSkipLeavesLaterHeadsGated(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 88
+	run := newReviewTestRun(t, repo, `
+if [ -f skip.txt ]; then
+    echo '{"status":"skipped"}'
+    exit 0
+fi`, ReviewerConfig{
+		Name: "claude", Label: "Claude", Prices: samplePrices(),
+		Gate: &GateConfig{Paths: []string{"skip.txt", "sensitive.txt"}},
+	})
+	skipped := repo.pushPRCommit(pr, "skip.txt", "skip\n", "qualifies but OCR skips")
+	run.openHead(pr, skipped)
+	run.pass()
+
+	repo.run(repo.workDir, "rm", "skip.txt")
+	repo.writeFile("notes.txt", "not sensitive\n")
+	repo.run(repo.workDir, "add", "notes.txt")
+	repo.run(repo.workDir, "commit", "-m", "head that does not qualify")
+	run.openHead(pr, repo.pushPRHead(pr))
+	run.pass()
+	if calls := run.ocrCalls(); len(calls) != 1 || run.forge.reviewPostAttempts != 0 {
+		t.Fatalf("expected only the OCR skip attempt and no posts: calls=%v\n%s", calls, run.logs.String())
+	}
+
+	repo.writeFile("sensitive.txt", "now qualifies\n")
+	repo.run(repo.workDir, "add", "sensitive.txt")
+	repo.run(repo.workDir, "commit", "-m", "reviewable qualifying head")
+	head := repo.pushPRHead(pr)
+	run.openHead(pr, head)
+	run.pass()
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 2 || len(reviews) != 1 {
+		t.Fatalf("expected only the qualifying reviewable head to post: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[1], repo.baseSHA, head, "")
+}
+
+func TestUnconfirmedReviewStateDoesNotProvideBaseline(t *testing.T) {
+	repo := newTestGitRepo(t)
+	const pr = 89
+	oldHead := repo.pushPRCommit(pr, "notes.txt", "old\n", "unconfirmed review")
+	run := newReviewTestRun(t, repo, "", ReviewerConfig{Name: "qwen", Label: "Qwen"})
+	unconfirmed := fmt.Sprintf(`{
+  "version": 1,
+  "prs": {"f/org/repo#89": {
+    "handled": {"qwen": %[1]q},
+    "handled_at": {"qwen": "2026-12-03T12:00:00Z"},
+    "reviewed": {"qwen": {"head": %[1]q, "at": "2026-12-03T12:00:00Z"}}
+  }},
+  "spend": {}
+}`, oldHead)
+	if err := os.WriteFile(run.runner.statePath(), []byte(unconfirmed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo.writeFile("notes.txt", "new\n")
+	repo.run(repo.workDir, "commit", "-am", "next head after unconfirmed review")
+	head := repo.pushPRHead(pr)
+	run.openHead(pr, head)
+	run.pass()
+	calls, reviews := run.ocrCalls(), run.forge.reviews
+	if len(calls) != 1 || len(reviews) != 1 {
+		t.Fatalf("expected one review of the next head: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+	}
+	assertReviewRange(t, reviews[0].Payload, calls[0], repo.baseSHA, head, "")
+}
+
+func TestMissingBaselineAndBackwardsForcePushGetFullReviews(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("missing_baseline=%t", missing), func(t *testing.T) {
+			repo := newTestGitRepo(t)
+			const pr = 90
+			ancestor := repo.pushPRCommit(pr, "notes.txt", "ancestor\n", "ancestor")
+			repo.writeFile("notes.txt", "descendant\n")
+			repo.run(repo.workDir, "commit", "-am", "posted descendant")
+			head := repo.pushPRHead(pr)
+			run := newReviewTestRun(t, repo, "", ReviewerConfig{Name: "qwen", Label: "Qwen"})
+			run.openHead(pr, head)
+			run.pass()
+
+			repo.run(repo.workDir, "checkout", "--detach", ancestor)
+			repo.pushPRHead(pr)
+			cloneDir := filepath.Join(run.runner.cfg.StateDir, "repos", "f", "org", "repo")
+			if missing {
+				// Recreate the service clone after the posted head ceases
+				// to be reachable from any fetched ref.
+				if err := os.RemoveAll(cloneDir); err != nil {
+					t.Fatal(err)
+				}
+				// Use transport semantics; a local-path clone copies even
+				// unreachable objects from the bare fixture.
+				run.runner.cfg.Forges[0].CloneURLOverride["org/repo"] = "file://" + repo.bareDir
+			}
+			run.openHead(pr, ancestor)
+			run.pass()
+			if _, err := revParse(context.Background(), repo.gitBin, cloneDir, head+"^{commit}", gitLocalEnv(), nil); (err != nil) != missing {
+				t.Fatalf("baseline %s lookup in clone: missing=%t, err=%v", head, missing, err)
+			}
+			calls, reviews := run.ocrCalls(), run.forge.reviews
+			if len(calls) != 2 || len(reviews) != 2 {
+				t.Fatalf("expected both heads to post: calls=%v reviews=%v\n%s", calls, reviews, run.logs.String())
+			}
+			assertReviewRange(t, reviews[1].Payload, calls[1], repo.baseSHA, ancestor, "")
+		})
 	}
 }
 
@@ -2588,7 +3514,7 @@ func TestMentionsNeutralizedInProseNotSuggestionCode(t *testing.T) {
 	}
 
 	// Normal mode (inline + unlined finding in body).
-	payload := buildReviewPayload("Claude @bot", "1234567890abcdef", res, 0.10, true, false)
+	payload := buildReviewPayload("Claude @bot", "1234567890abcdef", "", res, 0.10, true, false)
 
 	if !strings.Contains(payload.Body, "### 🤖 Claude @\u200bbot review") {
 		t.Fatalf("label mention not neutralized:\n%s", payload.Body)
@@ -2614,7 +3540,7 @@ func TestMentionsNeutralizedInProseNotSuggestionCode(t *testing.T) {
 	}
 
 	// Body-only mode: BOTH suggestion blocks in body must remain byte-identical.
-	bodyOnly := buildReviewPayload("Claude", "1234567890abcdef", res, 0.10, true, true)
+	bodyOnly := buildReviewPayload("Claude", "1234567890abcdef", "", res, 0.10, true, true)
 	if !strings.Contains(bodyOnly.Body, "```\n"+pySuggestion+"\n```") {
 		t.Fatalf("python suggestion altered in body-only review:\n%s", bodyOnly.Body)
 	}
@@ -2784,7 +3710,7 @@ func TestTruncationClosesUnbalancedCodeFence(t *testing.T) {
 			SuggestionCode: strings.Repeat("return nil\n", 260),
 		})
 	}
-	payload := buildReviewPayload("Claude", "1234567890abcdef", &OCRResult{
+	payload := buildReviewPayload("Claude", "1234567890abcdef", "", &OCRResult{
 		Status:   "complete",
 		Summary:  OCRSummary{FilesReviewed: 25, Comments: 25, TotalTokens: 1000},
 		Comments: comments,

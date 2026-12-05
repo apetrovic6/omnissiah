@@ -41,17 +41,34 @@ type InFlightRecord struct {
 type PRState struct {
 	Handled        map[string]string          `json:"handled,omitempty"`
 	HandledAt      map[string]time.Time       `json:"handled_at,omitempty"`
+	Reviewed       map[string]reviewRecord    `json:"reviewed,omitempty"`
+	GateSkipped    map[string]string          `json:"gate_skipped,omitempty"`
 	Failures       map[string]*FailureRecord  `json:"failures,omitempty"`
 	BudgetNotified map[string]string          `json:"budget_notified,omitempty"`
 	DailyRuns      map[string]*DailyRunRecord `json:"daily_runs,omitempty"`
 	ClosedAt       *time.Time                 `json:"closed_at,omitempty"`
 }
 
+// reviewRecord separates a posted review from a complete, trusted delta baseline.
+type reviewRecord struct {
+	Head   string    `json:"head"`
+	At     time.Time `json:"at"`
+	Posted bool      `json:"posted,omitempty"`
+}
+
 // FailureRecord counts consecutive failed attempts for a specific head SHA.
 type FailureRecord struct {
-	SHA   string `json:"sha"`
-	Count int    `json:"count"`
+	SHA             string `json:"sha"`
+	Count           int    `json:"count"`
+	PRSpecificCount int    `json:"pr_specific_count,omitempty"`
 }
+
+type failureKind bool
+
+const (
+	failureUnclassified failureKind = false
+	failurePRSpecific   failureKind = true
+)
 
 // DailyRunRecord counts ocr invocations for one (PR, reviewer) on a UTC day.
 type DailyRunRecord struct {
@@ -62,20 +79,22 @@ type DailyRunRecord struct {
 // PendingReview stores a usable ocr result on disk before posting to Forgejo so
 // transient Forgejo errors retry posting without re-spending LLM tokens.
 type PendingReview struct {
-	Forge        string    `json:"forge"`
-	Owner        string    `json:"owner"`
-	Repo         string    `json:"repo"`
-	PRNumber     int       `json:"pr_number"`
-	Key          string    `json:"key"`
-	Reviewer     string    `json:"reviewer"`
-	Label        string    `json:"label"`
-	Head         string    `json:"head"`
-	CreatedAt    time.Time `json:"created_at"`
-	Result       OCRResult `json:"result"`
-	Cost         float64   `json:"cost"`
-	HasCost      bool      `json:"has_cost"`
-	PostAttempts int       `json:"post_attempts"`
-	UseBodyOnly  bool      `json:"use_body_only,omitempty"`
+	Forge           string    `json:"forge"`
+	Owner           string    `json:"owner"`
+	Repo            string    `json:"repo"`
+	PRNumber        int       `json:"pr_number"`
+	Key             string    `json:"key"`
+	Reviewer        string    `json:"reviewer"`
+	Label           string    `json:"label"`
+	Head            string    `json:"head"`
+	IncrementalFrom string    `json:"incremental_from,omitempty"`
+	ScopeVerified   bool      `json:"scope_verified,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	Result          OCRResult `json:"result"`
+	Cost            float64   `json:"cost"`
+	HasCost         bool      `json:"has_cost"`
+	PostAttempts    int       `json:"post_attempts"`
+	UseBodyOnly     bool      `json:"use_body_only,omitempty"`
 }
 
 func newState() *State {
@@ -222,6 +241,47 @@ func (s *State) isHandled(key, reviewer, head string) bool {
 	return ps.Handled[reviewer] == head
 }
 
+func (s *State) lastReview(key, reviewer string) reviewRecord {
+	if ps := s.PRs[key]; ps != nil {
+		if rec := ps.Reviewed[reviewer]; rec.Posted {
+			return rec
+		}
+	}
+	// Legacy handled entries and the first incremental release's reviewed
+	// entries cannot prove that the review was posted in full.
+	return reviewRecord{}
+}
+
+func (s *State) recordReviewPosted(p *PendingReview, at time.Time) {
+	ps := s.ensurePR(p.Key)
+	last := s.lastReview(p.Key, p.Reviewer)
+	last.Posted = true
+	// A partial review leaves uncovered changes. So can a delta prepared
+	// by the old runner, which did not require a posted baseline.
+	if p.Result.Status != "partial" && (p.IncrementalFrom == "" || p.ScopeVerified) {
+		last.Head, last.At = p.Head, at.UTC()
+	}
+	reviewer := p.Reviewer
+	if ps.Reviewed == nil {
+		ps.Reviewed = make(map[string]reviewRecord)
+	}
+	ps.Reviewed[reviewer] = last
+	delete(ps.GateSkipped, reviewer)
+}
+
+func (s *State) gateSkipped(key, reviewer, head string) bool {
+	ps := s.PRs[key]
+	return ps != nil && ps.GateSkipped[reviewer] == head
+}
+
+func (s *State) markGateSkipped(key, reviewer, head string) {
+	ps := s.ensurePR(key)
+	if ps.GateSkipped == nil {
+		ps.GateSkipped = make(map[string]string)
+	}
+	ps.GateSkipped[reviewer] = head
+}
+
 func (s *State) markHandled(key, reviewer, head string, at time.Time) {
 	ps := s.ensurePR(key)
 	if ps.Handled == nil {
@@ -259,18 +319,32 @@ func (s *State) isSupersededByNewerHead(key, reviewer, pendingHead string, pendi
 }
 
 func (s *State) failureCount(key, reviewer, head string) int {
-	ps := s.PRs[key]
-	if ps == nil || ps.Failures == nil {
-		return 0
-	}
-	rec := ps.Failures[reviewer]
-	if rec == nil || rec.SHA != head {
+	rec := s.headFailure(key, reviewer, head)
+	if rec == nil {
 		return 0
 	}
 	return rec.Count
 }
 
-func (s *State) recordFailure(key, reviewer, head string) int {
+func (s *State) prSpecificFailureCount(key, reviewer, head string) int {
+	rec := s.headFailure(key, reviewer, head)
+	if rec == nil {
+		return 0
+	}
+	return rec.PRSpecificCount
+}
+
+func (s *State) headFailure(key, reviewer, head string) *FailureRecord {
+	ps := s.PRs[key]
+	if ps != nil {
+		if rec := ps.Failures[reviewer]; rec != nil && rec.SHA == head {
+			return rec
+		}
+	}
+	return nil
+}
+
+func (s *State) recordFailure(key, reviewer, head string, kind failureKind) int {
 	ps := s.ensurePR(key)
 	if ps.Failures == nil {
 		ps.Failures = make(map[string]*FailureRecord)
@@ -281,6 +355,9 @@ func (s *State) recordFailure(key, reviewer, head string) int {
 		ps.Failures[reviewer] = rec
 	}
 	rec.Count++
+	if kind == failurePRSpecific {
+		rec.PRSpecificCount++
+	}
 	return rec.Count
 }
 
