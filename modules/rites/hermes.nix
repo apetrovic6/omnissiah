@@ -458,6 +458,11 @@
                 substituteInPlace tools/terminal_tool.py \
                   --replace-fail 'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type)' \
                     'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type, host_guard=False)'
+                # HOM-64 review loop (_hermes-review-loop, README "Hermes review loop"): its ledger and
+                # runtime as gateway modules, plus four narrow seams (webhook adapter, worker lifecycle,
+                # admission hook snapshot, `webhook subscribe`). Inert without HERMES_REVIEW_LOOP_CONFIG
+                # and a webhook listener marked `nixos_review_loop`. Each anchor must match exactly once.
+                python3 ${./_hermes-review-loop/patch.py} . ${./_hermes-review-loop}
               '';
               postInstall = (old.postInstall or "") + ''
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
@@ -484,6 +489,11 @@
                 cp ${./_hermes-delegation-tiers/plugin.yaml} "$plugins/delegation/tiers/plugin.yaml"
                 cp ${./_hermes-delegation-tiers/__init__.py} "$plugins/delegation/tiers/__init__.py"
                 chmod a-w "$plugins/delegation"
+                # The review loop's coder plugin: opt-in per profile (plugins.enabled).
+                chmod u+w "$plugins"
+                cp -r ${./_hermes-review-loop/plugin} "$plugins/review-loop"
+                chmod -R a-w "$plugins/review-loop"
+                chmod a-w "$plugins"
                 smokeHome="$(mktemp -d)"
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
@@ -494,6 +504,13 @@
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
                   python3 -B ${../../tests/test_hermes_cron_policy.py} -v
+                rm -rf "$smokeHome"
+
+                # Ledger, state machine and patched seams against this core (no network).
+                smokeHome="$(mktemp -d)"
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
+                  python3 -B ${./_hermes-review-loop/test_review_loop.py}
                 rm -rf "$smokeHome"
               '';
             });
