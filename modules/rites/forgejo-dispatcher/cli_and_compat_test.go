@@ -936,6 +936,9 @@ func TestStateCompatibility_BidirectionalWithPythonFormat(t *testing.T) {
 			pool := mustPool(t, "ugalabugala", pilotPoolMap(nil))
 			pool.StateFile = fx.stateFile
 			claimRoot := filepath.Join(dir, "claims")
+			if err := os.Mkdir(claimRoot, 0o700); err != nil {
+				t.Fatal(err)
+			}
 			claims := newClaims(claimRoot, map[string]string{fx.slot: dir}, pool, fx.slot)
 			if err := claims.Recover(reloaded); err != nil {
 				t.Fatalf("claims.Recover: %v", err)
@@ -1098,13 +1101,28 @@ func TestCLIExitCodes(t *testing.T) {
 
 		validClaimsBytes, _ := json.Marshal(map[string]string{"terra-eph-1": stateDir})
 		_ = os.WriteFile(claimsMapPath, validClaimsBytes, 0o600)
-		// Missing slotctl binary causes startup withdraw() to fail with SlotError -> exit 1.
+		// Missing claimRoot parent directory must fail closed (L2: single-level mkdir, never MkdirAll).
+		claimRoot := filepath.Join(root, "claims")
 		code, stderr = runWithUID(makeCLIArgs(map[string]*string{
 			"state-dir":    strPtr(stateDir),
 			"pools":        strPtr(poolsPath),
 			"claim-states": strPtr(claimsMapPath),
 			"slotctl":      strPtr("/nonexistent/slotctl"),
-		}), MainOptions{ClaimRoot: filepath.Join(root, "claims")})
+		}), MainOptions{ClaimRoot: claimRoot})
+		if code != 1 || !strings.Contains(stderr, "cannot update the dispatcher claim directory; refusing dispatch") {
+			t.Fatalf("missing claimRoot: code=%d stderr=%q", code, stderr)
+		}
+
+		// Missing slotctl binary causes startup withdraw() to fail with SlotError -> exit 1.
+		if err := os.Mkdir(claimRoot, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		code, stderr = runWithUID(makeCLIArgs(map[string]*string{
+			"state-dir":    strPtr(stateDir),
+			"pools":        strPtr(poolsPath),
+			"claim-states": strPtr(claimsMapPath),
+			"slotctl":      strPtr("/nonexistent/slotctl"),
+		}), MainOptions{ClaimRoot: claimRoot})
 		if code != 1 || !strings.Contains(stderr, "slotctl observe failed or timed out for terra-eph-1") {
 			t.Fatalf("startup withdraw failure: code=%d stderr=%q", code, stderr)
 		}
@@ -1250,18 +1268,26 @@ func TestHoldFD_LockInheritedBySystemctlAndNoStrayFDs(t *testing.T) {
 	}
 	defer syscall.Close(strayFD)
 
+	var holdStat syscall.Stat_t
+	if err := syscall.Fstat(holdFD, &holdStat); err != nil {
+		t.Fatal(err)
+	}
 	sys.CheckHoldLockPath = holdPath
 	t.Setenv("SLOTCTL_RECORD_FDS", "1")
-	slot, _ := makeCommandSlot(t, id, cfg, sys.Run, &holdFD)
+	slot, proc := makeCommandSlot(t, id, cfg, sys.Run, &holdFD)
 	if _, err := slot.Observe(); err != nil {
 		t.Fatalf("Observe with --hold-fd failed: %v", err)
 	}
 	if !sys.LastHoldFlockBusy {
 		t.Fatal("expected state.lock flock to be held while systemctl ran")
 	}
-	// slotctl passes only [holdFD, slotLockFD] as ExtraFiles -> FDs 3 and 4 in systemctl; strayFD never leaks.
+	// slotctl passes only [holdFD, slotLockFD] as ExtraFiles -> FDs 3 and 4 in systemctl; strayFD never leaks,
+	// and FD 3 in systemctl must have the exact (dev, ino) of state.lock.
 	if len(sys.OpenFDs) == 0 || !slices.Equal(sys.OpenFDs[0], []int{3, 4}) {
 		t.Fatalf("expected systemctl open FDs [3 4], got %v", sys.OpenFDs)
+	}
+	if proc.LastFD3Dev != uint64(holdStat.Dev) || proc.LastFD3Ino != holdStat.Ino {
+		t.Fatalf("systemctl FD 3 (dev=%d, ino=%d) != state.lock (dev=%d, ino=%d)", proc.LastFD3Dev, proc.LastFD3Ino, holdStat.Dev, holdStat.Ino)
 	}
 
 	// Also verify runSSH passes zero extra FDs to SSH children.

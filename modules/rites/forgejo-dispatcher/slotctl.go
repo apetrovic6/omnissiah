@@ -164,7 +164,10 @@ func defaultLocalRun(argv []string, input []byte, passFDs []int, timeout time.Du
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.ExtraFiles = extraFiles
-	cmd.WaitDelay = 100 * time.Millisecond
+	// Give stdout/stderr copy goroutines 3s to finish after slotctl exits so brief host
+	// scheduling stalls under CI memory pressure never trip ErrWaitDelay on a completed verb,
+	// while still bounding cleanup if a killed grandchild kept a pipe open.
+	cmd.WaitDelay = 3 * time.Second
 
 	var outBuf, errBuf limitedBuffer
 	outBuf.limit = localStdoutLimit

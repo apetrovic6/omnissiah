@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 )
 
@@ -272,7 +271,7 @@ func parseAndValidateState(decoded any, slot string) (StateData, bool) {
 		trustIDs = make(map[string]int64, len(tMap))
 		for login, rawVal := range tMap {
 			id, okID := positiveInt(rawVal)
-			if !matches(loginNameRe, login) || login != strings.ToLower(login) || !okID {
+			if !matches(loginNameRe, login) || login != asciiLower(login) || !okID {
 				return StateData{}, false
 			}
 			trustIDs[login] = id
@@ -623,7 +622,7 @@ func newClaims(root string, states map[string]string, pool *Pool, slot string) *
 }
 
 func (c *Claims) withLock(fn func(fd int) error) error {
-	if err := os.MkdirAll(c.Directory, 0o700); err != nil {
+	if err := syscall.Mkdir(c.Directory, 0o700); err != nil && !errors.Is(err, syscall.EEXIST) {
 		return newStateError("cannot update the dispatcher claim directory; refusing dispatch")
 	}
 	fd, err := syscall.Open(c.Directory, dirFlags, 0)

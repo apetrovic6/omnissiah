@@ -445,13 +445,17 @@ var (
 	errCleanTestStop = errors.New("clean test stop")
 )
 
-func processMain() int {
+func processMainWith(opts MainOptions) int {
 	// Catch SIGPIPE so broken stderr pipes become write errors rather than signal death,
 	// while resetting SIGPIPE to default in slotctl and ssh children across exec.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	return runMain(os.Args[1:], os.Stdout, os.Stderr, MainOptions{
-		CredentialDir:  os.Getenv("CREDENTIALS_DIRECTORY"),
-		ProcessCleanup: true,
+	opts.ProcessCleanup = true
+	return runMain(os.Args[1:], os.Stdout, os.Stderr, opts)
+}
+
+func processMain() int {
+	return processMainWith(MainOptions{
+		CredentialDir: os.Getenv("CREDENTIALS_DIRECTORY"),
 	})
 }
 

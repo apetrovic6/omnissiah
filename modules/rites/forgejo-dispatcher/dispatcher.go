@@ -481,7 +481,7 @@ func hasLoneSurrogateEscape(data []byte) bool {
 		if u1 >= 0xDC00 && u1 <= 0xDFFF {
 			return true
 		}
-		if u1 >= 0xDBFF {
+		if u1 > 0xDBFF {
 			i += 5
 			continue
 		}
@@ -642,6 +642,37 @@ type Pool struct {
 	StateFile   string
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower folds A-Z to a-z without touching non-ASCII runes (such as U+0130),
+// matching Python's lower()/casefold() on ASCII login and branch names.
+func asciiLower(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+				_, _ = b.WriteString(s[:i])
+			}
+			_ = b.WriteByte(c + ('a' - 'A'))
+		} else if b.Len() > 0 {
+			_ = b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return b.String()
+}
+
 func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 	required := []string{"forge", "host", "login", "scope", "labels", "dispatch", "maxSlots", "trust"}
 	for k := range entry {
@@ -725,7 +756,7 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 		if !ok {
 			return nil, errors.New("invalid trust user")
 		}
-		trustUsers[strings.ToLower(u)] = true
+		trustUsers[asciiLower(u)] = true
 	}
 
 	var kind, owner string
@@ -737,7 +768,7 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 		}
 		owner = o
 	}
-	if (kind != "user" && kind != "org") || (kind == "user" && !strings.EqualFold(owner, login)) {
+	if (kind != "user" && kind != "org") || (kind == "user" && asciiLower(owner) != asciiLower(login)) {
 		return nil, errors.New("invalid scope kind or user mismatch")
 	}
 
@@ -758,7 +789,7 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 		rName, ok2 := matchesAny(repoNameRe, repoMap["name"])
 		rSched, ok3 := repoMap["schedules"].(bool)
 		if !ok1 || !ok2 || !ok3 ||
-			strings.ToLower(rOwner) != strings.ToLower(owner) ||
+			asciiLower(rOwner) != asciiLower(owner) ||
 			rName == "." || rName == ".." ||
 			(!dispatchOwner && !dispatchRepos[repoID]) {
 			return nil, errors.New("invalid trust repo metadata")
@@ -775,8 +806,8 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 		return nil, errors.New("invalid trust/sccache combination")
 	}
 
-	lowerLogin := strings.ToLower(login)
-	lowerOwner := strings.ToLower(owner)
+	lowerLogin := asciiLower(login)
+	lowerOwner := asciiLower(owner)
 	scopePath := "/user"
 	if kind != "user" {
 		scopePath = "/orgs/" + lowerOwner

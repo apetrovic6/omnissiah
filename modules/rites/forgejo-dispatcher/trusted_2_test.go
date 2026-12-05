@@ -279,6 +279,106 @@ func TestTrustedJob_default_branch_protection_must_confine_writers_to_trust_user
 			assertDeliveredStandard(t, th)
 		})
 	}
+
+	// Review M1 cases: non-ASCII case folding must never make Go looser than Python.
+	// 1. Allowlist username with U+0130 ("hermİs") when "hermis" is in trust.users.
+	t.Run("m1_allowlist_u0130", func(t *testing.T) {
+		poolMap := pilotPoolMap(nil)
+		trustCfg := poolMap["trust"].(map[string]any)
+		trustCfg["users"] = []any{"manjo", "hermis"}
+		p := mustPool(t, "ugalabugala", poolMap)
+		th := newTrustHarness(t, trustBuildOpts{Pool: p})
+		th.forge.Users["hermis"] = map[string]any{"id": int64(88), "login": "hermis"}
+		th.forge.Protections = []map[string]any{
+			makeProtection("master", map[string]any{"merge_whitelist_usernames": []string{"herm\u0130s"}}),
+		}
+		th.boot()
+		th.pickUp(71, poll)
+		assertDeliveredEmpty(t, th)
+		if !strings.Contains(th.logs.String(), "untrusted: run #7 (default branch protection allows a user outside trust.users)") {
+			t.Fatalf("expected allowlist refusal on U+0130, got %s", th.logs.String())
+		}
+	})
+
+	// 2. Run repository owner login with U+0130 ("MONOLİTH") when pool owner is "monolith" and owner ID matches.
+	t.Run("m1_repo_owner_u0130", func(t *testing.T) {
+		orgTrust := map[string]any{
+			"repos": map[string]any{
+				strconv.FormatInt(testRepoID, 10): map[string]any{"owner": "monolith", "name": "inanna", "schedules": false},
+			},
+			"users": []any{"manjo"},
+		}
+		p := mustPool(t, "monolith", orgPoolMap(map[string]any{
+			"scope": map[string]any{"org": "monolith"},
+			"trust": orgTrust,
+		}))
+		th := newTrustHarness(t, trustBuildOpts{Pool: p, ForgeOpts: fakeForgeOpts{Scope: "monolith", RepoName: "inanna"}})
+		repoObj := map[string]any{
+			"id":             testRepoID,
+			"name":           "inanna",
+			"default_branch": "master",
+			"owner":          map[string]any{"id": testOrgID, "login": "MONOL\u0130TH"},
+		}
+		th.forge.Runs = []map[string]any{makeRun(0, map[string]any{"repository": repoObj})}
+		waiting := makeJob(0, "", map[string]any{"owner_id": testOrgID})
+		th.forge.Jobs = []map[string]any{waiting}
+		th.tick(0)
+		th.system.Set("", unitStateOpts{Active: "active"})
+		th.forge.Jobs = []map[string]any{mergeMap(waiting, map[string]any{"status": "running", "task_id": int64(71)})}
+		th.tick(poll)
+		assertDeliveredEmpty(t, th)
+		if !strings.Contains(th.logs.String(), "untrusted: run #7 (repository mismatch)") {
+			t.Fatalf("expected repository mismatch on U+0130 owner login, got %s", th.logs.String())
+		}
+	})
+
+	// 3 & 4. Branch protection rules with strasse / straße (U+00DF) and non-ASCII default branch.
+	branchUnicodeCases := []struct {
+		name          string
+		defaultBranch string
+		rules         []map[string]any
+	}{
+		{
+			name:          "m1_strasse_plus_strasse_eszet",
+			defaultBranch: "strasse",
+			rules: []map[string]any{
+				makeProtection("strasse", nil),
+				makeProtection("stra\u00dfe", map[string]any{"enable_push_whitelist": false}),
+			},
+		},
+		{
+			name:          "m1_non_ascii_default_branch_eszet",
+			defaultBranch: "stra\u00dfe",
+			rules:         []map[string]any{makeProtection("stra\u00dfe", nil)},
+		},
+		{
+			name:          "m1_ascii_branch_only_eszet_rule",
+			defaultBranch: "strasse",
+			rules:         []map[string]any{makeProtection("stra\u00dfe", nil)},
+		},
+	}
+	for _, tc := range branchUnicodeCases {
+		t.Run(tc.name, func(t *testing.T) {
+			th := newTrustHarness(t, trustBuildOpts{})
+			repoObj := map[string]any{
+				"id":             testRepoID,
+				"name":           testRepoName,
+				"default_branch": tc.defaultBranch,
+				"owner":          map[string]any{"id": testOwnerID, "login": "manjo"},
+			}
+			th.forge.Runs = []map[string]any{makeRun(0, map[string]any{
+				"repository": repoObj,
+				"prettyref":  tc.defaultBranch,
+			})}
+			th.forge.Protections = tc.rules
+			th.boot()
+			th.pickUp(71, poll)
+			assertDeliveredEmpty(t, th)
+			if !strings.Contains(th.logs.String(), "untrusted: run #7 (default branch has no single branch protection rule of its own)") {
+				t.Fatalf("expected single-rule refusal for %s, got %s", tc.name, th.logs.String())
+			}
+		})
+	}
 }
 
 func TestTrustedJob_unreadable_branch_protection_fails_closed_after_the_deadline(t *testing.T) {

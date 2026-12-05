@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,7 +22,10 @@ var (
 	totalCount6Re = regexp.MustCompile(`\A[0-9]{1,6}\z`)
 )
 
-const globSpecial = "*?[]{}\\!"
+const (
+	globSpecial       = "*?[]{}\\!"
+	dispatcherVersion = "0.1.0"
+)
 
 type JobRow struct {
 	ID      int64
@@ -65,10 +69,17 @@ type Forgejo struct {
 
 func newDirectHTTPClient() *http.Client {
 	// Direct connections only: no environment proxy, redirects or URL-valued inputs.
+	// Pin HTTP/1.1 without automatic gzip (matching Python's http.client) while keeping
+	// standard TLS verification and the system CA pool.
+	var protos http.Protocols
+	protos.SetHTTP1(true)
 	return &http.Client{
 		Transport: &http.Transport{
-			Proxy:             nil,
-			DisableKeepAlives: true,
+			Proxy:              nil,
+			DisableKeepAlives:  true,
+			DisableCompression: true,
+			Protocols:          &protos,
+			TLSNextProto:       make(map[string]func(string, *tls.Conn) http.RoundTripper),
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -195,6 +206,8 @@ func (f *Forgejo) request(operation, method, path string, accepted []int, payloa
 	if err != nil {
 		return nil, nil, 0, newAPIError(fmt.Sprintf("Forgejo %s: connection failed or timed out", operation))
 	}
+	req.Header.Set("User-Agent", "forgejo-dispatcher/"+dispatcherVersion)
+	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("Accept", "application/json")
 	if hasPayload {
@@ -240,7 +253,7 @@ func (f *Forgejo) Identify(expected *int64) (int64, int64, error) {
 	}
 	login, okLogin := matchesAny(loginNameRe, userMap["login"])
 	account, okID := positiveInt(userMap["id"])
-	if !okLogin || strings.ToLower(login) != pool.Login || !okID {
+	if !okLogin || asciiLower(login) != pool.Login || !okID {
 		return 0, 0, newAPIError(fmt.Sprintf("Forgejo identity is not the expected %s account; check the PAT", pool.Login))
 	}
 	owner := account
@@ -255,7 +268,7 @@ func (f *Forgejo) Identify(expected *int64) (int64, int64, error) {
 		}
 		name, okName := matchesAny(loginNameRe, orgMap["name"])
 		orgID, okOrgID := positiveInt(orgMap["id"])
-		if !okName || strings.ToLower(name) != pool.Owner || !okOrgID || orgID == account {
+		if !okName || asciiLower(name) != pool.Owner || !okOrgID || orgID == account {
 			return 0, 0, newAPIError(fmt.Sprintf("Forgejo organization identity is not %s", pool.Owner))
 		}
 		owner = orgID
@@ -505,7 +518,7 @@ func (f *Forgejo) Repository(path string, repoID int64, owner int64) (map[string
 		login, okLogin = matchesAny(loginNameRe, meta["login"])
 		metaID, okMetaID = exactInt(meta["id"])
 	}
-	if !okID || gotID != repoID || !okMeta || !okLogin || strings.ToLower(login) != f.Pool.Owner || !okMetaID || metaID != owner {
+	if !okID || gotID != repoID || !okMeta || !okLogin || asciiLower(login) != f.Pool.Owner || !okMetaID || metaID != owner {
 		return nil, newAPIError(fmt.Sprintf("Forgejo repository: %s does not match the configured repository ID and owner", path))
 	}
 	if _, ok := repo["mirror"].(bool); !ok {
@@ -526,7 +539,7 @@ func (f *Forgejo) User(login string) (int64, error) {
 	}
 	name, okName := matchesAny(loginNameRe, userMap["login"])
 	id, okID := positiveInt(userMap["id"])
-	if !okName || strings.ToLower(name) != login || !okID {
+	if !okName || asciiLower(name) != login || !okID {
 		return 0, newAPIError("Forgejo trust user: unexpected account metadata")
 	}
 	return id, nil
@@ -593,7 +606,7 @@ func (f *Forgejo) WriterGap(path string, trustIDs map[string]int64) (string, err
 		if !ok {
 			return "", newAPIError(fmt.Sprintf("Forgejo %s: invalid account login", operation))
 		}
-		return strings.ToLower(login), nil
+		return asciiLower(login), nil
 	}
 
 	var gap string
@@ -918,7 +931,7 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 		return "invalid run metadata"
 	}
 
-	if gotRepoID != repoID || gotOwnerID != owner || strings.ToLower(repoOwnerLogin) != pool.Owner {
+	if gotRepoID != repoID || gotOwnerID != owner || !matches(loginNameRe, repoOwnerLogin) || asciiLower(repoOwnerLogin) != pool.Owner {
 		return "repository mismatch"
 	}
 	if isForkPR {
@@ -930,7 +943,7 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 	onDefault := prettyref == defaultBranch
 	var pinned *int64
 	if loginStr, ok := matchesAny(loginNameRe, userMap["login"]); ok {
-		if p, found := trustIDs[strings.ToLower(loginStr)]; found {
+		if p, found := trustIDs[asciiLower(loginStr)]; found {
 			pinned = &p
 		}
 	}
@@ -1000,16 +1013,23 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 // ToBranchProtection), which is the set that can write today.
 func protectionGap(rules []map[string]any, branch string, users map[string]bool) (string, error) {
 	var matched []map[string]any
+	hasNonASCIIPlainRule := false
 	for _, rule := range rules {
 		name, ok := rule["rule_name"].(string)
 		if !ok {
 			return "", newAPIError("Forgejo branch protections: unexpected rule metadata")
 		}
-		if !strings.ContainsAny(name, globSpecial) && strings.EqualFold(name, branch) {
-			matched = append(matched, rule)
+		if !strings.ContainsAny(name, globSpecial) {
+			if !isASCII(name) {
+				// Conservatively treat non-ASCII plain rule names as potentially colliding under
+				// full Unicode casefold (e.g. straße vs strasse) while never trusting a non-ASCII rule.
+				hasNonASCIIPlainRule = true
+			} else if isASCII(branch) && asciiLower(name) == asciiLower(branch) {
+				matched = append(matched, rule)
+			}
 		}
 	}
-	if len(matched) != 1 {
+	if !isASCII(branch) || hasNonASCIIPlainRule || len(matched) != 1 {
 		return "default branch has no single branch protection rule of its own", nil
 	}
 	rule := matched[0]
@@ -1065,7 +1085,7 @@ func protectionGap(rules []map[string]any, branch string, users map[string]bool)
 		return "default branch protection allows a team", nil
 	}
 	for _, name := range names {
-		if !users[strings.ToLower(name)] {
+		if !matches(loginNameRe, name) || !users[asciiLower(name)] {
 			return "default branch protection allows a user outside trust.users", nil
 		}
 	}

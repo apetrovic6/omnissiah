@@ -104,6 +104,8 @@ func uuidFor(n int64) string {
 type relayRequest struct {
 	Argv    []string `json:"argv"`
 	OpenFDs []int    `json:"open_fds"`
+	FD3Dev  uint64   `json:"fd3_dev"`
+	FD3Ino  uint64   `json:"fd3_ino"`
 }
 
 type relayReply struct {
@@ -134,8 +136,14 @@ func inheritedNonCloexecFDs() []int {
 
 func runSystemdRelayClient() int {
 	var openFDs []int
+	var fd3Dev, fd3Ino uint64
 	if os.Getenv("SLOTCTL_RECORD_FDS") == "1" {
 		openFDs = inheritedNonCloexecFDs()
+		var st syscall.Stat_t
+		if syscall.Fstat(3, &st) == nil {
+			fd3Dev = uint64(st.Dev)
+			fd3Ino = st.Ino
+		}
 	}
 	sockName := os.Getenv("SLOTCTL_TEST_SOCKET")
 	conn, err := net.Dial("unix", "@"+sockName)
@@ -145,7 +153,7 @@ func runSystemdRelayClient() int {
 	}
 	defer conn.Close()
 
-	reqBytes, err := json.Marshal(relayRequest{Argv: os.Args, OpenFDs: openFDs})
+	reqBytes, err := json.Marshal(relayRequest{Argv: os.Args, OpenFDs: openFDs, FD3Dev: fd3Dev, FD3Ino: fd3Ino})
 	if err != nil {
 		return 1
 	}
@@ -175,8 +183,34 @@ func TestMain(m *testing.M) {
 	if (base == "systemctl" || base == "systemd-run") && os.Getenv("SLOTCTL_TEST_SOCKET") != "" {
 		os.Exit(runSystemdRelayClient())
 	}
+	switch base {
+	case "inspect-slotctl":
+		runInspectProcHelper()
+		return
+	case "hang-slotctl":
+		runSSHTestHelper("hang")
+		return
+	case "grandchild-slotctl":
+		runSSHTestHelper("grandchild-hold-300ms")
+		return
+	}
 	if os.Getenv("DISPATCHER_CLI_SUBPROCESS") == "1" {
 		os.Exit(processMain())
+	}
+	if os.Getenv("DISPATCHER_PROCESS_MAIN_TEST") == "1" {
+		uid := uint32(os.Getuid())
+		maxTicks := 1
+		if raw := os.Getenv("DISPATCHER_TEST_MAX_TICKS"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil {
+				maxTicks = n
+			}
+		}
+		os.Exit(processMainWith(MainOptions{
+			CredentialDir: os.Getenv("CREDENTIALS_DIRECTORY"),
+			ExpectedUID:   &uid,
+			ClaimRoot:     os.Getenv("DISPATCHER_TEST_CLAIM_ROOT"),
+			MaxTicks:      maxTicks,
+		}))
 	}
 	if os.Getenv("DISPATCHER_SSH_HELPER") != "" {
 		runSSHTestHelper(os.Getenv("DISPATCHER_SSH_HELPER"))
@@ -209,6 +243,22 @@ func runSSHTestHelper(mode string) {
 		b, _ := json.Marshal(inheritedNonCloexecFDs())
 		_, _ = os.Stdout.Write(b)
 		os.Exit(0)
+	case "sleep-300ms":
+		time.Sleep(300 * time.Millisecond)
+		os.Exit(0)
+	case "grandchild-hold-300ms":
+		// Spawn a grandchild holding stdout open for 300ms after this slotctl child exits 0.
+		exe, _ := os.Executable()
+		gc := exec.Command(exe)
+		gc.Env = append(os.Environ(), "DISPATCHER_SSH_HELPER=sleep-300ms")
+		gc.Stdout = os.Stdout
+		_ = gc.Start()
+		obs := `{"vm":[true,"success"],"support":[["microvm-tap-interfaces@ryza-eph-1.service",true],["microvm-macvtap-interfaces@ryza-eph-1.service",true],["microvm-pci-devices@ryza-eph-1.service",true],["microvm-virtiofsd@ryza-eph-1.service",true],["microvm-set-booted@ryza-eph-1.service",true]],"again":[true,"success"],"run":null}`
+		_, _ = os.Stdout.Write([]byte(obs))
+		os.Exit(0)
+	case "inspect-proc":
+		runInspectProcHelper()
+		return
 	}
 }
 
@@ -331,6 +381,8 @@ type SlotctlProcess struct {
 	SystemctlRun func(argv []string, openFDs []int) (systemdCallResult, error)
 	mu           sync.Mutex
 	Calls        [][]string
+	LastFD3Dev   uint64
+	LastFD3Ino   uint64
 }
 
 func newSlotctlProcess(t *testing.T, slot, config string, systemctlRun func(argv []string, openFDs []int) (systemdCallResult, error)) *SlotctlProcess {
@@ -406,6 +458,10 @@ func (p *SlotctlProcess) RunWithEnv(argv []string, input []byte, passFDs []int, 
 				if err := json.Unmarshal(line, &req); err != nil {
 					return false
 				}
+				p.mu.Lock()
+				p.LastFD3Dev = req.FD3Dev
+				p.LastFD3Ino = req.FD3Ino
+				p.mu.Unlock()
 				var rep relayReply
 				func() {
 					defer func() {
