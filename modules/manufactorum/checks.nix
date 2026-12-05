@@ -2046,18 +2046,40 @@
                 }
               )
             );
-          # The nix-eph dispatcher and slotctl tests (HOM-30..32): a loopback
-          # Forgejo, a fake systemctl, slotctl in-process and as a real child.
-          # Run with the python3 the slots' host deploys, not a newer one.
+          # Exercise the Go CLI through the Python dispatcher's real CommandSlot
+          # transport, with a loopback Forgejo and fake systemd tools.
           forgejo-ephemeral-dispatcher-tests =
+            let
+              slotctl = self'.packages.forgejo-slotctl;
+              testRoot = "/build/slotctl-test";
+              testSlotctl = slotctl.overrideAttrs (_: {
+                doCheck = false;
+                ldflags = [
+                  "-X main.defaultSystemctlPath=${testRoot}/systemctl"
+                  "-X main.defaultSystemdRunPath=${testRoot}/systemd-run"
+                  "-X main.defaultLockRoot=${testRoot}/locks"
+                ];
+              });
+            in
             pkgs.runCommand "forgejo-ephemeral-dispatcher-tests"
               {
-                nativeBuildInputs = [ self.nixosConfigurations.ryza.pkgs.python3 ];
+                nativeBuildInputs = [
+                  pkgs.go
+                  self.nixosConfigurations.ryza.pkgs.python3
+                ];
+                SLOTCTL_TEST_BINARY = lib.getExe testSlotctl;
+                SLOTCTL_TEST_ROOT = testRoot;
               }
               ''
                 cp ${../rites/_forgejo-ephemeral-dispatcher.py} _forgejo-ephemeral-dispatcher.py
-                cp ${../rites/_forgejo-slotctl.py} _forgejo-slotctl.py
                 cp ${../rites/_forgejo-ephemeral-dispatcher-test.py} test.py
+                export SLOTCTL_CONSTANTS_JSON="$PWD/slotctl-constants.json"
+                python3 -B test.py --dump-slotctl-constants > "$SLOTCTL_CONSTANTS_JSON"
+                export GOCACHE="$TMPDIR/go-cache" CGO_ENABLED=0 GOTOOLCHAIN=local
+                # Fail if the contract test was skipped or renamed: `go test`
+                # exits 0 on "no tests to run" and on a skip.
+                (cd ${slotctl.src} && go test -v -run '^TestSharedConstantsAndCodes$' .) | tee go-test.log
+                grep -q -- '--- PASS: TestSharedConstantsAndCodes' go-test.log
                 python3 -B test.py
                 touch "$out"
               '';

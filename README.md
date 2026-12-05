@@ -2515,15 +2515,15 @@ secrets in store paths.
 
 The dispatcher only decides: Forgejo API calls, durable state, the trust
 verdict. Every slot side effect goes through `slotctl`
-(`modules/rites/_forgejo-slotctl.py`), either as a local child or through a
+(`modules/rites/forgejo-slotctl/`), either as a local child or through a
 source-restricted SSH forced command. It handles systemd units, staged
 runner credentials, disk images and the trust share on the slot host.
 Each call names a slot and one verb (`observe`, `check-space`, `start`,
 `stop`, `reset-failed`, `stop-support`, `stage`, `scrub`, `deliver`,
-`withdraw`, `egress trusted`). The module compiles the per-host config, which holds the paths,
-into slotctl. slotctl has no option to point elsewhere, and repeated or
-abbreviated options are refused, so a caller can only pick a declared slot
-and a verb. Secrets travel on stdin.
+`withdraw`, `egress trusted`). The module fixes the paths in a per-host config
+and binds it to the slotctl wrapper. slotctl has no option to point elsewhere,
+and repeated or abbreviated options are refused, so a caller can only pick a
+declared slot and a verb. Secrets travel on stdin.
 - `scrub` refuses unless the VM is stopped, and it also clears the trust
   share.
 - `deliver` refuses unless the slot delivers and its VM is `active` with no

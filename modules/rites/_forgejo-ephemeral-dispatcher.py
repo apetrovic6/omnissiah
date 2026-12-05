@@ -8,7 +8,7 @@ only after a successful delivery, the slot host also moves the run's HTTPS to th
 source (slotctl `egress trusted`); withdraw, scrub and the VM's stop end it.
 
 The dispatcher only decides. Every slot side effect (systemd units, staged credentials, disk images, the trust
-share) goes through slotctl (--slotctl, _forgejo-slotctl.py), one validated verb per call.
+share) goes through forgejo-slotctl (--slotctl), one validated verb per call.
 """
 
 import argparse
@@ -790,7 +790,7 @@ class Snapshot:
 
 
 class CommandSlot:
-    """The slot host side. Every slot side effect goes through slotctl (_forgejo-slotctl.py), one verb per call.
+    """The slot host side. Every slot side effect goes through forgejo-slotctl, one verb per call.
 
     Secrets go to slotctl on stdin, never in argv. Unexpected answers refuse slot reuse. Only fixed refusal
     codes are mapped to log messages; slotctl's text is never logged. SSH pipes are bounded by run_ssh.
