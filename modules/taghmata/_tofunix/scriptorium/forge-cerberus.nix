@@ -41,6 +41,8 @@ let
         "ci / ci-pure (pull_request)"
         "ci / ci-impure (pull_request)"
         "ci / ci-android (pull_request)"
+        # Its own job since rust-app-template #176 (was part of ci-pure).
+        "ci / ci-archetypes (pull_request)"
       ];
     };
     pilot = {
