@@ -154,7 +154,7 @@ in
     # Off at merge to preserve the live Ryza service and slice definitions.
     protectStdSlots = true;
     # Provision the shared Garage key only with the remote dispatcher.
-    sccacheCi = false;
+    sccacheCi = true;
     inherit takeover untrustedTakeover;
     # Std uses `nix` (or the pilot's labels); large slots replace
     # the user pool labels without changing scope, claim or credential IDs.
