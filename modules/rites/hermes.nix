@@ -164,10 +164,21 @@
         profile:
         lib.recursiveUpdate profile.settings (
           delegationSettings profile
-          // lib.optionalAttrs (profile.cron.allowScripts != null) {
-            cron.allow_scripts = profile.cron.allowScripts;
+          // lib.optionalAttrs (profile.cron.restricted != null) {
+            cron.restricted = profile.cron.restricted;
           }
         );
+      # Presence of a home restricts cron, even with no Matrix rooms. Include
+      # disabled profiles so a CLI invocation cannot run their preserved jobs.
+      cronPolicyHomes = lib.mapAttrs' (
+        name: profile:
+        lib.nameValuePair "${home}/.hermes/profiles/${name}" (
+          if profile.enable && mx.enable then lib.attrValues profile.rooms else [ ]
+        )
+      ) (lib.filterAttrs (_: profile: profile.cron.restricted == true) cfg.profiles);
+      cronPolicy = pkgs.writeText "hermes-cron-policy.json" (builtins.toJSON cronPolicyHomes) // {
+        homes = cronPolicyHomes;
+      };
       # Read-only copy of each profile's allowlist, keyed by profile home. The backend intersects it
       # with config.yaml's, so a hand edit there can narrow a profile's providers, never widen them.
       # Keyed like the merge writes each profile (`${home}/.hermes` + profiles/<name>); `allowlist`
@@ -423,8 +434,11 @@
           # hermes-agent.unwrapped and refuses overrideAttrs: patch the unwrapped core, rewrap.
           default = llm.hermes-agent.override {
             hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
-              patches = (old.patches or [ ]) ++ [ ./_hermes-cron-script-policy.patch ];
+              patches = (old.patches or [ ]) ++ [ ./_hermes-cron-policy.patch ];
               postPatch = (old.postPatch or "") + ''
+                cp ${./_hermes-cron-policy.py} cron/nixos_cron_policy.py
+                substituteInPlace cron/nixos_cron_policy.py \
+                  --replace-fail '@NIX_CRON_POLICY@' '${cronPolicy}'
                 cp ${./_hermes-ssh-host-cwd.py} tools/nixos_ssh_host_cwd.py
                 substituteInPlace tools/terminal_tool_config.py \
                   --replace-fail 'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None) -> str | None:' \
@@ -475,7 +489,7 @@
                 smokeHome="$(mktemp -d)"
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
-                  python3 -B ${../../tests/test_hermes_cron_script_policy.py} -v
+                  python3 -B ${../../tests/test_hermes_cron_policy.py} -v
                 rm -rf "$smokeHome"
               '';
             });
@@ -532,14 +546,15 @@
                   default = { };
                   description = "Non-secret settings merged into this named Hermes profile's config.yaml.";
                 };
-                cron.allowScripts = mkOption {
+                cron.restricted = mkOption {
                   type = types.nullOr types.bool;
                   default = null;
                   description = ''
-                    Allow gateway-local scripts in this profile's cron jobs. False allows prompt jobs
-                    but blocks script and monitor_script jobs, including existing ones. Null leaves
-                    cron.allow_scripts unmanaged (Hermes permits scripts when the key is absent).
-                    Set true explicitly to undo a previous false in the persisted config.
+                    Restrict cron to prompt jobs without scripts, monitors, or a gateway workdir.
+                    Delivery is local or back to the job's origin (a profile-local chat or one of
+                    this profile's declared Matrix rooms). True pins the restriction in the Nix
+                    store; config.yaml can opt in but cannot loosen it. Null leaves cron.restricted
+                    unmanaged; set false explicitly to clear a previously persisted opt-in.
                   '';
                 };
                 claudeOAuthTokenFile = mkOption {
@@ -782,6 +797,7 @@
 
         system.build.hermesConfig = mkIf (cfg.profiles != { }) profileConfig;
         system.build.hermesDelegationAllowlist = delegationAllowlist;
+        system.build.hermesCronPolicy = cronPolicy;
 
         users.groups.${user} = { };
         users.users.${user} = {

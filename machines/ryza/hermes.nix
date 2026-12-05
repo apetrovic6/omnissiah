@@ -451,8 +451,8 @@ in
         settings.terminal = sshTerminal // {
           cwd = "~/personal";
         };
-        # Prompt cron runs on the profile's SSH backend. Cron scripts would bypass it on ryza.
-        cron.allowScripts = false;
+        # Prompt cron runs on the profile's SSH backend; cron cannot act on ryza or send elsewhere.
+        cron.restricted = true;
         # Replace the persisted list: the profile config merge never deletes omitted keys.
         settings.agent.disabled_toolsets = [ ];
         # Core /review runs through the delegation backend unless this slot is set, which would
@@ -476,6 +476,7 @@ in
         # Hermes answers a room without a route as `default`, on the personal
         # login. Without the pin only the terminal goes away (see settings).
         enable = true;
+        cron.restricted = true;
         claudeOAuthTokenFile = config.clan.core.vars.generators.hermes-work-claude-token.files.token.path;
         soul = builtins.replaceStrings [ "@companies@" "@repos@" ] [ workCompanyRows workRepoRows ] (
           builtins.readFile ./hermes-work-soul.md
@@ -505,8 +506,7 @@ in
           # gateway/run_turn.py), and the file and code tools run through the
           # same backend. The key is always written: the merge never deletes,
           # so the shorter list is what lifts the block once the pin exists.
-          # cronjob (toolsets.py: cronjob_manage) is always off: a cron `script:`
-          # job runs locally on ryza with the work token in its environment.
+          # Keep the cron tool disabled even though the scheduler enforces cron.restricted.
           agent.disabled_toolsets = [
             "cronjob"
           ]

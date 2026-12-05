@@ -1200,11 +1200,18 @@
           );
           hermes-cron-policy =
             let
-              inherit (self.nixosConfigurations.ryza.config.services.imperium.hermes.profiles) coder work;
+              ryza = self.nixosConfigurations.ryza.config;
+              inherit (ryza.services.imperium.hermes) profiles;
+              inherit (profiles) coder work;
+              sshProfiles = lib.filterAttrs (
+                _: profile: (profile.settings.terminal.backend or null) == "ssh"
+              ) profiles;
+              home = "${ryza.users.users.hermes.home}/.hermes";
+              pinned = name: builtins.hasAttr "${home}/profiles/${name}" ryza.system.build.hermesCronPolicy.homes;
             in
             assert lib.assertMsg (
-              coder.cron.allowScripts == false
-            ) "The coder profile must reject gateway-local cron scripts.";
+              lib.all pinned (lib.attrNames sshProfiles) && pinned "coder" && pinned "work"
+            ) "Every SSH-backed Hermes profile (including coder and work) must have a pinned cron restriction.";
             assert lib.assertMsg (
               !(lib.elem "cronjob" (coder.settings.agent.disabled_toolsets or [ ]))
             ) "The coder profile must allow prompt-only cron jobs.";
