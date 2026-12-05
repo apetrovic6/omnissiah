@@ -214,6 +214,9 @@
       # Shared with llama.cpp's qwen4-35b-q4 entry (./llama-swap.nix).
       unslothDir = "/models/Qwen4-35B-A3B";
       maxContext = 524288;
+      # Its own id, apart from enginseer's 256K entry: pi and omp (magos) tie a
+      # model id to one contextWindow, like inkling-2-mini-sq-15 vs -sq-10.
+      modelName = "qwen4-35b-a3b-ud-iq4_xs-512k";
     };
   };
 }
