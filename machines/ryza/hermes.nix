@@ -394,13 +394,13 @@ in
         group = lib.mkForce keyOwner;
       };
 
-    # The review loop's publish-only ntfy token (shared var, cerberus holds the declarations).
+    # The review loop's publish-only ntfy token: the shared var, identical to cerberus's declaration
+    # except owner/group (which clan lets differ). Read by the gateway itself (no LoadCredential: a
+    # missing file must not stop the gateway).
     clan.core.vars.generators."ntfy-hermes-review" =
       lib.recursiveUpdate
-        (import ../../modules/taghmata/reliquary/ntfy/_hermes-review-generator.nix { inherit pkgs; })
+        (import ../../modules/taghmata/reliquary/ntfy/_hermes-review-generator.nix { inherit pkgs; }).shared
         {
-          files."server.env".deploy = false;
-          # Read by the gateway itself (no LoadCredential: a missing file must not stop the gateway).
           files.publisher-token = {
             owner = "hermes";
             group = "hermes";

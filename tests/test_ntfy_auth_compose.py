@@ -1,6 +1,8 @@
 """modules/taghmata/reliquary/ntfy/_ntfy-auth-compose.py with dummy var files (HOM-64)."""
 
+import contextlib
 import importlib.util
+import io
 import os
 import stat
 import unittest
@@ -49,16 +51,36 @@ class Compose(unittest.TestCase):
         compose.main(str(self.out), str(self.dir / "access.env"))
         self.assertEqual(self.out.read_text(), ACCESS)
 
-    def test_refuses_shell_or_unknown_lines_and_duplicate_users_keeping_the_old_file(self):
-        compose.main(str(self.out), str(self.dir / "access.env"))
-        before = self.out.read_text()
-        for bad in ("NTFY_AUTH_USERS=$(id)\n", "export NTFY_AUTH_USERS='a:b:user'\n", "OTHER='x'\n",
-                    "NTFY_AUTH_USERS='apetrovic:$2b$10$zz:user'\n"):
-            (self.dir / "bad.env").write_text(bad)
-            with self.assertRaises(SystemExit, msg=bad):
-                compose.main(str(self.out), str(self.dir / "access.env"), str(self.dir / "bad.env"))
-            self.assertEqual(self.out.read_text(), before)
+    def test_an_unusable_review_var_falls_back_to_ntfy_access_unchanged_and_says_so(self):
+        cases = {"missing": None, "shell": "NTFY_AUTH_USERS=$(id)\n",
+                 "export": "export NTFY_AUTH_USERS='a:b:user'\n", "unknown key": "OTHER='x'\n",
+                 "duplicate user": "NTFY_AUTH_USERS='apetrovic:$2b$10$zz:user'\n", "binary": b"\xff\xfe"}
+        for why, content in cases.items():
+            review = self.dir / f"review-{why}.env"
+            if isinstance(content, bytes):
+                review.write_bytes(content)
+            elif content is not None:
+                review.write_text(content)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                compose.main(str(self.out), str(self.dir / "access.env"), str(review))
+            self.assertEqual(self.out.read_text(), ACCESS, why)  # alerts and phone keep working
+            self.assertIn("WARNING", err.getvalue(), why)
+            self.assertIn("extra accounts are OFF", err.getvalue(), why)
+            self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o400)
 
+    def test_a_raw_ntfy_access_file_passes_through_even_if_it_does_not_parse(self):
+        odd = "# minted by an older generator\n" + ACCESS
+        (self.dir / "access.env").write_text(odd)
+        with contextlib.redirect_stderr(io.StringIO()):
+            compose.main(str(self.out), str(self.dir / "access.env"), str(self.dir / "review.env"))
+        self.assertEqual(self.out.read_text(), odd)
+        compose.main(str(self.out), str(self.dir / "access.env"))
+        self.assertEqual(self.out.read_text(), odd)
+
+    def test_only_a_missing_mandatory_input_fails(self):
+        with self.assertRaises(FileNotFoundError):
+            compose.main(str(self.out), str(self.dir / "nope.env"), str(self.dir / "review.env"))
 
 if __name__ == "__main__":
     unittest.main()
