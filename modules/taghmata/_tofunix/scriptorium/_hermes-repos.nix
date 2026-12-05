@@ -42,5 +42,9 @@
       owner = "manjo";
       repo = "lustrum";
     }
+    {
+      owner = "manjo";
+      repo = "logios";
+    }
   ];
 }

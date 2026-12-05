@@ -55,6 +55,10 @@ let
     lustrum = {
       forge = "noosphere";
     };
+
+    logios = {
+      forge = "noosphere";
+    };
   };
 
   # A function, so checks can run it on other values (the `coderProjects`

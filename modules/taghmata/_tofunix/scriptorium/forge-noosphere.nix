@@ -77,6 +77,7 @@ let
     "mushroom-farmer"
     "macropad"
     "sabnzbd-tui"
+    "logios"
   ];
 in
 {
@@ -298,6 +299,11 @@ in
     lustrum = {
       defaultBranch = "master";
       description = "Helix inspired window manager for wayland";
+    };
+
+    logios = {
+      defaultBranch = "master";
+      description = "Hermes interface";
     };
 
     # A TUI that scans the Clan fleet (reachability, drift, deploys). A

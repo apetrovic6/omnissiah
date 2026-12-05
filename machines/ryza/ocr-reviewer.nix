@@ -101,6 +101,7 @@ in
         "manjo/mushroom-farmer"
         "manjo/macropad"
         "manjo/sabnzbd-tui"
+        "manjo/logios"
       ];
     };
 
