@@ -61,6 +61,17 @@
         # run through it — loses those credentials. Drop "amazon-bedrock" from
         # this list if you drive AWS from inside pi.
         blockAmbientCredentials = [ "amazon-bedrock" ];
+
+        # Default model: the host's own Qwen4 Strata entry when it serves one
+        # (phalanx's 512K id, enginseer's 256K id), else magos' default.
+        # omp follows this setting.
+        defaultModel =
+          let
+            strata = config.services.imperium.strata or null;
+          in
+          lib.mkIf (
+            strata != null && strata.enable && strata.qwen4.enable
+          ) "strata/${strata.qwen4.modelName}";
       };
       magos.agents.omp.enable = true; # piggybacks on pi's apiKeys
       magos.agents.omp.extraEnabledModels = [ "openai-codex/*" ]; # ChatGPT Plus via /login
