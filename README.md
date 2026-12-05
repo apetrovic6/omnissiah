@@ -2151,7 +2151,7 @@ host or in a long-lived guest (HOM-32 PR 14). The slots:
 | Slot | Host | Class | Labels |
 |---|---|---|---|
 | `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
-| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`; `nix` for `noosphere-org` |
+| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`, `nix-kvm`; `nix` for `noosphere-org` |
 
 The dispatchers run on Cerberus. For each queued job one of them registers
 an ephemeral runner, boots a slot with that runner's single-use token, and
@@ -2161,13 +2161,19 @@ slot. A row with any other name is a leftover persistent runner: delete it
 (see "Retire the persistent runners" below). There is no registration step
 and no per-machine runner var.
 
-**Only `nix` and `nix-machines` are served** (HOM-32 PR 16 dropped the
+**Only `nix`, `nix-machines` and `nix-kvm` are served** (HOM-32 PR 16 dropped the
 `nix-vm` and `nix-eph` aliases). A job on any other label, `nix-vm` and
 `nix-eph` included, is never dispatched: no runner and no pool has the
 label, so it shows *waiting* until Forgejo's `cancel_abandoned_jobs`
 cancels it after 24 h. Move such a workflow to `runs-on: nix`. Only the
 gate-off pilot (`takeover = false`, "Ryza one-job pilot") still uses
 `nix-eph`.
+
+`nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
+`ci-pure`). Only the node slots serve it: they run on bare metal, so the
+test VM is one nesting level below the slot, while on Ryza (a VM on pve2)
+it is two and the test driver timed out waiting for the guest shell
+(HOM-67). A `nix-kvm` job waits while all three node slots are busy.
 
 **Every slot carrying a label must be able to run every job on it.** Forgejo
 hands a job to whichever runner with the label asks first, a std slot on Ryza
@@ -2259,7 +2265,7 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
        systemctl is-active "$unit"
        invocation=$(systemctl show --property=InvocationID --value "$unit")
        journalctl --no-pager "_SYSTEMD_INVOCATION_ID=$invocation" |
-         grep -F "with labels: [nix nix-machines], ephemeral: false, declared successfully"
+         grep -F "with labels: [nix nix-machines nix-kvm], ephemeral: false, declared successfully"
      done'
    ```
 
@@ -2287,7 +2293,7 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
 
    Expect `ENDLESS_TASK_TIMEOUT = 6h` (spacing around `=` may vary).
 4. In Actions → Runners on both forges, check that each of the three existing
-   runner rows is online and lists `nix` and `nix-machines`. On startup,
+   runner rows is online and lists `nix`, `nix-machines` and `nix-kvm`. On startup,
    forgejo-runner 13.2.1 declares the configured label names, and Forgejo 15
    writes them to the existing runner row. No re-registration was needed
    (the register helper, removed in PR 14, used `--keep-labels`). If a
