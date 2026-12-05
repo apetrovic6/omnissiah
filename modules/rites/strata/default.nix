@@ -147,6 +147,81 @@
         gpus_asked = true;
       };
 
+      # ---- Qwen4-35B-A3B (Unsloth GGUF), the `strata` engine built for its shape ----
+      # Strata compiles its kernels per model shape, so this is a second build of
+      # `strata` (cuda-packages strata-engine-q4-lite, -DSTRATA_GEOMETRY=q4_lite).
+      # The `.strata` packs (Compact/Balanced/Ultra) run on a different program,
+      # strata-q4-lite, and are not used: on a 10 GB 3080 they decoded at
+      # 12-14 tok/s against 112-124 for this route (2026-12-05).
+      #
+      # Prepared by hand, as terminal/setup.py does it (qwen4_gguf_prepare,
+      # qwen4_gguf_mtp_rt), with T = the release's terminal/tools and the
+      # Unsloth GGUF (pinned rev 85a51187) in unslothDir/<quant>/:
+      #
+      #   python T/qwen4_split_gguf.py --gguf <shard 1> --out qwen4/trunk40-<quant>.gguf
+      #   python T/iq_pack.py --gguf qwen4/trunk40-<quant>.gguf --out qwen4/pack-<quant> --compat-bf16
+      #   python T/mtp_fetch.py fetch --out W --repo https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/849378c8db0d4537b7c6731738147378729d8920/
+      #   python T/mtp_pack.py --src W --experts q8_0 --out W/mtp-q8_0.gguf
+      #   python T/mtp_rt.py --gguf W/mtp-q8_0.gguf --out qwen4/mtp-rt
+      #
+      # The MTP runtime does not depend on the quant. Shard 2 (the per-layer
+      # n-gram table, 11.5 GB) is read in place and is the same file in every
+      # quant.
+      q4 = cfg.qwen4;
+      q4Data = "${cfg.dataDir}/qwen4";
+      q4Trunk = "${q4Data}/trunk40-${q4.quant}.gguf";
+      q4Pack = "${q4Data}/pack-${q4.quant}";
+      # setup.py writes a uniform expert-cache profile (40 layers x 256 experts);
+      # it is pure arithmetic, so build it here instead of by hand.
+      q4Profile =
+        pkgs.runCommand "qwen4-expert-profile-40x256.bin" { nativeBuildInputs = [ pkgs.python3 ]; }
+          ''
+            python3 -I -c 'import sys; sys.path[:0] = [sys.argv[2]]; from strata_control.qwen4_family import write_uniform_profile; write_uniform_profile(sys.argv[1])' \
+              $out ${strata.src}/terminal
+          '';
+      qwen4Config = {
+        exe = "${config.services.imperium.cuda.packages.strata-engine-q4-lite}/libexec/strata/strata";
+        args = [
+          "--pack"
+          q4Pack
+          "--native"
+          q4Trunk
+          "--native-dense-gguf"
+          q4Trunk
+          "--ple-gguf"
+          "${q4.unslothDir}/${q4.quant}/Qwen4-35B-A3B-${q4.quant}-00002-of-00002.gguf"
+          "--expert-profile"
+          "${q4Profile}"
+          "--expert-cache"
+          "auto"
+          "--prefill"
+          q4.prefill
+          "--vram-reserve-mib"
+          "512"
+          "--kv"
+          q4.kvType
+          "--mtp"
+          "${q4Data}/mtp-rt"
+          "--spec"
+          (toString q4.specTokens)
+          "--spec-min-p"
+          "0.5"
+          "--max-context"
+          (toString q4.maxContext)
+          "--kv-resident"
+          (toString q4.kvResident)
+        ]
+        ++ q4.extraArgs;
+        env = q4.engineEnv;
+        cwd = "${stateDir}/${q4.modelName}";
+        tokenizer = "${q4Pack}/tokenizer";
+        model_name = q4.modelName;
+        log = "${stateDir}/${q4.modelName}/engine.log";
+        lib_dirs = [ ];
+        inherit (cfg) gpu;
+        gpus_asked = true;
+      };
+
       # ---- Tencent Hy4-Flash (.strata pack + Engram), the `strata-hy4` engine ----
       hy = cfg.hy4;
       hyDir = "${cfg.dataDir}/models/hy4-flash";
@@ -324,6 +399,86 @@
           };
         };
 
+        qwen4 = {
+          enable = mkEnableOption "Qwen4-35B-A3B (Unsloth GGUF) on the strata engine built for its shape";
+          quant = mkOption {
+            type = types.enum [
+              "UD-IQ3_XXS"
+              "UD-IQ4_XS"
+              "UD-Q4_K_XL"
+            ];
+            default = "UD-IQ4_XS";
+            description = ''
+              Unsloth quant, prepared as dataDir/qwen4/{trunk40-<quant>.gguf,pack-<quant>}.
+              Upstream's choices; measured on phalanx (3080) IQ3_XXS decodes
+              fastest, Q4_K_XL slowest, and IQ4_XS is the middle.
+            '';
+          };
+          unslothDir = mkOption {
+            type = types.str;
+            default = "${cfg.dataDir}/models/Qwen4-35B-A3B";
+            description = "Unsloth's repo layout: <quant>/Qwen4-35B-A3B-<quant>-0000{1,2}-of-00002.gguf. Only shard 2 is read.";
+          };
+          modelName = mkOption {
+            type = types.str;
+            default = "qwen4-35b-a3b-${lib.toLower q4.quant}";
+            description = "Model ID, both the llama-swap entry and the API's.";
+          };
+          maxContext = mkOption {
+            type = types.ints.positive;
+            default = 262144;
+            description = ''
+              Maximum token context; the model is natively 1M. Beyond kvResident
+              the KV lives in pinned host RAM (about 10.5 KB a token in int8), but
+              a bigger maximum still leaves fewer expert-cache slots on the card.
+            '';
+          };
+          kvResident = mkOption {
+            type = types.ints.positive;
+            default = lib.min q4.maxContext 32768;
+            description = "Token count of the GPU-resident KV window.";
+          };
+          kvType = mkOption {
+            type = types.enum [
+              "int8"
+              "fp16"
+              "k8v4"
+              "fp8"
+              "q4_0"
+            ];
+            default = "int8";
+            description = "Engine KV cache precision (upstream's default is int8).";
+          };
+          prefill = mkOption {
+            type = types.str;
+            default = "auto";
+            description = ''
+              Engine prompt chunk size. Upstream passes 4096; "auto" read prompts
+              ~30% faster on phalanx (3,827 vs 2,916 tok/s).
+            '';
+          };
+          specTokens = mkOption {
+            type = types.ints.unsigned;
+            default = 3;
+            description = "Speculative MTP draft tokens; zero disables speculation. 3 beat 2 on phalanx.";
+          };
+          ttl = mkOption {
+            type = types.ints.unsigned;
+            default = 3600;
+            description = "Idle seconds before llama-swap unloads the model.";
+          };
+          extraArgs = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = "Additional engine arguments for host-specific tuning.";
+          };
+          engineEnv = mkOption {
+            type = types.attrsOf types.str;
+            default = { };
+            description = "Environment variables (STRATA_* switches) passed to the engine process.";
+          };
+        };
+
         hy4 = {
           enable = mkEnableOption "Tencent Hy4-Flash on the strata-hy4 engine";
           pack = mkOption {
@@ -377,6 +532,10 @@
             message = "Strata: kvResident must not exceed maxContext.";
           }
           {
+            assertion = q4.kvResident <= q4.maxContext && q4.maxContext <= 1048576;
+            message = "Strata: qwen4.kvResident must not exceed qwen4.maxContext, which is at most 1M (the model's native context).";
+          }
+          {
             assertion = config.services.llama-swap.enable;
             message = "Strata: models are served through llama-swap; enable services.llama-swap.";
           }
@@ -395,6 +554,13 @@
               name = ink.modelName;
               runConfig = inklingConfig;
               inherit (ink) ttl;
+            };
+          }
+          // lib.optionalAttrs q4.enable {
+            ${q4.modelName} = mkEntry {
+              name = q4.modelName;
+              runConfig = qwen4Config;
+              inherit (q4) ttl;
             };
           }
           // lib.optionalAttrs hy.enable {

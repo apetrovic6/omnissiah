@@ -11,7 +11,8 @@
 # input (.forgejo/workflows/machines.yml).
 #
 #   nixosModules.cuda       services.imperium.cuda.arch picks the host's set;
-#                           .packages is that set (llama-cpp, strata-engine).
+#                           .packages is that set (llama-cpp, strata-engine,
+#                           strata-engine-q4-lite).
 #                           Asserts the set's CUDA toolkit is not newer than
 #                           the host's own nixpkgs' (the driver guard).
 #   cudaAllowed             every CUDA derivation that flake builds, with its
@@ -71,7 +72,7 @@ in
                 else
                   cudaPackages.legacyPackages.${system}.sets.${cfg.arch};
               defaultText = lib.literalExpression "inputs.cuda-packages.legacyPackages.\${system}.sets.\${arch}";
-              description = "This host's CUDA set: llama-cpp, strata-engine, cudaVersions.";
+              description = "This host's CUDA set: llama-cpp, strata-engine, strata-engine-q4-lite, cudaVersions.";
             };
           };
 

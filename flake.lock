@@ -244,27 +244,6 @@
     "codebase-memory-mcp": {
       "inputs": {
         "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1792186688,
-        "narHash": "sha256-qmLm6jALuPUh6+gSEmWzECWL7AC8HOHAbUHDpYOJlbs=",
-        "owner": "DeusData",
-        "repo": "codebase-memory-mcp",
-        "rev": "a7158ac2f48ca646b4527341b76f930f2aeff87e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "DeusData",
-        "ref": "v0.12.1",
-        "repo": "codebase-memory-mcp",
-        "type": "github"
-      }
-    },
-    "codebase-memory-mcp_2": {
-      "inputs": {
-        "nixpkgs": [
           "magos",
           "nixpkgs"
         ]
@@ -369,11 +348,11 @@
         "strata": "strata"
       },
       "locked": {
-        "lastModified": 1796381970,
-        "narHash": "sha256-ENc6yN8abU6JN/9+u7a5VNzj9ZuagWnNyB7oMR9xhnw=",
+        "lastModified": 1796420955,
+        "narHash": "sha256-XyxACdiNQivY5nzRoyoLt88y8BkM8j44GPo0a0jUoaM=",
         "ref": "refs/heads/master",
-        "rev": "c49f74689a0b47e140224a63131fe590ffc430b2",
-        "revCount": 6,
+        "rev": "0b82201223212345eb104812442646d2b4f8e065",
+        "revCount": 9,
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/cuda-packages"
       },
@@ -2269,7 +2248,7 @@
     },
     "magos": {
       "inputs": {
-        "codebase-memory-mcp": "codebase-memory-mcp_2",
+        "codebase-memory-mcp": "codebase-memory-mcp",
         "connect-hx": "connect-hx",
         "elephant": "elephant",
         "flake-parts": "flake-parts_4",
@@ -4142,7 +4121,6 @@
       "inputs": {
         "brew-src": "brew-src",
         "clan-core": "clan-core",
-        "codebase-memory-mcp": "codebase-memory-mcp",
         "cuda-packages": "cuda-packages",
         "darwin": "darwin",
         "flake-parts": "flake-parts_2",
@@ -4395,16 +4373,16 @@
     "strata": {
       "flake": false,
       "locked": {
-        "lastModified": 1796328755,
-        "narHash": "sha256-x8C99llXhHJWGsaHHqLq2vIS9qgweB/Kyl2i6CZ7l9w=",
+        "lastModified": 1796406731,
+        "narHash": "sha256-EiAcaM+4o98NiG2oG2ox8w2c8kzHA2neLuEOJ90VrS4=",
         "owner": "Niko1221",
         "repo": "Strata",
-        "rev": "781d7d55abe30e99eb9394a8601f68536cf99f6c",
+        "rev": "117c554a849ee34b46be7055de552d32fb1aa2b1",
         "type": "github"
       },
       "original": {
         "owner": "Niko1221",
-        "ref": "v0.2.25",
+        "ref": "v0.2.27",
         "repo": "Strata",
         "type": "github"
       }

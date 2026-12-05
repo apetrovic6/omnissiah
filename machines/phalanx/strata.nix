@@ -181,5 +181,42 @@
       pack = "SQ-64";
       maxContext = 262144;
     };
+
+    # QWEN4-35B-A3B (Unsloth UD-IQ4_XS) on the Qwen4 build of the engine,
+    # Strata 0.2.26/0.2.27 (same engine code). Measured 2026-12-04/05, GPU1
+    # alone, int8 KV, a 32.6K-token prompt from this repo's .nix files, tok/s:
+    #
+    #                                   prefill   decode    VRAM expert slots
+    #   llama.cpp 1.1.1 (both GPUs)        416       39            -
+    #   UD-IQ3_XXS                       3,860   141-155         3,130
+    #   UD-IQ4_XS (this)                 3,827   112-124         2,613
+    #   UD-Q4_K_XL                       3,542    89-101         1,978
+    #   .strata Balanced / Compact         147 / 140   14 / 13  (strata-q4-lite)
+    #
+    # IQ4_XS is the middle: IQ3_XXS is ~25% faster to write but loses more
+    # against the original model (KL 0.034 vs 0.021); XL is closest (0.015) and
+    # ~20% slower. --prefill auto, not upstream's 4096 (2,916 tok/s); --spec 3
+    # beat 2.
+    #
+    # 512K, not 256K: the model is natively 1M, and a 462K-token prompt (one
+    # needle in this repo's files) was read in 183 s (2,514 tok/s), the needle
+    # found, decode 37 tok/s at that depth. The KV past 32K is in pinned RAM
+    # (5.2 GiB at 512K); the cost on the card is fewer expert slots (2,370 vs
+    # 2,613 at 256K, 1,885 at 1M), so 1M was left out.
+    #
+    # Against Qwen3.8 (`qwen` above), on the coding benchmark in
+    # ~/.herdr/notes/strata-qwen4-pr7790: 19/20 Python and 16/20 Rust tasks
+    # solved against 17 and 14, with 2.6-7x fewer tokens. Qwen3.8 stays as its
+    # own entry until this one has been used for a while.
+    qwen4 = {
+      enable = true;
+      quant = "UD-IQ4_XS";
+      # Shared with llama.cpp's qwen4-35b-q4 entry (./llama-swap.nix).
+      unslothDir = "/models/Qwen4-35B-A3B";
+      maxContext = 524288;
+      # Its own id, apart from enginseer's 256K entry: pi and omp (magos) tie a
+      # model id to one contextWindow, like inkling-2-mini-sq-15 vs -sq-10.
+      modelName = "qwen4-35b-a3b-ud-iq4_xs-512k";
+    };
   };
 }
