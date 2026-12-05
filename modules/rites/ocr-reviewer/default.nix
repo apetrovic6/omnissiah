@@ -358,6 +358,7 @@
           token_file = "/run/credentials/ocr-reviewer.service/llm-${name}";
           extra_body = reviewer.extraBody;
           monthly_budget_usd = reviewer.monthlyBudgetUsd;
+          max_tokens_budget = reviewer.maxTokensBudget;
           prices =
             if reviewer.prices == null then
               null
@@ -501,6 +502,12 @@
                   type = types.nullOr types.number;
                   default = null;
                   description = "Optional monthly UTC spend cap in USD (requires `prices`); reviews pause until next month once reached.";
+                };
+                maxTokensBudget = mkOption {
+                  type = types.nullOr types.ints.positive;
+                  default = null;
+                  example = 1000000;
+                  description = "This reviewer's ocr token budget per review; null uses the global `maxTokensBudget`. A flat-rate model can take more than a priced one, whose crash charge also follows this.";
                 };
                 prices = mkOption {
                   type = types.nullOr (

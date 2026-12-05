@@ -106,7 +106,7 @@ func (r *Runner) RunPass(ctx context.Context) error {
 		var est float64
 		if rev := r.findReviewer(inf.Reviewer); rev != nil && rev.Prices != nil {
 			var ok bool
-			est, ok = conservativeCostEstimate(r.cfg.MaxTokensBudget, rev.Prices)
+			est, ok = conservativeCostEstimate(r.cfg.tokensBudget(*rev), rev.Prices)
 			if ok && est > 0 {
 				ts := inf.StartedAt
 				if ts.IsZero() {
@@ -616,7 +616,7 @@ func (r *Runner) processReviewer(
 		cost, hasCost = calculateCost(res.Summary, rev.Prices)
 	} else if runErr != nil || (res != nil && !isUsableStatus(res.Status) && res.Status != "skipped") {
 		// Failure without a parsed token summary: charge a conservative estimate.
-		cost, hasCost = conservativeCostEstimate(r.cfg.MaxTokensBudget, rev.Prices)
+		cost, hasCost = conservativeCostEstimate(r.cfg.tokensBudget(rev), rev.Prices)
 	} else if rev.Prices != nil {
 		// Usable/skipped zero-token result still reports $0.00 when prices are set.
 		hasCost = true

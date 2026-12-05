@@ -114,6 +114,9 @@ in
         url = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
         model = "qwen3.8-max";
         tokenFile = vars.pi-api-keys.files.qwen-api-key.path;
+        # Flat-rate token plan: no cost per token, so a big PR (rust-app-template
+        # #174, 23 files) needn't stop at the global 400k meant for Claude.
+        maxTokensBudget = 1000000;
       };
 
       # Paid per token from the Console's API credit; the org's monthly spend

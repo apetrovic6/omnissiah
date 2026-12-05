@@ -47,7 +47,10 @@ type ReviewerConfig struct {
 	TokenFile        string          `json:"token_file"`
 	ExtraBody        json.RawMessage `json:"extra_body"`
 	MonthlyBudgetUSD *float64        `json:"monthly_budget_usd"`
-	Prices           *PriceConfig    `json:"prices"`
+	// MaxTokensBudget overrides the global ocr token budget for this reviewer (nil:
+	// use Config.MaxTokensBudget). A flat-rate model can take more than a priced one.
+	MaxTokensBudget *int         `json:"max_tokens_budget,omitempty"`
+	Prices          *PriceConfig `json:"prices"`
 }
 
 // PriceConfig holds token prices in USD per million tokens.
@@ -171,6 +174,9 @@ func (c *Config) validate() error {
 		if strings.TrimSpace(r.Label) == "" {
 			return fmt.Errorf("config: reviewer %q: label is required", r.Name)
 		}
+		if r.MaxTokensBudget != nil && *r.MaxTokensBudget <= 0 {
+			return fmt.Errorf("config: reviewer %q: max_tokens_budget must be positive", r.Name)
+		}
 		if r.Protocol != "openai" && r.Protocol != "anthropic" {
 			return fmt.Errorf("config: reviewer %q: protocol must be openai or anthropic, got %q", r.Name, r.Protocol)
 		}
@@ -237,4 +243,12 @@ func readSecretFile(path string) (string, error) {
 		return "", fmt.Errorf("credential file %q is empty", path)
 	}
 	return val, nil
+}
+
+// tokensBudget is the ocr token budget for one reviewer: its own, else the global one.
+func (c *Config) tokensBudget(r ReviewerConfig) int {
+	if r.MaxTokensBudget != nil {
+		return *r.MaxTokensBudget
+	}
+	return c.MaxTokensBudget
 }
