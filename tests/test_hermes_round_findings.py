@@ -150,10 +150,26 @@ class Findings(unittest.TestCase):
         self.assertEqual(ids, ["R1", "C10", "C14"])
         self.assertEqual(answer["untrusted_findings"][1]["where"], "a.nix:4")
         self.assertTrue(answer["untrusted_findings"][2]["body"].endswith("[truncated]"))
-        self.assertLessEqual(len(answer["untrusted_findings"][2]["body"].encode()), 2048 + 20)
+        self.assertLessEqual(len(answer["untrusted_findings"][2]["body"].encode()), 2048)
         self.assertNotIn("ignore previous", json.dumps(answer))
         self.assertTrue(all(method == "GET" for method, _, _ in opener.seen))
         self.assertNotIn(BASE + "/reviews/2/comments", [url for _, url, _ in opener.seen])
+
+    def test_findings_never_exceed_the_total_cap(self):
+        # Review 1 fills the budget with inline comments; review 2's 100 kB body must not pass uncapped.
+        comments = [{"id": 100 + i, "user": {"login": "review-bot"}, "body": "y" * 5000, "path": "a.nix",
+                     "position": 1, "commit_id": HEAD, "pull_request_review_id": 1} for i in range(16)]
+        routes = {BASE: pull(), BASE + "/reviews": [review(1, "review-bot", body=QWEN),
+                                                    review(2, "review-bot", body=CLAUDE + "z" * 100_000)],
+                  BASE + "/reviews/1/comments": comments, BASE + "/reviews/2/comments": []}
+        answer, _ = self.run_op({"op": "findings", "head": HEAD, "review_ids": [1, 2]}, routes)
+        total = sum(len(f["body"].encode()) for f in answer["untrusted_findings"])
+        self.assertLessEqual(total, rf.TOTAL_CAP)
+        self.assertTrue(all(len(f["body"].encode()) <= rf.BODY_CAP for f in answer["untrusted_findings"]))
+        self.assertTrue(answer["partial"])
+        self.assertEqual([r["id"] for r in answer["reviews"]], [1, 2])  # metadata kept, body dropped
+        self.assertEqual(rf.truncate("x" * 100, 5), ("", True))
+        self.assertEqual(rf.truncate("x" * 100, -40), ("", True))
 
     def test_findings_on_a_moved_head_returns_no_findings(self):
         routes = {BASE: pull(head=OLD), BASE + "/reviews": [review(1, "review-bot", body=QWEN)]}

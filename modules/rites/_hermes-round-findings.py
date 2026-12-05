@@ -199,13 +199,20 @@ def review_row(review):
     }
 
 
+SUFFIX = " [truncated]"
+
+
 def truncate(text, cap):
+    """(text, cut) with len(text.encode()) <= cap, the marker included; nothing for cap too small."""
     if not isinstance(text, str):
         return "", False
     data = text.encode("utf-8")
     if len(data) <= cap:
         return text, False
-    return data[:cap].decode("utf-8", "ignore") + " [truncated]", True
+    room = cap - len(SUFFIX.encode())
+    if room <= 0:
+        return "", True
+    return data[:room].decode("utf-8", "ignore") + SUFFIX, True
 
 
 def files_of(forge):
@@ -274,10 +281,10 @@ def op_findings(cfg, forge, request, now):
             estimate = float(match.group(1)) if match else None
         answer["reviews"].append({"id": rid, "kind": kind, "login": row["login"], "label": row["label"],
                                   "estimate_usd": estimate})
-        text, cut = truncate(body.strip(), min(BODY_CAP, budget))
+        text, cut = truncate(body.strip(), min(BODY_CAP, budget)) if budget > 0 else ("", bool(body.strip()))
+        answer["partial"] |= cut
         if text:
             budget -= len(text.encode("utf-8"))
-            answer["partial"] |= cut
             answer["untrusted_findings"].append({"id": f"R{rid}", "review_id": rid, "author": row["login"],
                                                  "body": text})
         comments = forge.get(f"/reviews/{rid}/comments")
@@ -298,10 +305,10 @@ def op_findings(cfg, forge, request, now):
                 answer["partial"] = True
                 continue
             text, cut = truncate(comment.get("body"), min(BODY_CAP, budget))
+            answer["partial"] |= cut
             if not text:
                 continue
             budget -= len(text.encode("utf-8"))
-            answer["partial"] |= cut
             path = comment.get("path") if isinstance(comment.get("path"), str) else ""
             finding = {"id": f"C{cid}", "review_id": rid, "author": author, "body": text}
             if path and len(path) <= 300 and "\n" not in path:
