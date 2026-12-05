@@ -206,6 +206,16 @@ in
             ugalabugala = {
               forge = "ugalabugala";
               scope.user = "manjo";
+              # The CI-only sccache bucket (HOM-65) whenever the fleet provisions
+              # it and has its prerequisites (trusted jobs, trusted egress on every
+              # slot host): trusted runs only, after the trust recheck. Every trusted repo
+              # below is manjo's, one trust domain; their trusted job code can
+              # read the cache key.
+              sccache.enable = lib.mkDefault (
+                (fleet.sccacheCi or false)
+                && (fleet.trustedJobs or false)
+                && lib.all (entry: (entry.egress.trusted or null) != null) (builtins.attrValues inventory)
+              );
               labels = if takeover then takeoverLabels else [ "nix-eph" ];
               dispatch = if takeover then "owner" else [ 9 ];
               trust = {

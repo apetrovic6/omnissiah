@@ -1245,7 +1245,11 @@
                   clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path = lib.mkForce source;
                 }
               ] fleet.host;
-              prepared = fixture fleet slots [ ] fleet.host;
+              # The pool opts in whenever the fleet provisions the cache (HOM-65);
+              # "prepared" is the provisioned state with the opt-in off.
+              prepared = fixture fleet slots [
+                { services.imperium.forgejoEphemeral.pools.ugalabugala.sccache.enable = lib.mkForce false; }
+              ] fleet.host;
               sc = fixture fleet slots [ ] "ryza";
               guest = sc.microvm.vms.ryza-eph-1.config.config;
               ordinaryGuest = self.nixosConfigurations.ryza.config.microvm.vms.ryza-eph-1.config.config;
@@ -1292,8 +1296,18 @@
               && vars.files.credentials.owner == "root"
               && vars.files.credentials.mode == "0400";
             assert generator sc == null;
+            # A guest without the gate has no cache units; production's guest
+            # has them exactly when production provisions the cache (HOM-65).
             assert
-              !(ordinaryGuest.systemd.paths ? ci-sccache) && !(ordinaryGuest.systemd.services ? ci-sccache);
+              let
+                offGuest =
+                  (fixture (fleet // { sccacheCi = false; }) slots [ ] "ryza").microvm.vms.ryza-eph-1.config.config;
+                live = self.lib.ciDispatcher.sccacheCi or false;
+              in
+              !(offGuest.systemd.paths ? ci-sccache)
+              && !(offGuest.systemd.services ? ci-sccache)
+              && (ordinaryGuest.systemd.paths ? ci-sccache) == live
+              && (ordinaryGuest.systemd.services ? ci-sccache) == live;
             assert guest.systemd.paths.ci-sccache.pathConfig.PathExists == "/run/ci-trust/sccache-credentials";
             assert lib.getName (lib.head guest.systemd.services.forgejo-one-job.path) == "sccache";
             assert expects "trusted egress" (fixture fleet ciSlots [ activate ] fleet.host);
