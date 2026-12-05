@@ -222,7 +222,7 @@ func runOCR(
 		"--format", "json",
 		"--audience", "agent",
 		"--background", background,
-		"--max-tokens-budget", strconv.Itoa(cfg.MaxTokensBudget),
+		"--max-tokens-budget", strconv.Itoa(cfg.tokensBudget(r)),
 	}
 
 	stdout, stderr, runErr := runCmdWithProcessGroup(runCtx, cfg.OCR, repoDir, env, args...)

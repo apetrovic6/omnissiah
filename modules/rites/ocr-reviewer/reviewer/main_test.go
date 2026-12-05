@@ -2943,3 +2943,49 @@ echo '{"status":"complete","message":"ok","summary":{"files_reviewed":1,"comment
 		}
 	})
 }
+
+func TestPerReviewerTokensBudget(t *testing.T) {
+	big := 1000000
+	zero := 0
+	cfg := &Config{MaxTokensBudget: 400000}
+	priced := ReviewerConfig{Name: "claude", Prices: &PriceConfig{Input: 4}}
+	flat := ReviewerConfig{Name: "qwen", MaxTokensBudget: &big}
+
+	if got := cfg.tokensBudget(priced); got != 400000 {
+		t.Fatalf("default budget = %d, want the global 400000", got)
+	}
+	if got := cfg.tokensBudget(flat); got != big {
+		t.Fatalf("override budget = %d, want %d", got, big)
+	}
+	// The conservative charge for a priced reviewer follows its own budget.
+	if est, ok := conservativeCostEstimate(cfg.tokensBudget(priced), priced.Prices); !ok || est != 1.6 {
+		t.Fatalf("estimate = %v/%v, want 1.6/true", est, ok)
+	}
+
+	// A non-positive override is refused at load time.
+	bad := *validTestConfigForBudget(t)
+	bad.Reviewers[0].MaxTokensBudget = &zero
+	if err := bad.validate(); err == nil || !strings.Contains(err.Error(), "max_tokens_budget must be positive") {
+		t.Fatalf("validate(zero override) = %v, want a max_tokens_budget error", err)
+	}
+}
+
+func validTestConfigForBudget(t *testing.T) *Config {
+	t.Helper()
+	return &Config{
+		StateDir:             t.TempDir(),
+		OCR:                  "/bin/ocr",
+		Git:                  "/bin/git",
+		RuleFile:             "/rule.json",
+		MaxTokensBudget:      400000,
+		ReviewTimeoutMinutes: 10,
+		Forges: []ForgeConfig{{
+			Name: "forge", URL: "https://forge.example", Username: "bot",
+			PasswordFile: "/pw", Repos: []string{"o/r"},
+		}},
+		Reviewers: []ReviewerConfig{{
+			Name: "qwen", Label: "Qwen", Protocol: "openai",
+			URL: "https://llm.example", Model: "m", TokenFile: "/tok",
+		}},
+	}
+}
