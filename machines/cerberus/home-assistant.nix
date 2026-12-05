@@ -61,6 +61,29 @@ in
       '';
   };
 
+  # Home Assistant moved `http:` from YAML into .storage/http (yaml_migration_done) and
+  # ignores the YAML block from then on: `server_host` below changed nothing (it kept
+  # listening on 0.0.0.0). Copy the bind address and port from this config into the
+  # stored settings before every start, so this file stays the source of truth. A
+  # fresh install has no .storage/http yet and migrates the YAML itself.
+  systemd.services.home-assistant.preStart = lib.mkAfter (
+    let
+      inherit (config.services.home-assistant.config) http;
+      stored = "${config.services.home-assistant.configDir}/.storage/http";
+    in
+    ''
+      if [ -f ${stored} ]; then
+        ${lib.getExe pkgs.jq} \
+          --argjson host ${lib.escapeShellArg (builtins.toJSON http.server_host)} \
+          --argjson port ${toString http.server_port} \
+          '.data.stable.server_host = $host | .data.stable.server_port = $port' \
+          ${stored} > ${stored}.nixos
+        chmod 0600 ${stored}.nixos
+        mv ${stored}.nixos ${stored}
+      fi
+    ''
+  );
+
   services.home-assistant =
     let
       yaml = pkgs.formats.yaml { };
