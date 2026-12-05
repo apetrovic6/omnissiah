@@ -175,7 +175,7 @@ func runOCR(
 	r ReviewerConfig,
 	token string,
 	repoDir string,
-	baseCommit string,
+	fromCommit string,
 	headSHA string,
 	pr PullRequest,
 	timeout time.Duration,
@@ -216,7 +216,7 @@ func runOCR(
 	background := buildBackground(pr.Title, pr.Body)
 	args := []string{
 		"review",
-		"--from", baseCommit,
+		"--from", fromCommit,
 		"--to", headSHA,
 		"--rule", cfg.RuleFile,
 		"--format", "json",
@@ -459,6 +459,7 @@ func formatFindingBullet(c OCRComment, includeLine bool) string {
 func buildReviewPayload(
 	label string,
 	headSHA string,
+	incrementalFrom string,
 	res *OCRResult,
 	cost float64,
 	hasCost bool,
@@ -503,13 +504,15 @@ func buildReviewPayload(
 		metrics += fmt.Sprintf(" · ~$%.2f", cost)
 	}
 
-	shortHead := headSHA
-	if len(shortHead) > 8 {
-		shortHead = shortHead[:8]
+	shortHead := shortSHA(headSHA)
+	scope := "Full review"
+	if incrementalFrom != "" {
+		scope = "Incremental review of " + shortSHA(incrementalFrom) + ".." + shortHead
 	}
 
 	sections := []string{
 		fmt.Sprintf("### 🤖 %s review", neutralizeMentions(label)),
+		scope,
 	}
 	if res.Status == "partial" {
 		sections = append(sections, "Incomplete review (token budget reached)")

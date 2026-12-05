@@ -41,10 +41,18 @@ type InFlightRecord struct {
 type PRState struct {
 	Handled        map[string]string          `json:"handled,omitempty"`
 	HandledAt      map[string]time.Time       `json:"handled_at,omitempty"`
+	Reviewed       map[string]reviewRecord    `json:"reviewed,omitempty"`
+	GateSkipped    map[string]string          `json:"gate_skipped,omitempty"`
 	Failures       map[string]*FailureRecord  `json:"failures,omitempty"`
 	BudgetNotified map[string]string          `json:"budget_notified,omitempty"`
 	DailyRuns      map[string]*DailyRunRecord `json:"daily_runs,omitempty"`
 	ClosedAt       *time.Time                 `json:"closed_at,omitempty"`
+}
+
+// reviewRecord tracks usable OCR results independently of the posting queue.
+type reviewRecord struct {
+	Head string    `json:"head"`
+	At   time.Time `json:"at"`
 }
 
 // FailureRecord counts consecutive failed attempts for a specific head SHA.
@@ -62,20 +70,21 @@ type DailyRunRecord struct {
 // PendingReview stores a usable ocr result on disk before posting to Forgejo so
 // transient Forgejo errors retry posting without re-spending LLM tokens.
 type PendingReview struct {
-	Forge        string    `json:"forge"`
-	Owner        string    `json:"owner"`
-	Repo         string    `json:"repo"`
-	PRNumber     int       `json:"pr_number"`
-	Key          string    `json:"key"`
-	Reviewer     string    `json:"reviewer"`
-	Label        string    `json:"label"`
-	Head         string    `json:"head"`
-	CreatedAt    time.Time `json:"created_at"`
-	Result       OCRResult `json:"result"`
-	Cost         float64   `json:"cost"`
-	HasCost      bool      `json:"has_cost"`
-	PostAttempts int       `json:"post_attempts"`
-	UseBodyOnly  bool      `json:"use_body_only,omitempty"`
+	Forge           string    `json:"forge"`
+	Owner           string    `json:"owner"`
+	Repo            string    `json:"repo"`
+	PRNumber        int       `json:"pr_number"`
+	Key             string    `json:"key"`
+	Reviewer        string    `json:"reviewer"`
+	Label           string    `json:"label"`
+	Head            string    `json:"head"`
+	IncrementalFrom string    `json:"incremental_from,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	Result          OCRResult `json:"result"`
+	Cost            float64   `json:"cost"`
+	HasCost         bool      `json:"has_cost"`
+	PostAttempts    int       `json:"post_attempts"`
+	UseBodyOnly     bool      `json:"use_body_only,omitempty"`
 }
 
 func newState() *State {
@@ -222,8 +231,46 @@ func (s *State) isHandled(key, reviewer, head string) bool {
 	return ps.Handled[reviewer] == head
 }
 
+func (s *State) lastReview(key, reviewer string) reviewRecord {
+	if ps := s.PRs[key]; ps != nil {
+		if rec, ok := ps.Reviewed[reviewer]; ok {
+			return rec
+		}
+		// Old state didn't distinguish reviewed heads from other handled heads.
+		return reviewRecord{Head: ps.Handled[reviewer], At: ps.HandledAt[reviewer]}
+	}
+	return reviewRecord{}
+}
+
+func (s *State) recordReviewed(key, reviewer, head string, at time.Time) {
+	ps := s.ensurePR(key)
+	if ps.Reviewed == nil {
+		ps.Reviewed = make(map[string]reviewRecord)
+	}
+	ps.Reviewed[reviewer] = reviewRecord{Head: head, At: at.UTC()}
+	delete(ps.GateSkipped, reviewer)
+}
+
+func (s *State) gateSkipped(key, reviewer, head string) bool {
+	ps := s.PRs[key]
+	return ps != nil && ps.GateSkipped[reviewer] == head
+}
+
+func (s *State) markGateSkipped(key, reviewer, head string) {
+	ps := s.ensurePR(key)
+	if ps.GateSkipped == nil {
+		ps.GateSkipped = make(map[string]string)
+	}
+	ps.GateSkipped[reviewer] = head
+}
+
 func (s *State) markHandled(key, reviewer, head string, at time.Time) {
 	ps := s.ensurePR(key)
+	if _, ok := ps.Reviewed[reviewer]; !ok {
+		// Remember the old baseline (possibly empty) before changing Handled.
+		last := s.lastReview(key, reviewer)
+		s.recordReviewed(key, reviewer, last.Head, last.At)
+	}
 	if ps.Handled == nil {
 		ps.Handled = make(map[string]string)
 	}

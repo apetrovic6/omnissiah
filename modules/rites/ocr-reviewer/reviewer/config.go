@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -51,6 +52,14 @@ type ReviewerConfig struct {
 	// use Config.MaxTokensBudget). A flat-rate model can take more than a priced one.
 	MaxTokensBudget *int         `json:"max_tokens_budget,omitempty"`
 	Prices          *PriceConfig `json:"prices"`
+	Gate            *GateConfig  `json:"gate,omitempty"`
+}
+
+// GateConfig selects first reviews by size, path, or another reviewer's failure cap.
+type GateConfig struct {
+	MinChangedLines *int     `json:"min_changed_lines"`
+	Paths           []string `json:"paths"`
+	FallbackFor     string   `json:"fallback_for"`
 }
 
 // PriceConfig holds token prices in USD per million tokens.
@@ -204,6 +213,31 @@ func (c *Config) validate() error {
 			if r.Prices.Input < 0 || r.Prices.Output < 0 || r.Prices.CacheRead < 0 || r.Prices.CacheWrite < 0 {
 				return fmt.Errorf("config: reviewer %q: prices must be non-negative", r.Name)
 			}
+		}
+	}
+	for _, r := range c.Reviewers {
+		if r.Gate == nil {
+			continue
+		}
+		gate := r.Gate
+		if gate.MinChangedLines != nil && *gate.MinChangedLines <= 0 {
+			return fmt.Errorf("config: reviewer %q: gate.min_changed_lines must be positive", r.Name)
+		}
+		for _, glob := range gate.Paths {
+			if strings.TrimSpace(glob) == "" {
+				return fmt.Errorf("config: reviewer %q: gate.paths must not contain blank globs", r.Name)
+			}
+			for part := range strings.SplitSeq(glob, "/") {
+				if _, err := path.Match(part, ""); err != nil {
+					return fmt.Errorf("config: reviewer %q: invalid gate glob %q: %w", r.Name, glob, err)
+				}
+			}
+		}
+		if gate.FallbackFor != "" && !seenReviewers[gate.FallbackFor] {
+			return fmt.Errorf("config: reviewer %q: gate.fallback_for names unknown reviewer %q", r.Name, gate.FallbackFor)
+		}
+		if gate.MinChangedLines == nil && len(gate.Paths) == 0 && gate.FallbackFor == "" {
+			return fmt.Errorf("config: reviewer %q: gate needs at least one condition", r.Name)
 		}
 	}
 	return nil

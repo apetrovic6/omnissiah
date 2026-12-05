@@ -1,7 +1,9 @@
 # Automatic PR reviews (modules/rites/ocr-reviewer, plan in
-# ~/.herdr/notes/open-code-review-plan.md): every 5 minutes, review each open
-# pull request in the listed repos with two models and post each result as
-# its own Forgejo review, as `review-bot`. Advisory only: never a merge gate.
+# ~/.herdr/notes/open-code-review-plan.md): start a pass five minutes after the
+# last one finishes. Qwen reviews every PR; Claude joins for large or sensitive
+# changes or when Qwen reaches its failure cap. Both review new commits
+# incrementally where possible and post separate Forgejo reviews as
+# `review-bot`. Advisory only: never a merge gate.
 #
 # State (which commits were reviewed, the month's Claude spend) lives in the
 # service's DynamicUser state dir under /var/lib/private, which ryza already
@@ -132,6 +134,31 @@ in
         tokenFile = vars.ocr-reviewer-anthropic.files.api-key.path;
         extraBody.output_config.effort = "high";
         monthlyBudgetUsd = 95;
+        gate = {
+          minChangedLines = 300;
+          fallbackFor = "qwen";
+          paths = [
+            "**/migrations/**"
+            "**/*migration*"
+            "**/db/**"
+            "**/*_pg.rs"
+            "**/sql/**"
+            "**/*.sql"
+            "**/auth*/**"
+            "**/oidc/**"
+            "**/*session*"
+            "**/*cookie*"
+            "**/crypto/**"
+            "**/*secret*"
+            "**/*token*"
+            "**/jobs/**"
+            "**/*queue*"
+            "**/worker*/**"
+            ".forgejo/**"
+            "**/*.nix"
+            "**/Dockerfile*"
+          ];
+        };
         # USD per million tokens. Cache writes at 1.25x input, Anthropic's
         # usual rate for 5-minute cache writes.
         prices = {

@@ -73,7 +73,23 @@
             };
           };
 
-          eval = evalConfig baseFixture;
+          evalWithGate =
+            gate:
+            evalConfig (
+              lib.recursiveUpdate baseFixture {
+                services.imperium.ocrReviewer.reviewers.claude.gate = gate;
+              }
+            );
+          eval = evalWithGate {
+            minChangedLines = 300;
+            paths = [ "**/db/**" ];
+            fallbackFor = "qwen";
+          };
+          evalFallbackOnly = evalWithGate { fallbackFor = "qwen"; };
+          evalEmptyGate = evalWithGate { };
+          evalEmptyGatePath = evalWithGate { paths = [ "" ]; };
+          evalUnknownFallback = evalWithGate { fallbackFor = "missing"; };
+          evalZeroGateThreshold = evalWithGate { minChangedLines = 0; };
           unit = eval.config.systemd.services.ocr-reviewer;
           svc = unit.serviceConfig;
           timer = eval.config.systemd.timers.ocr-reviewer.timerConfig;
@@ -192,6 +208,28 @@
               msg = "non-https forge url assertion did not fire";
             }
             {
+              ok = failedAssertions evalFallbackOnly == [ ];
+              msg = "fallback-only gate triggered assertions: ${builtins.toJSON (failedAssertions evalFallbackOnly)}";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "at least one gate condition") (failedAssertions evalEmptyGate);
+              msg = "empty gate assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "non-empty glob") (failedAssertions evalEmptyGatePath);
+              msg = "empty gate glob assertion did not fire";
+            }
+            {
+              ok = builtins.any (lib.hasInfix "existing reviewer") (failedAssertions evalUnknownFallback);
+              msg = "unknown gate fallback reviewer assertion did not fire";
+            }
+            {
+              ok =
+                !(builtins.tryEval evalZeroGateThreshold.config.services.imperium.ocrReviewer.reviewers.claude.gate.minChangedLines)
+                .success;
+              msg = "gate minChangedLines accepted zero";
+            }
+            {
               ok = actualCreds == expectedCreds;
               msg = "LoadCredential mismatch: got ${builtins.toJSON actualCreds}, want ${builtins.toJSON expectedCreds}";
             }
@@ -259,7 +297,8 @@
                 && qwenCfg.token_file == "/run/credentials/ocr-reviewer.service/llm-qwen"
                 && qwenCfg.extra_body == null
                 && qwenCfg.monthly_budget_usd == null
-                && qwenCfg.prices == null;
+                && qwenCfg.prices == null
+                && qwenCfg.gate == null;
               msg = "unexpected qwen reviewer config JSON: ${builtins.toJSON qwenCfg}";
             }
             {
@@ -280,6 +319,12 @@
                     output = 20.0;
                     cache_read = 0.2;
                     cache_write = 5.0;
+                  }
+                &&
+                  claudeCfg.gate == {
+                    min_changed_lines = 300;
+                    paths = [ "**/db/**" ];
+                    fallback_for = "qwen";
                   };
               msg = "unexpected claude reviewer config JSON: ${builtins.toJSON claudeCfg}";
             }
@@ -331,6 +376,7 @@
         types
         ;
       cfg = config.services.imperium.ocrReviewer;
+      gates = builtins.filter (g: g != null) (map (r: r.gate) (builtins.attrValues cfg.reviewers));
 
       ruleFile = pkgs.writeText "ocr-rule.json" (builtins.toJSON { include = cfg.ruleIncludes; });
 
@@ -359,6 +405,15 @@
           extra_body = reviewer.extraBody;
           monthly_budget_usd = reviewer.monthlyBudgetUsd;
           max_tokens_budget = reviewer.maxTokensBudget;
+          gate =
+            if reviewer.gate == null then
+              null
+            else
+              {
+                inherit (reviewer.gate) paths;
+                min_changed_lines = reviewer.gate.minChangedLines;
+                fallback_for = reviewer.gate.fallbackFor;
+              };
           prices =
             if reviewer.prices == null then
               null
@@ -509,6 +564,31 @@
                   example = 1000000;
                   description = "This reviewer's ocr token budget per review; null uses the global `maxTokensBudget`. A flat-rate model can take more than a priced one, whose crash charge also follows this.";
                 };
+                gate = mkOption {
+                  type = types.nullOr (
+                    types.submodule {
+                      options = {
+                        minChangedLines = mkOption {
+                          type = types.nullOr types.ints.positive;
+                          default = null;
+                          description = "Minimum added plus deleted lines in the full pull request diff, excluding lock and generated files.";
+                        };
+                        paths = mkOption {
+                          type = types.listOf types.str;
+                          default = [ ];
+                          description = "Repository-relative glob patterns (including `**`); any matching changed path passes the gate.";
+                        };
+                        fallbackFor = mkOption {
+                          type = types.nullOr types.str;
+                          default = null;
+                          description = "Reviewer whose failure cap on the current head also passes the gate.";
+                        };
+                      };
+                    }
+                  );
+                  default = null;
+                  description = "Optional gate for this reviewer's first review of a pull request. At least one configured condition must pass; subsequent reviews are not gated.";
+                };
                 prices = mkOption {
                   type = types.nullOr (
                     types.submodule {
@@ -539,7 +619,7 @@
             }
           );
           default = { };
-          description = "LLM reviewers to run on each open pull request.";
+          description = "LLM reviewers available for open pull requests.";
         };
 
         # Exposed read-only so eval-only checks can inspect the generated JSON
@@ -576,6 +656,20 @@
               builtins.attrValues cfg.reviewers
             );
             message = "services.imperium.ocrReviewer: reviewers with monthlyBudgetUsd set must also configure prices.";
+          }
+          {
+            assertion = lib.all (g: g.minChangedLines != null || g.paths != [ ] || g.fallbackFor != null) gates;
+            message = "services.imperium.ocrReviewer: configure at least one gate condition per enabled gate.";
+          }
+          {
+            assertion = lib.all (g: lib.all (p: p != "") g.paths) gates;
+            message = "services.imperium.ocrReviewer: reviewer gate paths must be non-empty glob strings.";
+          }
+          {
+            assertion = lib.all (
+              g: g.fallbackFor == null || builtins.hasAttr g.fallbackFor cfg.reviewers
+            ) gates;
+            message = "services.imperium.ocrReviewer: reviewer gate fallbackFor must name an existing reviewer.";
           }
           {
             assertion = lib.all (n: builtins.match "[a-z0-9][a-z0-9-]*" n != null) (

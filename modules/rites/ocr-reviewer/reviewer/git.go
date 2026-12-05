@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -114,6 +116,105 @@ func revParse(ctx context.Context, gitBin, repoDir, ref string, localEnv, secret
 
 func mergeBase(ctx context.Context, gitBin, repoDir, baseRef, prRef string, localEnv, secrets []string) (string, error) {
 	return runGit(ctx, gitBin, repoDir, localEnv, gitLocalTimeout, secrets, "merge-base", baseRef, prRef)
+}
+
+// canReviewIncrementally requires a known ancestor and a merge-free range.
+// If the old commit is unavailable or history cannot be checked, review in full.
+func canReviewIncrementally(ctx context.Context, gitBin, repoDir, lastHead, head string, env, secrets []string) bool {
+	if lastHead == "" || lastHead == head {
+		return false
+	}
+	common, err := mergeBase(ctx, gitBin, repoDir, lastHead, head, env, secrets)
+	if err != nil || common != lastHead {
+		return false
+	}
+	merges, err := runGit(ctx, gitBin, repoDir, env, gitLocalTimeout, secrets, "rev-list", "--merges", "--max-count=1", lastHead+".."+head, "--")
+	return err == nil && merges == ""
+}
+
+type diffStats struct {
+	changedLines int
+	paths        []string
+}
+
+func fullDiffStats(ctx context.Context, gitBin, repoDir, base, head string, env, secrets []string) (diffStats, error) {
+	raw, err := runGit(ctx, gitBin, repoDir, env, gitLocalTimeout, secrets,
+		"diff", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, head, "--")
+	if err != nil {
+		return diffStats{}, err
+	}
+	return parseNumstat(raw)
+}
+
+func parseNumstat(raw string) (diffStats, error) {
+	var stats diffStats
+	for raw != "" {
+		record, rest, terminated := strings.Cut(raw, "\x00")
+		added, counts, hasAdded := strings.Cut(record, "\t")
+		deleted, name, hasDeleted := strings.Cut(counts, "\t")
+		if !terminated || !hasAdded || !hasDeleted {
+			return diffStats{}, fmt.Errorf("invalid git numstat record")
+		}
+		raw = rest
+		if name == "" {
+			// A rename has two NUL-delimited paths after the empty path field.
+			// Both paths count for sensitive-path matching.
+			old, rest, hasOld := strings.Cut(raw, "\x00")
+			newName, rest, hasNew := strings.Cut(rest, "\x00")
+			if !hasOld || !hasNew {
+				return diffStats{}, fmt.Errorf("invalid git numstat rename")
+			}
+			stats.paths = append(stats.paths, old)
+			name, raw = newName, rest
+		}
+		stats.paths = append(stats.paths, name)
+		if added == "-" && deleted == "-" || !countsTowardSize(name) {
+			continue
+		}
+		a, addErr := strconv.Atoi(added)
+		d, delErr := strconv.Atoi(deleted)
+		if addErr != nil || delErr != nil {
+			return diffStats{}, fmt.Errorf("invalid git numstat line counts")
+		}
+		stats.changedLines += a + d
+	}
+	return stats, nil
+}
+
+func countsTowardSize(name string) bool {
+	base := path.Base(name)
+	return !strings.HasSuffix(base, ".lock") && base != "package-lock.json" && base != "pnpm-lock.yaml" &&
+		!strings.HasPrefix(name, "generated/") && !strings.Contains(name, "/generated/")
+}
+
+// matchGlob matches slash-separated paths, including dotfiles. A ** component
+// consumes zero or more path components; other components use path.Match.
+func matchGlob(pattern, name string) bool {
+	var globTail, globRest string
+	for {
+		part, tail, more := strings.Cut(pattern, "/")
+		if part == "**" {
+			if !more {
+				return true
+			}
+			globTail, globRest = tail, name
+			pattern = tail
+			continue
+		}
+		component, rest, moreName := strings.Cut(name, "/")
+		if ok, _ := path.Match(part, component); ok && name != "" && (more || !moreName) {
+			if !more {
+				return true
+			}
+			pattern, name = tail, rest
+			continue
+		}
+		if globRest == "" {
+			return false
+		}
+		_, globRest, _ = strings.Cut(globRest, "/")
+		pattern, name = globTail, globRest
+	}
 }
 
 func checkoutDetached(ctx context.Context, gitBin, repoDir, sha string, localEnv, secrets []string) error {

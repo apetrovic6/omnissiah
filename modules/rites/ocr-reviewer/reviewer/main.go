@@ -260,6 +260,15 @@ func (r *Runner) attemptPostPending(
 	if handledAt.IsZero() {
 		handledAt = now
 	}
+	// Recover a completed review from pending if the runner stopped before
+	// saving the baseline. Retrying an older post must not roll it back.
+	last := st.lastReview(pending.Key, pending.Reviewer)
+	if last.Head == "" || handledAt.After(last.At) {
+		st.recordReviewed(pending.Key, pending.Reviewer, pending.Head, handledAt)
+		if err := r.persistState(st); err != nil {
+			return err
+		}
+	}
 	if !pending.CreatedAt.IsZero() && now.Sub(pending.CreatedAt) >= maxPendingAge {
 		r.logf("%s %s: pending review for %s expired (>24h), dropping", pending.Key, pending.Reviewer, shortSHA(pending.Head))
 		st.markHandled(pending.Key, pending.Reviewer, pending.Head, handledAt)
@@ -271,14 +280,14 @@ func (r *Runner) attemptPostPending(
 	}
 
 	bodyOnly := pending.UseBodyOnly
-	payload := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, bodyOnly)
+	payload := buildReviewPayload(pending.Label, pending.Head, pending.IncrementalFrom, &pending.Result, pending.Cost, pending.HasCost, bodyOnly)
 	postErr := client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, payload)
 	if postErr != nil && !bodyOnly && len(payload.Comments) > 0 {
 		var apiErr *APIError
 		if errors.As(postErr, &apiErr) {
 			if apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 {
 				// 4xx with inline comments: retry body-only immediately in the same pass.
-				fallback := buildReviewPayload(pending.Label, pending.Head, &pending.Result, pending.Cost, pending.HasCost, true)
+				fallback := buildReviewPayload(pending.Label, pending.Head, pending.IncrementalFrom, &pending.Result, pending.Cost, pending.HasCost, true)
 				postErr = client.CreateReview(ctx, pending.Owner, pending.Repo, pending.PRNumber, fallback)
 			} else if apiErr.StatusCode >= 500 {
 				// 5xx with inline comments: do not double-post in the same pass;
@@ -410,26 +419,24 @@ func (r *Runner) processRepo(
 			continue
 		}
 
-		// Handle reviewers that only need a budget notification before git
-		// work, and check whether any reviewer still needs to run ocr.
+		// A budget notice needs no git work unless the reviewer must first pass
+		// a gate. Gate-rejected PRs never receive a notice.
 		needGit := false
 		for _, rev := range r.cfg.Reviewers {
-			if st.isHandled(key, rev.Name, pr.Head.SHA) {
-				continue
-			}
-			if hasPendingReview(r.cfg.StateDir, key, rev.Name, pr.Head.SHA) {
-				continue
-			}
-			if st.failureCount(key, rev.Name, pr.Head.SHA) >= maxFailuresPerHead {
+			if r.reviewerBlocked(st, key, pr.Head.SHA, rev) {
 				continue
 			}
 			if rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD {
-				if err := r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st); err != nil {
-					return err
+				if st.isBudgetNotified(key, rev.Name, month) {
+					continue
 				}
-				continue
-			}
-			if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
+				if !needsGate(st, key, pr.Head.SHA, rev) {
+					if err := r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st); err != nil {
+						return err
+					}
+					continue
+				}
+			} else if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
 				r.logf("%s %s: daily review cap (%d) reached; skipping", key, rev.Name, r.cfg.maxReviewsPerDay())
 				continue
 			}
@@ -468,24 +475,82 @@ func (r *Runner) processRepo(
 			continue
 		}
 
+		var stats diffStats
+		var statsErr error
+		diffLoaded := false
+		loadDiff := func() (diffStats, error) {
+			if !diffLoaded {
+				stats, statsErr = fullDiffStats(ctx, r.cfg.Git, repoDir, baseCommit, fetchedSHA, localEnv, r.knownSecrets)
+				diffLoaded = true
+			}
+			return stats, statsErr
+		}
+		review := func(rev ReviewerConfig) error {
+			return r.processReviewer(ctx, client, forge.Name, owner, repo, pr, key, repoDir, baseCommit, rev, localEnv, st, loadDiff)
+		}
+		var awaitingFallback []ReviewerConfig
 		for _, rev := range r.cfg.Reviewers {
-			if err := r.processReviewer(ctx, client, forge.Name, owner, repo, pr, key, repoDir, baseCommit, rev, localEnv, st); err != nil {
+			if err := review(rev); err != nil {
 				return err
+			}
+			if rev.Gate != nil && rev.Gate.FallbackFor != "" &&
+				st.gateSkipped(key, rev.Name, fetchedSHA) && needsGate(st, key, fetchedSHA, rev) {
+				awaitingFallback = append(awaitingFallback, rev)
+			}
+		}
+		// A later reviewer may have just hit its cap on this head.
+		for _, rev := range awaitingFallback {
+			if !needsGate(st, key, fetchedSHA, rev) {
+				if err := review(rev); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
 }
 
+func needsGate(st *State, key, head string, rev ReviewerConfig) bool {
+	return rev.Gate != nil && st.lastReview(key, rev.Name).Head == "" &&
+		(rev.Gate.FallbackFor == "" || st.failureCount(key, rev.Gate.FallbackFor, head) < maxFailuresPerHead)
+}
+
+func (r *Runner) reviewerBlocked(st *State, key, head string, rev ReviewerConfig) bool {
+	return st.isHandled(key, rev.Name, head) ||
+		st.failureCount(key, rev.Name, head) >= maxFailuresPerHead ||
+		(st.gateSkipped(key, rev.Name, head) && needsGate(st, key, head, rev)) ||
+		hasPendingReview(r.cfg.StateDir, key, rev.Name, head)
+}
+
+// gateSkipReason returns an empty reason when either diff criterion is met.
+// The fallback is handled before doing any git diff work.
+func (g *GateConfig) gateSkipReason(diff diffStats) string {
+	if g.MinChangedLines != nil && diff.changedLines >= *g.MinChangedLines {
+		return ""
+	}
+	for _, glob := range g.Paths {
+		for _, name := range diff.paths {
+			if matchGlob(glob, name) {
+				return ""
+			}
+		}
+	}
+	if g.MinChangedLines != nil {
+		reason := fmt.Sprintf("size %d < %d", diff.changedLines, *g.MinChangedLines)
+		if len(g.Paths) != 0 {
+			reason += ", no sensitive path"
+		}
+		return reason
+	}
+	if len(g.Paths) != 0 {
+		return "no sensitive path"
+	}
+	return "fallback failure cap not reached"
+}
+
 func (r *Runner) hasPendingWork(st *State, key, headSHA, month, day string) bool {
 	for _, rev := range r.cfg.Reviewers {
-		if st.isHandled(key, rev.Name, headSHA) {
-			continue
-		}
-		if hasPendingReview(r.cfg.StateDir, key, rev.Name, headSHA) {
-			continue
-		}
-		if st.failureCount(key, rev.Name, headSHA) >= maxFailuresPerHead {
+		if r.reviewerBlocked(st, key, headSHA, rev) {
 			continue
 		}
 		if rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD {
@@ -539,27 +604,52 @@ func (r *Runner) processReviewer(
 	rev ReviewerConfig,
 	localEnv []string,
 	st *State,
+	loadDiff func() (diffStats, error),
 ) error {
 	headSHA := pr.Head.SHA
 	now := r.now().UTC()
 	month := now.Format("2006-01")
 	day := now.Format("2006-01-02")
 
-	if st.isHandled(key, rev.Name, headSHA) {
+	if r.reviewerBlocked(st, key, headSHA, rev) {
 		return nil
 	}
-	if hasPendingReview(r.cfg.StateDir, key, rev.Name, headSHA) {
+	overBudget := rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD
+	if overBudget && st.isBudgetNotified(key, rev.Name, month) {
 		return nil
 	}
-	if st.failureCount(key, rev.Name, headSHA) >= maxFailuresPerHead {
-		return nil
-	}
-	if rev.MonthlyBudgetUSD != nil && st.spendFor(month, rev.Name) >= *rev.MonthlyBudgetUSD {
-		return r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st)
-	}
-	if st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
+	if !overBudget && st.dailyRunCount(key, rev.Name, day) >= r.cfg.maxReviewsPerDay() {
 		r.logf("%s %s: daily review cap (%d) reached; skipping", key, rev.Name, r.cfg.maxReviewsPerDay())
 		return nil
+	}
+
+	if needsGate(st, key, headSHA, rev) {
+		var diff diffStats
+		if rev.Gate.MinChangedLines != nil || len(rev.Gate.Paths) > 0 {
+			var err error
+			diff, err = loadDiff()
+			if err != nil {
+				r.logf("%s %s: gate diff failed: %v", key, rev.Name, err)
+				return nil
+			}
+		}
+		if reason := rev.Gate.gateSkipReason(diff); reason != "" {
+			st.markGateSkipped(key, rev.Name, headSHA)
+			if err := r.persistState(st); err != nil {
+				return err
+			}
+			r.logf("%s %s: gate skipped %s: %s", key, rev.Name, shortSHA(headSHA), reason)
+			return nil
+		}
+	}
+	if overBudget {
+		return r.handleBudgetExceeded(ctx, client, owner, repo, pr.Number, key, rev, month, st)
+	}
+
+	from, incrementalFrom := baseCommit, ""
+	lastHead := st.lastReview(key, rev.Name).Head
+	if canReviewIncrementally(ctx, r.cfg.Git, repoDir, lastHead, headSHA, localEnv, r.knownSecrets) {
+		from, incrementalFrom = lastHead, lastHead
 	}
 
 	token, err := readSecretFile(rev.TokenFile)
@@ -608,7 +698,7 @@ func (r *Runner) processReviewer(
 		return err
 	}
 
-	res, parsed, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, baseCommit, headSHA, pr, r.ocrTimeout(), r.knownSecrets)
+	res, parsed, runErr := runOCR(ctx, r.cfg, rev, token, repoDir, from, headSHA, pr, r.ocrTimeout(), r.knownSecrets)
 
 	var cost float64
 	var hasCost bool
@@ -658,24 +748,26 @@ func (r *Runner) processReviewer(
 	// Save the usable result to pending/ before posting so Forgejo failures
 	// retry posting on the next pass without rerunning ocr.
 	pending := &PendingReview{
-		Forge:     forgeName,
-		Owner:     owner,
-		Repo:      repo,
-		PRNumber:  pr.Number,
-		Key:       key,
-		Reviewer:  rev.Name,
-		Label:     rev.Label,
-		Head:      headSHA,
-		CreatedAt: r.now().UTC(),
-		Result:    *res,
-		Cost:      cost,
-		HasCost:   hasCost,
+		Forge:           forgeName,
+		Owner:           owner,
+		Repo:            repo,
+		PRNumber:        pr.Number,
+		Key:             key,
+		Reviewer:        rev.Name,
+		Label:           rev.Label,
+		Head:            headSHA,
+		IncrementalFrom: incrementalFrom,
+		CreatedAt:       r.now().UTC(),
+		Result:          *res,
+		Cost:            cost,
+		HasCost:         hasCost,
 	}
 	pPath := pendingPath(r.cfg.StateDir, key, rev.Name, headSHA)
 	if err := savePendingReview(pPath, pending); err != nil {
 		return fmt.Errorf("save pending review %q: %w", pPath, err)
 	}
 
+	st.recordReviewed(key, rev.Name, headSHA, pending.CreatedAt)
 	st.InFlight = nil
 	if err := r.persistState(st); err != nil {
 		return err
