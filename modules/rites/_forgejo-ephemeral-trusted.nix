@@ -50,7 +50,7 @@
 #   account scopes. `dispatch`, `labels`, `maxSlots` and `trust` are dispatcher
 #   filters, not restrictions Forgejo enforces on the PAT.
 #
-# DECISION (in the dispatcher, _forgejo-ephemeral-dispatcher.py, trusted_run):
+# DECISION (in the dispatcher, forgejo-dispatcher/forgejo.go, trustedRun):
 #   Every job boots untrusted. Forgejo v15.0.12's job listing has no run id
 #   (routers/api/v1/shared/runners.go:73-92), so nothing reliable is known
 #   before pickup. A repo absent from the pool's trust.repos stays untrusted
