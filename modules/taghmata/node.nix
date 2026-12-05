@@ -62,6 +62,42 @@
           }
         ];
       };
+      # The Intel I226-V (igc) on luna, sol and terra hangs its TX queues under
+      # heavy TX (NETDEV WATCHDOG → Reset adapter → 4 s carrier loss), which
+      # moves the MetalLB VIP and cuts every connection through the node
+      # (HOM-60; 2026-12-04 16:08 luna, 18:09 sol). With TSO and GSO off, no
+      # hang in the following ~16 h of CI load. A oneshot with ethtool rather
+      # than a .link file: a .link matching this NIC would replace
+      # 99-default.link for it, naming policy included, and could rename
+      # enp1s0. The driver check keeps it to igc NICs.
+      systemd.services.igc-offload-off =
+        let
+          nic = "enp1s0";
+          device = "sys-subsystem-net-devices-${nic}.device";
+        in
+        {
+          description = "Turn off TSO and GSO on the igc uplink (TX hang workaround)";
+          wantedBy = [
+            "multi-user.target"
+            device
+          ];
+          bindsTo = [ device ];
+          after = [ device ];
+          path = [ pkgs.ethtool ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            driver=$(basename "$(readlink -f /sys/class/net/${nic}/device/driver)")
+            if [ "$driver" != igc ]; then
+              echo "${nic} uses $driver, not igc; nothing to do"
+              exit 0
+            fi
+            ethtool -K ${nic} tso off gso off
+          '';
+        };
+
       # Deliberately no addresses on enp1s0 beyond the node's primary /24.
       # Calico first-found excludes ^dummy.*; this device has no default route
       # so k3s's default-route-interface address lookup also excludes it.
