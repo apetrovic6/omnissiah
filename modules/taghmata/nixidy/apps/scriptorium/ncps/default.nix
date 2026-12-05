@@ -381,13 +381,18 @@
 
             # The chart would set GOMEMLIMIT to the whole memory limit, leaving
             # no headroom for non-heap memory and the page cache charged to the
-            # pod. Setting it here replaces the chart's own (it skips it when
+            # pod. The big non-heap term is kernel TCP socket memory, charged to
+            # the memcg and invisible to Go: 282 MiB at the 2026-12-05 burst
+            # (heap 739 MiB + sockets killed the 1Gi pod), and it grows with the
+            # number of concurrent streams. Hence ~60% of the limit, with the
+            # CI slots capping their connections (forgejo-runner-ephemeral.nix,
+            # http-connections). Setting it here replaces the chart's own (it skips it when
             # extraEnvVars has one). The fsck CronJob gets it too, which does
             # no harm: it peaks at ~96Mi and has no limit.
             extraEnvVars = [
               {
                 name = "GOMEMLIMIT";
-                value = "1700MiB";
+                value = "1200MiB";
               }
             ];
 
