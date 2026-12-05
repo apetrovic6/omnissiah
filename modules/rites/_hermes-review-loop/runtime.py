@@ -136,14 +136,12 @@ def prepare_managed_listener(adapter) -> None:
         if secret in seen.values():
             raise ValueError(f"[webhook] routes {seen and next(iter(seen))} and {name} share a secret")
         seen[name] = secret
-    for name, route in routes.items():
-        # In memory only: the native HMAC check reads `secret`. The prompt is never rendered for an
-        # agent, and stays harmless if this guard were ever bypassed.
-        route["secret"] = seen[name]
-        route["prompt"] = ROUTE_PROMPT
-        route["deliver"] = "log"
+    # Copies only: the config's own route dicts (reused by the reconnect watcher) never hold a
+    # secret, so a second connect() passes this guard again. The prompt is never rendered for an
+    # agent, and stays harmless if this guard were ever bypassed.
     adapter._dynamic_routes = {}
-    adapter._routes = dict(routes)
+    adapter._routes = {name: {**route, "secret": seen[name], "prompt": ROUTE_PROMPT, "deliver": "log"}
+                       for name, route in routes.items()}
     logger.info("review loop: managed webhook listener on %s:%s with routes %s", host, adapter._port,
                 ", ".join(sorted(routes)))
 
@@ -209,21 +207,32 @@ async def on_post_admission(session_key: str = "", platform: str = "", source: A
     pending plan returns None and reaches the agent unchanged."""
     cfg = config()
     relation = _relation.get()
-    if cfg is None or relation is None or not loop.is_go(text) or not isinstance(source, dict):
+    if cfg is None or relation is None or not isinstance(source, dict) or not isinstance(text, str):
+        return None
+    user, room, thread = (str(source.get(key) or "") for key in ("user_id", "chat_id", "thread_id"))
+    if relation["internal"] or platform != "matrix" or not thread or user != cfg.approver_mxid:
         return None
     try:
         ledger = loop.Ledger(cfg.db_path, busy_timeout_ms=1000)
+        try:
+            if not loop.is_go(text):
+                # Not consumed; only makes a waiting plan in this thread reply-only.
+                loop.note_thread_activity(cfg, ledger, platform=platform, user_id=user, room=room, thread=thread,
+                                          text=text, internal=False)
+                return None
+            reply = loop.approve_go(
+                cfg, ledger, time.time(), platform=platform, user_id=user, room=room, thread=thread,
+                session_key=session_key, message_id=str(message_id or ""), text=text,
+                reply_to=relation["reply_to"], reply_is_fallback=relation["fallback"], internal=False)
+        finally:
+            ledger.close()
     except (OSError, sqlite3.Error) as error:
-        logger.error("review loop: ledger unavailable for a go: %s", error)
-        return None
-    try:
-        reply = loop.approve_go(
-            cfg, ledger, time.time(), platform=platform, user_id=str(source.get("user_id") or ""),
-            room=str(source.get("chat_id") or ""), thread=str(source.get("thread_id") or ""),
-            session_key=session_key, message_id=str(message_id or ""), text=text,
-            reply_to=relation["reply_to"], reply_is_fallback=relation["fallback"], internal=relation["internal"])
-    finally:
-        ledger.close()
+        logger.error("review loop: ledger unavailable for a message in %s: %s", thread, error)
+        if not loop.is_go(text):
+            return None
+        # Consume it rather than hand a bare `go` to the coder: approval state is unknown.
+        return {"action": "handled", "reply": "The review loop couldn't record this go (ledger busy). Say go "
+                                              "again in a moment."}
     if reply is None:
         return None
     wake_worker()
@@ -300,6 +309,16 @@ def post_ntfy_sync(cfg: loop.Config, payload: dict) -> bool:
         raise loop.TransientError(f"ntfy publish failed ({type(error).__name__})") from None
 
 
+async def _read_capped(stream, cap: int) -> bytes:
+    chunks, total = [], 0
+    while chunk := await stream.read(65536):
+        total += len(chunk)
+        if total > cap:
+            raise loop.TransientError("stygies helper answer too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 class GatewayPorts:
     """The live implementations, bound to the running gateway."""
 
@@ -313,12 +332,22 @@ class GatewayPorts:
                 stderr=asyncio.subprocess.PIPE, env=_ssh_env())
         except OSError as error:
             raise loop.TransientError(f"ssh unavailable ({type(error).__name__})") from None
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(json.dumps(request).encode()), SSH_TIMEOUT)
-        except asyncio.TimeoutError:
-            proc.kill()
+        async def exchange():
+            proc.stdin.write(json.dumps(request).encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
+            # Hard limits while reading: a misbehaving helper can't fill the gateway's memory.
+            stdout, stderr = await asyncio.gather(_read_capped(proc.stdout, SSH_OUTPUT_CAP + 1),
+                                                  _read_capped(proc.stderr, 65536))
             await proc.wait()
-            raise loop.TransientError("ssh to stygies timed out") from None
+            return stdout, stderr
+        try:
+            stdout, stderr = await asyncio.wait_for(exchange(), SSH_TIMEOUT)
+        except (asyncio.TimeoutError, loop.TransientError, OSError) as error:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+            raise loop.TransientError(f"ssh to stygies failed ({type(error).__name__})") from None
         return _decode(stdout, proc.returncode, stderr)
 
     async def reconcile(self, pr) -> dict:

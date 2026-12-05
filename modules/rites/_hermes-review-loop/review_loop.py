@@ -27,6 +27,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 import urllib.parse
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -66,6 +67,9 @@ MAX_NOTIFY_ATTEMPTS = 6
 REASON_CHARS = 300
 SUMMARY_CHARS = 300
 MAX_PLAN_ITEMS = 40
+MAX_NOTICE_ATTEMPTS = 10
+PLAN_EXPIRY_DEFAULT = 72 * 3600
+ZWSP = "\u200b"
 
 
 class LoopError(Exception):
@@ -94,6 +98,7 @@ class Config:
     reviewers: dict[str, dict[str, Any]]
     ntfy: dict[str, Any]
     stygies: dict[str, Any]
+    plan_expiry_seconds: int = PLAN_EXPIRY_DEFAULT
     auto_approve: bool = False
 
     @property
@@ -123,11 +128,15 @@ class Config:
         return f"https://{self.forges[forge]['host']}/{owner}/{repo}/pulls/{number}"
 
     def paused(self) -> bool:
-        """The operator switch (root-owned dir, README). Any error reading it counts as paused."""
+        """The operator switch (root-owned dir, README). Fails closed: only a definite "no such
+        file" is not paused (Path.exists() would swallow EACCES and report False)."""
         try:
-            return self.pause_file.exists()
+            os.stat(self.pause_file)
+        except FileNotFoundError:
+            return False
         except OSError:
             return True
+        return True
 
 
 def load_config(path: str | os.PathLike) -> Config:
@@ -145,7 +154,8 @@ def load_config(path: str | os.PathLike) -> Config:
         registration_grace_seconds=int(data["registration_grace_seconds"]),
         new_pr_max_age_seconds=int(data["new_pr_max_age_seconds"]),
         routes=dict(data["routes"]), forges=dict(data["forges"]), reviewers=dict(data["reviewers"]),
-        ntfy=dict(data["ntfy"]), stygies=dict(data["stygies"]), auto_approve=False,
+        ntfy=dict(data["ntfy"]), stygies=dict(data["stygies"]),
+        plan_expiry_seconds=int(data.get("plan_expiry_seconds", PLAN_EXPIRY_DEFAULT)), auto_approve=False,
     )
 
 
@@ -164,12 +174,16 @@ def plain(text: Any, limit: int) -> str:
     """One line of inert text for Matrix: no links, mentions, markup or control characters."""
     if not isinstance(text, str):
         return ""
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
-    text = re.sub(r"(?i)\b(?:https?|ftp|file|javascript|data|mxc|matrix):\S*", "[link]", text)
-    text = re.sub(r"\bwww\.\S+", "[link]", text)
+    # Control and format characters (bidi overrides, zero-width joiners) first.
+    text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") else ch for ch in text)
+    # Any scheme (https:, mailto:, tel:, matrix:, custom), but not path:line.
+    text = re.sub(r"(?i)\b[a-z][a-z0-9+.-]*:(?![\d\s])\S+", "[link]", text)
+    text = re.sub(r"(?i)\bwww\.\S+", "[link]", text)
     # Neutralise mentions (@user, @room), Matrix ids and Markdown/HTML markup.
-    text = text.replace("@", "@​").replace("#", "#​").replace("!", "!​")
-    text = re.sub(r"[<>`*_\[\]|~]", "", text.replace("[link]", "\x00")).replace("\x00", "[link]")
+    text = text.replace("@", "@" + ZWSP).replace("#", "#" + ZWSP).replace("!", "!" + ZWSP)
+    text = re.sub(r"[<>`*_\[\]|~()]", "", text.replace("[link]", "\x00")).replace("\x00", "[link]")
+    # Break bare domains (Element autolinks `evil.example.com/x`): a zero-width space after each dot.
+    text = re.sub(r"(?i)\.(?=[a-z]{2,}\b)", "." + ZWSP, text)
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
@@ -219,6 +233,14 @@ def match_glob(pattern: str, name: str) -> bool:
     return go(pattern.split("/"), name.split("/"))
 
 
+def counts_toward_size(name: str) -> bool:
+    """OCR's countsTowardSize (modules/rites/ocr-reviewer/reviewer/git.go): lock and generated files
+    never count toward a gate's minChangedLines."""
+    base = name.rsplit("/", 1)[-1]
+    return not (base.endswith(".lock") or base in ("package-lock.json", "pnpm-lock.yaml")
+                or name.startswith("generated/") or "/generated/" in name)
+
+
 def expected_reviewers(cfg: Config, files: Optional[list[dict]], files_complete: bool,
                        posted_labels: Iterable[str]) -> list[str]:
     """Which configured OCR reviewers will review this head (README "Hermes review loop")."""
@@ -230,9 +252,11 @@ def expected_reviewers(cfg: Config, files: Optional[list[dict]], files_complete:
     paths: list[str] = []
     for item in files:
         try:
-            changed += int(item.get("additions", 0)) + int(item.get("deletions", 0))
+            lines = int(item.get("additions", 0)) + int(item.get("deletions", 0))
         except (TypeError, ValueError):
             return names
+        if isinstance(item.get("filename"), str) and counts_toward_size(item["filename"]):
+            changed += lines
         for key in ("filename", "previous_filename"):
             if isinstance(item.get(key), str) and item[key]:
                 paths.append(item[key])
@@ -368,7 +392,17 @@ CREATE TABLE IF NOT EXISTS plans (
                                        'invalidated', 'ambiguous')),
   created_at REAL NOT NULL, approved_at REAL, go_event_id TEXT UNIQUE,
   handle TEXT UNIQUE, claimed_at REAL, round INTEGER,
-  busy_since REAL);
+  busy_since REAL,
+  -- manjo wrote something else in the thread after the plan: only a reply to the plan approves it.
+  reply_only INTEGER NOT NULL DEFAULT 0);
+-- Every Matrix event that approved a plan, never cleared: one event approves once.
+CREATE TABLE IF NOT EXISTS used_go (event_id TEXT PRIMARY KEY, plan_id INTEGER NOT NULL, used_at REAL NOT NULL);
+-- Thread notices the ledger decides inside a transaction and the engine posts afterwards.
+CREATE TABLE IF NOT EXISTS notices (
+  id INTEGER PRIMARY KEY, room TEXT NOT NULL, thread TEXT NOT NULL, text TEXT NOT NULL,
+  dedup TEXT NOT NULL UNIQUE, created_at REAL NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'sent', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at REAL NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_plan_per_origin ON plans (room, thread)
   WHERE state IN ('awaiting_go', 'approved', 'dispatching');
 CREATE TABLE IF NOT EXISTS notifications (
@@ -533,6 +567,13 @@ class Ledger:
                 return []
             head = ident["head_sha"]
             db.execute("UPDATE prs SET head=? WHERE pr_key=?", (head, key))
+            for plan in db.execute("SELECT * FROM plans WHERE pr_key=? AND state='awaiting_go' AND head != ?",
+                                   (key, head)).fetchall():
+                self._withdraw(db, plan, "moved", f"The PR moved to {short(head)}, so this review plan (for "
+                               f"{short(plan['head'])}) is withdrawn; nothing was changed.", now)
+            # A redelivery (or any new delivery) retries wakes that gave up on this head.
+            db.execute("UPDATE wakes SET state='queued', attempts=0, next_attempt_at=0, outcome=NULL "
+                       "WHERE pr_key=? AND head=? AND state='failed'", (key, head))
             # OCR's gate is sticky: a gated reviewer that posted on this PR before reviews every head.
             posted_before = [r.get("label") for r in state["reviews"] if r.get("login") == cfg.bot_login
                              and r.get("label") and r.get("commit_id") != head]
@@ -655,11 +696,76 @@ class Ledger:
             row = db.execute("SELECT attempts FROM wakes WHERE id=?", (wake_id,)).fetchone()
             attempts = row["attempts"] + (1 if attempt else 0)
             if attempts >= MAX_WAKE_ATTEMPTS:
+                # Never silently: tell the thread, and keep the wake re-queueable (apply_reconcile).
                 db.execute("UPDATE wakes SET state='failed', attempts=?, outcome='gave up' WHERE id=?",
                            (attempts, wake_id))
+                wake = db.execute("SELECT w.review_ids, p.* FROM wakes w JOIN prs p USING (pr_key) WHERE w.id=?",
+                                  (wake_id,)).fetchone()
+                url = f"{wake['forge']}:{wake['owner']}/{wake['repo']}#{wake['number']}"
+                self._notice(db, wake["room"], wake["thread"], f"wake-failed-{wake_id}-{wake['review_ids']}",
+                             f"I couldn't plan review(s) {', '.join(map(str, json.loads(wake['review_ids'])))} on "
+                             f"{url}: the planner kept failing. Handle it here, or redeliver the review webhook "
+                             "from Forgejo to retry.", now)
             else:
                 db.execute("UPDATE wakes SET attempts=?, next_attempt_at=? WHERE id=?",
                            (attempts, now + delay, wake_id))
+
+    # -- thread notices ------------------------------------------------------------------------------
+
+    @staticmethod
+    def _notice(db, room: str, thread: str, dedup: str, text: str, now: float) -> None:
+        db.execute("INSERT OR IGNORE INTO notices (room, thread, text, dedup, created_at, state) "
+                   "VALUES (?,?,?,?,?, 'pending')", (room, thread, text, dedup, now))
+
+    def notice(self, room: str, thread: str, dedup: str, text: str, now: float) -> None:
+        with self.tx() as db:
+            self._notice(db, room, thread, dedup, text, now)
+
+    def due_notices(self, now: float) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM notices WHERE state='pending' AND next_attempt_at <= ? ORDER BY id",
+                               (now,)).fetchall()
+
+    def notice_sent(self, notice_id: int) -> None:
+        with self.tx() as db:
+            db.execute("UPDATE notices SET state='sent' WHERE id=?", (notice_id,))
+
+    def notice_retry(self, notice_id: int, now: float) -> None:
+        with self.tx() as db:
+            attempts = db.execute("SELECT attempts FROM notices WHERE id=?", (notice_id,)).fetchone()[0] + 1
+            state = "failed" if attempts >= MAX_NOTICE_ATTEMPTS else "pending"
+            db.execute("UPDATE notices SET attempts=?, state=?, next_attempt_at=? WHERE id=?",
+                       (attempts, state, now + min(3600, 30 * 2 ** attempts), notice_id))
+
+    def _withdraw(self, db, plan: sqlite3.Row, dedup: str, text: str, now: float) -> None:
+        db.execute("UPDATE plans SET state='invalidated' WHERE id=? AND state='awaiting_go'", (plan["id"],))
+        db.execute("UPDATE notifications SET state='suppressed' WHERE plan_id=? AND state='pending'", (plan["id"],))
+        self._notice(db, plan["room"], plan["thread"], f"plan-{plan['id']}-{dedup}", text, now)
+
+    def note_activity(self, room: str, thread: str) -> bool:
+        """manjo wrote something other than `go` in a thread with a waiting plan: from now on only a
+        reply to the plan event approves it (plan-v2 A step 5, a competing task or plan in the thread)."""
+        with self.tx() as db:
+            cur = db.execute("UPDATE plans SET reply_only=1 WHERE room=? AND thread=? AND state='awaiting_go' "
+                             "AND reply_only=0", (room, thread))
+            return cur.rowcount > 0
+
+    def expire_plans(self, now: float, expiry: int) -> int:
+        """A plan nobody answered releases its thread after `expiry` seconds, with one notice."""
+        with self.tx() as db:
+            rows = db.execute("SELECT * FROM plans WHERE state='awaiting_go' AND created_at < ?",
+                              (now - expiry,)).fetchall()
+            for plan in rows:
+                self._withdraw(db, plan, "expired", f"This review plan expired after {expiry // 3600} h without "
+                               "a go; nothing was changed. New reviews get a new plan.", now)
+            return len(rows)
+
+    def supersede(self, plan_id: int, now: float) -> None:
+        """A newer manjo review on the same thread replaces a plan still waiting for go."""
+        with self.tx() as db:
+            plan = db.execute("SELECT * FROM plans WHERE id=?", (plan_id,)).fetchone()
+            if plan is not None and plan["state"] == "awaiting_go":
+                self._withdraw(db, plan, "superseded", "This review plan is replaced by a newer one below; its "
+                               "go no longer applies.", now)
 
     def finish_wake(self, wake_id: int, state: str, outcome: str, *, cap_notified: Optional[str] = None,
                     used_reviews: Iterable[int] = ()) -> None:
@@ -678,6 +784,9 @@ class Ledger:
             rows = db.execute("SELECT review_id FROM reviews WHERE pr_key=? AND kind='bot' AND state='new' "
                               "AND commit_id=?", (key, head)).fetchall()
             db.execute("UPDATE batches SET state='handled' WHERE pr_key=? AND head=?", (key, head))
+            # Bots that post on this head later never get a separate plan.
+            db.execute("INSERT OR IGNORE INTO batches (pr_key, head, first_seen, deadline, expected, state) "
+                       "VALUES (?,?,0,0,'[]','handled')", (key, head))
             db.execute("UPDATE wakes SET state='dropped', outcome='covered by a human plan' "
                        "WHERE pr_key=? AND head=? AND reason IN ('bots', 'bots_timeout') AND state='queued'",
                        (key, head))
@@ -704,12 +813,13 @@ class Ledger:
 
     def approve(self, plan_id: int, go_event_id: str, now: float) -> bool:
         with self.tx() as db:
-            if db.execute("SELECT 1 FROM plans WHERE go_event_id=?", (go_event_id,)).fetchone():
+            if db.execute("SELECT 1 FROM used_go WHERE event_id=?", (go_event_id,)).fetchone():
                 return False
             cur = db.execute("UPDATE plans SET state='approved', approved_at=?, go_event_id=? "
                              "WHERE id=? AND state='awaiting_go'", (now, go_event_id, plan_id))
             if cur.rowcount != 1:
                 return False
+            db.execute("INSERT INTO used_go (event_id, plan_id, used_at) VALUES (?,?,?)", (go_event_id, plan_id, now))
             db.execute("UPDATE notifications SET state='suppressed' WHERE plan_id=? AND state='pending'", (plan_id,))
             return True
 
@@ -723,12 +833,14 @@ class Ledger:
             db.execute("UPDATE plans SET busy_since=COALESCE(busy_since, ?) WHERE id=?", (now, plan_id))
             return db.execute("SELECT busy_since FROM plans WHERE id=?", (plan_id,)).fetchone()[0]
 
-    def reopen(self, plan_id: int, *, count_back: bool = False) -> None:
-        """Back to awaiting_go: manjo has to say `go` again (a fresh approval)."""
+    def reopen(self, plan_id: int, *, count_back: bool = False, reply_only: bool = False) -> None:
+        """Back to awaiting_go: manjo has to say `go` again (a fresh approval; used_go keeps the old
+        event from approving twice). With a competing task, only a reply to the plan approves it."""
         with self.tx() as db:
             row = db.execute("SELECT pr_key, state FROM plans WHERE id=?", (plan_id,)).fetchone()
             db.execute("UPDATE plans SET state='awaiting_go', go_event_id=NULL, approved_at=NULL, handle=NULL, "
-                       "round=NULL, busy_since=NULL WHERE id=?", (plan_id,))
+                       "round=NULL, busy_since=NULL, reply_only=MAX(reply_only, ?) WHERE id=?",
+                       (int(reply_only), plan_id))
             if count_back and row["state"] == "dispatching":
                 db.execute("UPDATE prs SET rounds_granted=rounds_granted-1 WHERE pr_key=?", (row["pr_key"],))
 
@@ -770,6 +882,11 @@ class Ledger:
         with self.tx() as db:
             rows = db.execute("SELECT * FROM plans WHERE state='dispatching'").fetchall()
             db.execute("UPDATE plans SET state='ambiguous' WHERE state='dispatching'")
+            for plan in rows:
+                self._notice(db, plan["room"], plan["thread"], f"plan-{plan['id']}-ambiguous",
+                             "A review round was being handed to this thread when the gateway stopped. I can't "
+                             "tell whether it started: check the thread and the task, and ask me to redo the "
+                             "review manually if needed.", time.time())
             return rows
 
     def claim(self, handle: str, session_key: str, now: float) -> Optional[sqlite3.Row]:
@@ -918,8 +1035,9 @@ def render_plan(cfg: Config, url: str, head: str, items: list[dict], context: di
             lines.append(f"- {item['id']}{' ' + where if where else ''}: {item['summary']} -> {item['reason']}")
     lines.append("")
     if actionable:
-        lines.append(f"Reply go in this thread to approve the fixes (review round {round_next} of "
-                     f"{cfg.max_rounds}). Nothing else approves them.")
+        lines.append(f"Reply go to this message to approve the fixes (review round {round_next} of "
+                     f"{cfg.max_rounds}). A plain go in the thread works too until you write anything else "
+                     "here. Nothing else approves them.")
     else:
         lines.append("Nothing to fix automatically; reply here if you want changes.")
     return "\n".join(lines)
@@ -971,41 +1089,53 @@ class Engine:
 
     def __init__(self, cfg: Config, ledger: Ledger, ports: Ports, clock=time.time):
         self.cfg, self.ledger, self.ports, self.clock = cfg, ledger, ports, clock
-        self._pending_notices: list[tuple[str, str, str]] = []
-        for plan in ledger.recover_dispatching():
-            self._pending_notices.append((plan["room"], plan["thread"],
-                                          "A review round was being handed to this thread when the gateway "
-                                          "stopped. I can't tell whether it started: check the thread and the "
-                                          "task, and ask me to redo the review manually if needed."))
+        ledger.recover_dispatching()  # queues an "ambiguous" notice per plan
 
     async def tick(self) -> None:
         if self.cfg.paused():
             return
         now = self.clock()
-        while self._pending_notices:
-            room, thread, text = self._pending_notices[0]
-            if await self._send(room, thread, text) is None:
-                break
-            self._pending_notices.pop(0)
         self.ledger.apply_ingress(now, self.cfg.registration_grace_seconds)
+        self.ledger.expire_plans(now, self.cfg.plan_expiry_seconds)
+        # Each PR, wake, plan and notice on its own: unexpected data in one never stalls the rest (L4).
         for pr in self.ledger.due_reconciles(now):
             if self.cfg.paused():
                 return
-            await self._reconcile(pr)
+            await self._isolated(self._reconcile(pr), "reconcile", pr["pr_key"],
+                                 lambda: self.ledger.reconcile_failed(pr["pr_key"], self.clock(), "unexpected answer"))
         self.ledger.settle_deadlines(self.cfg, self.clock())
         for wake in self.ledger.due_wakes(self.clock()):
             if self.cfg.paused():
                 return
-            await self._handle_wake(wake)
+            await self._isolated(self._handle_wake(wake), "wake", wake["id"],
+                                 lambda: self.ledger.defer_wake(wake["id"], self.clock(), self.RETRY * 2, attempt=True))
         for plan in self.ledger.approved_plans():
             if self.cfg.paused():
                 return
-            await self._dispatch(plan)
+            await self._isolated(self._dispatch(plan), "dispatch", plan["id"], lambda: None)
+        for notice in self.ledger.due_notices(self.clock()):
+            if self.cfg.paused():
+                return
+            if await self._send(notice["room"], notice["thread"], notice["text"]) is None:
+                self.ledger.notice_retry(notice["id"], self.clock())
+            else:
+                self.ledger.notice_sent(notice["id"])
         for note in self.ledger.due_notifications(self.clock()):
             if self.cfg.paused():
                 return
-            await self._notify(note)
+            await self._isolated(self._notify(note), "notification", note["plan_id"],
+                                 lambda: self.ledger.notification_retry(note["plan_id"], self.clock()))
         self.ledger.prune(self.clock())
+
+    async def _isolated(self, work, what: str, ident: Any, on_error) -> None:
+        try:
+            await work
+        except Exception:
+            logger.exception("review loop: %s %s failed; continuing with the rest", what, ident)
+            try:
+                on_error()
+            except Exception:
+                logger.exception("review loop: could not record the %s failure", what)
 
     async def _reconcile(self, pr) -> None:
         try:
@@ -1040,9 +1170,14 @@ class Engine:
         key, head = wake["pr_key"], wake["head"]
         url = self.cfg.pr_url(wake["forge"], wake["owner"], wake["repo"], wake["number"])
         rids = json.loads(wake["review_ids"])
-        if self.ledger.origin_has_open_plan(wake["room"], wake["thread"]):
-            self.ledger.defer_wake(wake["id"], now, self.RETRY)
-            return
+        open_plan = self.ledger.open_plan(wake["room"], wake["thread"])
+        if open_plan is not None and wake["reason"] != "stale":
+            if wake["reason"] == "human" and open_plan["state"] == "awaiting_go":
+                # manjo's newer review always gets its plan: it replaces one still waiting (plan-v2 M2).
+                self.ledger.supersede(open_plan["id"], now)
+            else:
+                self.ledger.defer_wake(wake["id"], now, self.RETRY)
+                return
         free = await self._origin_free(wake)
         if not free:
             self.ledger.defer_wake(wake["id"], now, self.RETRY)
@@ -1071,7 +1206,8 @@ class Engine:
         try:
             found = await self.ports.findings(wake, head, rids)
         except TransientError:
-            self.ledger.defer_wake(wake["id"], now, self.RETRY * 5, attempt=True)
+            # stygies or the forge unreachable: retry every 5 min without giving up (not a planner failure).
+            self.ledger.defer_wake(wake["id"], now, self.RETRY * 5)
             return
         if found.get("head_sha") != head or found.get("state") != "open":
             if wake["reason"] == "human":
@@ -1099,14 +1235,15 @@ class Engine:
             return
         if self.cfg.paused():
             return
-        where = {item["id"]: item.get("where", "") for item in findings}
+        # Paths come from the PR (and through the stygies helper): inert text like everything else.
+        where = {item["id"]: plain(item.get("where"), 160) for item in findings}
         context = {"reviews_line": reviews_line(self.cfg, found, json.loads(wake["missing"])),
                    "cost_line": cost_line(self.cfg, found), "partial": bool(found.get("partial")), "where": where}
         fixes = [dict(item, where=where.get(item["id"], "")) for item in items if item["decision"] == "fix"]
         text = render_plan(self.cfg, url, head, items, context, wake["rounds_granted"] + 1, bool(fixes))
         event_id = await self._send(wake["room"], wake["thread"], text)
         if event_id is None:
-            self.ledger.defer_wake(wake["id"], self.clock(), self.RETRY, attempt=True)
+            self.ledger.defer_wake(wake["id"], self.clock(), self.RETRY)  # Matrix down: keep retrying
             return
         if fixes:
             self.ledger.record_plan(wake["id"], wake, head, event_id, fixes, self.clock())
@@ -1116,7 +1253,7 @@ class Engine:
 
     async def _post_and_finish(self, wake, text: str, outcome: str, *, cap_notified: Optional[str] = None) -> None:
         if await self._send(wake["room"], wake["thread"], text) is None:
-            self.ledger.defer_wake(wake["id"], self.clock(), self.RETRY, attempt=True)
+            self.ledger.defer_wake(wake["id"], self.clock(), self.RETRY)
             return
         self.ledger.finish_wake(wake["id"], "done", outcome, cap_notified=cap_notified,
                                 used_reviews=json.loads(wake["review_ids"]))
@@ -1135,10 +1272,10 @@ class Engine:
             since = self.ledger.mark_busy(plan["id"], self.clock())
             if self.clock() - since < self.BUSY_WAIT and not await self._stygies_active(plan):
                 return
-            self.ledger.reopen(plan["id"])
+            self.ledger.reopen(plan["id"], reply_only=True)
             await self._send(plan["room"], plan["thread"],
-                             "A task is live in this thread, so I did not start the review round. Say go again "
-                             "once it is finished.")
+                             "A task is live in this thread, so I did not start the review round. Once it is "
+                             "finished, reply go to the plan message (a plain go here goes to the task).")
             return
         try:
             state = await self.ports.reconcile(plan)
@@ -1214,7 +1351,11 @@ def approve_go(cfg: Config, ledger: Ledger, now: float, *, platform: str, user_i
         return None
     if user_id != cfg.approver_mxid or session_key != plan["session_key"]:
         return None
-    if reply_to and not reply_is_fallback and reply_to != plan["event_id"]:
+    explicit_reply = bool(reply_to) and not reply_is_fallback
+    if explicit_reply and reply_to != plan["event_id"]:
+        return None
+    if plan["reply_only"] and not explicit_reply:
+        # manjo has been talking to the coder here (or a task competed): a plain go is theirs.
         return None
     if not EVENT_RE.fullmatch(message_id or ""):
         return None
@@ -1227,14 +1368,23 @@ def approve_go(cfg: Config, ledger: Ledger, now: float, *, platform: str, user_i
     return "Approved. I'll start the review round as soon as this thread is idle."
 
 
+def note_thread_activity(cfg: Config, ledger: Ledger, *, platform: str, user_id: str, room: str, thread: str,
+                         text: str, internal: bool) -> bool:
+    """Any other message from the approver in a thread with a waiting plan makes that plan
+    reply-only (plan-v2 A step 5: never take a `go` meant for a competing task or plan)."""
+    if internal or platform != "matrix" or not thread or is_go(text) or user_id != cfg.approver_mxid:
+        return False
+    return ledger.note_activity(room, thread)
+
+
 def reviews_line(cfg: Config, found: dict, missing: list[str]) -> str:
     parts = []
     for review in found.get("reviews") or []:
         who = review.get("label") if review.get("kind") == "bot" else review.get("login")
         parts.append(f"{plain(who or '?', 60)} ({review.get('id')})")
     for name in missing:
-        parts.append(f"{cfg.reviewers.get(name, {}).get('label', name)} (missing: no review within "
-                     f"{cfg.bot_batch_seconds // 60} min)")
+        parts.append(f"{cfg.reviewers.get(name, {}).get('label', name)} (no review within "
+                     f"{cfg.bot_batch_seconds // 60} min; its gate may have skipped it)")
     return ", ".join(parts) or "none"
 
 
