@@ -1294,17 +1294,17 @@
             assert lib.subtractLists (load prepared) (load cc) == [ "sccache-credentials:${source}" ];
             assert lib.subtractLists (load cc) (load prepared) == [ ];
             # One dispatcher program with or without the pool opt-in (HOM-32 PR 12).
-            assert lib.all
-              (
-                cfg:
-                lib.hasInfix (builtins.unsafeDiscardStringContext " -I -B ${../rites/_forgejo-ephemeral-dispatcher.py} ") (
-                  builtins.unsafeDiscardStringContext (exec cfg)
-                )
-              )
-              [
-                cc
-                prepared
-              ];
+            assert
+              let
+                program = builtins.head (lib.splitString " " (builtins.unsafeDiscardStringContext (exec cc)));
+              in
+              lib.hasSuffix "/bin/forgejo-dispatcher" program
+              &&
+                lib.all (cfg: lib.hasPrefix "${program} --slot " (builtins.unsafeDiscardStringContext (exec cfg)))
+                  [
+                    cc
+                    prepared
+                  ];
             assert (config cc).pools.ugalabugala.sccache.enable;
             assert lib.all (pool: !(config cc).pools.${pool}.sccache.enable) [
               "noosphere-user"
@@ -2101,41 +2101,29 @@
                 }
               )
             );
-          # Exercise the Go CLI through the Python dispatcher's real CommandSlot
-          # transport, with a loopback Forgejo and fake systemd tools.
+          # Exercise the Go dispatcher (driving real Go slotctl subprocesses with
+          # loopback Forgejo and fake systemd tools) and verify the shared
+          # dispatcher↔slotctl constants contract.
           forgejo-ephemeral-dispatcher-tests =
             let
+              dispatcher = self'.packages.forgejo-dispatcher;
               slotctl = self'.packages.forgejo-slotctl;
-              testRoot = "/build/slotctl-test";
-              testSlotctl = slotctl.overrideAttrs (_: {
-                doCheck = false;
-                ldflags = [
-                  "-X main.defaultSystemctlPath=${testRoot}/systemctl"
-                  "-X main.defaultSystemdRunPath=${testRoot}/systemd-run"
-                  "-X main.defaultLockRoot=${testRoot}/locks"
-                ];
-              });
             in
             pkgs.runCommand "forgejo-ephemeral-dispatcher-tests"
               {
-                nativeBuildInputs = [
-                  pkgs.go
-                  self.nixosConfigurations.ryza.pkgs.python3
-                ];
-                SLOTCTL_TEST_BINARY = lib.getExe testSlotctl;
-                SLOTCTL_TEST_ROOT = testRoot;
+                nativeBuildInputs = [ pkgs.go ];
+                inherit dispatcher;
               }
               ''
-                cp ${../rites/_forgejo-ephemeral-dispatcher.py} _forgejo-ephemeral-dispatcher.py
-                cp ${../rites/_forgejo-ephemeral-dispatcher-test.py} test.py
                 export SLOTCTL_CONSTANTS_JSON="$PWD/slotctl-constants.json"
-                python3 -B test.py --dump-slotctl-constants > "$SLOTCTL_CONSTANTS_JSON"
                 export GOCACHE="$TMPDIR/go-cache" CGO_ENABLED=0 GOTOOLCHAIN=local
-                # Fail if the contract test was skipped or renamed: `go test`
+                # Fail if either contract test was skipped or renamed: `go test`
                 # exits 0 on "no tests to run" and on a skip.
+                (cd ${dispatcher.src} && go test -v -run '^TestExportSlotctlConstants$' .) | tee export.log
+                grep -q -- '--- PASS: TestExportSlotctlConstants' export.log
+                test -s "$SLOTCTL_CONSTANTS_JSON"
                 (cd ${slotctl.src} && go test -v -run '^TestSharedConstantsAndCodes$' .) | tee go-test.log
                 grep -q -- '--- PASS: TestSharedConstantsAndCodes' go-test.log
-                python3 -B test.py
                 touch "$out"
               '';
           # `vmChecks` names exactly the checks that are NixOS VM tests, so a

@@ -11,6 +11,7 @@ in
     { pkgs, lib, ... }:
     {
       packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        forgejo-dispatcher = pkgs.callPackage ./forgejo-dispatcher/_package.nix { };
         forgejo-slotctl = pkgs.callPackage ./forgejo-slotctl/_package.nix { };
       };
     };
@@ -1712,6 +1713,7 @@ in
       # declared slot and verb, never the config or systemctl.
       # One program whether or not sccache is delivered: it always knows (and
       # scrubs) the sccache names, and accepts that file only with trusted egress.
+      dispatcherBinary = lib.getExe (pkgs.callPackage ./forgejo-dispatcher/_package.nix { });
       slotctlBinary = lib.getExe (pkgs.callPackage ./forgejo-slotctl/_package.nix { });
       slotctl = pkgs.writeShellScript "forgejo-slotctl" ''
         unset SLOTCTL_FORCED_LAUNCHERS GODEBUG GOTRACEBACK
@@ -1815,8 +1817,7 @@ in
             // {
               ExecStart = lib.concatStringsSep " " (
                 [
-                  (lib.getExe pkgs.python3)
-                  "-I -B ${./_forgejo-ephemeral-dispatcher.py}"
+                  dispatcherBinary
                   "--slot ${slot} --machine ${machine} ${transport}"
                   "--pools ${classPoolsFile slot machine}"
                   "--state-dir ${stateDirs.${slot}} --pause-file /run/${runtime}/pause"
