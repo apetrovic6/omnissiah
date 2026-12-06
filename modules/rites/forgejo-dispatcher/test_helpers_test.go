@@ -184,9 +184,6 @@ func TestMain(m *testing.M) {
 		os.Exit(runSystemdRelayClient())
 	}
 	switch base {
-	case "inspect-slotctl":
-		runInspectProcHelper()
-		return
 	case "hang-slotctl":
 		runSSHTestHelper("hang")
 		return
@@ -256,9 +253,6 @@ func runSSHTestHelper(mode string) {
 		obs := `{"vm":[true,"success"],"support":[["microvm-tap-interfaces@ryza-eph-1.service",true],["microvm-macvtap-interfaces@ryza-eph-1.service",true],["microvm-pci-devices@ryza-eph-1.service",true],["microvm-virtiofsd@ryza-eph-1.service",true],["microvm-set-booted@ryza-eph-1.service",true]],"again":[true,"success"],"run":null}`
 		_, _ = os.Stdout.Write([]byte(obs))
 		os.Exit(0)
-	case "inspect-proc":
-		runInspectProcHelper()
-		return
 	}
 }
 
