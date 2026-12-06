@@ -435,7 +435,12 @@
           lib.splitString "/" pattern
         );
 
-      ruleFile = pkgs.writeText "ocr-rule.json" (builtins.toJSON { include = cfg.ruleIncludes; });
+      ruleFile = pkgs.writeText "ocr-rule.json" (
+        builtins.toJSON {
+          include = cfg.ruleIncludes;
+          exclude = cfg.ruleExcludes;
+        }
+      );
 
       configData = {
         state_dir = "/var/lib/ocr-reviewer";
@@ -548,6 +553,25 @@
             supplying custom review rules via `.opencodereview/rule.json`, the
             runner also deletes `.opencodereview/` from the checked-out work
             tree before invoking `ocr`.
+          '';
+        };
+
+        ruleExcludes = mkOption {
+          type = types.listOf types.str;
+          # Generated files ocr's defaults don't know: they reach the review because `.json`
+          # and `.toml` are on its extension allowlist, and the per-file size gate only drops a
+          # diff above the model's prompt limit. rust-app-template #184's 205 kB gradle-deps.json
+          # ran two Qwen reviews into the token budget (1.2M+ tokens, incomplete). Lock files
+          # (`*.lock`) are already out: `.lock` isn't an allowed extension.
+          default = [
+            "**/gradle-deps.json"
+            "nix/deps-base/**"
+            "**/generated/**"
+          ];
+          description = ''
+            Glob patterns written to the rule JSON's `exclude` (gitignore-style, matched
+            case-insensitively by `ocr`); excluded files are never reviewed. Keep in sync with
+            `countsTowardSize` in reviewer/git.go, which leaves the same files out of the size gate.
           '';
         };
 

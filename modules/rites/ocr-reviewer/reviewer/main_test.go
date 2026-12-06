@@ -1024,8 +1024,10 @@ func TestParseNumstat(t *testing.T) {
 		"4\t1\t\x00old/sensitive.go\x00new/ordinary.go\x00" +
 		"-\t-\timage.png\x00" +
 		"90\t0\tflake.lock\x00" +
-		"100\t0\tsrc/generated/schema.go\x00"
-	wantPaths := []string{"file\twith\nwhitespace.go", "old/sensitive.go", "new/ordinary.go", "image.png", "flake.lock", "src/generated/schema.go"}
+		"100\t0\tsrc/generated/schema.go\x00" +
+		"800\t0\tgradle-deps.json\x00" +
+		"60\t0\tnix/deps-base/Cargo.toml\x00"
+	wantPaths := []string{"file\twith\nwhitespace.go", "old/sensitive.go", "new/ordinary.go", "image.png", "flake.lock", "src/generated/schema.go", "gradle-deps.json", "nix/deps-base/Cargo.toml"}
 	stats, err := parseNumstat(raw)
 	if err != nil || stats.changedLines != 10 || !slices.Equal(stats.paths, wantPaths) {
 		t.Fatalf("parseNumstat = %+v, %v; want 10 lines across %q", stats, err, wantPaths)

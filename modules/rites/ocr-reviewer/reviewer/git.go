@@ -189,9 +189,12 @@ func parseNumstat(raw string) (diffStats, error) {
 	return stats, nil
 }
 
+// countsTowardSize leaves lock and generated files out of the size gate. Keep in sync with the
+// module's ruleExcludes (default.nix), which keeps the same files out of the review itself.
 func countsTowardSize(name string) bool {
 	base := path.Base(name)
 	return !strings.HasSuffix(base, ".lock") && base != "package-lock.json" && base != "pnpm-lock.yaml" &&
+		base != "gradle-deps.json" && !strings.HasPrefix(name, "nix/deps-base/") &&
 		!strings.HasPrefix(name, "generated/") && !strings.Contains(name, "/generated/")
 }
 
