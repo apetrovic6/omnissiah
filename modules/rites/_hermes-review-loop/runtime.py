@@ -312,6 +312,7 @@ def ssh_call_sync(cfg: loop.Config, command: str, request: dict) -> dict:
         raise loop.TransientError("ssh to stygies failed (TimeoutExpired)") from None
     if out.get("over") or err.get("over") or any(reader.is_alive() for reader in readers):
         proc.kill()
+        proc.wait()
         raise loop.TransientError("stygies helper answer too large")
     return _decode(out.get("data", b""), proc.returncode, err.get("data", b""))
 
@@ -431,9 +432,12 @@ class GatewayPorts:
                 # The coder's `review` slot, text only: no tools, transcript, MCP or delegation.
                 response = await asyncio.wait_for(
                     async_call_llm(task="review", messages=messages, max_tokens=4000, timeout=180), 240)
-            return response.choices[0].message.content
+            content = response.choices[0].message.content
         except Exception as error:
             raise loop.TransientError(f"planner call failed ({type(error).__name__})") from None
+        if not isinstance(content, str) or not content.strip():
+            raise loop.TransientError("planner returned empty output")
+        return content
 
     async def notify(self, payload: dict) -> bool:
         return await asyncio.to_thread(post_ntfy_sync, self.cfg, payload)

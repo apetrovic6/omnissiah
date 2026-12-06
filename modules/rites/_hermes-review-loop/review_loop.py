@@ -76,6 +76,8 @@ LINK_RE = re.compile(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|(?:mailto|matrix|tel|sms|ja
                      r"(?=[^\s:]))\S*|\bwww\.\S+")
 # A finding location as the findings helper builds it: repository path, colon, line.
 WHERE_RE = re.compile(r"[A-Za-z0-9._/+@-]{1,200}:\d{1,7}")
+# Finding IDs emitted by task-round-findings: R<review_id> or C<comment_id> (positive ints).
+FINDING_ID_RE = re.compile(r"[RC][1-9][0-9]{0,17}")
 MD_ESCAPE_RE = re.compile(r"([\\`*_{}\[\]()|!#+])")
 # A word that looks like a path or identifier (a `.`, `/` or `_` between word characters), with
 # surrounding punctuation split off: rendered as a code span so Element neither formats nor links it.
@@ -198,6 +200,16 @@ def clean(text: Any, limit: int) -> str:
 def valid_where(value: Any) -> str:
     """A finding's `path:line` when it is exactly that, else "" (rejected, never rewritten)."""
     return value if isinstance(value, str) and WHERE_RE.fullmatch(value) else ""
+
+
+def valid_finding_id(value: Any) -> Optional[str]:
+    """A finding id as the stygies helper emits it (`R<int>` or `C<int>`), else None."""
+    return value if isinstance(value, str) and FINDING_ID_RE.fullmatch(value) else None
+
+
+def valid_review_id(value: Any) -> Optional[int]:
+    """A Forgejo review id (positive int, never bool), else None."""
+    return value if type(value) is int and value > 0 else None
 
 
 def _md_escape(text: str) -> str:
@@ -625,13 +637,17 @@ class Ledger:
             # A redelivery (or any new delivery) retries wakes that gave up on this head.
             db.execute("UPDATE wakes SET state='queued', attempts=0, next_attempt_at=0, outcome=NULL "
                        "WHERE pr_key=? AND head=? AND state='failed'", (key, head))
+            raw_reviews = state["reviews"]
+            if not isinstance(raw_reviews, list) or any(
+                    not isinstance(r, dict) or valid_review_id(r.get("id")) is None for r in raw_reviews):
+                raise LoopError("invalid review id from stygies helper")
             # OCR's gate is sticky: a gated reviewer that posted on this PR before reviews every head.
-            posted_before = [r.get("label") for r in state["reviews"] if r.get("login") == cfg.bot_login
+            posted_before = [r.get("label") for r in raw_reviews if r.get("login") == cfg.bot_login
                              and r.get("label") and r.get("commit_id") != head]
             human_current: list[int] = []
             human_stale: list[int] = []
             bot_current: list[tuple[int, str]] = []
-            for review in sorted(state["reviews"], key=lambda r: r["id"]):
+            for review in sorted(raw_reviews, key=lambda r: r["id"]):
                 rid = review["id"]
                 if rid <= pr["snapshot_review_id"]:
                     continue
@@ -1076,6 +1092,8 @@ def planner_messages(pr_url: str, head: str, findings: list[dict], partial: bool
 def parse_plan(raw: Any, ids: list[str]) -> list[dict]:
     """Validated plan items, one per given id, in the given order. Raises LoopError when the answer
     is not usable at all; individual problems become `ask` (never an invented id or a silent fix)."""
+    if any(valid_finding_id(fid) is None for fid in ids):
+        raise LoopError("invalid finding id")
     if not isinstance(raw, str):
         raise LoopError("planner returned no text")
     text = raw.strip()
@@ -1121,6 +1139,8 @@ def render_plan(cfg: Config, url: str, head: str, items: list[dict], context: di
         lines.append("")
         lines.append(f"{title}:")
         for item in chosen:
+            if valid_finding_id(item.get("id")) is None:
+                raise LoopError("invalid finding id")
             where = code(context["where"].get(item["id"], ""))
             lines.append(f"- {item['id']}{' ' + where if where else ''}: {md(item['summary'])} -> {md(item['reason'])}")
     lines.append("")
@@ -1311,7 +1331,15 @@ class Engine:
             else:
                 self.ledger.finish_wake(wake["id"], "dropped", "head moved")
             return
+        reviews = found.get("reviews")
+        if reviews is not None and (not isinstance(reviews, list) or any(
+                not isinstance(r, dict) or valid_review_id(r.get("id")) is None for r in reviews)):
+            raise LoopError("invalid review id from stygies helper")
         findings = found.get("untrusted_findings") or []
+        if not isinstance(findings, list) or any(
+                not isinstance(item, dict) or valid_finding_id(item.get("id")) is None
+                or ("review_id" in item and valid_review_id(item.get("review_id")) is None) for item in findings):
+            raise LoopError("invalid finding id from stygies helper")
         if not findings:
             self.ledger.finish_wake(wake["id"], "done", "no findings", used_reviews=rids)
             if wake["reason"] == "human":
@@ -1491,8 +1519,11 @@ def note_thread_activity(cfg: Config, ledger: Ledger, now: float, *, platform: s
 def reviews_line(cfg: Config, found: dict, missing: list[str]) -> str:
     parts = []
     for review in found.get("reviews") or []:
+        rid = valid_review_id(review.get("id") if isinstance(review, dict) else None)
+        if rid is None:
+            raise LoopError("invalid review id")
         who = review.get("label") if review.get("kind") == "bot" else review.get("login")
-        parts.append(f"{md(clean(who or '?', 60))} ({review.get('id')})")
+        parts.append(f"{md(clean(who or '?', 60))} ({rid})")
     for name in missing:
         parts.append(f"{cfg.reviewers.get(name, {}).get('label', name)} (no review within "
                      f"{cfg.bot_batch_seconds // 60} min; its gate may have skipped it)")
