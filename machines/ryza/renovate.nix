@@ -204,6 +204,33 @@ in
     '';
   };
 
+  # A read-only GitHub token for Renovate's github.com lookups (the workflows'
+  # `uses:` pins such as actions/checkout: without one Renovate skips them and
+  # warns on the Dependency Dashboard). Public data only: a fine-grained token with
+  # no repository access and no permissions, and an expiry within a year (a longer
+  # one is refused by some orgs, see the devzero-inc 403). Set it from the clipboard
+  # rather than the hidden prompt, which has mangled long tokens before:
+  #   wl-paste | clan vars set ryza renovate-github-token/token
+  clan.core.vars.generators.renovate-github-token = {
+    prompts.token = {
+      description = "Read-only GitHub token for Renovate's github.com lookups (fine-grained, no permissions)";
+      type = "hidden";
+    };
+    files.token = {
+      secret = true;
+      mode = "0400";
+    };
+    runtimeInputs = [ pkgs.coreutils ];
+    script = ''
+      token="$(tr -d '\r\n' < "$prompts/token")"
+      case "$token" in
+        github_pat_*|ghp_*) ;;
+        *) echo "not a GitHub token (expected github_pat_... or ghp_...)" >&2; exit 1 ;;
+      esac
+      printf '%s' "$token" > "$out/token"
+    '';
+  };
+
   services.renovate = {
     enable = true;
     # Sunday night, ryza's local time (Europe/Zagreb); `schedule` below lets
@@ -344,6 +371,8 @@ in
       ExecStartPre = "+${lib.getExe tokenTool} mint";
       # Runs after success, failure and a failed mint alike.
       ExecStopPost = "+${lib.getExe tokenTool} revoke";
+      # The read-only GitHub token (renovate-github-token above): Renovate only.
+      LoadCredential = "github-com-token:${vars.renovate-github-token.files.token.path}";
     };
     # Replaces the module's script, which reads `credentials`: this run's token
     # is minted after the unit starts. Each step's failure fails the run (and
@@ -354,7 +383,9 @@ in
       set -euo pipefail
       token_file="$RUNTIME_DIRECTORY/token"
       ${lib.getExe mirror} ${mirrorArgs} -token-file "$token_file" prepare
-      RENOVATE_TOKEN="$(< "$token_file")" ${lib.getExe cfg.package}
+      RENOVATE_TOKEN="$(< "$token_file")" \
+        RENOVATE_GITHUB_COM_TOKEN="$(< "$CREDENTIALS_DIRECTORY/github-com-token")" \
+        ${lib.getExe cfg.package}
       ${lib.getExe mirror} ${mirrorArgs} -token-file "$token_file" mirror
     '';
   };
