@@ -118,8 +118,11 @@ in
         model = "qwen3.8-max";
         tokenFile = vars.pi-api-keys.files.qwen-api-key.path;
         # Flat-rate token plan: no cost per token, so a big PR (rust-app-template
-        # #174, 23 files) needn't stop at the global 400k meant for Claude.
-        maxTokensBudget = 1000000;
+        # #174, 23 files) needn't stop at the global 400k meant for Claude. 1M still
+        # ended most template reviews "incomplete" (43 of 67 by 2026-12-06): ocr
+        # explores each selected file with git-grep and reads (~330k tokens per file
+        # there). An A/B on #166 used 3.4M; 3M lets every file get its turn.
+        maxTokensBudget = 3000000;
       };
 
       # Paid per token from the Console's API credit; the org's monthly spend
@@ -133,6 +136,10 @@ in
         model = "claude-opus-5-5";
         tokenFile = vars.ocr-reviewer-anthropic.files.api-key.path;
         extraBody.output_config.effort = "high";
+        # 400k (the global default) cut reviews off at ~430k; with generated files
+        # excluded (#234) #166 took 295k complete. Headroom for bigger PRs, ~$0.30 more
+        # where it's used; the monthly limit below still caps the spend.
+        maxTokensBudget = 600000;
         monthlyBudgetUsd = 95;
         gate = {
           minChangedLines = 300;
