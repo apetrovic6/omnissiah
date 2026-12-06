@@ -11,8 +11,11 @@ import hashlib
 import hmac
 import inspect
 import json
+import logging
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from argparse import Namespace
@@ -935,6 +938,68 @@ class Loop(unittest.TestCase):
         self.tick()
         self.assertEqual(sum("couldn't plan" in t for _, _, t in self.ports.sent), 2)
 
+    def test_finding_and_review_id_shape_checks(self):
+        for good in ("R1", "C42", "R999999999999999999"):
+            self.assertEqual(loop.valid_finding_id(good), good)
+        for bad in ("R0", "C0", "X1", "1", "R1 @room", "R1](https://evil.example)", "C1\nfoo",
+                    "R" + "1" * 19, "", None, 1, True):
+            self.assertIsNone(loop.valid_finding_id(bad), bad)
+        for good in (1, 42):
+            self.assertEqual(loop.valid_review_id(good), good)
+        for bad in (0, -1, True, False, "1", "1) @room", 1.5, None):
+            self.assertIsNone(loop.valid_review_id(bad), bad)
+
+        # Direct guards on rendering and parsing reject forged IDs.
+        with self.assertRaises(loop.LoopError):
+            loop.reviews_line(self.cfg, {"reviews": [{"id": "1) @room", "kind": "human", "login": "manjo"}]}, [])
+        with self.assertRaises(loop.LoopError):
+            loop.parse_plan('{"items": []}', ["R1 @room"])
+        with self.assertRaises(loop.LoopError):
+            loop.render_plan(self.cfg, "https://forge.example/manjo/auspex/pulls/7", H,
+                             [{"id": "R1 @room", "decision": "fix", "summary": "s", "reason": "r"}],
+                             {"reviews_line": "manjo (1)", "cost_line": "", "partial": False, "where": {}}, 1, True)
+
+        # End-to-end: forged review id from reconcile is rejected without stalling or posting.
+        self.register()
+        self.ports.reviews = [{"id": "1) @room", "login": "manjo", "state": "COMMENT", "commit_id": H,
+                               "dismissed": False, "stale": False, "label": None}]
+        self.deliver(sender="manjo")
+        self.tick()
+        self.assertEqual((self.plans(), self.ports.sent), ([], []))
+        self.assertIsNotNone(self.engine.ledger.pr(PR)["problem"])
+
+        # End-to-end: forged finding id or review id from findings is rejected before plan_llm runs.
+        self.ports.reviews = [human(1)]
+        self.engine.ledger.db.execute("UPDATE prs SET needs_reconcile=1, next_reconcile_at=0, problem=NULL")
+        forged_answers = [
+            {"version": 1, "state": "open", "head_sha": H,
+             "reviews": [{"id": 1, "kind": "human", "login": "manjo", "label": None}],
+             "untrusted_findings": [{"id": "R1 [x](https://evil.example) @room", "review_id": 1,
+                                     "author": "manjo", "body": "fix"}], "partial": False},
+            {"version": 1, "state": "open", "head_sha": H,
+             "reviews": [{"id": "1) [x](https://evil.example)", "kind": "human", "login": "manjo", "label": None}],
+             "untrusted_findings": [{"id": "R1", "review_id": 1, "author": "manjo", "body": "fix"}],
+             "partial": False},
+        ]
+        for forged in forged_answers:
+            self.ports.findings = mock.AsyncMock(return_value=forged)
+            self.ports.calls.clear()
+            self.tick()
+            self.assertNotIn("plan_llm", self.ports.calls)
+            self.assertEqual((self.plans(), self.ports.sent), ([], []))
+            self.advance(300)
+
+        # Honest R<int> and C<int> IDs pass and produce a plan.
+        self.ports.findings = mock.AsyncMock(return_value={
+            "version": 1, "state": "open", "head_sha": H,
+            "reviews": [{"id": 1, "kind": "human", "login": "manjo", "label": None}],
+            "untrusted_findings": [
+                {"id": "R1", "review_id": 1, "author": "manjo", "body": "body"},
+                {"id": "C12", "review_id": 1, "author": "manjo", "where": "src/a.rs:4", "body": "inline"},
+            ], "partial": False})
+        self.tick()
+        self.assertEqual([f["id"] for f in json.loads(self.plans()[0]["fixes"])], ["R1", "C12"])
+
 
 class FakeRequest:
     def __init__(self, route, body, headers, profile="coder"):
@@ -1195,7 +1260,6 @@ class Integration(unittest.TestCase):
 
 
     def test_l2_registration_ssh_read_is_capped(self):
-        import sys
         cfg = runtime.config()
         script = ("import sys; sys.stdin.read(); sys.stdout.write({!r}); sys.stdout.flush()")
 
@@ -1208,6 +1272,33 @@ class Integration(unittest.TestCase):
         with mock.patch.object(runtime, "_ssh_argv", return_value=flood):
             with self.assertRaisesRegex(loop.TransientError, "too large"):
                 runtime.ssh_call_sync(cfg, "x", {"version": 1})
+
+    def test_ssh_call_sync_reaps_process_on_overflow(self):
+        cfg = runtime.config()
+        events: list[str] = []
+        procs: list[subprocess.Popen] = []
+
+        class TrackedPopen(subprocess.Popen):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                procs.append(self)
+
+            def kill(self):
+                events.append("kill")
+                return super().kill()
+
+            def wait(self, *args, **kwargs):
+                events.append("wait")
+                return super().wait(*args, **kwargs)
+
+        flood = [sys.executable, "-I", "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"]
+        with mock.patch.object(runtime, "_ssh_argv", return_value=flood), \
+                mock.patch.object(runtime.subprocess, "Popen", TrackedPopen):
+            with self.assertRaisesRegex(loop.TransientError, "too large"):
+                runtime.ssh_call_sync(cfg, "x", {"version": 1})
+        self.assertEqual(len(procs), 1)
+        self.assertIsNotNone(procs[0].poll())
+        self.assertEqual(events[-2:], ["kill", "wait"], events)
 
     def test_l9_register_success_binds_the_calling_thread(self):
         from gateway.session_context import clear_session_vars, set_session_vars
@@ -1236,6 +1327,398 @@ class Integration(unittest.TestCase):
         row = ledger.pr(PR)
         self.assertEqual((row["room"], row["thread"], row["session_key"], row["branch"]),
                          (ROOM, THREAD, KEY, "hermes/fix"))
+
+    def test_l9_register_age_check(self):
+        from gateway.session_context import clear_session_vars, set_session_vars
+        cfg = runtime.config()
+        pr_ident = ident(age_seconds=cfg.new_pr_max_age_seconds + 1)
+        calls: list[str] = []
+
+        def ssh(_cfg, command, request):
+            calls.append(request.get("op") or "idle")
+            if request.get("op") == "identity":
+                return {"version": 1, "pr": dict(pr_ident)}
+            return {"version": 1, "result": "active", "project": "auspex", "branch": "hermes/fix"}
+
+        tokens = set_session_vars(platform="matrix", chat_id=ROOM, thread_id=THREAD, session_key=KEY)
+        try:
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=ssh), \
+                    mock.patch.object(runtime, "wake_worker") as wake:
+                for bad_age in (cfg.new_pr_max_age_seconds + 1, None):
+                    pr_ident["age_seconds"] = bad_age
+                    calls.clear()
+                    out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                    self.assertFalse(out["ok"], bad_age)
+                    self.assertIn("only a PR this task just opened", out["error"])
+                    self.assertEqual(calls, ["identity"])  # stopped before probing live task
+                wake.assert_not_called()
+                ledger = loop.Ledger(cfg.db_path)
+                self.addCleanup(ledger.close)
+                self.assertIsNone(ledger.pr(PR))
+
+                # Once registered while fresh, re-registering after it ages is still allowed.
+                pr_ident["age_seconds"] = 60
+                self.assertEqual(json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))["result"],
+                                 "registered")
+                pr_ident["age_seconds"] = cfg.new_pr_max_age_seconds + 3600
+                out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                self.assertEqual((out["ok"], out["result"]), (True, "unchanged"), out)
+        finally:
+            clear_session_vars(tokens)
+
+    def test_l9_register_live_task_checks(self):
+        from gateway.session_context import clear_session_vars, set_session_vars
+        cfg = runtime.config()
+        task = {"version": 1, "result": "idle", "project": "auspex", "branch": "hermes/fix"}
+
+        def ssh(_cfg, _command, request):
+            if request.get("op") == "identity":
+                return {"version": 1, "pr": ident()}
+            return dict(task)
+
+        tokens = set_session_vars(platform="matrix", chat_id=ROOM, thread_id=THREAD, session_key=KEY)
+        try:
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=ssh), \
+                    mock.patch.object(runtime, "wake_worker") as wake:
+                for bad_task in (
+                    {"result": "idle", "project": "auspex", "branch": "hermes/fix"},
+                    {"result": "active", "project": "rat", "branch": "hermes/fix"},
+                    {"result": "active", "project": "auspex", "branch": "hermes/other"},
+                ):
+                    task.update(bad_task)
+                    out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                    self.assertFalse(out["ok"], bad_task)
+                    self.assertIn("not on that PR's branch", out["error"])
+                wake.assert_not_called()
+        finally:
+            clear_session_vars(tokens)
+        ledger = loop.Ledger(cfg.db_path)
+        self.addCleanup(ledger.close)
+        self.assertIsNone(ledger.pr(PR))
+
+    def test_l9_register_binding_and_substitution_checks(self):
+        from gateway.session_context import clear_session_vars, set_session_vars
+        cfg = runtime.config()
+        pr_ident = ident()
+
+        def ssh(_cfg, _command, request):
+            if request.get("op") == "identity":
+                return {"version": 1, "pr": dict(pr_ident)}
+            return {"version": 1, "result": "active", "project": "auspex", "branch": pr_ident["head_ref"]}
+
+        bad_cases = [
+            ({"head_ref": "main"}, "not a hermes/ task branch"),
+            ({"state": "closed"}, "the PR is not open"),
+            ({"author": "manjo"}, "PR author is not the coder"),
+            ({"base_repo": "manjo/other"}, "PR base repository changed"),
+            ({"head_repo": "mallory/auspex"}, "PR head is not the coder's fork"),
+            ({"draft": True}, "PR is a draft"),
+            ({"head_sha": "not-a-sha"}, "PR head is not a commit id"),
+        ]
+        tokens = set_session_vars(platform="matrix", chat_id=ROOM, thread_id=THREAD, session_key=KEY)
+        try:
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=ssh), \
+                    mock.patch.object(runtime, "wake_worker") as wake:
+                for overrides, expected_err in bad_cases:
+                    pr_ident = ident(**overrides)
+                    out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                    self.assertFalse(out["ok"], overrides)
+                    self.assertIn(expected_err, out["error"])
+                wake.assert_not_called()
+                ledger = loop.Ledger(cfg.db_path)
+                self.addCleanup(ledger.close)
+                self.assertIsNone(ledger.pr(PR))
+
+                # Register legitimately, then verify another thread cannot substitute its binding.
+                pr_ident = ident()
+                self.assertTrue(json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))["ok"])
+        finally:
+            clear_session_vars(tokens)
+
+        other_key = "agent:coder:matrix:group:!room:example.org:$other"
+        tokens = set_session_vars(platform="matrix", chat_id=ROOM, thread_id="$other", session_key=other_key)
+        try:
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=ssh), \
+                    mock.patch.object(runtime, "wake_worker") as wake:
+                out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                self.assertFalse(out["ok"])
+                self.assertIn("already registered to another task", out["error"])
+                wake.assert_not_called()
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=loop.TransientError("ssh down")):
+                out = json.loads(runtime.handle_register({"repo": "auspex", "number": 8}))
+                self.assertFalse(out["ok"])
+                self.assertIn("retry once", out["error"])
+        finally:
+            clear_session_vars(tokens)
+        row = ledger.pr(PR)
+        self.assertEqual((row["thread"], row["session_key"]), (THREAD, KEY))
+
+
+class GatewayPortsTest(unittest.TestCase):
+    """L9: GatewayPorts against real Hermes seams (MatrixAdapter, profile scope, SessionSource, ssh)."""
+
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.dir / "run").mkdir()
+        self.hermes_home = self.dir / "hermes-home"
+        (self.hermes_home / "profiles" / "coder").mkdir(parents=True)
+        self.enterContext(mock.patch.dict(os.environ, {
+            "HERMES_HOME": str(self.hermes_home),
+            runtime.CONFIG_ENV: str(write_config(self.dir)),
+        }))
+        runtime._config = runtime._config_error = None
+        self.addCleanup(setattr, runtime, "_config", None)
+        self.cfg = runtime.config()
+
+    def test_l9_send_matrix_threading_reply_relation_and_errors(self):
+        from gateway.config import Platform, PlatformConfig
+        from gateway.platforms.base import SendResult
+        from plugins.platforms.matrix.adapter import MatrixAdapter
+
+        # Real MatrixAdapter with only the Matrix client network boundary stubbed.
+        adapter = MatrixAdapter(PlatformConfig(enabled=True, extra={
+            "homeserver": "https://matrix.example.org", "user_id": "@hermes:example.org"}))
+        sent_events: list[tuple] = []
+
+        async def fake_send_message_event(room_id, event_type, content):
+            sent_events.append((str(room_id), str(event_type), content))
+            return "$plan-ev1"
+
+        adapter._client = mock.Mock(send_message_event=fake_send_message_event)
+        runner = mock.Mock()
+        runner._authorization_adapter = mock.Mock(return_value=adapter)
+        ports = runtime.GatewayPorts(self.cfg, runner)
+
+        event_id = asyncio.run(ports.send_matrix(ROOM, THREAD, "Review plan body"))
+        self.assertEqual(event_id, "$plan-ev1")
+        runner._authorization_adapter.assert_called_once_with(Platform.MATRIX, "coder")
+        self.assertEqual(len(sent_events), 1)
+        room_id, event_type, content = sent_events[0]
+        self.assertEqual(room_id, ROOM)
+        self.assertEqual(event_type, "m.room.message")
+        self.assertEqual(content["m.relates_to"], {
+            "rel_type": "m.thread",
+            "event_id": THREAD,
+            "is_falling_back": True,
+            "m.in_reply_to": {"event_id": THREAD},
+        })
+
+        # Disconnected Matrix adapter -> retryable TransientError.
+        runner._authorization_adapter.return_value = None
+        with self.assertRaisesRegex(loop.TransientError, "not connected"):
+            asyncio.run(ports.send_matrix(ROOM, THREAD, "x"))
+
+        # Client failure carrying a secret: mapped to TransientError with no secret leaked.
+        canary = "SECRET_MATRIX_TOKEN_999"
+        adapter._client = mock.Mock(
+            crypto=None,
+            send_message_event=mock.AsyncMock(side_effect=RuntimeError(f"Bearer {canary}")))
+        runner._authorization_adapter.return_value = adapter
+        with self.assertLogs("nixos_review_loop", level="DEBUG") as logs:
+            logging.getLogger("nixos_review_loop").debug("sentinel")
+            with self.assertRaises(loop.TransientError) as ctx:
+                asyncio.run(ports.send_matrix(ROOM, THREAD, "x"))
+        self.assertIn("not confirmed", str(ctx.exception))
+        self.assertNotIn(canary, str(ctx.exception))
+        self.assertFalse(any(canary in line for line in logs.output))
+
+        # Direct exception from adapter.send carrying a secret -> type name only, no secret in error or logs.
+        broken_adapter = mock.Mock(send=mock.AsyncMock(side_effect=RuntimeError(f"Authorization: Bearer {canary}")))
+        runner._authorization_adapter.return_value = broken_adapter
+        with self.assertLogs("nixos_review_loop", level="DEBUG") as logs:
+            logging.getLogger("nixos_review_loop").debug("sentinel")
+            with self.assertRaises(loop.TransientError) as ctx:
+                asyncio.run(ports.send_matrix(ROOM, THREAD, "x"))
+        self.assertEqual(str(ctx.exception), "Matrix send failed (RuntimeError)")
+        self.assertNotIn(canary, str(ctx.exception))
+        self.assertFalse(any(canary in line for line in logs.output))
+
+        # Unconfirmed / malformed event ID -> TransientError.
+        for bad_result in (
+            SendResult(success=False, message_id="$ok", error=f"failed {canary}"),
+            SendResult(success=True, message_id="not-an-event"),
+            SendResult(success=True, message_id=""),
+        ):
+            runner._authorization_adapter.return_value = mock.Mock(send=mock.AsyncMock(return_value=bad_result))
+            with self.assertRaises(loop.TransientError) as ctx:
+                asyncio.run(ports.send_matrix(ROOM, THREAD, "x"))
+            self.assertNotIn(canary, str(ctx.exception))
+
+    def test_l9_plan_llm_arguments_and_retryable_failures(self):
+        from hermes_constants import get_hermes_home
+        canary = "sk-canary-planner-secret-42"
+        (self.hermes_home / "profiles" / "coder" / ".env").write_text(f"OPENAI_API_KEY={canary}\n")
+        ports = runtime.GatewayPorts(self.cfg, mock.Mock())
+        messages = loop.planner_messages("https://forge.example/manjo/auspex/pulls/7", H,
+                                         [{"id": "R1", "review_id": 1, "author": "manjo", "body": "fix a.rs"}], False)
+        seen: dict = {}
+
+        async def fake_llm(**kwargs):
+            seen["kwargs"] = kwargs
+            seen["home"] = get_hermes_home()
+            return Namespace(choices=[Namespace(message=Namespace(
+                content='{"items": [{"id": "R1", "decision": "fix", "summary": "s", "reason": "r"}]}'))])
+
+        with mock.patch("agent.auxiliary_client.async_call_llm", side_effect=fake_llm):
+            out = asyncio.run(ports.plan_llm(messages))
+        self.assertIn('"R1"', out)
+        self.assertEqual(seen["home"], self.hermes_home / "profiles" / "coder")
+        self.assertEqual(seen["kwargs"], {"task": "review", "messages": messages, "max_tokens": 4000, "timeout": 180})
+        self.assertNotIn("tools", seen["kwargs"])
+
+        # Malformed or empty LLM responses map to retryable TransientError.
+        bad_responses = [
+            None,
+            Namespace(choices=[]),
+            Namespace(choices=[Namespace(message=Namespace(content=None))]),
+            Namespace(choices=[Namespace(message=Namespace(content=""))]),
+            Namespace(choices=[Namespace(message=Namespace(content="   \n\t  "))]),
+            Namespace(choices=[Namespace(message=Namespace(content=["block"]))]),
+        ]
+        for bad in bad_responses:
+            with mock.patch("agent.auxiliary_client.async_call_llm", mock.AsyncMock(return_value=bad)):
+                with self.assertRaises(loop.TransientError, msg=repr(bad)):
+                    asyncio.run(ports.plan_llm(messages))
+
+        # Exceptions carrying a secret map to TransientError without leaking the secret.
+        for exc in (RuntimeError(f"401 Unauthorized Bearer {canary}"), asyncio.TimeoutError(canary)):
+            with self.assertLogs("nixos_review_loop", level="DEBUG") as logs:
+                logging.getLogger("nixos_review_loop").debug("sentinel")
+                with mock.patch("agent.auxiliary_client.async_call_llm", mock.AsyncMock(side_effect=exc)):
+                    with self.assertRaises(loop.TransientError) as ctx:
+                        asyncio.run(ports.plan_llm(messages))
+            self.assertIn(type(exc).__name__, str(ctx.exception))
+            self.assertNotIn(canary, str(ctx.exception))
+            self.assertFalse(any(canary in line for line in logs.output))
+
+        # Wired into a real Engine + SQLite ledger: empty output defers the wake as a retryable attempt.
+        ledger = loop.Ledger(self.cfg.db_path)
+        self.addCleanup(ledger.close)
+        binding = {"forge": "noosphere", "owner": "manjo", "repo": "auspex", "number": 7, "branch": "hermes/fix",
+                   "room": ROOM, "thread": THREAD, "session_key": KEY}
+        ledger.register(PR, binding, 1000.0)
+        ports.reconcile = mock.AsyncMock(return_value={
+            "pr": ident(), "reviews": [human(1)], "files": [], "files_complete": True})
+        ports.findings = mock.AsyncMock(return_value={
+            "version": 1, "state": "open", "head_sha": H,
+            "reviews": [{"id": 1, "kind": "human", "login": "manjo", "label": None}],
+            "untrusted_findings": [{"id": "R1", "review_id": 1, "author": "manjo", "body": "fix"}],
+            "partial": False})
+        ports.origin_idle = mock.AsyncMock(return_value={"version": 1, "result": "idle"})
+        ports.session_busy = lambda _k: False
+        ports.send_matrix = mock.AsyncMock(return_value="$ev1")
+        engine = loop.Engine(self.cfg, ledger, ports, clock=lambda: 1000.0)
+        with mock.patch("agent.auxiliary_client.async_call_llm", mock.AsyncMock(
+                return_value=Namespace(choices=[Namespace(message=Namespace(content=""))]))):
+            asyncio.run(engine.tick())
+        wake = ledger.db.execute("SELECT state, attempts FROM wakes").fetchone()
+        self.assertEqual((wake["state"], wake["attempts"]), ("queued", 1))
+        ports.send_matrix.assert_not_awaited()
+
+    def test_l9_inject_session_origin_check(self):
+        from gateway.config import Platform
+        from gateway.session import SessionSource
+
+        runner = mock.Mock()
+        ports = runtime.GatewayPorts(self.cfg, runner)
+        runtime._plugin_contexts.clear()
+        self.addCleanup(runtime._plugin_contexts.clear)
+
+        # Without a loaded coder plugin context, inject raises a retryable TransientError.
+        with self.assertRaisesRegex(loop.TransientError, "plugin not loaded"):
+            asyncio.run(ports.inject(KEY, ROOM, THREAD, "approved"))
+
+        ctx = mock.Mock(inject_message=mock.Mock(return_value=True))
+        runtime._plugin_contexts["coder"] = ctx
+
+        # Every mismatched or missing origin is refused and never calls inject_message.
+        bad_cases = [
+            ("no session store", None, KEY),
+            ("unknown session", mock.Mock(lookup_by_session_key=mock.AsyncMock(return_value=None)), KEY),
+            ("missing origin", mock.Mock(lookup_by_session_key=mock.AsyncMock(
+                return_value=Namespace(origin=None))), KEY),
+            ("wrong platform", mock.Mock(lookup_by_session_key=mock.AsyncMock(
+                return_value=Namespace(origin=SessionSource(
+                    platform=Platform.TELEGRAM, chat_id=ROOM, thread_id=THREAD)))), KEY),
+            ("wrong room", mock.Mock(lookup_by_session_key=mock.AsyncMock(
+                return_value=Namespace(origin=SessionSource(
+                    platform=Platform.MATRIX, chat_id="!other:example.org", thread_id=THREAD)))), KEY),
+            ("wrong thread", mock.Mock(lookup_by_session_key=mock.AsyncMock(
+                return_value=Namespace(origin=SessionSource(
+                    platform=Platform.MATRIX, chat_id=ROOM, thread_id="$other")))), KEY),
+            ("wrong profile in session key", mock.Mock(lookup_by_session_key=mock.AsyncMock(
+                return_value=Namespace(origin=SessionSource(
+                    platform=Platform.MATRIX, chat_id=ROOM, thread_id=THREAD)))),
+                "agent:work:matrix:group:!room:example.org:$root"),
+        ]
+        for label, store, session_key in bad_cases:
+            runner.async_session_store = store
+            with self.assertLogs("nixos_review_loop", level="WARNING") as logs:
+                ok = asyncio.run(ports.inject(session_key, ROOM, THREAD, "approved"))
+            self.assertFalse(ok, label)
+            self.assertTrue(any("not resuming" in line for line in logs.output), label)
+        ctx.inject_message.assert_not_called()
+
+        # Exact bound coder Matrix thread succeeds.
+        runner.async_session_store = mock.Mock(lookup_by_session_key=mock.AsyncMock(
+            return_value=Namespace(origin=SessionSource(platform=Platform.MATRIX, chat_id=ROOM, thread_id=THREAD))))
+        self.assertTrue(asyncio.run(ports.inject(KEY, ROOM, THREAD, "approved text")))
+        ctx.inject_message.assert_called_once_with("approved text", role="review-loop", session_key=KEY)
+        ctx.inject_message.return_value = False
+        self.assertFalse(asyncio.run(ports.inject(KEY, ROOM, THREAD, "approved text")))
+
+    def test_l9_ssh_and_ntfy_ports_strip_and_hide_secrets(self):
+        ports = runtime.GatewayPorts(self.cfg, mock.Mock())
+        pr = {"forge": "noosphere", "owner": "manjo", "repo": "auspex", "number": 7}
+        echo = [sys.executable, "-I", "-c",
+                "import json, os, sys; req = json.loads(sys.stdin.read()); "
+                "print(json.dumps({'version': 1, 'req': req, 'env_keys': sorted(os.environ)}))"]
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "SECRET_ENV_OPENAI",
+                                          "MATRIX_ACCESS_TOKEN": "SECRET_ENV_MATRIX"}), \
+                mock.patch.object(runtime, "_ssh_argv", return_value=echo):
+            ans = asyncio.run(ports.reconcile(pr))
+            self.assertEqual(ans["req"]["op"], "reconcile")
+            self.assertNotIn("OPENAI_API_KEY", ans["env_keys"])
+            self.assertNotIn("MATRIX_ACCESS_TOKEN", ans["env_keys"])
+            ans = asyncio.run(ports.findings(pr, H, [1, 2]))
+            self.assertEqual((ans["req"]["op"], ans["req"]["head"], ans["req"]["review_ids"]), ("findings", H, [1, 2]))
+            ans = asyncio.run(ports.origin_idle(ROOM, THREAD))
+            self.assertEqual((ans["req"]["room"], ans["req"]["thread"]), (ROOM, THREAD))
+
+        # Async ssh read cap rejects overflow without leaking memory or hanging.
+        flood = [sys.executable, "-I", "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"]
+        with mock.patch.object(runtime, "_ssh_argv", return_value=flood):
+            with self.assertRaises(loop.TransientError):
+                asyncio.run(ports.reconcile(pr))
+
+        # ntfy port: sends Bearer token over HTTPS, refuses http://, and never leaks token on failure.
+        ntfy_secret = "SECRET_NTFY_TOKEN_777"
+        Path(self.cfg.ntfy["token_file"]).write_text(ntfy_secret + "\n")
+        seen_req = []
+
+        class FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_open(req, timeout=None):
+            seen_req.append(req)
+            return FakeResp()
+
+        with mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_open)):
+            self.assertTrue(asyncio.run(ports.notify({"topic": "t", "message": "m"})))
+        self.assertEqual(seen_req[0].get_header("Authorization"), f"Bearer {ntfy_secret}")
+
+        with mock.patch("urllib.request.build_opener",
+                        return_value=mock.Mock(open=mock.Mock(side_effect=OSError(f"Bearer {ntfy_secret}")))):
+            with self.assertRaises(loop.TransientError) as ctx:
+                asyncio.run(ports.notify({"topic": "t", "message": "m"}))
+        self.assertEqual(str(ctx.exception), "ntfy publish failed (OSError)")
+        self.assertNotIn(ntfy_secret, str(ctx.exception))
+
+        insecure = loop.load_config(write_config(self.dir, ntfy={**self.cfg.ntfy, "url": "http://ntfy.example/"}))
+        with self.assertRaisesRegex(loop.TransientError, "https"):
+            runtime.post_ntfy_sync(insecure, {"topic": "t"})
 
 
 if __name__ == "__main__":
