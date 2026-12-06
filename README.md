@@ -2456,6 +2456,147 @@ first:
 6. Dispatch rust-app-template's `advisories` workflow and check that its
    pull request step authenticates (it fails naming the token if not).
 
+#### Renovate
+
+[Renovate](https://docs.renovatebot.com/) runs on ryza
+(`machines/ryza/renovate.nix`, the nixpkgs `services.renovate` module) every
+Sunday at 22:00 and proposes dependency updates for `manjo/rust-app-template`
+as **renovate-bot**. All its configuration is there; the template has no
+`renovate.json` and gets no onboarding PR.
+
+**Design: Renovate works in its own fork.** renovate-bot owns a fork,
+`renovate-bot/rust-app-template`, and only **reads** the template. Renovate
+runs against the fork: its `renovate/*` branches, its pull requests and the
+Dependency Dashboard issue all live there. `renovate-mirror`
+(`modules/rites/renovate-mirror/`, stdlib Go) then mirrors each of those pull
+requests to the template as a cross-repository pull request (head
+`renovate-bot:renovate/…`, base `master`), so you review and merge them where
+you always do. Why not let the bot write the template: a writer outside
+`trust.users` would make every template run untrusted, and on Forgejo 15 a
+plain writer can rename `master` through the API, push to anyone's pull
+request branch and create any tag ([Precondition for
+`trust.repos`](#trusted-nix-eph-jobs-hom-31-opt-in)). A fork pull request
+can't put code into a trusted run: its runs are fork runs (untrusted, no
+upload credentials), and only your merge reaches `master`. Nobody but you
+writes the template.
+
+One run, in order:
+
+1. `renovate-token mint` (ExecStartPre, as root): logs in as renovate-bot with
+   the password from the shared `renovate-bot` var, deletes leftover
+   `renovate-<digits>` tokens, and creates this run's token
+   (`write:repository`, `write:issue`, `read:user`, `read:organization`; see
+   the comment in renovate.nix for what needs which). It hands the token to
+   the unit's user as a 0400 file; the password never enters the unit's
+   sandbox, so Renovate, cargo, git and the mirror only ever hold the token.
+2. `renovate-mirror prepare`: checks that the fork is renovate-bot's own fork
+   of the template, switches the fork's Actions (so its pushes queue no CI),
+   wiki, projects, packages and releases off, and fast-forwards its `master`
+   to the template's with Forgejo's `sync_fork`. A fork `master` that diverged
+   is an error, never forced.
+3. Renovate on the fork (`forkProcessing = "enabled"`).
+4. `renovate-mirror mirror`: opens an upstream pull request for each new fork
+   pull request, keeps title and body in step, and closes the upstream one
+   when the fork's pull request or branch is gone. It touches only upstream
+   pull requests it opened (renovate-bot, from its fork's `renovate/*`
+   branches, into `master`) and pushes nothing. The first line of each one's
+   body is a hidden `<!-- renovate-mirror fork-pr=N head=SHA -->` marker: it
+   ties the upstream pull request to one fork pull request and the head it last
+   mirrored, because Renovate reuses branch names and titles (a group pull
+   request has the same ones every week). Leave it in place. If someone else
+   already has an open pull request from `renovate-bot:<branch>`, Forgejo
+   refuses a second one; the mirror logs a WARNING, skips that branch,
+   finishes the others, and then fails the run with a line naming the branch
+   and the blocking pull request (close theirs to let it open its own). Known
+   edge: if an open fork pull request loses its branch for one run and gets it
+   back by the next, the mirror reads its own close of the upstream copy as
+   your decline and closes the fork pull request; Renovate does not normally
+   do that. To undo it, delete the marker line from that closed upstream
+   pull request, then reopen the fork pull request.
+5. `renovate-token revoke` (ExecStopPost, as root, after success or failure):
+   deletes every `renovate-<digits>` token. It keeps going past a failed
+   DELETE and counts a 404 as done; the unit fails if any DELETE failed.
+
+A failed step fails the unit, and `RenovateRunFailed`
+(`modules/taghmata/nixidy/apps/augur/prometheus-stack/renovate-alerts.nix`)
+sends it to the phone. `journalctl -u renovate` says which step.
+
+**Working with its pull requests.** Review and merge in the template as
+usual. Each run of a mirrored pull request is a fork run: click **Approve**
+(renovate-bot is restricted, and Forgejo never trusts restricted users with
+pull request runs; every force-push makes a new run). Closing one without
+merging also closes that fork pull request on the next run, so Renovate
+treats that update as declined; a later fork pull request on the same branch
+and title is a new one and gets mirrored again. After a merge, the next run's sync brings the
+change to the fork and Renovate closes its own pull request. Renovate's
+checkboxes (rebase, retry) and the Dependency Dashboard work in the fork, not
+in the template's copy. Never schedule "merge when checks succeed" on them:
+Renovate force-pushes its branches.
+
+**What it updates (phase 1).**
+
+- Cargo: the workspace's `Cargo.toml`s and `Cargo.lock`, majors included.
+  All non-breaking updates share one pull request (`renovate/cargo-non-breaking`);
+  every breaking one (a major, or a minor below 1.0) gets its own, except
+  crates released together (opentelemetry, sea-orm, wasm-bindgen, icu4x,
+  rand), which share one per family. A dry run on 2026-12-06 planned 13
+  branches: the group (58 updates) and 12 breaking ones.
+- The Forgejo workflows' `uses:` pins (`.forgejo/workflows`), all in one pull
+  request. These lookups go to github.com and **need a GitHub token**, which
+  ryza doesn't have yet: until then Renovate skips them and says so in its log
+  ("GitHub token is required for some dependencies").
+
+**What it leaves alone.**
+
+- omnissiah's flake inputs and nixhelm charts: machines.yml's flake.lock
+  pull request. The template's security fixes: its nightly advisories run.
+- `nix/deps-base/**` (the frozen dependency layer, ADR 0025, rebased by
+  policy), `templates/**` (what `cli new` renders), and the CLI's fixtures
+  (`tools/cli/archetypes-deps/**`, `tools/xtask/fixtures/**`).
+- Gradle (`libs.versions.toml`): a catalog bump makes `gradle-deps.json`
+  stale and ci-android fail, so it waits for a lock refresh Renovate can run.
+  Every other manager (nix, npm, …) is off too.
+
+**Budget.** Every pull request is a full template CI run, so: branches only in
+the Sunday-night window (`schedule`), at most 2 open pull requests and 1 new
+one an hour, rebases only on conflicts, no automerge. The rest waits in the
+fork's Dependency Dashboard, where ticking an update's box creates it on the
+next run. To run it now: `sudo systemctl start renovate` on ryza. Outside the
+window that run only refreshes the dashboard and makes what was ticked there.
+
+**Rollout (manjo).**
+
+1. `clan vars generate ryza --generator renovate-bot`, commit the var.
+2. `nix run .#tofunix -- apply -target=gitea_user.renovate-bot`: the
+   provider that makes the fork logs in as renovate-bot, so the account has
+   to exist before any full plan.
+3. `nix run .#tofunix -- plan`: expect the read grant on rust-app-template
+   and the fork `rust-app-template-renovate-bot`. Apply.
+4. Deploy **ryza**, `sudo systemctl start renovate`, and check the journal
+   for `renovate-token: minted renovate-…`, `switched … off`, the fork's
+   Dependency Dashboard issue, `opened manjo/rust-app-template#…` (only inside
+   the schedule window, or for what you ticked), and `deleted token …` at the
+   end. Approve the first mirrored pull request's run.
+
+**Rotation.** The `renovate` tofunix provider logs in with the password on
+every plan, so the account and the var must change together:
+
+1. `clan vars generate ryza --generator renovate-bot --regenerate`, commit.
+2. Set the new password on the account before any plan: Site
+   Administration → User Accounts → renovate-bot → Edit, **Require user to
+   change password** off, the value from `sops decrypt --input-type yaml
+   --extract '["password"]' vars/shared/renovate-bot/renovate-bot/value`.
+3. While there, purge what a password holder could have left: the account's
+   access tokens (Settings → Applications, all of them; a run makes its own),
+   its SSH and GPG keys, and its authorized OAuth2 applications. `mint` warns
+   in the journal about any token it didn't make.
+4. Deploy ryza.
+
+**Removal.** Drop the import from `machines/ryza/configuration.nix` and
+deploy ryza. The fork has `prevent_destroy`: delete it in the UI and
+`nix run .#tofunix -- state rm gitea_fork.rust-app-template-renovate-bot`,
+then delete the var; tofunix removes the account and the read grant.
+
 #### Secret scanning
 
 `nix run .#secret-scan` (modules/rites/secret-scan.nix) runs gitleaks with

@@ -10,6 +10,7 @@
     ./discard.nix
     ./hermes.nix
     ./ocr-reviewer.nix
+    ./renovate.nix
   ];
 
   # A strict ephemeral root (disko.nix): only /nix and /persist survive a
