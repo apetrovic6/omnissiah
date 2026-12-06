@@ -896,6 +896,33 @@ class Loop(unittest.TestCase):
             self.assertNotIn(bad, html)
         self.assertIn("on_error", html)  # not eaten by Hermes' attribute filter
 
+    def test_p1_rust_paths_are_not_links(self):
+        for verbatim in ("data::models::User", "matrix::Client", "std::vec::Vec"):
+            self.assertEqual(loop.clean(f"use {verbatim} here", 300), f"use {verbatim} here")
+        self.assertEqual(loop.clean("see matrix:r/room or mailto:x@y", 300), "see [link] or [link]")
+        self.register()
+        self.ports.llm_answer = json.dumps({"items": [{
+            "id": "R1", "decision": "fix", "summary": "use data::models::User and matrix::Client here",
+            "reason": "std::vec::Vec, not matrix:r/room or mailto:x@y"}]})
+        self.review(human(1))
+        self.tick()
+        self.go()
+        self.tick()
+        self.assertIn("use data::models::User and matrix::Client here -> std::vec::Vec, not [link] or [link]",
+                      self.ports.injected[0][1])
+
+    def test_p2_bare_domains_are_never_plain_text(self):
+        from plugins.platforms.matrix.adapter import MatrixAdapter
+        adapter = mock.Mock(_markdown_to_html_fallback=MatrixAdapter._markdown_to_html_fallback)
+        text = loop.clean("go to evil.com/login?u=1, evil.example.com?x=1 or evil.com,evil.org; "
+                          "a`b.evil.com Qwen 3.8", 300)
+        html = MatrixAdapter._markdown_to_html(adapter, loop.md(text))
+        for spanned in ("evil.com/login?u=1", "evil.example.com?x=1", "evil.com,evil.org"):
+            self.assertIn(f"<code>{spanned}</code>", html)
+        self.assertIn("b." + loop.ZWSP + "evil." + loop.ZWSP + "com", html)  # no code span possible
+        self.assertIn("Qwen 3.8", html)
+        self.assertNotIn("<a ", html)
+
     def test_n4_every_give_up_posts_a_notice(self):
         self.register()
         self.ports.llm_answer = "sure"

@@ -71,14 +71,18 @@ MAX_NOTICE_ATTEMPTS = 10
 PLAN_EXPIRY_DEFAULT = 72 * 3600
 ZWSP = "\u200b"
 # Links in review text: any scheme://, the schemes Matrix clients open without slashes, and www.
+# A slash-less scheme needs a non-colon after its colon, so Rust paths (data::models) stay intact.
 LINK_RE = re.compile(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|(?:mailto|matrix|tel|sms|javascript|data|vbscript|xmpp|magnet):"
-                     r"(?=\S))\S*|\bwww\.\S+")
+                     r"(?=[^\s:]))\S*|\bwww\.\S+")
 # A finding location as the findings helper builds it: repository path, colon, line.
 WHERE_RE = re.compile(r"[A-Za-z0-9._/+@-]{1,200}:\d{1,7}")
 MD_ESCAPE_RE = re.compile(r"([\\`*_{}\[\]()|!#+])")
 # A word that looks like a path or identifier (a `.`, `/` or `_` between word characters), with
 # surrounding punctuation split off: rendered as a code span so Element neither formats nor links it.
 CODE_WORD_RE = re.compile(r"([(\[\"'<]*)([\w@:#+~/.-]*?\w[._/]\w[\w@:#+~/.-]*?)([()\[\]\"'>.,;:!?]*)")
+# Any other word with a dot between word characters may be a domain Element would autolink
+# (evil.com/login?u=1): split off the same punctuation, then code-span it or break its dots.
+DOTTED_WORD_RE = re.compile(r"([(\[\"'<]*)(.*?\w\.\w.*?)([()\[\]\"'>.,;:!?]*)")
 
 
 class LoopError(Exception):
@@ -211,6 +215,14 @@ def md(text: str) -> str:
         if match and re.search(r"[A-Za-z_]", match.group(2)):  # not "3.8"
             lead, core, trail = match.groups()
             words.append(f"{_md_escape(lead)}`{core}`{_md_escape(trail)}")
+        elif (dotted := DOTTED_WORD_RE.fullmatch(word)) and re.search(r"[A-Za-z]", dotted.group(2)):
+            # P2: never a bare, linkable domain. A code span can't hold a backtick: break the dots.
+            lead, core, trail = dotted.groups()
+            if "`" in core:
+                core = re.sub(r"(?<=\w)\.(?=\w)", "." + ZWSP, _md_escape(core))
+            else:
+                core = f"`{core}`"
+            words.append(f"{_md_escape(lead)}{core}{_md_escape(trail)}")
         else:
             words.append(_md_escape(word))
     out = " ".join(words)
