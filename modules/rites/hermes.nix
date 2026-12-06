@@ -550,7 +550,13 @@
           # hermes-agent.unwrapped and refuses overrideAttrs: patch the unwrapped core, rewrap.
           default = llm.hermes-agent.override {
             hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
-              patches = (old.patches or [ ]) ++ [ ./_hermes-cron-policy.patch ];
+              patches = (old.patches or [ ]) ++ [
+                ./_hermes-cron-policy.patch
+                # Upstream 0.23 bug: resolve_resume_session_id followed TUI/CLI delegate children
+                # (source=subagent, no _delegate_from marker), so the dashboard and desktop showed a
+                # delegated review instead of the session that spawned it.
+                ./_hermes-resume-skip-subagent.patch
+              ];
               # The assertion below checks this marker: a package without it has no cron policy.
               passthru = (old.passthru or { }) // {
                 nixosCronPolicy = cronPolicy;
@@ -620,6 +626,12 @@
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
                   python3 -B ${../../tests/test_hermes_cron_policy.py} -v
+                rm -rf "$smokeHome"
+
+                smokeHome="$(mktemp -d)"
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
+                  python3 -B ${../../tests/test_hermes_resume_skip_subagent.py} -v
                 rm -rf "$smokeHome"
 
                 # Ledger, state machine and patched seams against this core (no network).
