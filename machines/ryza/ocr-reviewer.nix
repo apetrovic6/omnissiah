@@ -142,7 +142,10 @@ in
         maxTokensBudget = 600000;
         monthlyBudgetUsd = 95;
         gate = {
-          minChangedLines = 300;
+          # Claude reviews complete, fast and cheap here (rust-app-template #166: 295k tokens,
+          # 1 min, ~$0.50, complete) while Qwen 3.8 Max stays partial on most template PRs
+          # (3.4M tokens, provider timeouts), so let most real PRs get Claude: was 300.
+          minChangedLines = 100;
           fallbackFor = "qwen";
           paths = [
             "**/migrations/**"
