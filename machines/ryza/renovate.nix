@@ -285,8 +285,12 @@ in
         "* 20-23 * * 0"
         "* 0-5 * * 1"
       ];
-      prConcurrentLimit = 2;
-      prHourlyLimit = 1;
+      # Up to three open at once. The timer starts one run a week, and Renovate
+      # creates neither a branch nor a PR past prHourlyLimit, so that limit is the
+      # number a run can open: equal to the concurrent one, each Sunday tops the
+      # open PRs back up to three. (At 1 it was one new PR a week.)
+      prConcurrentLimit = 3;
+      prHourlyLimit = 3;
       # Rebase only on conflicts: each rebase is a force-push and a new CI run.
       rebaseWhen = "conflicted";
       automerge = false;
