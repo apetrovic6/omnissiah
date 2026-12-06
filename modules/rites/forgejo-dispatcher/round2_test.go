@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
-	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,77 +25,6 @@ import (
 	"testing"
 	"time"
 )
-
-type inspectProcRecord struct {
-	Argv   []string `json:"argv"`
-	FDs    []int    `json:"fds"`
-	FD3Dev uint64   `json:"fd3_dev"`
-	FD3Ino uint64   `json:"fd3_ino"`
-	SigIgn string   `json:"sig_ign"`
-}
-
-func runInspectProcHelper() {
-	fds := inheritedNonCloexecFDs()
-	var fd3Dev, fd3Ino uint64
-	var st syscall.Stat_t
-	if syscall.Fstat(3, &st) == nil {
-		fd3Dev = uint64(st.Dev)
-		fd3Ino = st.Ino
-	}
-	var sigIgn string
-	if statusBytes, err := os.ReadFile("/proc/self/status"); err == nil {
-		for _, line := range strings.Split(string(statusBytes), "\n") {
-			if after, ok := strings.CutPrefix(line, "SigIgn:"); ok {
-				sigIgn = strings.TrimSpace(after)
-				break
-			}
-		}
-	}
-	if outPath := os.Getenv("DISPATCHER_INSPECT_OUT"); outPath != "" {
-		rec, _ := json.Marshal(inspectProcRecord{
-			Argv:   os.Args[1:],
-			FDs:    fds,
-			FD3Dev: fd3Dev,
-			FD3Ino: fd3Ino,
-			SigIgn: sigIgn,
-		})
-		f, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err == nil {
-			_, _ = f.Write(append(rec, '\n'))
-			_ = f.Close()
-		}
-	}
-
-	slot := "ryza-eph-1"
-	verb := ""
-	args := os.Args[1:]
-	for i := 0; i < len(args); {
-		switch args[i] {
-		case "--slot":
-			slot = args[i+1]
-			i += 2
-		case "--hold-fd":
-			i += 2
-		default:
-			verb = args[i]
-			i = len(args)
-		}
-	}
-	if verb == "observe" {
-		sup := make([][2]any, 0, len(supportUnits))
-		for _, kind := range supportUnits {
-			sup = append(sup, [2]any{fmt.Sprintf("microvm-%s@%s.service", kind, slot), true})
-		}
-		obs, _ := json.Marshal(map[string]any{
-			"vm":      []any{true, "success"},
-			"support": sup,
-			"again":   []any{true, "success"},
-			"run":     nil,
-		})
-		_, _ = os.Stdout.Write(obs)
-	}
-	os.Exit(0)
-}
 
 func TestDecodeStrictJSON_SurrogateBoundary_L1(t *testing.T) {
 	for _, bad := range []string{
@@ -157,8 +91,41 @@ func TestProcessMain_CloexecSweepAndSIGPIPE(t *testing.T) {
 		claimsRaw, _ := json.Marshal(map[string]string{"ryza-eph-1": stateDir})
 		_ = os.WriteFile(claimsMapPath, claimsRaw, 0o600)
 
+		// The child that reports its fd table and signal dispositions must NOT be a Go program:
+		// the Go runtime installs its own SIGPIPE handler at startup, masking the inherited
+		// disposition, so a Go helper reads SigIgn=0 even when the parent used signal.Ignore
+		// (Fable N2, HOM-62 round 2). This POSIX sh helper is launched exactly like a real
+		// slotctl child (same argv shape, hold-fd on fd 3) and reports what /proc says.
 		inspectBin := filepath.Join(root, "inspect-slotctl")
-		if err := os.Symlink(exe, inspectBin); err != nil {
+		inspectScript := `#!/bin/sh
+slot=""
+verb=""
+prev=""
+for arg in "$@"; do
+	if [ -n "$prev" ]; then
+		if [ "$prev" = "--slot" ]; then
+			slot="$arg"
+		fi
+		prev=""
+		continue
+	fi
+	case "$arg" in
+	--slot | --hold-fd) prev="$arg"; continue ;;
+	*) verb="$arg"; break ;;	esac
+done
+{
+	ls -l /proc/self/fd 2>/dev/null | sed 's/^/FD /'
+	printf 'CALL %s %s %s\n' "$verb" \
+		"$(grep '^SigIgn:' /proc/self/status)" \
+		"$(stat -L -c '%d %i' /proc/self/fd/3 2>/dev/null || echo missing)"
+} >> "$DISPATCHER_INSPECT_OUT"
+if [ "$verb" = "observe" ]; then
+	printf '{"vm":[true,"success"],"support":[["microvm-tap-interfaces@%s.service",true],["microvm-macvtap-interfaces@%s.service",true],["microvm-pci-devices@%s.service",true],["microvm-virtiofsd@%s.service",true],["microvm-set-booted@%s.service",true]],"again":[true,"success"],"run":null}' \
+		"$slot" "$slot" "$slot" "$slot" "$slot"
+fi
+exit 0
+`
+		if err := os.WriteFile(inspectBin, []byte(inspectScript), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		inspectOut := filepath.Join(root, "inspect.jsonl")
@@ -199,39 +166,76 @@ func TestProcessMain_CloexecSweepAndSIGPIPE(t *testing.T) {
 			t.Fatalf("dispatcher subprocess failed: %v\noutput: %s", err, string(out))
 		}
 
-		var lockStat syscall.Stat_t
-		if err := syscall.Stat(filepath.Join(stateDir, "state.lock"), &lockStat); err != nil {
+		lockPath := filepath.Join(stateDir, "state.lock")
+		if _, err := os.Stat(lockPath); err != nil {
 			t.Fatal(err)
 		}
+		// Same stat invocation the child uses, so dev/ino encodings match on both sides.
+		lockStatOut, err := exec.Command("stat", "-L", "-c", "%d %i", lockPath).Output()
+		if err != nil {
+			t.Fatalf("stat %s: %v", lockPath, err)
+		}
+		wantDevIno := strings.TrimSpace(string(lockStatOut))
 
 		rawLines, err := os.ReadFile(inspectOut)
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines := strings.Split(strings.TrimSpace(string(rawLines)), "\n")
-		if len(lines) == 0 || lines[0] == "" {
-			t.Fatal("expected at least one slotctl invocation")
-		}
-		for i, line := range lines {
-			var rec inspectProcRecord
-			if err := json.Unmarshal([]byte(line), &rec); err != nil {
-				t.Fatal(err)
+		var calls int
+		var callFDs []int
+		for _, line := range strings.Split(string(rawLines), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if strings.HasPrefix(line, "FD ") {
+				fields := strings.Fields(line)
+				arrow := slices.Index(fields, "->")
+				if arrow < 1 {
+					continue // "total 0" or other header noise
+				}
+				fd, err := strconv.Atoi(fields[arrow-1])
+				if err != nil || fd <= 2 {
+					continue
+				}
+				target := strings.Join(fields[arrow+1:], " ")
+				if strings.HasPrefix(target, "/proc/") {
+					continue // ls's own directory fd, not an inherited one
+				}
+				callFDs = append(callFDs, fd)
+				continue
+			}
+			if !strings.HasPrefix(line, "CALL ") {
+				continue
+			}
+			calls++
+			fields := strings.Fields(line)
+			if len(fields) < 4 {
+				t.Fatalf("call %d malformed record %q", calls, line)
 			}
 			// Only FD 3 (--hold-fd state.lock) may be inherited; rExtra must have been swept FD_CLOEXEC!
-			if !slices.Equal(rec.FDs, []int{3}) {
-				t.Fatalf("call %d inherited unexpected FDs %v (argv=%v)", i, rec.FDs, rec.Argv)
+			if !slices.Equal(callFDs, []int{3}) {
+				t.Fatalf("call %d inherited unexpected FDs %v (record=%q)", calls, callFDs, line)
 			}
-			if rec.FD3Dev != uint64(lockStat.Dev) || rec.FD3Ino != lockStat.Ino {
-				t.Fatalf("call %d FD 3 (dev=%d, ino=%d) != state.lock (dev=%d, ino=%d)", i, rec.FD3Dev, rec.FD3Ino, lockStat.Dev, lockStat.Ino)
+			callFDs = nil
+			fd3DevIno := "missing"
+			if len(fields) == 6 {
+				fd3DevIno = fields[4] + " " + fields[5]
 			}
-			mask, err := strconv.ParseUint(rec.SigIgn, 16, 64)
+			if fd3DevIno != wantDevIno {
+				t.Fatalf("call %d FD 3 (%s) != state.lock (%s)", calls, fd3DevIno, wantDevIno)
+			}
+			mask, err := strconv.ParseUint(fields[3], 16, 64)
 			if err != nil {
-				t.Fatalf("call %d invalid SigIgn %q: %v", i, rec.SigIgn, err)
+				t.Fatalf("call %d invalid SigIgn %q: %v", calls, fields[3], err)
 			}
 			sigpipeBit := uint64(1) << (uint(syscall.SIGPIPE) - 1)
 			if mask&sigpipeBit != 0 {
-				t.Fatalf("call %d child inherited SIGPIPE ignored (SigIgn=%s)", i, rec.SigIgn)
+				t.Fatalf("call %d child inherited SIGPIPE ignored (SigIgn=%s)", calls, fields[3])
 			}
+		}
+		if calls == 0 {
+			t.Fatal("expected at least one slotctl invocation")
 		}
 	})
 
@@ -377,27 +381,59 @@ func TestForgejo_HTTPSWireProtocolAndLimits_L4(t *testing.T) {
 	_ = os.WriteFile(patFile, []byte(testPAT+"\n"), 0o600)
 	pool := mustPool(t, "ugalabugala", pilotPoolMap(nil))
 
-	// 1. Default system-CA client rejects the untrusted self-signed TLS server (TLS verification stays enabled).
+	// Supply the test server's certificate the way production would see a system CA:
+	// SSL_CERT_FILE pointing at its PEM, set before any TLS dial of this process (Go loads and
+	// caches the system root pool exactly once, so it must be in place before the first one).
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	caFile := filepath.Join(dir, "server-ca.pem")
+	if err := os.WriteFile(caFile, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", caFile)
+
+	// 1. The production client still rejects a TLS server whose certificate is not in the system
+	// CA file (TLS verification stays enabled). Fresh self-signed certificate, distinct from the
+	// httptest one that SSL_CERT_FILE now trusts.
+	untrustedKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrustedTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(424242),
+		Subject:               pkix.Name{Organization: []string{"Untrusted Test Server"}},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	untrustedDER, err := x509.CreateCertificate(rand.Reader, untrustedTmpl, untrustedTmpl, &untrustedKey.PublicKey, untrustedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrustedSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	untrustedSrv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{untrustedDER}, PrivateKey: untrustedKey}}}
+	untrustedSrv.StartTLS()
+	defer untrustedSrv.Close()
+
 	untrustedAPI := &Forgejo{
 		Pool:     pool,
 		PatFile:  patFile,
 		SlotName: defaultSlot,
-		BaseURL:  srv.URL,
+		BaseURL:  untrustedSrv.URL,
 	}
 	if _, err := untrustedAPI.Jobs(testOwnerID); err == nil || !strings.Contains(err.Error(), "Forgejo jobs: connection failed or timed out") {
 		t.Fatalf("expected untrusted TLS cert failure, got %v", err)
 	}
 
-	// 2. Same production transport settings with test server RootCA added: must negotiate HTTP/1.1 (not HTTP/2),
-	// send fixed User-Agent, send Accept-Encoding: identity (no gzip), and close connections.
+	// 2. The production client from newDirectHTTPClient used verbatim against the HTTP/2-capable
+	// TLS server: must negotiate HTTP/1.1 (not HTTP/2), send fixed User-Agent, send
+	// Accept-Encoding: identity (no gzip), and close connections. Either HTTP/1.1 pin removed
+	// from newDirectHTTPClient must make this negotiate HTTP/2 and fail (Fable N3).
 	prodClient := newDirectHTTPClient()
-	tr := prodClient.Transport.(*http.Transport).Clone()
-	roots := x509.NewCertPool()
-	roots.AddCert(srv.Certificate())
-	tr.TLSClientConfig = &tls.Config{RootCAs: roots}
-	// Preserve exact TLSNextProto non-nil empty map from newDirectHTTPClient (Clone sets nil if empty in some Go versions).
-	tr.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
-	prodClient.Transport = tr
 
 	api := &Forgejo{
 		Pool:           pool,
