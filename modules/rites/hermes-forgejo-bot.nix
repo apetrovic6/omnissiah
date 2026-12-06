@@ -122,17 +122,41 @@
         exit "$status"
       '';
       taskCommand = pkgs.writeShellScript "hermes-task" taskCommandText;
+      # HOM-64 review loop: ryza's gateway worker reads PR state through this (README "Hermes review
+      # loop"). GET-only with the runtime PATs above, on the Matrix-origin upstream repos only; the
+      # loop's state stays on ryza.
+      roomProjects = lib.filterAttrs (_: project: project.room or null != null) projects;
+      findingsData = {
+        version = 1;
+        bot_login = "review-bot";
+        human_login = "manjo";
+        forges = lib.mapAttrs (name: forge: {
+          inherit (forge) host;
+          token_file = tokenPath forge;
+          repos = lib.mapAttrsToList (repo: project: "${project.owner or "manjo"}/${repo}") (
+            lib.filterAttrs (_: project: project.forge == name) roomProjects
+          );
+        }) activeForges;
+      };
+      findingsConfig = pkgs.writeText "hermes-round-findings.json" (builtins.toJSON findingsData);
+      findingsCommand = pkgs.writeShellScript "task-round-findings" ''
+        export HERMES_ROUND_FINDINGS_CONFIG=${findingsConfig}
+        exec ${lib.getExe pkgs.python3} -I ${./_hermes-round-findings.py}
+      '';
       taskTools =
         pkgs.runCommand "hermes-task-tools"
           {
             # The rendered launcher, for tests/test_hermes_work_launchers.py.
             passthru.launcherText = taskCommandText;
+            # For the review-loop eval check (_hermes-review-loop-test.nix).
+            passthru.roundFindings = findingsData;
           }
           ''
             mkdir -p "$out/bin"
-            for command in task-status task-claim task-branch task-done task-clear; do
+            for command in task-status task-claim task-branch task-done task-clear task-origin-idle; do
               ln -s ${taskCommand} "$out/bin/$command"
             done
+            ln -s ${findingsCommand} "$out/bin/task-round-findings"
           '';
     in
     {

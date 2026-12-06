@@ -25,15 +25,34 @@
 {
   self,
   config,
+  lib,
+  pkgs,
   ...
 }:
 let
   access = config.clan.core.vars.generators."ntfy-access";
+  # HOM-64: the review loop's publish-only account (_hermes-review-generator.nix). Its ACL lines are
+  # composed with ntfy-access's at start, but only once its var is generated and committed: until
+  # then ntfy reads ntfy-access's file directly, exactly as before.
+  reviewVars = import ../../modules/taghmata/reliquary/ntfy/_hermes-review-generator.nix {
+    inherit pkgs;
+  };
+  hermesReview = config.clan.core.vars.generators."ntfy-hermes-review-server";
+  composeReviewAuth = config.imperium.ntfyHermesReview.compose;
+  composedEnv = "/run/ntfy-auth/ntfy.env";
 in
 {
   imports = [
     self.nixosModules.vox
     self.nixosModules.reliquary-ntfy
+    {
+      options.imperium.ntfyHermesReview.compose = lib.mkOption {
+        type = lib.types.bool;
+        # On once the var is generated and committed; an option only so checks can evaluate both states.
+        default = builtins.pathExists ../../vars/per-machine/cerberus/ntfy-hermes-review-server/server.env/secret;
+        description = "Compose the ntfy-hermes-review-server accounts into ntfy's auth (README \"Hermes review loop\").";
+      };
+    }
   ];
 
   services.imperium.ntfy-sh = {
@@ -99,7 +118,41 @@ in
     # putting them in the Nix store".
     #
     # Read-only here: `settings` above holds non-secret switches only.
-    environmentFile = access.files."ntfy.env".path;
+    environmentFile = if composeReviewAuth then composedEnv else access.files."ntfy.env".path;
+  };
+
+  # Declared even before composition is on, so manjo can generate them. The shared token generator is
+  # identical on every machine that declares it (clan compares them); the server half is cerberus's.
+  clan.core.vars.generators = {
+    "ntfy-hermes-review" = reviewVars.shared;
+    "ntfy-hermes-review-server" = reviewVars.server;
+  };
+
+  # One EnvironmentFile from both vars: two files with the same NTFY_AUTH_* keys would not add up
+  # (the later replaces the earlier lists), dropping the Alertmanager or phone accounts. Root, before
+  # ntfy-sh; PartOf, so every ntfy-sh restart (a var rotation) recomposes first. ntfy-access is
+  # mandatory; if the review var is missing or unusable the output is ntfy-access's file unchanged
+  # and the journal says so (alerts never depend on the review account).
+  systemd.services.ntfy-auth-compose = lib.mkIf composeReviewAuth {
+    description = "Compose ntfy's declarative accounts from the ntfy-access and ntfy-hermes-review vars";
+    before = [ "ntfy-sh.service" ];
+    requiredBy = [ "ntfy-sh.service" ];
+    partOf = [ "ntfy-sh.service" ];
+    after = lib.optional (config.sops.useSystemdActivation or false) "sops-install-secrets.service";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      RuntimeDirectory = "ntfy-auth";
+      RuntimeDirectoryMode = "0700";
+      ExecStart = lib.escapeShellArgs [
+        (lib.getExe pkgs.python3)
+        "-I"
+        ../../modules/taghmata/reliquary/ntfy/_ntfy-auth-compose.py
+        composedEnv
+        access.files."ntfy.env".path
+        hermesReview.files."server.env".path
+      ];
+    };
   };
 
   # The accounts and ACLs come from the var, so `settings` above never carries a

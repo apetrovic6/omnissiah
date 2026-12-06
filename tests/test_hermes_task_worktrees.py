@@ -853,5 +853,37 @@ class WorktreeTasks(unittest.TestCase):
                                                      key=lambda r: r["ref"]))
 
 
+    # --- task-origin-idle (HOM-64 review loop probe) ----------------------------------------
+
+    def idle(self, origin=MATRIX, request=None, code=0):
+        body = json.dumps(request if request is not None else {"version": 1, "room": origin[0], "thread": origin[1]})
+        result = self.invoke("task-origin-idle", summary=body, code=code)
+        return json.loads(result.stdout) if code == 0 else result
+
+    def test_origin_idle_reports_the_live_task_and_never_writes(self):
+        self.assertEqual(self.idle(), {"version": 1, "result": "idle"})
+        claim = self.claim(MATRIX)
+        self.branch(claim, "hermes/fix")
+        before = (self.personal / ".task-state.json").read_bytes()
+        stamp = (self.personal / ".task-state.json").stat().st_mtime_ns
+        self.assertEqual(self.idle(), {"version": 1, "result": "active", "project": "tally", "branch": "hermes/fix"})
+        self.assertEqual(self.idle(OTHER), {"version": 1, "result": "idle"})
+        # Read-only: unlike task-status with an origin, last_active and the file are untouched.
+        self.assertEqual((self.personal / ".task-state.json").read_bytes(), before)
+        self.assertEqual((self.personal / ".task-state.json").stat().st_mtime_ns, stamp)
+
+    def test_origin_idle_is_unknown_for_bad_state_and_refuses_bad_requests(self):
+        (self.personal / ".task-state.json").write_text("{not json")
+        self.assertEqual(self.idle()["result"], "unknown")
+        (self.personal / ".task-state.json").unlink()
+        (self.personal / ".current-task").write_text(row(ago(hours=1), *MATRIX))
+        self.assertEqual(self.idle()["result"], "unknown")
+        (self.personal / ".current-task").unlink()
+        for bad in ({"version": 2, "room": MATRIX[0], "thread": MATRIX[1]},
+                    {"version": 1, "room": "not-a-room", "thread": MATRIX[1]},
+                    {"version": 1, "room": MATRIX[0], "thread": "x; rm -rf ~"}, []):
+            self.idle(request=bad, code=2)
+        self.invoke("task-origin-idle", "--", *MATRIX, code=2)
+
 if __name__ == "__main__":
     unittest.main()

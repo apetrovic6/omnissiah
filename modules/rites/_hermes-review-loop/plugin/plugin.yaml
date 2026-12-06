@@ -1,0 +1,10 @@
+name: review-loop
+version: 1.0.0
+description: "HOM-64 review loop for the coder profile: register_review_pr and claim_review_round tools and the trusted `go` consumer. The ledger, intake and worker live in gateway/nixos_review_runtime.py (modules/rites/_hermes-review-loop)."
+author: omnissiah
+kind: standalone
+provides_tools:
+  - register_review_pr
+  - claim_review_round
+provides_hooks:
+  - post_gateway_admission

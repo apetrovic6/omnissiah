@@ -64,7 +64,10 @@
       hasClaudeTokenFiles = claudeTokenFiles != { };
       claudeTokenKey = "CLAUDE_CODE_OAUTH_TOKEN";
       # With sysusers/userborn SOPS installs service secrets as a unit, after activation.
-      sopsUnitInstallsSecrets = hasClaudeTokenFiles && (config.sops.useSystemdActivation or false);
+      # The review loop's token and secret files are vars too, so the gateway also waits for them.
+      sopsUnitInstallsSecrets =
+        (hasClaudeTokenFiles || (cfg.reviewLoop.enable && cfg.enable))
+        && (config.sops.useSystemdActivation or false);
       retireUnit = "hermes-retire-profiles";
       refreshUnit = "hermes-refresh-prompts";
       # Profiles whose system prompt Nix shapes (SOUL.md, settings): the refresh unit's candidates.
@@ -179,6 +182,115 @@
       cronPolicy = pkgs.writeText "hermes-cron-policy.json" (builtins.toJSON cronPolicyHomes) // {
         homes = cronPolicyHomes;
       };
+      # HOM-64 review loop (README "Hermes review loop"): the loop profile's plugin, the managed
+      # webhook listener on the default profile, and the store config the gateway reads.
+      rl = cfg.reviewLoop;
+      rlOn = cfg.enable && rl.enable;
+      receiverOn = rlOn && rl.receiver.enable;
+      reviewEvents = [
+        "pull_request_approved"
+        "pull_request_rejected"
+        "pull_request_comment"
+      ];
+      reviewRouteName = forge: "nixos-review-${forge}";
+      reviewRoute = forge: forgeCfg: {
+        queue_only = "review-loop";
+        inherit (rl) profile;
+        # Read by the listener's guard; a missing file keeps only the listener down.
+        secret_file = rl.receiver.secretFiles.${forge};
+        events = reviewEvents;
+        # Native filters first; the loop checks the same tuple again in code.
+        filters = [
+          {
+            field = "action";
+            equals = "reviewed";
+          }
+          {
+            field = "pull_request.user.login";
+            equals = rl.logins.author;
+          }
+          {
+            field = "sender.login";
+            "in" = [
+              rl.logins.bot
+              rl.logins.human
+            ];
+          }
+          {
+            field = "repository.full_name";
+            "in" = lib.attrNames forgeCfg.repos;
+          }
+        ];
+        prompt = "Review-loop delivery (queue only). There is nothing to do in this conversation.";
+        deliver = "log";
+      };
+      reviewWebhook =
+        if receiverOn then
+          {
+            enabled = true;
+            extra = {
+              host = rl.receiver.address;
+              inherit (rl.receiver) port;
+              nixos_review_loop = true;
+              routes = lib.mapAttrs' (
+                forge: forgeCfg: lib.nameValuePair (reviewRouteName forge) (reviewRoute forge forgeCfg)
+              ) rl.forges;
+            };
+          }
+        else
+          null;
+      reviewLoopData = {
+        version = 1;
+        inherit (rl) profile;
+        state_dir = "${home}/review-loop";
+        pause_file = "${rl.pauseDir}/pause";
+        author_login = rl.logins.author;
+        human_login = rl.logins.human;
+        bot_login = rl.logins.bot;
+        approver_mxid = rl.approver;
+        matrix_via = rl.matrixVia;
+        max_rounds = rl.maxRounds;
+        bot_batch_seconds = rl.botBatchMinutes * 60;
+        registration_grace_seconds = 600;
+        new_pr_max_age_seconds = 6 * 3600;
+        routes = lib.mapAttrs' (forge: _: lib.nameValuePair (reviewRouteName forge) forge) rl.forges;
+        forges = rl.forges;
+        reviewers = lib.mapAttrs (_: reviewer: {
+          inherit (reviewer) label;
+          gate =
+            if reviewer.gate or null == null then
+              null
+            else
+              {
+                min_changed_lines = reviewer.gate.minChangedLines;
+                inherit (reviewer.gate) paths;
+                fallback_for = reviewer.gate.fallbackFor;
+              };
+        }) rl.reviewers;
+        ntfy = {
+          inherit (rl.ntfy) url topic;
+          title = "Hermes review needs approval";
+          token_file = rl.ntfy.tokenFile;
+        };
+        stygies = {
+          ssh = lib.getExe' pkgs.openssh "ssh";
+          inherit (rl.stygies) host user;
+          key_file = rl.stygies.keyFile;
+          findings_command = "/etc/profiles/per-user/${rl.stygies.user}/bin/task-round-findings";
+          idle_command = "/etc/profiles/per-user/${rl.stygies.user}/bin/task-origin-idle";
+        };
+        # v1: manual lane only (asserted below).
+        auto_approve = false;
+      };
+      reviewLoopConfig = pkgs.writeText "hermes-review-loop.json" (builtins.toJSON reviewLoopData);
+      # The loop profile's plugin list and injection consent; always written for it, so turning the
+      # loop off removes the plugin again (_hermes-merge-config.py, MANAGED_PLUGINS).
+      reviewPluginSettings =
+        name:
+        lib.optionalAttrs (name == rl.profile) {
+          _nixos_plugins = lib.optional rlOn "review-loop";
+          plugins.entries.review-loop.allow_gateway_injection = rlOn;
+        };
       # Read-only copy of each profile's allowlist, keyed by profile home. The backend intersects it
       # with config.yaml's, so a hand edit there can narrow a profile's providers, never widen them.
       # Keyed like the merge writes each profile (`${home}/.hermes` + profiles/<name>); `allowlist`
@@ -269,6 +381,8 @@
               lib.optionalAttrs hasEnabledProfiles {
                 gateway.multiplex_profiles = hasEnabledProfiles;
                 gateway.profile_routes = routes;
+                # null retires a listener this module installed (_hermes-merge-config.py).
+                _nixos_review_webhook = reviewWebhook;
               }
               # A list, so the merge replaces it: Nix owns external_dirs on the default profile.
               // lib.optionalAttrs (cfg.optionalSkills != [ ]) {
@@ -288,7 +402,9 @@
             [
               {
                 name = "profiles/${name}/config.yaml";
-                path = yaml.generate "hermes-${name}-config.yaml" (profileSettings profile);
+                path = yaml.generate "hermes-${name}-config.yaml" (
+                  lib.recursiveUpdate (profileSettings profile) (reviewPluginSettings name)
+                );
               }
             ]
             ++ lib.optional (profile.soul != null) {
@@ -458,6 +574,11 @@
                 substituteInPlace tools/terminal_tool.py \
                   --replace-fail 'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type)' \
                     'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type, host_guard=False)'
+                # HOM-64 review loop (_hermes-review-loop, README "Hermes review loop"): its ledger and
+                # runtime as gateway modules, plus four narrow seams (webhook adapter, worker lifecycle,
+                # admission hook snapshot, `webhook subscribe`). Inert without HERMES_REVIEW_LOOP_CONFIG
+                # and a webhook listener marked `nixos_review_loop`. Each anchor must match exactly once.
+                python3 ${./_hermes-review-loop/patch.py} . ${./_hermes-review-loop}
               '';
               postInstall = (old.postInstall or "") + ''
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
@@ -484,6 +605,11 @@
                 cp ${./_hermes-delegation-tiers/plugin.yaml} "$plugins/delegation/tiers/plugin.yaml"
                 cp ${./_hermes-delegation-tiers/__init__.py} "$plugins/delegation/tiers/__init__.py"
                 chmod a-w "$plugins/delegation"
+                # The review loop's coder plugin: opt-in per profile (plugins.enabled).
+                chmod u+w "$plugins"
+                cp -r ${./_hermes-review-loop/plugin} "$plugins/review-loop"
+                chmod -R a-w "$plugins/review-loop"
+                chmod a-w "$plugins"
                 smokeHome="$(mktemp -d)"
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
@@ -494,6 +620,13 @@
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
                   python3 -B ${../../tests/test_hermes_cron_policy.py} -v
+                rm -rf "$smokeHome"
+
+                # Ledger, state machine and patched seams against this core (no network).
+                smokeHome="$(mktemp -d)"
+                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
+                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" HERMES_BUNDLED_PLUGINS="$plugins" \
+                  python3 -B ${./_hermes-review-loop/test_review_loop.py}
                 rm -rf "$smokeHome"
               '';
             });
@@ -765,6 +898,126 @@
           };
         };
 
+        # HOM-64 (README "Hermes review loop"): signed Forgejo reviews of the coder's PRs wake the
+        # PR's own Matrix thread with a plan; nothing is implemented before manjo's `go` there.
+        reviewLoop = {
+          enable = mkEnableOption "the review loop: its ledger and worker, the coder plugin (registration, `go`, round claim) and ntfy approval notices";
+          autoApprove = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Reserved for a later auto lane; must stay false (every round waits for `go`).";
+          };
+          profile = mkOption {
+            type = types.str;
+            default = "coder";
+            description = "The profile whose Matrix PR threads the loop serves.";
+          };
+          approver = mkOption {
+            type = types.strMatching "@[^:[:space:]]+:[^[:space:]]+";
+            description = "The only Matrix ID whose `go` approves a plan.";
+          };
+          matrixVia = mkOption {
+            type = types.str;
+            default = mx.serverName;
+            description = "Server name for the matrix.to links in notifications.";
+          };
+          logins = {
+            author = mkOption {
+              type = types.str;
+              default = "hermes";
+              description = "Forge login that authors the coder's PRs.";
+            };
+            human = mkOption {
+              type = types.str;
+              default = "manjo";
+              description = "Forge login whose reviews always wake a plan.";
+            };
+            bot = mkOption {
+              type = types.str;
+              default = "review-bot";
+              description = "Forge login of the OCR reviewers.";
+            };
+          };
+          maxRounds = mkOption {
+            type = types.ints.between 1 10;
+            default = 3;
+            description = "Approved review-fix rounds per PR.";
+          };
+          botBatchMinutes = mkOption {
+            type = types.ints.between 1 240;
+            default = 30;
+            description = "How long a head waits for its missing bot reviewers after the first one.";
+          };
+          forges = mkOption {
+            type = types.attrsOf (
+              types.submodule {
+                options = {
+                  host = mkOption { type = types.str; };
+                  repos = mkOption {
+                    type = types.attrsOf (types.submodule { options.room = mkOption { type = types.str; }; });
+                    description = "Upstream `owner/repo` -> its project's Matrix room. Only these are served.";
+                  };
+                };
+              }
+            );
+            default = { };
+          };
+          reviewers = mkOption {
+            type = types.attrsOf types.anything;
+            default = { };
+            description = "OCR reviewers (`services.imperium.ocrReviewer.reviewers` shape: label, gate) the loop expects.";
+          };
+          ntfy = {
+            url = mkOption {
+              type = types.strMatching "https://.+";
+              description = "ntfy server root (JSON publishing).";
+            };
+            topic = mkOption {
+              type = types.str;
+              default = "hermes-review-approvals";
+            };
+            tokenFile = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Runtime file with the publish-only ntfy token, readable by the hermes user (never put in the environment).";
+            };
+          };
+          stygies = {
+            host = mkOption { type = types.str; };
+            user = mkOption {
+              type = types.str;
+              default = "hermes";
+            };
+            keyFile = mkOption { type = types.str; };
+          };
+          pauseDir = mkOption {
+            type = types.strMatching "/run/.+";
+            default = "/run/hermes-review-loop";
+            description = "Root-owned; `touch <dir>/pause` (as root) stops the loop without a deploy.";
+          };
+          receiver = {
+            enable = mkEnableOption "the managed webhook listener for signed Forgejo review deliveries";
+            address = mkOption {
+              type = types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+";
+              description = "Explicit IPv4 address to bind (never a wildcard).";
+            };
+            port = mkOption {
+              type = types.port;
+              default = 8644;
+            };
+            allowedSources = mkOption {
+              type = types.listOf (types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+");
+              default = [ ];
+              description = "IPv4 addresses (each a /32) allowed to connect: the forges' egress addresses.";
+            };
+            secretFiles = mkOption {
+              type = types.attrsOf types.str;
+              default = { };
+              description = "Per forge, a runtime file (readable by the hermes user) with that route's own HMAC secret; two unrelated values.";
+            };
+          };
+        };
+
         secrets = mkOption {
           type = types.listOf types.str;
           default = [ ];
@@ -799,6 +1052,43 @@
             assertion = toString (cfg.package.unwrapped.passthru.nixosCronPolicy or "") == toString cronPolicy;
             message = "services.imperium.hermes.package lacks the cron policy patch for this configuration (restricted profiles: their cron would be unrestricted). Override `hermes-agent.unwrapped` like the option default does, including its patches and passthru.nixosCronPolicy.";
           }
+          ++ [
+            {
+              assertion = !rl.autoApprove;
+              message = "services.imperium.hermes.reviewLoop.autoApprove: v1 has no auto lane; every round waits for `go`.";
+            }
+          ]
+          ++ lib.optionals rl.enable [
+            {
+              assertion = (cfg.profiles.${rl.profile}.enable or false) && mx.enable;
+              message = "services.imperium.hermes.reviewLoop needs its profile (${rl.profile}) enabled (a pinned, served coder) and the Matrix gateway.";
+            }
+            {
+              assertion = rl.ntfy.tokenFile != null && rl.forges != { } && rl.reviewers != { };
+              message = "services.imperium.hermes.reviewLoop needs ntfy.tokenFile, forges and reviewers.";
+            }
+          ]
+          ++ lib.optionals rl.receiver.enable (
+            let
+              secretPaths = lib.attrValues rl.receiver.secretFiles;
+            in
+            [
+              {
+                assertion = rl.enable;
+                message = "services.imperium.hermes.reviewLoop.receiver needs reviewLoop.enable.";
+              }
+              {
+                assertion =
+                  lib.attrNames rl.receiver.secretFiles == lib.attrNames rl.forges
+                  && lib.length (lib.unique secretPaths) == lib.length secretPaths;
+                message = "services.imperium.hermes.reviewLoop.receiver.secretFiles: one distinct file per forge (${lib.concatStringsSep ", " (lib.attrNames rl.forges)}).";
+              }
+              {
+                assertion = rl.receiver.address != "0.0.0.0" && rl.receiver.allowedSources != [ ];
+                message = "services.imperium.hermes.reviewLoop.receiver: bind an explicit address and list allowedSources (no open port).";
+              }
+            ]
+          )
           ++ lib.optional (cfg.optionalSkills != [ ]) {
             # The default config.yaml is merged in preStart only when a profile is enabled.
             assertion = hasEnabledProfiles;
@@ -808,6 +1098,22 @@
         system.build.hermesConfig = mkIf (cfg.profiles != { }) profileConfig;
         system.build.hermesDelegationAllowlist = delegationAllowlist;
         system.build.hermesCronPolicy = cronPolicy;
+        # For the review-loop eval check (_hermes-review-loop-test.nix).
+        system.build.hermesReviewLoop = {
+          config = reviewLoopData;
+          configFile = reviewLoopConfig;
+          webhook = reviewWebhook;
+          profileSettings = reviewPluginSettings rl.profile;
+        };
+
+        # The pause switch: root owns the directory, the gateway can only look (README).
+        systemd.tmpfiles.settings.hermes-review-loop = mkIf rlOn {
+          ${rl.pauseDir}.d = {
+            user = "root";
+            group = "root";
+            mode = "0755";
+          };
+        };
 
         users.groups.${user} = { };
         users.users.${user} = {
@@ -995,6 +1301,10 @@
           preStart = lib.optionalString hasEnabledProfiles applyProfileConfig;
           environment =
             sessionEnv
+            // lib.optionalAttrs rlOn {
+              # Read-only store config; the gateway's tools never see it change.
+              HERMES_REVIEW_LOOP_CONFIG = "${reviewLoopConfig}";
+            }
             // lib.optionalAttrs mx.enable {
               # MATRIX_PASSWORD comes from the wrapper; the platform starts
               # once it is set.
@@ -1048,11 +1358,17 @@
         # the Traefik pod runs on, masqueraded to that node's IP (as for
         # cerberus's node exporter, modules/rites/node-exporter.nix). Not
         # openFirewall: that would open the port to the whole LAN.
-        networking.firewall.extraCommands = mkIf cfg.dashboard.enable (
-          lib.mkAfter (
+        networking.firewall.extraCommands = lib.mkAfter (
+          lib.optionalString cfg.dashboard.enable (
             lib.concatMapStrings (ip: ''
               iptables -w -A nixos-fw -p tcp --dport ${toString cfg.dashboard.port} -s ${ip}/32 -m comment --comment hermes-dashboard -j nixos-fw-accept
             '') cfg.dashboard.allowedSources
+          )
+          # The review listener: only the forges' egress addresses, never the whole LAN.
+          + lib.optionalString receiverOn (
+            lib.concatMapStrings (ip: ''
+              iptables -w -A nixos-fw -p tcp -d ${rl.receiver.address} --dport ${toString rl.receiver.port} -s ${ip}/32 -m comment --comment hermes-review-webhook -j nixos-fw-accept
+            '') rl.receiver.allowedSources
           )
         );
       };

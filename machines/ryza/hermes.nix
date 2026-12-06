@@ -48,6 +48,21 @@ let
   inherit (coderRegistry) forges;
   projects = coderRegistry.check config.services.imperium.hermes.coderProjects;
   projectNames = lib.attrNames projects;
+  # HOM-64 review loop: Matrix-origin projects only (app origins are out of v1), per forge.
+  reviewForges =
+    lib.mapAttrs
+      (forge: _: {
+        inherit (forges.${forge}) host;
+        repos = lib.mapAttrs' (
+          repo: project: lib.nameValuePair "${project.owner or "manjo"}/${repo}" { inherit (project) room; }
+        ) (lib.filterAttrs (_: project: project.forge == forge && project.room or null != null) projects);
+      })
+      (
+        lib.filterAttrs (
+          forge: _:
+          lib.any (project: project.forge == forge && project.room or null != null) (lib.attrValues projects)
+        ) forges
+      );
   # Projects without a Matrix room: the app is their only origin.
   appOnlyNames = lib.attrNames (lib.filterAttrs (_: project: project.room or null == null) projects);
   sshTerminal = {
@@ -379,6 +394,19 @@ in
         group = lib.mkForce keyOwner;
       };
 
+    # The review loop's publish-only ntfy token: the shared var, identical to cerberus's declaration
+    # except owner/group (which clan lets differ). Read by the gateway itself (no LoadCredential: a
+    # missing file must not stop the gateway).
+    clan.core.vars.generators."ntfy-hermes-review" =
+      lib.recursiveUpdate
+        (import ../../modules/taghmata/reliquary/ntfy/_hermes-review-generator.nix { inherit pkgs; }).shared
+        {
+          files.publisher-token = {
+            owner = "hermes";
+            group = "hermes";
+          };
+        };
+
     clan.core.vars.generators.hermes-work-claude-token = {
       prompts.token = {
         description = "Run `claude-as devzero setup-token` on your PC while signed into DevZero; paste only the token.";
@@ -541,6 +569,37 @@ in
             # Follows the terminal: no pin, no ssh (see codebaseMemoryMcp).
             codebase-memory = codebaseMemoryMcp;
           };
+        };
+      };
+      # HOM-64 (README "Hermes review loop"): reviews of the coder's Matrix PRs wake their thread
+      # with a plan; manjo's `go` there approves a round. The listener stays off until the per-forge
+      # HMAC secrets and the Forgejo hooks exist (later PR).
+      reviewLoop = {
+        enable = hasHostPin;
+        approver = "@kumamte:${lab.matrix.serverName}";
+        forges = reviewForges;
+        reviewers = lib.mapAttrs (_: reviewer: {
+          inherit (reviewer) label gate;
+        }) config.services.imperium.ocrReviewer.reviewers;
+        ntfy = {
+          url = "https://ntfy.${self.lib.lab.domain}/";
+          tokenFile = config.clan.core.vars.generators."ntfy-hermes-review".files.publisher-token.path;
+        };
+        stygies = {
+          host = stygies;
+          keyFile = sshTerminal.ssh_key;
+        };
+        # receiver.enable (default off) comes with the secrets and hooks.
+        receiver = {
+          address = self.lib.hosts.ryza;
+          # Noosphere pods leave through their node's address (SNAT), cerberus directly.
+          allowedSources = with self.lib.hosts; [
+            terra
+            luna
+            sol
+            mars
+            cerberus
+          ];
         };
       };
       dashboard = {
