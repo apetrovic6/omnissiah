@@ -889,7 +889,8 @@ func (f *Forgejo) RunByNumber(path string, number int64) (map[string]any, error)
 //     branch or tag push and a dispatch on a branch or tag resolve to refs/heads|tags/<name> and show <name>, but a
 //     dispatch accepts any ref git resolves (routers/api/v1/repo/action.go DispatchWorkflow, modules/git/
 //     repo_ref.go:69-82). "pull/5/head" or a commit SHA stays verbatim and never equals the default branch name.
-//     Residual: a tag named exactly like the default branch looks the same; only a writer can create one.
+//     A tag named exactly like the default branch shows the same prettyref, and any writer can create one, so
+//     push and dispatch also need event_payload.ref == refs/heads/<default> (onDefaultBranchRef).
 //   - Any default-branch push, by anyone, re-creates the repository's schedules with the forgejo-actions user as
 //     trigger (notifier_helper.go:542-627). A schedule therefore says nothing about who wrote it, so schedule
 //     trust is a per-repository opt-in (trust.repos.<id>.schedules) and relies on protectionGap.
@@ -961,10 +962,13 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 		if denied != "" {
 			return "push user " + denied
 		}
-		if onDefault {
-			return ""
+		if !onDefault {
+			return "push not on the default branch"
 		}
-		return "push not on the default branch"
+		if !onDefaultBranchRef(run, defaultBranch) {
+			return "push ref is not the default branch"
+		}
+		return ""
 	}
 	if triggerEvent == "schedule" && (event == "push" || event == "schedule") {
 		if schedule <= 0 {
@@ -992,12 +996,37 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 			return "dispatch user " + denied
 		}
 		// Any ref git resolves is accepted: refs/pull/N/head ("#N"), "pull/5/head", a SHA, another branch or a tag.
-		if onDefault {
-			return ""
+		if !onDefault {
+			return "dispatch not on the default branch"
 		}
-		return "dispatch not on the default branch"
+		if !onDefaultBranchRef(run, defaultBranch) {
+			return "dispatch ref is not the default branch"
+		}
+		return ""
 	}
 	return "event is not push, schedule or workflow_dispatch"
+}
+
+// onDefaultBranchRef reports whether a push or dispatch run's full ref is refs/heads/<default branch>.
+//
+// prettyref is only the short name, so a tag named like the default branch looks identical, and a dispatch on
+// "master" resolves to refs/tags/master when that tag exists: Forgejo's ExpandRef checks tags before branches
+// (modules/git/repo_ref.go:69-82, services/actions/workflows.go GetWorkflowFromCommit). Any writer can create
+// such a tag. The API has no raw ref field, but the server-set event_payload carries it:
+// the push payload's ref (refs/heads|tags/<name>) and the dispatch payload's ref, the expanded ref the run
+// used (services/actions/workflows.go Dispatch). Schedules don't need it: they come only from
+// refs/heads/<default branch> pushes (services/actions/notifier_helper.go handleSchedules).
+func onDefaultBranchRef(run map[string]any, defaultBranch string) bool {
+	raw, ok := run["event_payload"].(string)
+	if !ok {
+		return false
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return false
+	}
+	ref, ok := payload["ref"].(string)
+	return ok && ref == "refs/heads/"+defaultBranch
 }
 
 // protectionGap returns "" if only trust.users can change the default branch, else a fixed reason.

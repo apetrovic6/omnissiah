@@ -1518,9 +1518,15 @@ func makeRun(index int64, overrides map[string]any) map[string]any {
 		"commit_sha":           "c0ffee",
 		"workflow_id":          "ci.yml",
 		"status":               "running",
-		"event_payload":        "{}",
 	}
-	return mergeMap(base, overrides)
+	run := mergeMap(base, overrides)
+	if _, set := overrides["event_payload"]; !set {
+		// Forgejo's push and dispatch payloads carry the full ref; prettyref is its short name.
+		ref, _ := run["prettyref"].(string)
+		payload, _ := json.Marshal(map[string]any{"ref": "refs/heads/" + ref})
+		run["event_payload"] = string(payload)
+	}
+	return run
 }
 
 func makeTestQueue(t *testing.T, pool *Pool, forge *FakeForge, slot *CommandSlot, stateDirs map[string]string, claimRoot string, clock *FakeClock, patFile string, trust *Trust, vmDeadline int64, trustedEgress bool) *Queue {

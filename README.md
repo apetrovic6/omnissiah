@@ -3210,6 +3210,24 @@ teams with repo access directly. An unreadable list fails closed under
 the same 10 min trust deadline. These checks see today's access, not prior
 writers; audit the default branch before adding a repo.
 
+Why no writer outside `trust.users`, not even a bot: on Forgejo 15.0.12 a
+plain writer can rename the default branch through the API (`PATCH
+/repos/<o>/<r>/branches/<name>` needs only code write), which moves the
+default branch and its exact-name rule to the new name and frees the old one
+for an unprotected branch anyone with write can push. And write is
+repository-wide: a writer can push to anyone's pull request branch and create
+any tag. A bot that opens pull requests works from its own fork instead
+([Renovate](#renovate)). If the default branch ever changes name, treat a
+branch by the old name as hostile and compare SHAs before restoring anything.
+
+A trust user's run must also be on the default branch itself, not a tag of
+the same name: a tag shows the same `prettyref`, and Forgejo resolves a
+dispatch on `master` to the tag `master` first when both exist (`ExpandRef`
+checks tags before branches). So a push or dispatch is trusted only when the
+run's server-set `event_payload.ref` is exactly `refs/heads/<default branch>`
+(logged as `push ref is not the default branch` or `dispatch ref is not the
+default branch`).
+
 **Schedules are a separate opt-in** (`schedules = true` on the repo entry,
 off by default). A scheduled run's trigger is always `forgejo-actions`, so
 trusting it means trusting whoever last wrote the default branch. Enable it

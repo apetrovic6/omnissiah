@@ -82,9 +82,11 @@
 #   restart every dispatcher to prune the old pin before adding it back.
 #   A dispatch accepts any ref git resolves ("pull/5/head", a PR head SHA,
 #   another branch, a tag): none of those is the default branch, so none is
-#   trusted. Pushes to other branches aren't trusted either. Residual: a tag
-#   named exactly like the default branch looks identical; only writers can
-#   create one.
+#   trusted. Pushes to other branches aren't trusted either. A tag named
+#   exactly like the default branch shows the same prettyref, and a dispatch
+#   on "master" resolves to that tag first (ExpandRef checks tags before
+#   branches); any writer can create one. So a push or dispatch
+#   also needs event_payload.ref == refs/heads/<default branch>.
 #   "manjo" means any holder of a manjo write credential: the user, and any
 #   agent or tool holding a manjo token with repository write. Forgejo also
 #   attributes deploy-key pushes to the owner (routers/private/serv.go:266-270),
@@ -138,6 +140,14 @@
 #   before; audit the default branch when adding a repo or loosening a rule.
 #   Repo admins (org owners included) can edit the rule or switch the default
 #   branch; the next resolution catches it, so they must be in trust.users.
+#   A plain WRITER can rename the default branch too: Forgejo 15.0.12's API
+#   PATCH /repos/<o>/<r>/branches/<name> needs only code write
+#   (routers/api/v1/api.go:862, services/repository/branch.go RenameBranch)
+#   and moves the default branch and its exact-name rule with it, freeing the
+#   old name for an unprotected branch. One more reason no writer may be
+#   outside trust.users; bots get their own fork instead (README "Renovate").
+#   If the default branch ever changes name, treat a branch by the old name as
+#   hostile and compare SHAs before restoring anything.
 #   Site admins bypass everything.
 #
 # CHANNEL: a second virtiofs share, not fw_cfg, because fw_cfg is fixed at boot.
