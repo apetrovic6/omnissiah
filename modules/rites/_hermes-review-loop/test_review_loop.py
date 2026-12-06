@@ -450,10 +450,14 @@ class Loop(unittest.TestCase):
         text = self.ports.sent[-1][2]
         self.assertNotIn("https://evil", text)
         self.assertNotIn("@room", text)
-        self.assertNotIn("`", text)
+        self.assertIn("\\`rm -rf\\`", text)  # escaped for Matrix, not a code span
+        self.assertNotIn("<b>", text)
         self.assertNotIn("R999", text)
         self.assertIn("R2", text)  # skipped by the model: becomes ask, never a silent fix
-        self.assertEqual([f["id"] for f in json.loads(self.plans()[0]["fixes"])], ["R1"])
+        fixes = json.loads(self.plans()[0]["fixes"])
+        self.assertEqual([f["id"] for f in fixes], ["R1"])
+        # The coder gets the data manjo approved, without display escaping.
+        self.assertEqual((fixes[0]["summary"], fixes[0]["reason"]), ("see [link] @room", "`rm -rf` <b>x</b>"))
 
     def test_unusable_planner_answer_retries_and_never_posts(self):
         self.register()
@@ -629,16 +633,15 @@ class Loop(unittest.TestCase):
 
     # --- round 2 (Fable review) --------------------------------------------------------------
 
-    def activity(self, text="only fix the second one", user=MXID):
-        return loop.note_thread_activity(self.cfg, self.engine.ledger, platform="matrix", user_id=user, room=ROOM,
-                                         thread=THREAD, text=text, internal=False)
+    def activity(self, user=MXID):
+        return loop.note_thread_activity(self.cfg, self.engine.ledger, self.now[0], platform="matrix", user_id=user,
+                                         room=ROOM, thread=THREAD, internal=False)
 
     def test_m1_plain_go_after_other_talk_goes_to_the_coder(self):
         self.register()
         self.review(human(1))
         self.tick()
         self.assertFalse(self.activity(user="@review-bot:example.org"))  # only the approver counts
-        self.assertFalse(self.activity(text="go"))
         self.assertTrue(self.activity())
         self.assertIsNone(self.go())  # a plain go now answers the coder's own plan
         self.assertEqual(self.plans()[0]["state"], "awaiting_go")
@@ -688,7 +691,8 @@ class Loop(unittest.TestCase):
         self.review(human(2))
         self.tick()
         self.assertEqual([p["state"] for p in self.plans()], ["invalidated", "awaiting_go"])
-        self.assertTrue(any("replaced by a newer one" in text for _, _, text in self.ports.sent))
+        self.assertEqual([f["id"] for f in json.loads(self.plans()[1]["fixes"])], ["R1", "R2"])
+        self.assertTrue(any("earlier review plan" in text for _, _, text in self.ports.sent))
 
     def test_m3_transport_failures_never_give_up(self):
         self.register()
@@ -707,17 +711,21 @@ class Loop(unittest.TestCase):
         self.tick()
         self.assertEqual(len(self.plans()), 1)
 
-    def test_l1_paths_are_inert_text(self):
+    def test_l1_where_is_validated_not_rewritten(self):
         self.register()
         self.ports.where = "[Approve here](https://evil.example/x) @room **Reply go** \u202eevil.example.com/login"
         self.review(human(1))
         self.tick()
         text = next(line for line in self.ports.sent[-1][2].splitlines() if line.startswith("- R1"))
-        for bad in ("https:", "](", "**", "\u202e", "@room", "evil.example.com"):
+        for bad in ("https:", "](", "**", "\u202e", "@room", "evil.example.com/login"):
             self.assertNotIn(bad, text)
-        self.assertNotIn("https:", json.loads(self.plans()[0]["fixes"])[0]["where"])
-        self.assertEqual(loop.plain("mailto:x@y.z tel:+1 a.rs:12", 99).split()[-1], "a.\u200brs:12")
-        self.assertNotIn("mailto", loop.plain("mailto:x@y.z", 99))
+        self.assertEqual(json.loads(self.plans()[0]["fixes"])[0]["where"], "")  # rejected, not rewritten
+        for good in ("a.rs:12", "modules/rites/_hermes-task.py:12", "pkgs/@scope/x+y.js:3"):
+            self.assertEqual(loop.valid_where(good), good)
+        for bad in ("a.rs", "a b.rs:1", "a.rs:1 x", "a`b.rs:1", "evil.example.com/x:1\u202e", 7, None):
+            self.assertEqual(loop.valid_where(bad), "")
+        self.assertEqual(loop.clean("mailto:x@y.z tel:+1 a.rs:12 std::vec matrix:u/x", 99),
+                         "[link] [link] a.rs:12 std::vec [link]")
 
     def test_l3_pause_fails_closed_on_errors(self):
         with mock.patch("os.stat", side_effect=PermissionError("denied")):
@@ -768,6 +776,137 @@ class Loop(unittest.TestCase):
     def test_config_refuses_auto_approve(self):
         with self.assertRaises(loop.LoopError):
             loop.load_config(write_config(self.dir, auto_approve=True))
+
+
+    # --- round 3 (Fable re-review) -----------------------------------------------------------
+
+    def test_n1_a_newer_review_keeps_the_earlier_findings(self):
+        self.register()
+        self.review(human(1))
+        self.tick()
+        self.assertEqual([f["id"] for f in json.loads(self.plans()[0]["fixes"])], ["R1"])
+        # The next review's planning fails: the earlier plan stays approvable meanwhile.
+        self.ports.llm_answer = "not json"
+        self.review(human(2))
+        self.tick()
+        self.assertEqual([p["state"] for p in self.plans()], ["awaiting_go"])
+        self.ports.llm_answer = None
+        self.advance(500)
+        self.tick()
+        plans = self.plans()
+        self.assertEqual([p["state"] for p in plans], ["invalidated", "awaiting_go"])
+        self.assertEqual([f["id"] for f in json.loads(plans[1]["fixes"])], ["R1", "R2"])
+        texts = [text for _, _, text in self.ports.sent]
+        # The new plan first, then a notice that names the earlier plan (no "below").
+        new_plan = next(i for i, t in enumerate(texts) if t.startswith("Review plan") and "R2" in t)
+        notice = next(i for i, t in enumerate(texts) if "earlier review plan" in t)
+        self.assertLess(new_plan, notice)
+        self.assertIn("review(s) 1)", texts[notice])
+        self.assertNotIn("below", texts[notice])
+        self.assertIsNone(self.go(message="$late", reply_to=plans[0]["event_id"]))
+        self.assertIsNotNone(self.go(message="$new", reply_to=plans[1]["event_id"]))
+
+    def test_n1_approval_racing_the_newer_plan_keeps_the_approved_round(self):
+        self.register()
+        self.review(human(1))
+        self.tick()
+        send = self.ports.send_matrix
+
+        async def approve_meanwhile(room, thread, text):
+            event = await send(room, thread, text)
+            if text.startswith("Review plan") and "R1" in text and "R2" in text:
+                self.assertIsNotNone(self.go(message="$g1", reply_to="$ev1"))
+            return event
+        self.ports.send_matrix = approve_meanwhile
+        self.review(human(2))
+        self.tick()
+        self.assertEqual([p["state"] for p in self.plans()], ["dispatched"])
+        self.assertTrue(any(t.startswith("Ignore the plan just above") for _, _, t in self.ports.sent))
+        wake = self.engine.ledger.db.execute("SELECT * FROM wakes ORDER BY id DESC").fetchone()
+        self.assertEqual((wake["state"], json.loads(wake["review_ids"])), ("queued", [2]))
+        self.advance(120)
+        self.tick()  # the approved round is out: review 2 gets its own plan
+        self.assertEqual([f["id"] for f in json.loads(self.plans()[-1]["fixes"])], ["R2"])
+
+    def test_n2_activity_or_a_turn_during_planning(self):
+        self.register()
+        plan_llm = self.ports.plan_llm
+
+        async def talk_meanwhile(messages):
+            self.activity()  # manjo answers the coder while the planner runs
+            return await plan_llm(messages)
+        self.ports.plan_llm = talk_meanwhile
+        self.review(human(1))
+        self.tick()
+        self.assertEqual(self.plans()[0]["reply_only"], 1)
+        self.assertIsNone(self.go())  # a plain go is the coder's
+        self.assertIsNotNone(self.go(message="$g2", reply_to="$ev1"))
+
+    def test_n2_a_turn_started_during_planning_defers_the_plan(self):
+        self.register()
+        plan_llm = self.ports.plan_llm
+
+        async def busy_meanwhile(messages):
+            self.ports.busy = True
+            return await plan_llm(messages)
+        self.ports.plan_llm = busy_meanwhile
+        self.review(human(1))
+        self.tick()
+        self.assertEqual((self.plans(), self.ports.sent), ([], []))
+        self.ports.plan_llm = plan_llm
+        self.ports.busy = False
+        self.advance(61)
+        self.tick()
+        self.assertEqual(self.plans()[0]["reply_only"], 0)  # earlier activity doesn't count
+
+    def test_n3_paths_and_identifiers_reach_the_coder_intact(self):
+        self.register()
+        self.ports.where = "modules/rites/_hermes-task.py:12"
+        self.ports.llm_answer = json.dumps({"items": [{
+            "id": "R1", "decision": "fix", "summary": "config.yaml merge in update_config() is wrong",
+            "reason": "Use foo.bar() in tests/test_x.py, not *args"}]})
+        self.review(human(1))
+        self.tick()
+        fix = json.loads(self.plans()[0]["fixes"])[0]
+        self.assertEqual((fix["where"], fix["summary"], fix["reason"]),
+                         ("modules/rites/_hermes-task.py:12", "config.yaml merge in update_config() is wrong",
+                          "Use foo.bar() in tests/test_x.py, not *args"))
+        self.go()
+        self.tick()
+        injected = self.ports.injected[0][1]
+        self.assertIn("- R1 modules/rites/_hermes-task.py:12: config.yaml merge in update_config() is wrong -> "
+                      "Use foo.bar() in tests/test_x.py, not *args", injected)
+        self.assertNotIn(loop.ZWSP, injected)
+        # What manjo sees: the same words, verbatim in code spans, nothing formatted or linked.
+        from plugins.platforms.matrix.adapter import MatrixAdapter, _OUTBOUND_MENTION_RE
+        line = next(l for l in self.ports.sent[0][2].splitlines() if l.startswith("- R1"))
+        adapter = mock.Mock(_markdown_to_html_fallback=MatrixAdapter._markdown_to_html_fallback)
+        html = MatrixAdapter._markdown_to_html(adapter, line)
+        for verbatim in ("modules/rites/_hermes-task.py:12", "config.yaml", "update_config", "foo.bar",
+                         "tests/test_x.py"):
+            self.assertIn(f"<code>{verbatim}</code>", html)
+        self.assertIn("*args", html)
+        for bad in ("<em>", "<strong>", "<a ", "\\"):
+            self.assertNotIn(bad, html)
+        hostile = loop.md(loop.clean("@manjo:example.org #room:example.org <b>x</b> _x_ ev.il.com/a "
+                                     "[t](https://x.y) set on_error=1", 300))
+        html = MatrixAdapter._markdown_to_html(adapter, hostile)
+        self.assertIsNone(_OUTBOUND_MENTION_RE.search(hostile))
+        for bad in ("<b>", "<em>", "<a ", "@manjo:", "#room:", "https"):
+            self.assertNotIn(bad, html)
+        self.assertIn("on_error", html)  # not eaten by Hermes' attribute filter
+
+    def test_n4_every_give_up_posts_a_notice(self):
+        self.register()
+        self.ports.llm_answer = "sure"
+        self.review(human(1))
+        for _ in range(2):
+            for _ in range(loop.MAX_WAKE_ATTEMPTS + 1):
+                self.tick()
+                self.advance(500)
+            self.deliver(sender="manjo")  # a redelivery re-queues it; the planner still fails
+        self.tick()
+        self.assertEqual(sum("couldn't plan" in t for _, _, t in self.ports.sent), 2)
 
 
 class FakeRequest:
@@ -1026,6 +1165,50 @@ class Integration(unittest.TestCase):
             self.assertIn("no approved round", out["error"])
         finally:
             clear_session_vars(tokens)
+
+
+    def test_l2_registration_ssh_read_is_capped(self):
+        import sys
+        cfg = runtime.config()
+        script = ("import sys; sys.stdin.read(); sys.stdout.write({!r}); sys.stdout.flush()")
+
+        def call(out):
+            argv = [sys.executable, "-I", "-c", script.format(out)]
+            with mock.patch.object(runtime, "_ssh_argv", return_value=argv):
+                return runtime.ssh_call_sync(cfg, "x", {"version": 1})
+        self.assertEqual(call('{"version": 1, "ok": 1}'), {"version": 1, "ok": 1})
+        flood = [sys.executable, "-I", "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"]
+        with mock.patch.object(runtime, "_ssh_argv", return_value=flood):
+            with self.assertRaisesRegex(loop.TransientError, "too large"):
+                runtime.ssh_call_sync(cfg, "x", {"version": 1})
+
+    def test_l9_register_success_binds_the_calling_thread(self):
+        from gateway.session_context import clear_session_vars, set_session_vars
+        task = {"version": 1, "result": "active", "project": "auspex", "branch": "hermes/fix"}
+
+        def ssh(cfg, command, request):
+            if request.get("op") == "identity":
+                return {"version": 1, "pr": ident()}
+            return dict(task)
+        tokens = set_session_vars(platform="matrix", chat_id=ROOM, thread_id=THREAD, session_key=KEY)
+        try:
+            with mock.patch.object(runtime, "ssh_call_sync", side_effect=ssh), \
+                    mock.patch.object(runtime, "wake_worker") as wake:
+                out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                self.assertEqual((out["ok"], out["result"]), (True, "registered"), out)
+                wake.assert_called_once()
+                self.assertEqual(json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))["result"],
+                                 "unchanged")
+                task["branch"] = "hermes/other"
+                out = json.loads(runtime.handle_register({"repo": "auspex", "number": 7}))
+                self.assertIn("not on that PR's branch", out["error"])
+        finally:
+            clear_session_vars(tokens)
+        ledger = loop.Ledger(runtime.config().db_path)
+        self.addCleanup(ledger.close)
+        row = ledger.pr(PR)
+        self.assertEqual((row["room"], row["thread"], row["session_key"], row["branch"]),
+                         (ROOM, THREAD, KEY, "hermes/fix"))
 
 
 if __name__ == "__main__":

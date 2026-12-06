@@ -215,15 +215,17 @@ async def on_post_admission(session_key: str = "", platform: str = "", source: A
     try:
         ledger = loop.Ledger(cfg.db_path, busy_timeout_ms=1000)
         try:
-            if not loop.is_go(text):
-                # Not consumed; only makes a waiting plan in this thread reply-only.
-                loop.note_thread_activity(cfg, ledger, platform=platform, user_id=user, room=room, thread=thread,
-                                          text=text, internal=False)
+            reply = None
+            if loop.is_go(text):
+                reply = loop.approve_go(
+                    cfg, ledger, time.time(), platform=platform, user_id=user, room=room, thread=thread,
+                    session_key=session_key, message_id=str(message_id or ""), text=text,
+                    reply_to=relation["reply_to"], reply_is_fallback=relation["fallback"], internal=False)
+            if reply is None:
+                # It reaches the coder: thread activity (a waiting or later plan becomes reply-only).
+                loop.note_thread_activity(cfg, ledger, time.time(), platform=platform, user_id=user, room=room,
+                                          thread=thread, internal=False)
                 return None
-            reply = loop.approve_go(
-                cfg, ledger, time.time(), platform=platform, user_id=user, room=room, thread=thread,
-                session_key=session_key, message_id=str(message_id or ""), text=text,
-                reply_to=relation["reply_to"], reply_is_fallback=relation["fallback"], internal=False)
         finally:
             ledger.close()
     except (OSError, sqlite3.Error) as error:
@@ -233,8 +235,6 @@ async def on_post_admission(session_key: str = "", platform: str = "", source: A
         # Consume it rather than hand a bare `go` to the coder: approval state is unknown.
         return {"action": "handled", "reply": "The review loop couldn't record this go (ledger busy). Say go "
                                               "again in a moment."}
-    if reply is None:
-        return None
     wake_worker()
     return {"action": "handled", "reply": reply}
 
@@ -270,13 +270,50 @@ def _decode(stdout: bytes, returncode: int, stderr: bytes) -> dict:
     return data
 
 
-def ssh_call_sync(cfg: loop.Config, command: str, request: dict) -> dict:
+def _pump(stream, cap: int, box: dict, proc: subprocess.Popen) -> None:
+    data = bytearray()
     try:
-        done = subprocess.run(_ssh_argv(cfg, command), input=json.dumps(request).encode(), capture_output=True,
-                              timeout=SSH_TIMEOUT, env=_ssh_env(), check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        while chunk := stream.read1(65536):
+            data += chunk
+            if len(data) > cap:
+                box["over"] = True
+                proc.kill()
+                break
+    except (OSError, ValueError):
+        box["over"] = True
+    box["data"] = bytes(data)
+
+
+def ssh_call_sync(cfg: loop.Config, command: str, request: dict) -> dict:
+    """The registration tool's ssh call (a worker thread): the same hard caps as the async path (L2)."""
+    try:
+        proc = subprocess.Popen(_ssh_argv(cfg, command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=_ssh_env())
+    except OSError as error:
         raise loop.TransientError(f"ssh to stygies failed ({type(error).__name__})") from None
-    return _decode(done.stdout, done.returncode, done.stderr)
+    out: dict = {}
+    err: dict = {}
+    readers = [threading.Thread(target=_pump, args=(proc.stdout, SSH_OUTPUT_CAP, out, proc), daemon=True),
+               threading.Thread(target=_pump, args=(proc.stderr, 65536, err, proc), daemon=True)]
+    for reader in readers:
+        reader.start()
+    try:
+        with contextlib.suppress(BrokenPipeError):
+            proc.stdin.write(json.dumps(request).encode())
+        with contextlib.suppress(BrokenPipeError):
+            proc.stdin.close()
+        proc.wait(timeout=SSH_TIMEOUT)
+        deadline = time.monotonic() + 5
+        for reader in readers:
+            reader.join(max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise loop.TransientError("ssh to stygies failed (TimeoutExpired)") from None
+    if out.get("over") or err.get("over") or any(reader.is_alive() for reader in readers):
+        proc.kill()
+        raise loop.TransientError("stygies helper answer too large")
+    return _decode(out.get("data", b""), proc.returncode, err.get("data", b""))
 
 
 def _pr_request(op: str, pr: Any, **extra: Any) -> dict:
