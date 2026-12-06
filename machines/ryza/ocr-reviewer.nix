@@ -112,10 +112,14 @@ in
       # pi-api-keys/qwen-api-key). OCR's default protocol is Anthropic, so it
       # has to be set: without it OCR posts to .../v1/messages and gets a 400.
       qwen = {
-        label = "Qwen 3.8 Max";
+        label = "Qwen4 Max";
         protocol = "openai";
         url = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
-        model = "qwen3.8-max";
+        # A/B on rust-app-template #166 (2026-12-06, same token plan): qwen4-max finished
+        # complete in 5 min at 1.3M tokens with no provider timeouts; qwen3.8-max stayed
+        # partial (3.4M, timeouts in every run). Claude covers most PRs (gate 100 lines),
+        # so this is the always-on second opinion, and completeness matters most.
+        model = "qwen4-max";
         tokenFile = vars.pi-api-keys.files.qwen-api-key.path;
         # Flat-rate token plan: no cost per token, so a big PR (rust-app-template
         # #174, 23 files) needn't stop at the global 400k meant for Claude. 1M still
