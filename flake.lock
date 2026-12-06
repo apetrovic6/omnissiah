@@ -2284,11 +2284,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1796471209,
-        "narHash": "sha256-5TBueID22TehB+kFNANkbC9EidofmHOREFX4L5Cc6TI=",
+        "lastModified": 1796563641,
+        "narHash": "sha256-qz1EZChcevC3beGzFiKm4ESw9BxVz2gL/0qfV4imJGg=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "e82b3b70e6e117c393f8776069f238d048f850d5",
+        "rev": "8db7093e017e2c4030fc894c12d7edc15ac6ede4",
         "type": "github"
       },
       "original": {
