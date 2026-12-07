@@ -111,6 +111,7 @@ type configOpts struct {
 	minFreeBytes  uint64
 	expiryMinutes int64
 	trustedEgress bool
+	sccacheRO     bool
 }
 
 func currentUserAndGroup(t *testing.T) (string, string) {
@@ -154,6 +155,9 @@ func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credDir string, opts co
 	}
 	if opts.trustedEgress {
 		entry["trusted_egress"] = true
+	}
+	if opts.sccacheRO {
+		entry["sccache_ro"] = true
 	}
 	raw, err := json.Marshal(map[string]any{
 		"slots": map[string]any{
@@ -1722,6 +1726,90 @@ func TestDeliverWritesUploadPairFirstInOrderThenSccache(t *testing.T) {
 	want := []string{"ncps-netrc", "ci-signing-key", "sccache-credentials"}
 	if !slices.Equal(renamed, want) {
 		t.Fatalf("rename order = %v, want %v", renamed, want)
+	}
+}
+
+func TestStageSccacheROFiveSixFieldsValidationAndScrub(t *testing.T) {
+	h := newHarness(t)
+	roCfg := writeSlotctlConfig(t, filepath.Join(h.root, "sccache-ro.json"), testSlot, h.vmDir, h.credDir, configOpts{
+		trustDir:      h.trustDir,
+		deliver:       true,
+		trustedEgress: true,
+		sccacheRO:     true,
+	})
+	testSccacheRO := []byte("[default]\naws_access_key_id = GK" + strings.Repeat("11", 12) + "\naws_secret_access_key = " + strings.Repeat("ee", 32) + "\n")
+
+	// Config rejects sccache_ro without trusted_egress or with fixed_pilot.
+	badNoEgress := writeSlotctlConfig(t, filepath.Join(h.root, "bad-no-egress.json"), testSlot, h.vmDir, h.credDir, configOpts{
+		trustDir:  h.trustDir,
+		deliver:   true,
+		sccacheRO: true,
+	})
+	badFixed := writeSlotctlConfig(t, filepath.Join(h.root, "bad-fixed.json"), testSlot, h.vmDir, h.credDir, configOpts{
+		trustDir:      h.trustDir,
+		deliver:       true,
+		fixedPilot:    true,
+		trustedEgress: true,
+		sccacheRO:     true,
+	})
+	for _, cfg := range []string{badNoEgress, badFixed} {
+		assertResult(t, invalidRequestResult, h.callWith(callOpts{config: cfg, payload: defaultStagePayload()}, "--slot", testSlot, "stage", testSlotRun))
+	}
+
+	// 6-field stage is rejected when sccache_ro is off.
+	sixField := defaultStagePayload()
+	sixField[sccacheROFile] = string(testSccacheRO)
+	assertResult(t, invalidRequestResult, h.callWith(callOpts{config: h.egress, payload: sixField}, "--slot", testSlot, "stage", testSlotRun))
+
+	// Malformed 6th field (including "none\n" on the wire) is rejected when sccache_ro is on.
+	for _, bad := range []any{
+		"",
+		sccacheRONone,
+		"garbage",
+		string(bytes.Replace(testSccacheRO, []byte("GK11"), []byte("XX11"), 1)),
+		123,
+	} {
+		p := defaultStagePayload()
+		p[sccacheROFile] = bad
+		assertResult(t, invalidRequestResult, h.callWith(callOpts{config: roCfg, payload: p}, "--slot", testSlot, "stage", testSlotRun))
+	}
+
+	// 5-field stage on an sccache_ro slot writes "none\n" to sccache-ro-credentials.
+	if res := h.callWith(callOpts{config: roCfg, payload: defaultStagePayload()}, "--slot", testSlot, "stage", testSlotRun); res.code != 0 {
+		t.Fatalf("5-field stage failed: %+v", res)
+	}
+	roPath := filepath.Join(h.credDir, sccacheROFile)
+	got, err := os.ReadFile(roPath)
+	if err != nil || string(got) != sccacheRONone {
+		t.Fatalf("5-field sccache-ro-credentials = %q, err=%v; want %q", got, err, sccacheRONone)
+	}
+	if st, err := os.Stat(roPath); err != nil || st.Mode().Perm() != 0o400 {
+		t.Fatalf("5-field sccache-ro-credentials mode = %v, err=%v", st, err)
+	}
+	// Scrub with sccache_ro OFF still removes sccache-ro-credentials cleanly.
+	if res := h.callWith(callOpts{config: h.egress}, "--slot", testSlot, "scrub", testSlotRun); res.code != 0 {
+		t.Fatalf("scrub with sccache_ro off failed: %+v", res)
+	}
+	if _, err := os.Stat(h.credDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("credDir still exists after scrub: %v", err)
+	}
+
+	// 6-field stage writes the validated RO credential and scrub removes it.
+	if res := h.callWith(callOpts{config: roCfg, payload: sixField}, "--slot", testSlot, "stage", testSlotRun); res.code != 0 {
+		t.Fatalf("6-field stage failed: %+v", res)
+	}
+	got, err = os.ReadFile(roPath)
+	if err != nil || !bytes.Equal(got, testSccacheRO) {
+		t.Fatalf("6-field sccache-ro-credentials mismatch: err=%v", err)
+	}
+	if st, err := os.Stat(roPath); err != nil || st.Mode().Perm() != 0o400 {
+		t.Fatalf("6-field sccache-ro-credentials mode = %v, err=%v", st, err)
+	}
+	if res := h.callWith(callOpts{config: roCfg}, "--slot", testSlot, "scrub", testSlotRun); res.code != 0 {
+		t.Fatalf("scrub failed: %+v", res)
+	}
+	if _, err := os.Stat(h.credDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("credDir still exists after 6-field scrub: %v", err)
 	}
 }
 

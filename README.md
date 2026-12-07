@@ -3813,19 +3813,28 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   marker. The dispatcher then refuses the slot (`trusted egress left a NAT
   rule or flow the cleanup could not remove; refusing slot reuse`) and
   retries the cleanup each idle pass. No next job boots on it.
-- **Caddy on the guard.** `@blockedEphemeral` (every untrusted source) is
-  unchanged: `forge.ugalabugala.org`, `ncps.noosphere.uk`,
-  `forge.noosphere.uk`. `@blockedEphemeralTrusted` (every trusted source)
-  allows those plus `s3.main.garage.noosphere.uk` (path-style S3 only, no
-  bucket subdomains), `harbor.noosphere.uk` and `ntfy.ugalabugala.org`.
-  Guests pin all six to the guard. From the untrusted source the last
-  three still get 403.
+- **Caddy on the guard.** With `dispatcher.sccacheCiRo = false`,
+  `@blockedEphemeral` (every untrusted source) allows only
+  `forge.ugalabugala.org`, `ncps.noosphere.uk` and `forge.noosphere.uk`.
+  When `dispatcher.sccacheCiRo = true`, `@blockedEphemeral` also admits
+  `s3.main.garage.noosphere.uk` so the S3 site below can apply its narrow
+  read-only rule for untrusted sources. `@blockedEphemeralTrusted` (every
+  trusted source) allows those plus `s3.main.garage.noosphere.uk`
+  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk` and
+  `ntfy.ugalabugala.org`. Guests pin all six to the guard. From the
+  untrusted source, Harbor, ntfy, and any unsigned/root/RW/write S3
+  request still get 403.
 - **S3 site.** `*.noosphere.uk` covers one label only, so the guard gets
   its own site `s3.main.garage.noosphere.uk`. It relays to the Traefik VIP
   with Host and SNI preserved and uses a DNS-01 certificate, like the
-  wildcard. It serves **only** the trusted slot sources. Everyone else who
-  reaches Caddy there (LAN clients, Pangolin/VPN, `.249`) gets 403, so S3
-  is not newly exposed through Cerberus. LAN clients keep resolving the
+  wildcard. Trusted slot sources get full path-style S3. With
+  `dispatcher.sccacheCiRo = true`, untrusted slot sources get **only**
+  `GET`/`HEAD` requests to `/sccache-ci/<object>` (raw URI validated: no
+  bucket listing, query string, percent-encoding or traversal) whose single
+  SigV4 `Authorization` header carries the read-only access key ID.
+  Everyone else who reaches Caddy there (LAN clients, Pangolin/VPN,
+  Stygies, and any RW-signed or unsigned request from `.249`) gets 403, so
+  S3 is not newly exposed through Cerberus. LAN clients keep resolving the
   name straight to the VIP.
 - **Refusals** are fixed slotctl codes. `egress-address-conflict` (another
   host answered the probe) and `egress-address-missing` (networkd dropped
@@ -4128,8 +4137,11 @@ egress; slotctl opens it separately after delivery.
    Its private cache server stops at the end of the recipe, so a later
    `sccache --show-stats` shows a different server. Do not print the
    credentials. In an untrusted run on the same pool, verify
-   `! test -e /run/ci-sccache/credentials`; the PR 8 probe must still
-   get Caddy's 403.
+   `! test -e /run/ci-sccache/credentials`; with `dispatcher.sccacheCiRo = false`,
+   the PR 8 S3 root probe (`GET /`) and `/sccache-ci/*` both get Caddy's
+   403 (with `sccacheCiRo = true`, unsigned/root/RW/PUT probes still get
+   403 while an RO-signed `GET /sccache-ci/.sccache_check` succeeds; see
+   below).
 
 To roll back, pause and drain, turn off `sccache.enable` in the pool and
 deploy the dispatcher first. slotctl and the slot's stop scrub always
@@ -4151,6 +4163,100 @@ The opt-in protocol is part of the one dispatcher and slotctl program
 `sccache.enable` off in every pool, the dispatcher reads and delivers
 only the two upload files, and slotctl accepts the sccache file only
 from a slot with trusted egress.
+
+#### Read-only sccache for untrusted nix-eph jobs (HOM-65 step 3, operator gate)
+
+`dispatcher.sccacheCiRo` defaults to `false` in `modules/rites/_ci-slots.nix`.
+When enabled, every pool with `pools.<name>.sccache.readOnly.enable = true`
+(defaulting to `true` across `ugalabugala`, `noosphere-user`, and
+`noosphere-org` when the gate is on) stages a separate read-only Garage key
+(`sccache-ci-ro-garage-key`, `read: true, write: false, owner: false` on
+`sccache-ci` only) into the guest via `slotctl stage` and
+`forgejo-one-job.service`'s read-only systemd `LoadCredential` directory
+(`/run/credentials/forgejo-one-job.service/sccache-ro-credentials`).
+`/run/ci-trust` remains empty for untrusted jobs, slot hosts decrypt no S3
+vars, and when `sccacheCiRo = false` the dispatcher's 5-field `stage`
+payload, slot config, guest wrapper, and Cerberus Caddyfile stay
+byte-identical.
+
+- **Public-only write rule (enforced at eval):** untrusted jobs hold a
+  read-only key to `sccache-ci`, and Garage's `read` permission permits
+  both `GetObject` and `ListObjects` (Caddy blocks listing only inside the
+  untrusted VM; LAN/VPN clients including Hermes on Ryza can reach Traefik
+  directly). All six trusted repos in `ugalabugala` are public. A pool
+  whose repos are not all public (`noosphere-org`, `publicRepos = false`)
+  **must never** enable read-write `sccache.enable` on `sccache-ci`
+  (refused by a NixOS assertion). If a non-public pool ever needs cache
+  writes, give it a separate bucket and key.
+- **RO vs RW isolation:** the dispatcher refuses to stage the RO key if
+  its bytes or `aws_access_key_id` equal the RW key. Cerberus Caddy only
+  admits untrusted-source `GET`/`HEAD` requests to `/sccache-ci/<object>`
+  carrying the exact RO access key ID, so a trusted job with the RW key
+  still on the untrusted SNAT source gets 403 on `GET .sccache_check` and
+  retries rather than silently downgrading `sccache` to `ReadOnly`. In the
+  guest, `_sccache-wrapper.nix` prefers `/run/ci-sccache/credentials` (RW,
+  `READ_WRITE` on `$SCCACHE_SERVER_PORT`) over the RO credential
+  (`READ_ONLY` on `port + 1`, or `.ro` UDS), avoiding any RO→RW upgrade
+  race or killed in-flight compile.
+
+**Enable (operator only):**
+
+1. Set `dispatcher.sccacheCiRo = true` in `modules/rites/_ci-slots.nix`,
+   generate the shared var on the dispatcher host, and inspect `git status`:
+
+   ```sh
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator sccache-ci-ro-garage-key
+   git status -- vars sops
+   ```
+
+   Commit the gate and `vars/shared/sccache-ci-ro-garage-key`.
+2. Render the prod nixidy manifests and verify **only two new files** are
+   added (`GarageBucket-sccache-ci.yaml` and `GarageKey-sccache-ci.yaml`
+   must stay untouched):
+
+   ```sh
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/garage-operator
+   for f in GarageKey-sccache-ci-ro SopsSecret-sccache-ci-ro-s3-import; do
+     install -m 0644 "$out/garage-operator/$f.yaml" "$dst/$f.yaml"
+   done
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Commit, merge, sync `garage-operator` in ArgoCD, and verify
+   `GarageKey/sccache-ci-ro` is Ready with `read: true, write: false,
+   owner: false` on `sccache-ci` only. Probe via `aws s3api` port-forward
+   that `get-object` / `list-objects-v2` succeed on `sccache-ci`, while
+   `put-object` / `delete-object` on `sccache-ci` and `get-object` on
+   `sccache` return `AccessDenied`.
+3. Pause and drain slots. Deploy **slot hosts first** (`ryza`, `luna`,
+   `sol`, `terra` — they accept both 5- and 6-field `stage` payloads),
+   then deploy `cerberus` (Caddy RO route + dispatcher `LoadCredential`).
+   Unpause and verify on a fork PR: `! test -e /run/ci-sccache/credentials`,
+   the access key ID in
+   `/run/credentials/forgejo-one-job.service/sccache-ro-credentials`
+   matches `vars/shared/sccache-ci-ro-garage-key/access-key-id/value`,
+   `PUT` fails with 403, and `_round-trip-cache-report` records cache hits;
+   verify a trusted master push still populates the cache with RW.
+
+**Rotation:** `CLAN_NO_COMMIT=1 clan vars generate cerberus --generator
+sccache-ci-ro-garage-key --regenerate`, re-render
+`SopsSecret-sccache-ci-ro-s3-import.yaml`, sync `garage-operator`,
+`kubectl --context default -n garage-operator delete garagekey
+sccache-ci-ro` (the operator snapshots `importKey` on creation), and
+deploy `cerberus` (updates dispatcher + Caddy key ID; no slot-host deploy).
+
+**Rollback:** pause and drain slots, set `dispatcher.sccacheCiRo = false`,
+and deploy **`cerberus` first** (stops sending the 6th field and closes
+the Caddy RO route). Before rolling any slot host back to a generation
+**older than this change**, verify every slot is stopped and cleanly
+scrubbed — `sudo find /run/microvm-credentials -name '*sccache-ro-credentials*'`
+must print nothing (an older `slotctl scrub` `rmdir`s the credential dir
+and fails on an unknown leftover file). Then deploy the slot hosts. To
+revoke the RO key in Garage, revert the var and the two manifests and sync
+`garage-operator` with prune (`GarageBucket/sccache-ci` and RW
+`GarageKey/sccache-ci` are unaffected).
 
 #### Ryza takeover (HOM-32 PR 12, operator flip)
 

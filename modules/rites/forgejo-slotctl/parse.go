@@ -22,6 +22,7 @@ type slotConfigEntry struct {
 	Deliver       bool
 	FixedPilot    bool
 	TrustedEgress bool
+	SccacheRO     bool
 	User          string
 	Group         string
 	MinFreeBytes  uint64
@@ -171,7 +172,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 		"expiry_minutes",
 	}
 	for k := range entryMap {
-		if k != "trusted_egress" && !slices.Contains(requiredKeys, k) {
+		if k != "trusted_egress" && k != "sccache_ro" && !slices.Contains(requiredKeys, k) {
 			return slotConfigEntry{}, &UsageError{}
 		}
 	}
@@ -191,6 +192,16 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 		trustedEgress = true
 	}
 
+	// Present, and true, only on a slot configured to stage the read-only sccache credential.
+	sccacheRO := false
+	if roRaw, present := entryMap["sccache_ro"]; present {
+		roBool, ok := roRaw.(bool)
+		if !ok || !roBool {
+			return slotConfigEntry{}, &UsageError{}
+		}
+		sccacheRO = true
+	}
+
 	vmDir, ok1 := validAbsPathString(entryMap["vm_dir"])
 	credDir, ok2 := validAbsPathString(entryMap["credential_dir"])
 	trustDir, ok3 := validAbsPathString(entryMap["trust_dir"])
@@ -200,7 +211,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 
 	deliver, ok1 := entryMap["deliver"].(bool)
 	fixedPilot, ok2 := entryMap["fixed_pilot"].(bool)
-	if !ok1 || !ok2 {
+	if !ok1 || !ok2 || (sccacheRO && (fixedPilot || !trustedEgress)) {
 		return slotConfigEntry{}, &UsageError{}
 	}
 
@@ -228,6 +239,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 		Deliver:       deliver,
 		FixedPilot:    fixedPilot,
 		TrustedEgress: trustedEgress,
+		SccacheRO:     sccacheRO,
 		User:          userStr,
 		Group:         groupStr,
 		MinFreeBytes:  minFreeBytes,

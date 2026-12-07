@@ -3,6 +3,7 @@
 {
   lib,
   pkgs,
+  roCredentialsFile ? null,
 }:
 let
   source = "/run/ci-trust/sccache-credentials";
@@ -13,7 +14,12 @@ let
 in
 {
   wrapper = import ./_sccache-wrapper.nix {
-    inherit lib pkgs credentialsFile;
+    inherit
+      lib
+      pkgs
+      credentialsFile
+      roCredentialsFile
+      ;
     requireCredentials = true;
   };
 

@@ -62,8 +62,10 @@ var (
 	testSlotRun      = "eph-" + strings.Repeat("0", 12) + "-ryza-" + strings.Repeat("a", 32)
 	testSigningKey   = []byte("ci.noosphere.uk-2:" + testSigningSecret)
 	testNetrc        = []byte("machine ncps.noosphere.uk\nlogin forgejo-runner\npassword " + testNetrcPassword + "\n")
-	testSccacheKey   = strings.Repeat("0123456789abcdef", 4) // gitleaks:allow (synthetic)
-	testSccacheCreds = []byte("[default]\naws_access_key_id = GK" + strings.Repeat("ab", 12) + "\naws_secret_access_key = " + testSccacheKey + "\n")
+	testSccacheKey     = strings.Repeat("0123456789abcdef", 4) // gitleaks:allow (synthetic)
+	testSccacheCreds   = []byte("[default]\naws_access_key_id = GK" + strings.Repeat("22", 12) + "\naws_secret_access_key = " + testSccacheKey + "\n")
+	testSccacheROKey   = strings.Repeat("fedcba9876543210", 4) // gitleaks:allow (synthetic)
+	testSccacheROCreds = []byte("[default]\naws_access_key_id = GK" + strings.Repeat("11", 12) + "\naws_secret_access_key = " + testSccacheROKey + "\n")
 	guestCredentials = []string{"forgejo-url", "job-handle", "runner-label", "runner-token", "runner-uuid"}
 
 	slotctlBinary   string
@@ -320,6 +322,7 @@ type slotctlConfigOptions struct {
 	Deliver       bool
 	MinFreeBytes  uint64
 	TrustedEgress bool
+	SccacheRO     bool
 }
 
 func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credentialDir string, opts slotctlConfigOptions) string {
@@ -346,6 +349,9 @@ func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credentialDir string, o
 	}
 	if opts.TrustedEgress {
 		entry["trusted_egress"] = true
+	}
+	if opts.SccacheRO {
+		entry["sccache_ro"] = true
 	}
 	raw, err := json.Marshal(map[string]any{
 		"slots": map[string]any{slot: entry},

@@ -60,8 +60,9 @@ const (
 	dirFlags       = syscall.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
 
 	// Trusted-job credential delivery (HOM-31).
-	actionsUser = -2 // Forgejo's "forgejo-actions" user, the trigger user of every scheduled run.
-	sccacheFile = "sccache-credentials"
+	actionsUser   = -2 // Forgejo's "forgejo-actions" user, the trigger user of every scheduled run.
+	sccacheFile   = "sccache-credentials"
+	sccacheROFile = "sccache-ro-credentials"
 
 	trustDeadline  = 10 * 60
 	taskPages      = 5
@@ -633,6 +634,7 @@ type Pool struct {
 	Repos       map[int64]bool // nil when dispatch == "owner"
 	MaxSlots    int64
 	Sccache     bool
+	SccacheRO   bool
 	TrustRepos  map[int64]TrustRepo
 	TrustUsers  map[string]bool
 	RunnersPath string
@@ -676,7 +678,7 @@ func asciiLower(s string) string {
 func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 	required := []string{"forge", "host", "login", "scope", "labels", "dispatch", "maxSlots", "trust"}
 	for k := range entry {
-		if k != "sccache" && !slices.Contains(required, k) {
+		if k != "sccache" && k != "sccacheReadOnly" && !slices.Contains(required, k) {
 			return nil, errors.New("unexpected pool field")
 		}
 	}
@@ -693,6 +695,15 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 			return nil, errors.New("invalid sccache flag")
 		}
 		sccache = b
+	}
+
+	sccacheRO := false
+	if rawSccacheRO, hasSccacheRO := entry["sccacheReadOnly"]; hasSccacheRO {
+		b, ok := rawSccacheRO.(bool)
+		if !ok {
+			return nil, errors.New("invalid sccacheReadOnly flag")
+		}
+		sccacheRO = b
 	}
 
 	forge, okForge := entry["forge"].(string)
@@ -833,6 +844,7 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 		Repos:       dispatchRepos,
 		MaxSlots:    maxSlots,
 		Sccache:     sccache,
+		SccacheRO:   sccacheRO,
 		TrustRepos:  trustRepos,
 		TrustUsers:  trustUsers,
 		RunnersPath: runnersPath,
@@ -986,4 +998,51 @@ func (t *Trust) Secrets(sccache bool) (map[string][]byte, error) {
 		secrets[name] = val
 	}
 	return secrets, nil
+}
+
+func sccacheAccessKeyID(data []byte) string {
+	const prefix = "[default]\naws_access_key_id = "
+	if !bytes.HasPrefix(data, []byte(prefix)) {
+		return ""
+	}
+	rest := data[len(prefix):]
+	nl := bytes.IndexByte(rest, '\n')
+	if nl <= 0 {
+		return ""
+	}
+	return string(rest[:nl])
+}
+
+// loadSccacheRO reads and validates the read-only sccache credential and ensures it is
+// distinct from the read-write credential (if present). Error diagnostics are fixed strings.
+func loadSccacheRO(credDir string) (string, string) {
+	if credDir == "" {
+		return "", "sccache-ro-credentials missing or malformed; staging without RO cache"
+	}
+	f, err := os.Open(filepath.Join(credDir, sccacheROFile))
+	if err != nil {
+		return "", "sccache-ro-credentials missing or malformed; staging without RO cache"
+	}
+	roVal, readErr := io.ReadAll(io.LimitReader(f, 8193))
+	_ = f.Close()
+	if readErr != nil || !trustShapes[sccacheFile].Match(roVal) {
+		return "", "sccache-ro-credentials missing or malformed; staging without RO cache"
+	}
+
+	rwFile, rwErr := os.Open(filepath.Join(credDir, sccacheFile))
+	if rwErr == nil {
+		rwVal, rwReadErr := io.ReadAll(io.LimitReader(rwFile, 8193))
+		_ = rwFile.Close()
+		if rwReadErr != nil {
+			return "", "cannot verify sccache-ro-credentials against RW credential; withheld"
+		}
+		roID := sccacheAccessKeyID(roVal)
+		rwID := sccacheAccessKeyID(rwVal)
+		if bytes.Equal(roVal, rwVal) || (roID != "" && roID == rwID) {
+			return "", "sccache-ro-credentials matches RW credential; withheld"
+		}
+	} else if !errors.Is(rwErr, os.ErrNotExist) {
+		return "", "cannot verify sccache-ro-credentials against RW credential; withheld"
+	}
+	return string(roVal), ""
 }

@@ -55,6 +55,7 @@ type Queue struct {
 	Monotonic      func() float64
 	Wall           func() float64
 	Trust          *Trust
+	CredentialDir  string
 	TrustedEgress  bool
 	VMDeadline     int64
 	UntrustedLimit int64
@@ -84,6 +85,7 @@ type QueueOptions struct {
 	VMDeadline     int64
 	UntrustedLimit int64
 	Trust          *Trust
+	CredentialDir  string
 	TrustedEgress  bool
 }
 
@@ -100,6 +102,10 @@ func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opt
 	id := slot.identity()
 	api.SlotName = id.Slot
 
+	credDir := opts.CredentialDir
+	if credDir == "" && opts.Trust != nil {
+		credDir = opts.Trust.Sources
+	}
 	q := &Queue{
 		API:             api,
 		Slot:            slot,
@@ -109,6 +115,7 @@ func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opt
 		Monotonic:       mono,
 		Wall:            wall,
 		Trust:           opts.Trust,
+		CredentialDir:   credDir,
 		TrustedEgress:   opts.TrustedEgress,
 		VMDeadline:      opts.VMDeadline,
 		UntrustedLimit:  opts.UntrustedLimit,
@@ -1363,7 +1370,15 @@ func (q *Queue) Submit(reserved *ReservedJob) error {
 	if snapshot.Run != nil || !snapshot.VMIdle || len(snapshot.Residual()) > 0 || !snapshot.AgainIdle {
 		return newSlotError("slot changed during registration; refusing to stage or start")
 	}
-	if err := q.Slot.Stage(registered.Name, runner.UUID, token, handle, q.Pool.URL, job.RunsOn[0]); err != nil {
+	roCred := ""
+	if q.Pool.SccacheRO {
+		var reason string
+		roCred, reason = loadSccacheRO(q.CredentialDir)
+		if reason != "" {
+			q.log(reason)
+		}
+	}
+	if err := q.Slot.StageWithSccacheRO(registered.Name, runner.UUID, token, handle, q.Pool.URL, job.RunsOn[0], roCred); err != nil {
 		return err
 	}
 

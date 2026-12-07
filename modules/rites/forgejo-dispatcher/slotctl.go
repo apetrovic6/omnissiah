@@ -648,6 +648,10 @@ func (c *CommandSlot) StopSupport(units []string) error {
 }
 
 func (c *CommandSlot) Stage(run, runnerUUID string, token any, handle, url, label string) error {
+	return c.StageWithSccacheRO(run, runnerUUID, token, handle, url, label, "")
+}
+
+func (c *CommandSlot) StageWithSccacheRO(run, runnerUUID string, token any, handle, url, label, sccacheRO string) error {
 	tokStr, ok := matchesAny(tokenRe, token)
 	if !ok {
 		return newAPIError("Forgejo register runner: missing or invalid runner token")
@@ -658,6 +662,9 @@ func (c *CommandSlot) Stage(run, runnerUUID string, token any, handle, url, labe
 		"handle": handle,
 		"url":    url,
 		"label":  label,
+	}
+	if sccacheRO != "" {
+		payload[sccacheROFile] = sccacheRO
 	}
 	_, err := c.call("stage", []string{run}, payload)
 	return err
