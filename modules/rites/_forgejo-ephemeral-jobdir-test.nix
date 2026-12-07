@@ -308,7 +308,7 @@ let
             runner = 180;
             guest = 190;
             host = 195;
-            overlayGiB = 50;
+            overlayGiB = 100;
             varGiB = 20;
           }
         else

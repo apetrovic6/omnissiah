@@ -684,7 +684,7 @@ in
       # filling a per-slot 20 GiB /var that the class said nothing about.
       slotClasses = {
         std = {
-          overlayGiB = 50;
+          overlayGiB = 100;
           varGiB = 20;
           # Disk swap behind zram, on the overlay volume (swapfile below).
           swapGiB = 8;

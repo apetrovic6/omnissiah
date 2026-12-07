@@ -42,7 +42,7 @@
 #                     it is the node's forgejoEphemeral.nodeMemory
 #                     (taghmata/node.nix, asserted). The host slice allows one GiB
 #                     more for QEMU and virtiofsd.
-#     class           std (50 GiB overlay + 20 GiB /var, 3 h runner) or large
+#     class           std (100 GiB overlay + 20 GiB /var, 3 h runner) or large
 #                     (150 GiB + 60 GiB /var, 6 h). Both sizes are the class's
 #                     (forgejo-runner-ephemeral.nix `slotClasses`), never a
 #                     slot's, so "large" cannot mean a small /var (HOM-57).
