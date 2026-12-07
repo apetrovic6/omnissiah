@@ -2652,6 +2652,57 @@ can loosen it. The scan warns when one does: review those files like code.
 The full-history triage of 2026-12-03 found nothing still live. The rotated
 values it found are listed in `.gitleaksignore`.
 
+#### Forge write-access audit
+
+`forge-collab-audit` (modules/rites/forge-collab-audit) runs against the
+forge and lists every account that can write to a repository it does not
+own, then exits 1 when one of them is not expected:
+
+- collaborators at write or above (write, admin, owner);
+- organisation teams that grant write, owners teams included, counting the
+  per-unit `units_map` grants too;
+- site administrators, who are admin on every repository.
+
+The unit exits 1 and stays failed until the next run; the journal lists
+each unexpected account as an `UNEXPECTED WRITER` line.
+
+It exists because a plain code writer can rename a protected default branch:
+the protection follows the rename and the writer can recreate the old name
+unprotected. Nobody but manjo has write anywhere on the forge today — the
+bots are read-only collaborators — and the audit keeps it that way.
+
+It runs on cerberus, from a daily timer that also fires 5 minutes after
+every boot and every deploy that changes it. It talks only to the forge on loopback, with
+the unit's network restricted to localhost.
+
+**Setup.** The token is manjo's (it must belong to a site administrator, or
+it cannot see every repository), named `forge-collab-audit`, with the four
+scopes `read:admin`, `read:organization`, `read:repository`, `read:user` and
+nothing else. Store it with the clipboard, once:
+
+```
+wl-paste | clan vars set cerberus forge-collab-audit/token
+```
+
+It reaches the unit through `LoadCredential` only. A revoked, expired or
+under-scoped token fails the audit like an unexpected writer, so a broken
+audit is never mistaken for a clean one.
+
+**Alerts.** `ForgeWriteAuditFailed` pages when `forge-collab-audit.service`
+is failed for 10 minutes; `ForgeWriteAuditStale` pages when the timer has
+not fired for two days, so a stalled audit does not look clean.
+
+**On an alert.** Run `journalctl -u forge-collab-audit` on cerberus. `UNEXPECTED
+WRITER` lines name an account that can write somewhere it should not: remove
+the grant, or add it to `allow` in `machines/cerberus/forge-collab-audit.nix`
+if intended. An `audit failed:` line means the audit could not finish (a
+revoked or expired token, or the forge was down). Re-check with `sudo
+systemctl start forge-collab-audit`.
+
+**The allow list.** An entry is either a bare login, allowed everywhere (and
+as a site admin), or `owner/name:login`, allowed on that one repository. It
+is the `allow` list in the module, passed as repeated `-allow` flags.
+
 #### Workstations in Machines (nautili, HOM-46)
 
 phalanx and enginseer install nautili and nautili-desktop. magos pins the
