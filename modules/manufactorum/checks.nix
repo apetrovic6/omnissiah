@@ -215,6 +215,246 @@
               jq -e '.apps.http.servers | length > 0 and all(.[]; .write_idle_timeout == ${toString nanoseconds})' adapted.json
               touch "$out"
             '';
+          # HOM-65 step 3: Cerberus's Caddy guard with sccacheCiRo enabled. Adapts
+          # Cerberus's real Caddyfile and sends real raw HTTP requests (no client
+          # path normalization) from distinct loopback source IPs representing
+          # trusted CI, untrusted CI, and non-CI clients.
+          cerberus-caddy-sccache-ro =
+            let
+              roKeyId = "GK" + lib.concatStrings (lib.replicate 12 "11");
+              rwKeyId = "GK" + lib.concatStrings (lib.replicate 12 "22");
+              roFleet = self.lib.ciDispatcher // {
+                sccacheCi = true;
+                sccacheCiRo = true;
+                trustedJobs = true;
+              };
+              roCerberus =
+                (self.nixosConfigurations.cerberus.extendModules {
+                  specialArgs = {
+                    ciDispatcher = roFleet;
+                    ciSccacheRoKeyId = roKeyId;
+                  };
+                }).config;
+              missingKeyCerberus =
+                (self.nixosConfigurations.cerberus.extendModules {
+                  specialArgs = {
+                    ciDispatcher = roFleet;
+                    ciSccacheRoKeyId = null;
+                  };
+                }).config;
+              badKeyCerberus =
+                (self.nixosConfigurations.cerberus.extendModules {
+                  specialArgs = {
+                    ciDispatcher = roFleet;
+                    ciSccacheRoKeyId = "NOT_A_GARAGE_KEY";
+                  };
+                }).config;
+              caddy = roCerberus.services.caddy;
+              testScript = pkgs.writeText "caddy-sccache-ro-test.py" ''
+                import http.server, json, os, socket, socketserver, subprocess, sys, threading, time
+
+                caddy_bin, adapted_path, trusted_src, untrusted_src, traefik_vip, ro_key, rw_key = sys.argv[1:]
+
+                backend_hits = []
+                class Backend(http.server.BaseHTTPRequestHandler):
+                    def _ok(self, method):
+                        backend_hits.append((method, self.headers.get("Host", ""), self.path))
+                        self.send_response(200)
+                        self.send_header("Content-Length", "2")
+                        self.end_headers()
+                        if method != "HEAD":
+                            self.wfile.write(b"ok")
+                    def do_GET(self): self._ok("GET")
+                    def do_HEAD(self): self._ok("HEAD")
+                    def do_PUT(self): self._ok("PUT")
+                    def do_POST(self): self._ok("POST")
+                    def do_DELETE(self): self._ok("DELETE")
+                    def log_message(self, *args): pass
+
+                backend = socketserver.TCPServer(("127.0.0.1", 0), Backend)
+                backend_port = backend.server_address[1]
+                threading.Thread(target=backend.serve_forever, daemon=True).start()
+
+                probe_sock = socket.socket()
+                probe_sock.bind(("127.0.0.1", 0))
+                caddy_port = probe_sock.getsockname()[1]
+                probe_sock.close()
+
+                with open(adapted_path) as f:
+                    cfg = json.load(f)
+
+                # Verify rule ordering on the s3 vhost: invoke stygies-access MUST run before handle routes.
+                servers = cfg["apps"]["http"]["servers"]
+                s3_host = "s3.main.garage.noosphere.uk"
+                found_s3 = False
+                for srv in servers.values():
+                    for route in srv.get("routes", []):
+                        hosts = [h for m in route.get("match", []) for h in m.get("host", [])]
+                        if s3_host in hosts:
+                            found_s3 = True
+                            subroutes = route["handle"][0]["routes"]
+                            assert subroutes[0]["handle"][0] == {"handler": "invoke", "name": "stygies-access"}, subroutes[0]
+                            assert len(subroutes) == 4, subroutes
+                assert found_s3, "s3 vhost not found in adapted Caddy config"
+
+                TRUSTED_IP = "127.0.0.10"
+                UNTRUSTED_IP = "127.0.0.20"
+                NON_CI_IP = "127.0.0.30"
+
+                def rewrite(node):
+                    if isinstance(node, list):
+                        return [rewrite(x) for x in node]
+                    if isinstance(node, dict):
+                        out = {}
+                        for k, v in node.items():
+                            if k == "ranges" and isinstance(v, list):
+                                out[k] = [
+                                    TRUSTED_IP if x == trusted_src else (UNTRUSTED_IP if x == untrusted_src else x)
+                                    for x in v
+                                ]
+                            elif k == "dial" and v == f"{traefik_vip}:443":
+                                out[k] = f"127.0.0.1:{backend_port}"
+                            elif k == "transport" and isinstance(v, dict) and v.get("protocol") == "http":
+                                out[k] = {"protocol": "http"}
+                            else:
+                                out[k] = rewrite(v)
+                        return out
+                    return node
+
+                cfg = rewrite(cfg)
+                cfg["admin"] = {"disabled": True}
+                cfg.pop("logging", None)
+                cfg["apps"].pop("tls", None)
+                for srv in cfg["apps"]["http"]["servers"].values():
+                    srv["listen"] = [f"127.0.0.1:{caddy_port}"]
+                    srv["automatic_https"] = {"disable": True}
+                    srv.pop("tls_connection_policies", None)
+                    srv.pop("logs", None)
+
+                run_cfg = os.path.join(os.environ["TMPDIR"], "caddy-run.json")
+                with open(run_cfg, "w") as f:
+                    json.dump(cfg, f)
+
+                caddy_env = os.environ.copy()
+                caddy_env["HOME"] = os.environ["TMPDIR"]
+                caddy_env["XDG_DATA_HOME"] = os.environ["TMPDIR"]
+                caddy_env["XDG_CONFIG_HOME"] = os.environ["TMPDIR"]
+                proc = subprocess.Popen(
+                    [caddy_bin, "run", "--config", run_cfg],
+                    env=caddy_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    for _ in range(50):
+                        if proc.poll() is not None:
+                            raise RuntimeError(f"caddy exited {proc.returncode}: {proc.stderr.read()}")
+                        try:
+                            with socket.create_connection(("127.0.0.1", caddy_port), timeout=0.2):
+                                break
+                        except OSError:
+                            time.sleep(0.1)
+                    else:
+                        proc.terminate()
+                        raise RuntimeError(f"caddy did not start listening: {proc.stderr.read()}")
+
+                    def raw_request(src_ip, method, raw_target, host, auth_headers):
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                            s.bind((src_ip, 0))
+                            s.settimeout(3)
+                            s.connect(("127.0.0.1", caddy_port))
+                            lines = [
+                                f"{method} {raw_target} HTTP/1.1",
+                                f"Host: {host}",
+                                "Connection: close",
+                            ]
+                            for h in auth_headers:
+                                lines.append(f"Authorization: {h}")
+                            req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+                            s.sendall(req)
+                            resp = b""
+                            while chunk := s.recv(4096):
+                                resp += chunk
+                        status_line = resp.split(b"\r\n", 1)[0].decode("ascii", "replace")
+                        return int(status_line.split()[1])
+
+                    ro_auth = f"AWS4-HMAC-SHA256 Credential={ro_key}/20261207/main/s3/aws4_request, SignedHeaders=host, Signature={'0'*64}"
+                    rw_auth = f"AWS4-HMAC-SHA256 Credential={rw_key}/20261207/main/s3/aws4_request, SignedHeaders=host, Signature={'0'*64}"
+
+                    cases = [
+                        # Untrusted CI with RO key: narrow GET/HEAD /sccache-ci/<object> allowed
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [ro_auth], {200}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/a/b/c/deadbeef", s3_host, [ro_auth], {200}),
+                        (UNTRUSTED_IP, "HEAD", "/sccache-ci/.sccache_check", s3_host, [ro_auth], {200}),
+                        # Untrusted CI listing, traversal, encoding, other buckets, write methods -> DENIED
+                        (UNTRUSTED_IP, "GET", "/sccache-ci?list-type=2", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/?list-type=2", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "HEAD", "/sccache-ci", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "HEAD", "/sccache-ci/", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci//a", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "//sccache-ci/a", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/%2fa", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/./a", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/x/../a", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/%2e%2e/sccache/a", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/other/../sccache-ci/x", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache/a/b/c/deadbeef", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "PUT", "/sccache-ci/a/b/c/deadbeef", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "POST", "/sccache-ci/a/b/c/deadbeef", s3_host, [ro_auth], {403}),
+                        (UNTRUSTED_IP, "DELETE", "/sccache-ci/a/b/c/deadbeef", s3_host, [ro_auth], {403}),
+                        # Untrusted CI auth & host checks: missing auth, RW key, duplicate auth, other hosts -> 403
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [rw_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [ro_auth, rw_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", "harbor.noosphere.uk", [ro_auth], {403}),
+                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", "ntfy.ugalabugala.org", [ro_auth], {403}),
+                        # Trusted CI: full S3 + Harbor still allowed
+                        (TRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [rw_auth], {200}),
+                        (TRUSTED_IP, "PUT", "/sccache-ci/a/b/c/deadbeef", s3_host, [rw_auth], {200}),
+                        (TRUSTED_IP, "GET", "/sccache-ci?list-type=2", s3_host, [rw_auth], {200}),
+                        (TRUSTED_IP, "GET", "/v2/", "harbor.noosphere.uk", [], {200}),
+                        # Non-CI source (LAN/VPN/Stygies): still 403 on S3 vhost
+                        (NON_CI_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [ro_auth], {403}),
+                        (NON_CI_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [rw_auth], {403}),
+                    ]
+
+                    expected_200 = sum(1 for c in cases if 200 in c[5])
+                    for src_ip, method, path, host, auths, want in cases:
+                        code = raw_request(src_ip, method, path, host, auths)
+                        assert code in want, f"{src_ip} {method} {host}{path} auth={len(auths)}: got {code}, want {want}"
+                    assert len(backend_hits) == expected_200, f"backend saw {len(backend_hits)} hits, expected {expected_200}: {backend_hits}"
+                    print(f"cerberus-caddy-sccache-ro: all {len(cases)} HTTP cases passed ({expected_200} proxied, {len(cases) - expected_200} denied)")
+                finally:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                    backend.shutdown()
+              '';
+            in
+            assert lib.all (a: a.assertion) roCerberus.assertions;
+            assert lib.any (
+              a: !a.assertion && lib.hasInfix "cerberus proxy: dispatcher.sccacheCiRo requires" a.message
+            ) missingKeyCerberus.assertions;
+            assert lib.any (
+              a: !a.assertion && lib.hasInfix "cerberus proxy: dispatcher.sccacheCiRo requires" a.message
+            ) badKeyCerberus.assertions;
+            pkgs.runCommand "cerberus-caddy-sccache-ro"
+              {
+                nativeBuildInputs = [
+                  pkgs.python3
+                  pkgs.jq
+                ];
+              }
+              ''
+                set -euo pipefail
+                export CLOUDFLARE_API_TOKEN=x CLOUDFLARE_API_TOKEN_KEKSIC=x LAB_DOMAIN=ugalabugala.org
+                ${lib.getExe caddy.package} adapt --adapter caddyfile --config ${caddy.configFile} > adapted.json
+                python3 ${testScript} ${lib.getExe caddy.package} adapted.json \
+                  ${self.lib.lan.ryza-eph-trusted} ${self.lib.lan.ryza-eph} ${self.lib.vips.traefik} \
+                  ${roKeyId} ${rwKeyId}
+                touch "$out"
+              '';
           # Every lab Caddy vhost (`<sub>.{$LAB_DOMAIN}`, on any machine) is on
           # a tile on the Glance Services page: some machine's `imperium.dashboard` entry
           # (modules/rites/dashboard.nix) or a device entry (glances/_devices.nix)

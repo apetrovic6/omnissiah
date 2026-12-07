@@ -8,17 +8,25 @@ args@{
   ...
 }:
 let
-  inherit (self.lib) mkRevProxyVHost mkDomain;
+  inherit (self.lib) mkRevProxyVHost mkDomain sccacheCiKey;
   # The slot inventory (modules/rites/_ci-slots.nix); fixtures pass their own.
+  fleet = args.ciDispatcher or self.lib.ciDispatcher;
   slotHosts = builtins.attrValues (args.ciSlots or self.lib.ciSlots);
   sources =
     kind:
     map (host: self.lib.lan.${host.egress.${kind}}) (
       builtins.filter (host: (host.egress.${kind} or null) != null) slotHosts
     );
+  untrustedSources = sources "untrusted";
   trustedSources = sources "trusted";
   guard = args.ciGuard or self.lib.ciGuard;
-  s3Host = "${self.lib.sccacheCiKey.endpointPrefix}.${config.noosphere.domain}";
+  s3Host = "${sccacheCiKey.endpointPrefix}.${config.noosphere.domain}";
+  roKeyIdPath = self.lib.vars.shared sccacheCiKey.roGeneratorName "access-key-id";
+  roKeyId =
+    args.ciSccacheRoKeyId
+      or (if builtins.pathExists roKeyIdPath then lib.trim (builtins.readFile roKeyIdPath) else null);
+  roRequested = (fleet.sccacheCiRo or false) && (fleet.sccacheCi or false);
+  roEnabled = roRequested && roKeyId != null && trustedSources != [ ];
   # Trusted runs only (README "Trusted slot egress"): the untrusted names
   # plus Garage S3 (path style), Harbor and ntfy.
   # Empty without trusted sources, so the snippet stays byte-identical.
@@ -71,6 +79,10 @@ in
       assertion = guard == config.networking.hostName;
       message = "The nix-eph egress guard (_ci-slots.nix guard = \"${guard}\") must carry this Caddy guard; move it with the setting.";
     }
+    {
+      assertion = !roRequested || (roKeyId != null && builtins.match "GK[0-9a-f]{24}" roKeyId != null);
+      message = "cerberus proxy: dispatcher.sccacheCiRo requires vars/shared/${sccacheCiKey.roGeneratorName}/access-key-id/value matching GK<24 hex>.";
+    }
   ];
 
   services.imperium.caddy = {
@@ -121,8 +133,8 @@ in
 
         # Protect the slot source even if Ryza is on a different generation.
         @blockedEphemeral {
-          remote_ip ${lib.concatStringsSep " " (sources "untrusted")}
-          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain}
+          remote_ip ${lib.concatStringsSep " " untrustedSources}
+          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain}${lib.optionalString roEnabled " ${s3Host}"}
         }
         respond @blockedEphemeral 403${trustedMatcher}
       }
@@ -180,27 +192,65 @@ in
     };
   };
 
-  # Garage S3 for trusted nix-eph runs (README "Trusted slot egress"). Four
-  # labels, so `*.noosphere.uk` (one label) never matched it; LAN clients
-  # resolve it straight to the VIP. Only the trusted slot sources may use
-  # this vhost: everyone else reaching Caddy here (LAN, Pangolin/VPN, the
-  # untrusted .249) gets 403, so S3 is not newly exposed through Cerberus.
+  # Garage S3 for nix-eph runs (README "Trusted slot egress" / HOM-65 step 3).
+  # Four labels, so `*.noosphere.uk` (one label) never matched it; LAN clients
+  # resolve it straight to the VIP. Trusted slot sources get full path-style S3;
+  # with sccacheCiRo enabled, untrusted slot sources get ONLY GET/HEAD on
+  # /sccache-ci/* (raw URI validated, no listing/traversal/query) signed with
+  # the exact RO access key ID so an RW key on an untrusted source still gets
+  # 403 on GET and never downgrades sccache to ReadOnly. Everyone else reaching
+  # Caddy here (LAN, Pangolin/VPN, Stygies) gets 403.
   services.caddy.virtualHosts.${s3Host} = lib.mkIf (trustedSources != [ ]) {
-    extraConfig = ''
-      @notTrustedCI not remote_ip ${lib.concatStringsSep " " trustedSources}
-      respond @notTrustedCI 403
-      reverse_proxy https://${self.lib.vips.traefik} {
-        header_up Host {http.request.host}
-        transport http {
-          tls_server_name {http.request.host}
-        }
-      }
-      tls {
-        dns cloudflare {$CLOUDFLARE_API_TOKEN}
-        # As for *.noosphere.uk above.
-        resolvers 1.1.1.1 1.0.0.1
-      }
-    '';
+    extraConfig =
+      if !roEnabled then
+        ''
+          @notTrustedCI not remote_ip ${lib.concatStringsSep " " trustedSources}
+          respond @notTrustedCI 403
+          reverse_proxy https://${self.lib.vips.traefik} {
+            header_up Host {http.request.host}
+            transport http {
+              tls_server_name {http.request.host}
+            }
+          }
+          tls {
+            dns cloudflare {$CLOUDFLARE_API_TOKEN}
+            # As for *.noosphere.uk above.
+            resolvers 1.1.1.1 1.0.0.1
+          }
+        ''
+      else
+        ''
+          @trustedCI remote_ip ${lib.concatStringsSep " " trustedSources}
+          @untrustedCIRo {
+            remote_ip ${lib.concatStringsSep " " untrustedSources}
+            method GET HEAD
+            expression {http.request.orig_uri}.matches('^/${sccacheCiKey.bucket}/(\\.sccache_check|[A-Za-z0-9_-]+(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$') && !{http.request.orig_uri}.contains('..') && {http.request.header.Authorization}.matches('^AWS4-HMAC-SHA256 Credential=${roKeyId}/[0-9]{8}/${sccacheCiKey.region}/s3/aws4_request, SignedHeaders=[a-z0-9;-]+, Signature=[0-9a-f]{64}$')
+          }
+          handle @trustedCI {
+            reverse_proxy https://${self.lib.vips.traefik} {
+              header_up Host {http.request.host}
+              transport http {
+                tls_server_name {http.request.host}
+              }
+            }
+          }
+          handle @untrustedCIRo {
+            reverse_proxy https://${self.lib.vips.traefik} {
+              header_up Host {http.request.host}
+              transport http {
+                tls_server_name {http.request.host}
+              }
+            }
+          }
+          handle {
+            respond 403
+          }
+          tls {
+            dns cloudflare {$CLOUDFLARE_API_TOKEN}
+            # As for *.noosphere.uk above.
+            resolvers 1.1.1.1 1.0.0.1
+          }
+        '';
   };
 
   # keksic.xyz is on a separate Cloudflare account — needs its own token.
