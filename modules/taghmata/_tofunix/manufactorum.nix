@@ -58,7 +58,7 @@ in
       mac = "BC:24:11:5A:6E:01";
       cores = 8;
       memory = 24;
-      disk = 200;
+      disk = 350; # two std CI slots at 100 GiB overlay + 20 GiB /var each, plus the host
       diskSpeed = null; # ladder.A, only per the runbook
     };
 

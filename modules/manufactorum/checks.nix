@@ -2605,7 +2605,7 @@
                   scInternal = sc.services.imperium.forgejoEphemeral.internal;
                 in
                 scInternal.slotctlSlots.${spec}.min_free_bytes
-                == (50 + scInternal.slots.${spec}.varGiB + 10) * 1024 * 1024 * 1024
+                == (100 + scInternal.slots.${spec}.varGiB + 10) * 1024 * 1024 * 1024
               )
               [
                 "ryza-eph-1"

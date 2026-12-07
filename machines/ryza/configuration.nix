@@ -37,7 +37,7 @@
         group = "hermes";
         mode = "0700";
       }
-      # One disk pair per forge (50 GiB store overlay, 20 GiB /var each).
+      # One disk pair per forge (100 GiB store overlay, 20 GiB /var each).
       {
         directory = "/var/lib/microvms";
         user = "microvm";
@@ -80,7 +80,7 @@
   nix.settings = {
     # CI fills the store quickly. The base tag's daily gc only drops paths
     # older than 10 days, so also collect mid-build once free space drops below
-    # min-free, until max-free (as cerberus does). 200 GiB disk.
+    # min-free, until max-free (as cerberus does). 350 GiB disk.
     min-free = 20 * 1024 * 1024 * 1024;
     max-free = 50 * 1024 * 1024 * 1024;
   };
