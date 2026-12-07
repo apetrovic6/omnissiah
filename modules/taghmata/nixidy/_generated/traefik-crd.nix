@@ -1718,6 +1718,15 @@ let
           description = "OperationFilter specifies the visible operations on APIs and APIVersions.\nIf not set, all operations are available.\nAn empty OperationFilter prohibits all operations.";
           type = (types.nullOr (submoduleOf "hub.traefik.io.v1alpha1.APICatalogItemSpecOperationFilter"));
         };
+        "parentRefs" = mkOption {
+          description = "ParentRefs references the APIPortals that expose this APICatalogItem.\nIf not set, all the APIPortals of the namespace of this APICatalogItem expose it.\nAn APIPortal can refuse this APICatalogItem with its `allowedApiCatalogItems` field.\nEach reference must be unique.";
+          type = (
+            types.nullOr (
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemSpecParentRefs" "name" [ ]
+            )
+          );
+          apply = attrsToList;
+        };
       };
 
       config = {
@@ -1728,6 +1737,7 @@ let
         "everyone" = mkOverride 1002 null;
         "groups" = mkOverride 1002 null;
         "operationFilter" = mkOverride 1002 null;
+        "parentRefs" = mkOverride 1002 null;
       };
 
     };
@@ -1826,6 +1836,24 @@ let
       };
 
     };
+    "hub.traefik.io.v1alpha1.APICatalogItemSpecParentRefs" = {
+
+      options = {
+        "name" = mkOption {
+          description = "Name of the APIPortal.";
+          type = (types.withMaxLength 253 types.str);
+        };
+        "namespace" = mkOption {
+          description = "Namespace of the APIPortal.\nIf not set, the namespace of the APICatalogItem applies.";
+          type = (types.nullOr (types.withMaxLength 63 types.str));
+        };
+      };
+
+      config = {
+        "namespace" = mkOverride 1002 null;
+      };
+
+    };
     "hub.traefik.io.v1alpha1.APICatalogItemStatus" = {
 
       options = {
@@ -1849,6 +1877,17 @@ let
           );
           apply = attrsToList;
         };
+        "resolvedParentRefs" = mkOption {
+          description = "ResolvedParentRefs is the list of APIPortals that expose this APICatalogItem.";
+          type = (
+            types.nullOr (
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemStatusResolvedParentRefs"
+                "name"
+                [ ]
+            )
+          );
+          apply = attrsToList;
+        };
         "syncedAt" = mkOption {
           description = "";
           type = (types.nullOr types.str);
@@ -1858,6 +1897,18 @@ let
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedApis"
+                "name"
+                [ ]
+            )
+          );
+          apply = attrsToList;
+        };
+        "unresolvedParentRefs" = mkOption {
+          description = "UnresolvedParentRefs is the list of APIPortals that do not exist or that do not allow this APICatalogItem.";
+          type = (
+            types.nullOr (
+              coerceAttrsOfSubmodulesToListByKey
+                "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedParentRefs"
                 "name"
                 [ ]
             )
@@ -1874,8 +1925,10 @@ let
         "conditions" = mkOverride 1002 null;
         "hash" = mkOverride 1002 null;
         "resolvedApis" = mkOverride 1002 null;
+        "resolvedParentRefs" = mkOverride 1002 null;
         "syncedAt" = mkOverride 1002 null;
         "unresolvedApis" = mkOverride 1002 null;
+        "unresolvedParentRefs" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
 
@@ -1932,11 +1985,43 @@ let
       config = { };
 
     };
+    "hub.traefik.io.v1alpha1.APICatalogItemStatusResolvedParentRefs" = {
+
+      options = {
+        "name" = mkOption {
+          description = "Name of the APIPortal.";
+          type = types.str;
+        };
+        "namespace" = mkOption {
+          description = "Namespace of the APIPortal.";
+          type = types.str;
+        };
+      };
+
+      config = { };
+
+    };
     "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedApis" = {
 
       options = {
         "name" = mkOption {
           description = "Name of the API.";
+          type = types.str;
+        };
+      };
+
+      config = { };
+
+    };
+    "hub.traefik.io.v1alpha1.APICatalogItemStatusUnresolvedParentRefs" = {
+
+      options = {
+        "name" = mkOption {
+          description = "Name of the APIPortal.";
+          type = types.str;
+        };
+        "namespace" = mkOption {
+          description = "Namespace of the APIPortal.";
           type = types.str;
         };
       };
@@ -2369,6 +2454,10 @@ let
           description = "IssuerURL is the OIDC provider issuer URL.";
           type = types.str;
         };
+        "matches" = mkOption {
+          description = "Matches is a matcher expression evaluated against the JWT claims to restrict access to the portal.\nOnly users whose claims match the expression are granted access.\nExample: OneOf(`https://clients.hub.traefik.io/role`, `admin`, `editor`)";
+          type = (types.nullOr types.str);
+        };
         "scopes" = mkOption {
           description = "Scopes is a list of OAuth2 scopes.";
           type = (types.nullOr (types.listOf types.str));
@@ -2398,6 +2487,7 @@ let
 
       config = {
         "clientConfig" = mkOverride 1002 null;
+        "matches" = mkOverride 1002 null;
         "scopes" = mkOverride 1002 null;
         "syncedAttributes" = mkOverride 1002 null;
       };
@@ -2573,6 +2663,10 @@ let
     "hub.traefik.io.v1alpha1.APIPortalSpec" = {
 
       options = {
+        "allowedApiCatalogItems" = mkOption {
+          description = "AllowedAPICatalogItems limits the APICatalogItems that can attach to this APIPortal.\nIf not set, only the APICatalogItems of the namespace of this APIPortal can attach to it.";
+          type = (types.nullOr (submoduleOf "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItems"));
+        };
         "auth" = mkOption {
           description = "Auth references the APIPortalAuth resource for authentication configuration.";
           type = (types.nullOr (submoduleOf "hub.traefik.io.v1alpha1.APIPortalSpecAuth"));
@@ -2596,10 +2690,106 @@ let
       };
 
       config = {
+        "allowedApiCatalogItems" = mkOverride 1002 null;
         "auth" = mkOverride 1002 null;
         "description" = mkOverride 1002 null;
         "title" = mkOverride 1002 null;
         "ui" = mkOverride 1002 null;
+      };
+
+    };
+    "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItems" = {
+
+      options = {
+        "namespaces" = mkOption {
+          description = "Namespaces indicates the namespaces from which APICatalogItems can attach to this APIPortal.";
+          type = (submoduleOf "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespaces");
+        };
+      };
+
+      config = { };
+
+    };
+    "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespaces" = {
+
+      options = {
+        "from" = mkOption {
+          description = "From indicates where this APIPortal selects APICatalogItems. Possible values are:\n\n* All: APICatalogItems in all namespaces can attach to this APIPortal.\n* Selector: APICatalogItems in the namespaces that Selector matches, or that Names lists,\n  can attach to this APIPortal.\n* Same: only APICatalogItems in the namespace of this APIPortal can attach to it.\n\nAn empty From means \"Same\".";
+          type = (
+            types.nullOr (
+              types.enum [
+                "All"
+                "Selector"
+                "Same"
+              ]
+            )
+          );
+        };
+        "names" = mkOption {
+          description = "Names lists the namespaces from which APICatalogItems can attach to this APIPortal.\nSetting this field requires From to be \"Selector\".\nThese namespaces come in addition to the namespaces that Selector matches.\nEach name must be unique.";
+          type = (types.nullOr (types.listOf (types.withMaxLength 63 types.str)));
+        };
+        "selector" = mkOption {
+          description = "Selector matches the namespaces from which APICatalogItems can attach to this APIPortal.\nSetting this field requires From to be \"Selector\".\nAn empty Selector matches all the namespaces.\nAn unset Selector matches no namespace, so Names must then list at least one.";
+          type = (
+            types.nullOr (
+              submoduleOf "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespacesSelector"
+            )
+          );
+        };
+      };
+
+      config = {
+        "from" = mkOverride 1002 null;
+        "names" = mkOverride 1002 null;
+        "selector" = mkOverride 1002 null;
+      };
+
+    };
+    "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespacesSelector" = {
+
+      options = {
+        "matchExpressions" = mkOption {
+          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
+          type = (
+            types.nullOr (
+              types.listOf (
+                submoduleOf "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespacesSelectorMatchExpressions"
+              )
+            )
+          );
+        };
+        "matchLabels" = mkOption {
+          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
+          type = (types.nullOr (types.attrsOf types.str));
+        };
+      };
+
+      config = {
+        "matchExpressions" = mkOverride 1002 null;
+        "matchLabels" = mkOverride 1002 null;
+      };
+
+    };
+    "hub.traefik.io.v1alpha1.APIPortalSpecAllowedApiCatalogItemsNamespacesSelectorMatchExpressions" = {
+
+      options = {
+        "key" = mkOption {
+          description = "key is the label key that the selector applies to.";
+          type = types.str;
+        };
+        "operator" = mkOption {
+          description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
+          type = types.str;
+        };
+        "values" = mkOption {
+          description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
+          type = (types.nullOr (types.listOf types.str));
+        };
+      };
+
+      config = {
+        "values" = mkOverride 1002 null;
       };
 
     };
@@ -2646,6 +2836,17 @@ let
           description = "OIDC is the OIDC configuration for accessing the exposed APIPortal WebUI.";
           type = (types.nullOr (submoduleOf "hub.traefik.io.v1alpha1.APIPortalStatusOidc"));
         };
+        "resolvedApiCatalogItems" = mkOption {
+          description = "ResolvedAPICatalogItems is the list of APICatalogItems that are attached to this APIPortal.";
+          type = (
+            types.nullOr (
+              coerceAttrsOfSubmodulesToListByKey "hub.traefik.io.v1alpha1.APIPortalStatusResolvedApiCatalogItems"
+                "name"
+                [ ]
+            )
+          );
+          apply = attrsToList;
+        };
         "syncedAt" = mkOption {
           description = "";
           type = (types.nullOr types.str);
@@ -2660,6 +2861,7 @@ let
         "conditions" = mkOverride 1002 null;
         "hash" = mkOverride 1002 null;
         "oidc" = mkOverride 1002 null;
+        "resolvedApiCatalogItems" = mkOverride 1002 null;
         "syncedAt" = mkOverride 1002 null;
         "version" = mkOverride 1002 null;
       };
@@ -2772,6 +2974,22 @@ let
         "syncedAttributes" = mkOverride 1002 null;
         "userIdClaim" = mkOverride 1002 null;
       };
+
+    };
+    "hub.traefik.io.v1alpha1.APIPortalStatusResolvedApiCatalogItems" = {
+
+      options = {
+        "name" = mkOption {
+          description = "Name of the APICatalogItem.";
+          type = types.str;
+        };
+        "namespace" = mkOption {
+          description = "Namespace of the APICatalogItem.";
+          type = types.str;
+        };
+      };
+
+      config = { };
 
     };
     "hub.traefik.io.v1alpha1.APIRateLimit" = {
@@ -4520,6 +4738,10 @@ let
           description = "Notes contains notes about application.";
           type = (types.nullOr types.str);
         };
+        "organizationId" = mkOption {
+          description = "OrganizationID represents the organization of the ManagedApplication.\nIt should be the organization ID in the JWT claims.";
+          type = (types.nullOr types.str);
+        };
         "owner" = mkOption {
           description = "Owner represents the owner of the ManagedApplication.\nIt should be:\n- `sub` when using OIDC\n- `externalID` when using external IDP";
           type = (types.withMaxLength 253 types.str);
@@ -4529,6 +4751,7 @@ let
       config = {
         "apiKeys" = mkOverride 1002 null;
         "notes" = mkOverride 1002 null;
+        "organizationId" = mkOverride 1002 null;
       };
 
     };

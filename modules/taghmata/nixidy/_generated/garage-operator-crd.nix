@@ -19446,6 +19446,18 @@ let
           description = "SyncErrorBaselines is the errors counter of each of the five\n\"<table> sync\" workers of the current node at the tables launch.";
           type = (types.nullOr (types.attrsOf types.int));
         };
+        "syncProcess" = mkOption {
+          description = "SyncProcess is the Pod incarnation (\"<pod UID>/<restart count>\") of\nthe current node when syncQueueMarks were recorded. A Garage restart\ndrops the running full sync, and the new process keeps the same worker\nIDs with zero counters, so a different incarnation voids the marks and\ncounts. The counts are kept only while it is known.";
+          type = (types.nullOr types.str);
+        };
+        "syncQueueMarks" = mkOption {
+          description = "SyncQueueMarks is the queue length of each of the five \"<table> sync\"\nworkers, recorded on the first pass after the tables launch and again\nwhenever the queue halves or a new full sync starts.";
+          type = (types.nullOr (types.attrsOf types.int));
+        };
+        "syncRestarts" = mkOption {
+          description = "SyncRestarts counts, per \"<table> sync\" worker, the new full syncs seen\nstarting after the first pass that followed the tables launch: a queue\nlonger than its mark. Garage starts the next full sync at once when one\noutlasted its anti-entropy interval, so such a worker is never idle;\nthe second new full sync shows that one started after the launch has\nfinished.";
+          type = (types.nullOr (types.attrsOf types.int));
+        };
         "tablesRecheckNodeIds" = mkOption {
           description = "TablesRecheckNodeIDs are completed nodes whose table sync ran while a\npeer was down; each gets a tables-only pass once every node is up.";
           type = (types.nullOr (types.listOf types.str));
@@ -19470,6 +19482,9 @@ let
         "skipTables" = mkOverride 1002 null;
         "stageLaunchedAt" = mkOverride 1002 null;
         "syncErrorBaselines" = mkOverride 1002 null;
+        "syncProcess" = mkOverride 1002 null;
+        "syncQueueMarks" = mkOverride 1002 null;
+        "syncRestarts" = mkOverride 1002 null;
         "tablesRecheckNodeIds" = mkOverride 1002 null;
         "workerBaseline" = mkOverride 1002 null;
       };
