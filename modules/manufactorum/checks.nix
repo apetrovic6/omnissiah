@@ -1512,6 +1512,9 @@
                     ciSlots = slots;
                     ciNodes = historical.nodes;
                     ciMachinesWorkflow = preLargeMachines;
+                  }
+                  // lib.optionalAttrs (fleet.sccacheCiRo or false) {
+                    ciSccacheRoKeyId = "GK" + lib.concatStrings (lib.replicate 12 "11");
                   };
                   inherit modules;
                 }).config;
