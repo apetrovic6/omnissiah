@@ -308,8 +308,9 @@ in
       # `lockfile-error` and abort the whole repository, so no branch at all
       # gets a pull request that week (2026-12-06). With every release older,
       # such a branch still gets its pull request, with the lock file error
-      # in its body.
-      minimumReleaseAge = "3 days";
+      # in its body. Two weeks is not a delay for security fixes: those reach
+      # the template through its nightly advisories run, not through Renovate.
+      minimumReleaseAge = "14 days";
       automerge = false;
       dependencyDashboard.enabled = true;
       semanticCommits = "enabled";

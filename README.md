@@ -2544,7 +2544,7 @@ Renovate force-pushes its branches.
   All non-breaking updates share one pull request (`renovate/cargo-non-breaking`);
   every breaking one (a major, or a minor below 1.0) gets its own, except
   crates released together (opentelemetry, sea-orm, icu4x, rand), which
-  share one per family. Only releases at least 3 days old go in
+  share one per family. Only releases at least 14 days old go in
   (`minimumReleaseAge`). A dry run on 2026-12-06 planned 13 branches: the
   group (58 updates) and 12 breaking ones. A breaking bump that needs a
   code change (say a removed crate feature) still gets its pull request,
