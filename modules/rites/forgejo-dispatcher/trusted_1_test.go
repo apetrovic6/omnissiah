@@ -488,6 +488,48 @@ func TestStageSccacheRO_five_field_compat_and_six_field_with_distinct_guard(t *t
 		}
 	})
 
+	t.Run("pool_gate_off_with_distinct_ro_file", func(t *testing.T) {
+		p := mustPool(t, "ugalabugala", pilotPoolMap(map[string]any{"sccache": true, "sccacheReadOnly": false}))
+		th := newTrustHarness(t, trustBuildOpts{Pool: p, Egress: true})
+		if err := os.WriteFile(filepath.Join(th.sources, sccacheFile), testSccacheCreds, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(th.sources, sccacheROFile), testSccacheROCreds, 0o400); err != nil {
+			t.Fatal(err)
+		}
+
+		var stages []map[string]string
+		slot := th.dispatcher.Queues[0].Slot
+		run := slot.Run
+		slot.Run = func(argv []string, input []byte, passFDs []int, timeout time.Duration) (SlotRunResult, error) {
+			if slices.Contains(argv, "stage") {
+				var fields map[string]string
+				if err := json.Unmarshal(input, &fields); err != nil {
+					t.Fatal(err)
+				}
+				stages = append(stages, fields)
+			}
+			return run(argv, input, passFDs, timeout)
+		}
+		th.boot()
+		if readText(t, filepath.Join(th.credentialDir, "runner-token")) != testToken {
+			t.Fatal("expected slotctl to stage the runner token")
+		}
+
+		if len(stages) != 1 {
+			t.Fatalf("expected one stage call, got %d", len(stages))
+		}
+		if len(stages[0]) != 5 {
+			t.Fatalf("expected 5 stage fields, got %d", len(stages[0]))
+		}
+		if _, has := stages[0][sccacheROFile]; has {
+			t.Fatal("unexpected sccache-ro-credentials stage field")
+		}
+		if _, err := os.Lstat(filepath.Join(th.credentialDir, sccacheROFile)); !os.IsNotExist(err) {
+			t.Fatalf("expected no sccache-ro-credentials file, stat error: %v", err)
+		}
+	})
+
 	// All pools with sccacheReadOnly (including untrusted org pools with empty trust.repos)
 	// stage the RO credential on 6-field stage, while /run/ci-trust stays empty for untrusted runs.
 	t.Run("untrusted_org_pool_stages_ro_and_trust_stays_empty", func(t *testing.T) {

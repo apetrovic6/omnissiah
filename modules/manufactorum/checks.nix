@@ -251,14 +251,19 @@
                 }).config;
               caddy = roCerberus.services.caddy;
               testScript = pkgs.writeText "caddy-sccache-ro-test.py" ''
-                import http.server, json, os, socket, socketserver, subprocess, sys, threading, time
+                import http.client, http.server, json, os, socket, socketserver, subprocess, sys, threading, time
 
-                caddy_bin, adapted_path, trusted_src, untrusted_src, traefik_vip, ro_key, rw_key = sys.argv[1:]
+                caddy_bin, sccache_bin, adapted_path, trusted_src, untrusted_src, traefik_vip, ro_key, rw_key = sys.argv[1:]
 
                 backend_hits = []
                 class Backend(http.server.BaseHTTPRequestHandler):
+                    def parse_request(self):
+                        if not super().parse_request():
+                            return False
+                        backend_hits.append((self.command, self.headers.get("Host", ""), self.path))
+                        return True
+
                     def _ok(self, method):
-                        backend_hits.append((method, self.headers.get("Host", ""), self.path))
                         self.send_response(200)
                         self.send_header("Content-Length", "2")
                         self.end_headers()
@@ -286,6 +291,7 @@
                 # Verify rule ordering on the s3 vhost: invoke stygies-access MUST run before handle routes.
                 servers = cfg["apps"]["http"]["servers"]
                 s3_host = "s3.main.garage.noosphere.uk"
+                capture_host = "127.0.0.1"
                 found_s3 = False
                 for srv in servers.values():
                     for route in srv.get("routes", []):
@@ -312,6 +318,9 @@
                                     TRUSTED_IP if x == trusted_src else (UNTRUSTED_IP if x == untrusted_src else x)
                                     for x in v
                                 ]
+                            elif k == "host" and s3_host in v:
+                                # Let the signed loopback request keep its original Host and all other bytes.
+                                out[k] = [*v, capture_host]
                             elif k == "dial" and v == f"{traefik_vip}:443":
                                 out[k] = f"127.0.0.1:{backend_port}"
                             elif k == "transport" and isinstance(v, dict) and v.get("protocol") == "http":
@@ -359,25 +368,26 @@
                         proc.terminate()
                         raise RuntimeError(f"caddy did not start listening: {proc.stderr.read()}")
 
-                    def raw_request(src_ip, method, raw_target, host, auth_headers):
+                    def send_request(src_ip, req):
                         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                             s.bind((src_ip, 0))
                             s.settimeout(3)
                             s.connect(("127.0.0.1", caddy_port))
-                            lines = [
-                                f"{method} {raw_target} HTTP/1.1",
-                                f"Host: {host}",
-                                "Connection: close",
-                            ]
-                            for h in auth_headers:
-                                lines.append(f"Authorization: {h}")
-                            req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
                             s.sendall(req)
-                            resp = b""
-                            while chunk := s.recv(4096):
-                                resp += chunk
-                        status_line = resp.split(b"\r\n", 1)[0].decode("ascii", "replace")
-                        return int(status_line.split()[1])
+                            with http.client.HTTPResponse(s) as resp:
+                                resp.begin()
+                                return resp.status
+
+                    def raw_request(src_ip, method, raw_target, host, auth_headers, extra_headers=()):
+                        lines = [
+                            f"{method} {raw_target} HTTP/1.1",
+                            f"Host: {host}",
+                            "Connection: close",
+                        ]
+                        lines.extend(f"Authorization: {h}" for h in auth_headers)
+                        lines.extend(extra_headers)
+                        req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+                        return send_request(src_ip, req)
 
                     ro_auth = f"AWS4-HMAC-SHA256 Credential={ro_key}/20261207/main/s3/aws4_request, SignedHeaders=host, Signature={'0'*64}"
                     rw_auth = f"AWS4-HMAC-SHA256 Credential={rw_key}/20261207/main/s3/aws4_request, SignedHeaders=host, Signature={'0'*64}"
@@ -426,6 +436,86 @@
                         assert code in want, f"{src_ip} {method} {host}{path} auth={len(auths)}: got {code}, want {want}"
                     assert len(backend_hits) == expected_200, f"backend saw {len(backend_hits)} hits, expected {expected_200}: {backend_hits}"
                     print(f"cerberus-caddy-sccache-ro: all {len(cases)} HTTP cases passed ({expected_200} proxied, {len(cases) - expected_200} denied)")
+
+                    obj = "/sccache-ci/a/b/c/x"
+                    presigned = (
+                        f"{obj}?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+                        f"&X-Amz-Credential={ro_key}/20261207/main/s3/aws4_request&X-Amz-Signature={'0'*64}"
+                    )
+                    denied = [
+                        (f"{obj}?versionId=1", [ro_auth]),
+                        (f"{obj}?acl", [ro_auth]),
+                        (f"{obj}?uploads", [ro_auth]),
+                        (presigned, []),
+                        (presigned, [ro_auth]),
+                        (f"https://{s3_host}/sccache-ci/x", [ro_auth]),
+                    ]
+                    for target, auth in denied:
+                        before = len(backend_hits)
+                        code = raw_request(UNTRUSTED_IP, "GET", target, s3_host, auth)
+                        hits = backend_hits[before:]
+                        assert (code, hits) == (403, []), f"{target} auth={len(auth)}: {code}, {hits}"
+                    print(f"cerberus-caddy-sccache-ro: {len(denied)} query and absolute-form cases denied with no backend hits")
+
+                    neutralized = [
+                        (f"{s3_host}:443", (), {200}),
+                        (s3_host.upper(), (), {200}),
+                        (s3_host, ("X-HTTP-Method-Override: PUT",), {200, 403}),
+                    ]
+                    for host, headers, want in neutralized:
+                        before = len(backend_hits)
+                        code = raw_request(UNTRUSTED_IP, "GET", obj, host, [ro_auth], headers)
+                        hits = [(method, path) for method, _, path in backend_hits[before:]]
+                        expected = [("GET", obj)] if code == 200 else []
+                        assert code in want and hits == expected, f"{host} {headers}: {code}, {hits}; expected {want}, {expected}"
+                        print(f"cerberus-caddy-sccache-ro: {host} {headers}: {code}, backend {hits}")
+
+                    captured = []
+                    class Capture(socketserver.StreamRequestHandler):
+                        def handle(self):
+                            lines = []
+                            while line := self.rfile.readline():
+                                lines.append(line)
+                                if line == b"\r\n":
+                                    captured.append(b"".join(lines))
+                                    self.wfile.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                    return
+
+                    # Capture sccache's real S3 startup GET, then replay it without
+                    # reserializing any headers and from the untrusted source address.
+                    with socketserver.TCPServer((capture_host, 0), Capture) as capture:
+                        threading.Thread(target=capture.serve_forever, daemon=True).start()
+                        try:
+                            for mode, key, secret, want in (("RO", ro_key, "1"*64, 200), ("RW", rw_key, "2"*64, 403)):
+                                captured.clear()
+                                env = {
+                                    "HOME": os.environ["TMPDIR"],
+                                    "TMPDIR": os.environ["TMPDIR"],
+                                    "SCCACHE_SERVER_UDS": os.path.join(os.environ["TMPDIR"], f"sccache-{mode}.sock"),
+                                    "SCCACHE_BUCKET": "${self.lib.sccacheCiKey.bucket}",
+                                    "SCCACHE_ENDPOINT": f"http://{capture_host}:{capture.server_address[1]}",
+                                    "SCCACHE_REGION": "${self.lib.sccacheCiKey.region}",
+                                    "SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE": "false",
+                                    "SCCACHE_S3_RW_MODE": "READ_ONLY",
+                                    "AWS_ACCESS_KEY_ID": key,
+                                    "AWS_SECRET_ACCESS_KEY": secret,
+                                }
+                                subprocess.run([sccache_bin, "--start-server"], env=env, check=True, timeout=15)
+                                try:
+                                    assert len(captured) == 1, f"{mode}: expected one sccache startup request, got {len(captured)}"
+                                    req = captured[0]
+                                    assert req.startswith(b"GET /sccache-ci/.sccache_check HTTP/1.1\r\n"), f"{mode}: {req!r}"
+                                    assert f"Credential={key}/".encode("ascii") in req, f"{mode}: wrong signing key"
+                                    before = len(backend_hits)
+                                    code = send_request(UNTRUSTED_IP, req)
+                                    hits = backend_hits[before:]
+                                    expected = [("GET", capture_host, "/sccache-ci/.sccache_check")] if want == 200 else []
+                                    assert (code, hits) == (want, expected), f"{mode} sccache request: {code}, {hits}; expected {want}, {expected}"
+                                    print(f"cerberus-caddy-sccache-ro: sccache {mode} startup GET: {code}, backend {hits}")
+                                finally:
+                                    subprocess.run([sccache_bin, "--stop-server"], env=env, check=True, timeout=5, stdout=subprocess.DEVNULL)
+                        finally:
+                            capture.shutdown()
                 finally:
                     proc.terminate()
                     proc.wait(timeout=5)
@@ -450,7 +540,7 @@
                 set -euo pipefail
                 export CLOUDFLARE_API_TOKEN=x CLOUDFLARE_API_TOKEN_KEKSIC=x LAB_DOMAIN=ugalabugala.org
                 ${lib.getExe caddy.package} adapt --adapter caddyfile --config ${caddy.configFile} > adapted.json
-                python3 ${testScript} ${lib.getExe caddy.package} adapted.json \
+                python3 ${testScript} ${lib.getExe caddy.package} ${lib.getExe pkgs.sccache} adapted.json \
                   ${self.lib.lan.ryza-eph-trusted} ${self.lib.lan.ryza-eph} ${self.lib.vips.traefik} \
                   ${roKeyId} ${rwKeyId}
                 touch "$out"
