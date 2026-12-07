@@ -12,9 +12,12 @@ let
     endpointPrefix
     generatorName
     importSecret
+    roGeneratorName
+    roImportSecret
     region
     ;
   hasCiKey = builtins.pathExists (vars.shared generatorName generatorName);
+  hasCiRoKey = builtins.pathExists (vars.shared roGeneratorName roGeneratorName);
 
   sccacheLifecycle = [
     {
@@ -31,7 +34,29 @@ let
 in
 {
   applications.garage-operator = {
-    sopsSecrets = lib.optional hasCiKey generatorName;
+    sopsSecrets = lib.optional hasCiKey generatorName ++ lib.optional hasCiRoKey roGeneratorName;
+
+    # Read-only key for untrusted CI jobs (HOM-65 step 3). Declared directly
+    # rather than through garage.keys so the shared module and GarageBucket
+    # stay untouched (deleting/moving a GarageBucket deletes the bucket).
+    resources.garageKeys."${bucket}-ro" = lib.mkIf hasCiRoKey {
+      metadata = { inherit namespace; };
+      spec = {
+        clusterRef.name = "garage-main";
+        bucketPermissions = [
+          {
+            bucketRef.name = bucket;
+            read = true;
+            write = false;
+            owner = false;
+          }
+        ];
+        importKey.secretRef = {
+          name = roImportSecret;
+          inherit namespace;
+        };
+      };
+    };
 
     resources.garageClusters.garage-main = {
       metadata = { inherit namespace; };

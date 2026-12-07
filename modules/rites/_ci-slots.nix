@@ -156,6 +156,8 @@ in
     protectStdSlots = true;
     # Provision the shared Garage key only with the remote dispatcher.
     sccacheCi = true;
+    # Separate gate for the read-only sccache-ci key (HOM-65 step 3).
+    sccacheCiRo = false;
     inherit takeover untrustedTakeover;
     # Std uses `nix` (or the pilot's labels); large slots replace
     # the user pool labels without changing scope, claim or credential IDs.
@@ -178,6 +180,8 @@ in
   sccacheCiKey = rec {
     generatorName = "sccache-ci-garage-key";
     importSecret = "sccache-ci-s3-import";
+    roGeneratorName = "sccache-ci-ro-garage-key";
+    roImportSecret = "sccache-ci-ro-s3-import";
     bucket = "sccache-ci";
     region = "main";
     endpointPrefix = "s3.${region}.garage";

@@ -199,6 +199,31 @@ in
             ageKey = config.noosphere.agePublicKey;
           };
         })
+        (lib.mkIf (fleet.sccacheCiRo or false) {
+          assertions = [
+            {
+              assertion = (fleet.remote or false) && (fleet.sccacheCi or false);
+              message = "forgejoEphemeral: dispatcher.sccacheCiRo requires remote dispatch and dispatcher.sccacheCi.";
+            }
+            {
+              assertion =
+                sccacheCiKey.generatorName != sccacheCiKey.roGeneratorName
+                && sccacheCiKey.importSecret != sccacheCiKey.roImportSecret;
+              message = "forgejoEphemeral: sccache-ci RW and RO keys must use distinct generators and import secrets.";
+            }
+          ];
+        })
+        (lib.mkIf (fleet.remote && dispatches && (fleet.sccacheCi or false) && (fleet.sccacheCiRo or false))
+          {
+            clan.core.vars.generators.${sccacheCiKey.roGeneratorName} = import ./_sccache-garage-key.nix {
+              inherit lib pkgs;
+              generatorName = sccacheCiKey.roGeneratorName;
+              importSecret = sccacheCiKey.roImportSecret;
+              ageKey = config.noosphere.agePublicKey;
+              exportAccessKeyId = true;
+            };
+          }
+        )
         (lib.mkIf dispatches {
           services.imperium.forgejoEphemeral.pools = {
             # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted

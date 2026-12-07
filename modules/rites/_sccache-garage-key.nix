@@ -5,16 +5,22 @@
   ageKey,
   generatorName,
   importSecret,
+  exportAccessKeyId ? false,
 }:
 {
   share = true;
 
-  files.${generatorName}.secret = false;
-  files.credentials = {
-    secret = true;
-    mode = "0400";
-    # Root reads this through LoadCredential; only workstations override the owner.
-    owner = lib.mkDefault "root";
+  files = {
+    ${generatorName}.secret = false;
+    credentials = {
+      secret = true;
+      mode = "0400";
+      # Root reads this through LoadCredential; only workstations override the owner.
+      owner = lib.mkDefault "root";
+    };
+  }
+  // lib.optionalAttrs exportAccessKeyId {
+    access-key-id.secret = false;
   };
 
   runtimeInputs = [
@@ -30,6 +36,12 @@
     # 12 random bytes, secret = 64 hex chars from 32 random bytes.
     access_key_id="GK$(openssl rand -hex 12)"
     secret_access_key="$(openssl rand -hex 32)"
+  ''
+  + lib.optionalString exportAccessKeyId ''
+
+    printf '%s\n' "$access_key_id" > "$out/access-key-id"
+  ''
+  + ''
 
     # AWS shared-credentials format; reqsign's profile provider reads the
     # [default] profile (AWS_PROFILE unset) from whatever
