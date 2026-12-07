@@ -55,6 +55,7 @@ in
     name: _: {
       description = "CI push for ${name} (forge.${lab.domain}/${owner}/${name})";
       secret = relic (sops name) "robot_secret";
+      secretVersion = 2;
       project = "${ref.harbor_project.${name}.name}";
     }
   );
