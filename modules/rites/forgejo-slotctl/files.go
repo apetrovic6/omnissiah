@@ -129,15 +129,17 @@ type SlotFiles struct {
 	fixedPilot     bool
 	// Whether this host has a second SNAT source for delivered runs.
 	trustedEgress bool
-	fstatvfs      FstatvfsFunc
-	renameat      RenameatFunc
+	// Whether this slot stages sccache-ro-credentials into credDir (defaulting to none\n on 5-field stage).
+	sccacheRO bool
+	fstatvfs  FstatvfsFunc
+	renameat  RenameatFunc
 }
 
 func newSlotFiles(
 	vmDir, credDir string,
 	uid, gid int,
 	trustDir string,
-	deliver, fixedPilot, trustedEgress bool,
+	deliver, fixedPilot, trustedEgress, sccacheRO bool,
 	fstatvfs FstatvfsFunc,
 	renameat RenameatFunc,
 ) *SlotFiles {
@@ -161,6 +163,7 @@ func newSlotFiles(
 		deliverEnabled: deliver,
 		fixedPilot:     fixedPilot,
 		trustedEgress:  trustedEgress,
+		sccacheRO:      sccacheRO,
 		fstatvfs:       fstatvfs,
 		renameat:       renameat,
 	}
@@ -282,7 +285,7 @@ func (f *SlotFiles) deliver(secrets map[string][]byte) error {
 	return nil
 }
 
-func (f *SlotFiles) stage(runnerUUID, token, handle, url, label string) error {
+func (f *SlotFiles) stage(runnerUUID, token, handle, url, label, sccacheRO string) error {
 	if f.deliverEnabled {
 		// Fresh and empty for every boot: virtiofsd needs it to exist when the slot starts.
 		if err := syscall.Mkdir(f.trustDir, 0o700); err != nil {
@@ -295,6 +298,9 @@ func (f *SlotFiles) stage(runnerUUID, token, handle, url, label string) error {
 	values := []string{runnerUUID, token, handle}
 	if !f.fixedPilot {
 		values = append(values, url, label)
+		if f.sccacheRO {
+			values = append(values, sccacheRO)
+		}
 	}
 	for i, value := range values {
 		name := credentials[i]
@@ -398,7 +404,12 @@ func (s *Slot) stop(runName string) error {
 
 func (s *Slot) stage(payload any, saveRun func() error) error {
 	obj, ok := payload.(map[string]any)
-	if !ok || len(obj) != 5 {
+	if !ok {
+		return &UsageError{}
+	}
+	hasBase := len(obj) == 5
+	hasWithRO := s.files.sccacheRO && len(obj) == 6
+	if !hasBase && !hasWithRO {
 		return &UsageError{}
 	}
 	uuidVal, ok1 := obj["uuid"].(string)
@@ -408,6 +419,17 @@ func (s *Slot) stage(payload any, saveRun func() error) error {
 	labelVal, ok5 := obj["label"].(string)
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 		return &UsageError{}
+	}
+	roVal := ""
+	if s.files.sccacheRO {
+		roVal = sccacheRONone
+	}
+	if hasWithRO {
+		rawRO, okRO := obj[sccacheROFile].(string)
+		if !okRO || !trustShapes[sccacheFile].MatchString(rawRO) {
+			return &UsageError{}
+		}
+		roVal = rawRO
 	}
 	if !matches(uuidRe, uuidVal) ||
 		!matches(tokenRe, tokenVal) ||
@@ -420,7 +442,7 @@ func (s *Slot) stage(payload any, saveRun func() error) error {
 	if err := saveRun(); err != nil {
 		return err
 	}
-	return s.files.stage(uuidVal, tokenVal, handleVal, urlVal, labelVal)
+	return s.files.stage(uuidVal, tokenVal, handleVal, urlVal, labelVal, roVal)
 }
 
 func (s *Slot) cleanEgress() error {

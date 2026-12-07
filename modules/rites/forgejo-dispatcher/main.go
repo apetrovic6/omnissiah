@@ -382,6 +382,7 @@ func runMain(argv []string, stdout io.Writer, stderr io.Writer, opts MainOptions
 					VMDeadline:     args.VMDeadline,
 					UntrustedLimit: args.UntrustedLimit,
 					Trust:          trust,
+					CredentialDir:  opts.CredentialDir,
 					TrustedEgress:  args.TrustedEgress,
 				},
 			)

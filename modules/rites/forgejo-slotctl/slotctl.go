@@ -9,7 +9,7 @@
 //	check-space           check available space on the VM image filesystem (no reservation)
 //	reset-failed
 //	stop-support UNIT...  only this slot's support units
-//	stage RUN             stdin {"uuid", "token", "handle", "url", "label"}; sets the run marker before staging
+//	stage RUN             stdin {"uuid", "token", "handle", "url", "label"[, "sccache-ro-credentials"]}; sets the run marker before staging
 //	start RUN             arms the slot host's cutoff before queuing a VM start
 //	stop RUN              queues a VM stop, or cleans up the cutoff if already idle
 //	scrub RUN|none        requires a matching marker and stopped VM; clears marker
@@ -43,6 +43,8 @@ import (
 
 const (
 	sccacheFile      = "sccache-credentials"
+	sccacheROFile    = "sccache-ro-credentials"
+	sccacheRONone    = "none\n"
 	otherResult      = "other result"
 	dirFlags         = syscall.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
 	oPath            = 0x200000 // Linux O_PATH (010000000 octal on x86_64 and aarch64).
@@ -61,7 +63,7 @@ var (
 	statesIdle   = []string{"inactive", "failed"}
 	statesBusy   = []string{"active", "activating", "deactivating", "reloading", "refreshing"}
 	images       = []string{"nix-store-overlay.img", "var.img"}
-	credentials  = []string{"runner-uuid", "runner-token", "job-handle", "forgejo-url", "runner-label"}
+	credentials  = []string{"runner-uuid", "runner-token", "job-handle", "forgejo-url", "runner-label", sccacheROFile}
 	trustFiles   = []string{"ncps-netrc", "ci-signing-key"} // Written first, in this order; then the optional sccache file.
 	trustNames   = buildTrustNames()
 

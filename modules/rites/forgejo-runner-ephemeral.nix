@@ -224,91 +224,108 @@ in
             };
           }
         )
-        (lib.mkIf dispatches {
-          services.imperium.forgejoEphemeral.pools = {
-            # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted
-            # repo also needs the README's branch protection, or its runs
-            # stay untrusted (the dispatcher checks on every resolution).
-            ugalabugala = {
-              forge = "ugalabugala";
-              scope.user = "manjo";
-              # The CI-only sccache bucket (HOM-65) whenever the fleet provisions
-              # it and has its prerequisites (trusted jobs, trusted egress on every
-              # slot host): trusted runs only, after the trust recheck. Every trusted repo
-              # below is manjo's, one trust domain; their trusted job code can
-              # read the cache key.
-              sccache.enable = lib.mkDefault (
-                (fleet.sccacheCi or false)
-                && (fleet.trustedJobs or false)
-                && lib.all (entry: (entry.egress.trusted or null) != null) (builtins.attrValues inventory)
-              );
-              labels = if takeover then takeoverLabels else [ "nix-eph" ];
-              dispatch = if takeover then "owner" else [ 9 ];
-              trust = {
-                repos = {
-                  # The nightly advisories run (schedule) uploads and gets the CI
-                  # sccache key like a push. Safe under the trust precondition:
-                  # master takes pushes and merges by manjo alone (tofunix
-                  # forge-cerberus.nix `repos.rust-app-template`).
-                  "9" = repo "manjo" "rust-app-template" // lib.optionalAttrs largeActive { schedules = true; };
-                }
-                // lib.optionalAttrs takeover {
-                  "30" = repo "manjo" "pilot";
-                  "8" = repo "manjo" "fishing";
-                  "7" = repo "manjo" "nopresh";
-                  # The default-branch cron updates the lock and needs uploads.
-                  "1" = repo "manjo" "omnissiah" // lib.optionalAttrs largeActive { schedules = true; };
-                  # The workstations' CUDA builds (tofunix
-                  # scriptorium/forge-cerberus.nix), built on the large slots
-                  # like omnissiah's Machines jobs. Its weekly schedule
-                  # re-uploads CUDA paths ncps evicted, which only a trusted
-                  # run can do; its master rule (pushes and merges by manjo
-                  # alone, like omnissiah's) is what makes trusting
-                  # forgejo-actions' schedules safe here.
-                  "39" = repo "manjo" "cuda-packages" // lib.optionalAttrs largeActive { schedules = true; };
+        (lib.mkIf dispatches (
+          let
+            sccacheRoDefault =
+              (fleet.sccacheCiRo or false)
+              && (fleet.sccacheCi or false)
+              && (fleet.trustedJobs or false)
+              && lib.all (entry: (entry.egress.trusted or null) != null) (builtins.attrValues inventory);
+          in
+          {
+            services.imperium.forgejoEphemeral.pools = {
+              # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted
+              # repo also needs the README's branch protection, or its runs
+              # stay untrusted (the dispatcher checks on every resolution).
+              ugalabugala = {
+                forge = "ugalabugala";
+                scope.user = "manjo";
+                # The CI-only sccache bucket (HOM-65) whenever the fleet provisions
+                # it and has its prerequisites (trusted jobs, trusted egress on every
+                # slot host): trusted runs only, after the trust recheck. Every trusted repo
+                # below is manjo's (all public), one trust domain; their trusted job code can
+                # read the cache key.
+                sccache = {
+                  enable = lib.mkDefault (
+                    (fleet.sccacheCi or false)
+                    && (fleet.trustedJobs or false)
+                    && lib.all (entry: (entry.egress.trusted or null) != null) (builtins.attrValues inventory)
+                  );
+                  readOnly.enable = lib.mkDefault sccacheRoDefault;
                 };
-                users = [ "manjo" ];
+                labels = if takeover then takeoverLabels else [ "nix-eph" ];
+                dispatch = if takeover then "owner" else [ 9 ];
+                trust = {
+                  repos = {
+                    # The nightly advisories run (schedule) uploads and gets the CI
+                    # sccache key like a push. Safe under the trust precondition:
+                    # master takes pushes and merges by manjo alone (tofunix
+                    # forge-cerberus.nix `repos.rust-app-template`).
+                    "9" = repo "manjo" "rust-app-template" // lib.optionalAttrs largeActive { schedules = true; };
+                  }
+                  // lib.optionalAttrs takeover {
+                    "30" = repo "manjo" "pilot";
+                    "8" = repo "manjo" "fishing";
+                    "7" = repo "manjo" "nopresh";
+                    # The default-branch cron updates the lock and needs uploads.
+                    "1" = repo "manjo" "omnissiah" // lib.optionalAttrs largeActive { schedules = true; };
+                    # The workstations' CUDA builds (tofunix
+                    # scriptorium/forge-cerberus.nix), built on the large slots
+                    # like omnissiah's Machines jobs. Its weekly schedule
+                    # re-uploads CUDA paths ncps evicted, which only a trusted
+                    # run can do; its master rule (pushes and merges by manjo
+                    # alone, like omnissiah's) is what makes trusting
+                    # forgejo-actions' schedules safe here.
+                    "39" = repo "manjo" "cuda-packages" // lib.optionalAttrs largeActive { schedules = true; };
+                  };
+                  users = [ "manjo" ];
+                };
+              };
+              noosphere-user = {
+                forge = "noosphere";
+                scope.user = "manjo";
+                sccache.readOnly.enable = lib.mkDefault sccacheRoDefault;
+                labels = if takeover then takeoverLabels else [ "nix-eph" ];
+                # manjo/auspex, manjo/mushroom-farmer (logios: dispatched as "owner"
+                # under takeover, like every repo here)
+                dispatch =
+                  if takeover then
+                    "owner"
+                  else
+                    [
+                      221
+                      188
+                    ];
+              }
+              // lib.optionalAttrs takeover {
+                trust = {
+                  repos = {
+                    "221" = repo "manjo" "auspex";
+                    "188" = repo "manjo" "mushroom-farmer";
+                    # Hermes interface (2026-12-05). Needs the README's master rule on
+                    # forge.noosphere.uk (merge and push allowlists: manjo only), or
+                    # its runs stay untrusted.
+                    "234" = repo "manjo" "logios";
+                  };
+                  users = [ "manjo" ];
+                };
+              };
+              noosphere-org = {
+                forge = "noosphere";
+                scope.org = "monolith-softworks";
+                # Non-public org: may read sccache-ci (RO) but must NEVER get the
+                # read-write sccache-ci key (asserted in poolAssertions).
+                publicRepos = false;
+                sccache.readOnly.enable = lib.mkDefault sccacheRoDefault;
+                # `nix` like every slot since HOM-32 PR 16; the gate-off pilot
+                # keeps its `nix-eph`.
+                labels = if takeover then takeoverLabels else [ "nix-eph" ];
+                # This non-public org's entire queue is dispatched untrusted.
+                dispatch = "owner";
               };
             };
-            noosphere-user = {
-              forge = "noosphere";
-              scope.user = "manjo";
-              labels = if takeover then takeoverLabels else [ "nix-eph" ];
-              # manjo/auspex, manjo/mushroom-farmer (logios: dispatched as "owner"
-              # under takeover, like every repo here)
-              dispatch =
-                if takeover then
-                  "owner"
-                else
-                  [
-                    221
-                    188
-                  ];
-            }
-            // lib.optionalAttrs takeover {
-              trust = {
-                repos = {
-                  "221" = repo "manjo" "auspex";
-                  "188" = repo "manjo" "mushroom-farmer";
-                  # Hermes interface (2026-12-05). Needs the README's master rule on
-                  # forge.noosphere.uk (merge and push allowlists: manjo only), or
-                  # its runs stay untrusted.
-                  "234" = repo "manjo" "logios";
-                };
-                users = [ "manjo" ];
-              };
-            };
-            noosphere-org = {
-              forge = "noosphere";
-              scope.org = "monolith-softworks";
-              # `nix` like every slot since HOM-32 PR 16; the gate-off pilot
-              # keeps its `nix-eph`.
-              labels = if takeover then takeoverLabels else [ "nix-eph" ];
-              # This non-public org's entire queue is dispatched untrusted.
-              dispatch = "owner";
-            };
-          };
-        })
+          }
+        ))
       ];
     };
 
@@ -362,16 +379,20 @@ in
       pools = builtins.attrValues cfg.pools;
       sccachePools = builtins.filter (pool: pool.sccache.enable) pools;
       sccacheActive = sccachePools != [ ];
+      sccacheRoPools = builtins.filter (pool: pool.sccache.readOnly.enable) pools;
+      sccacheRoActive = sccacheRoPools != [ ];
       # Compare the same case-insensitive sets as the dispatcher. Each repo's
       # branch policy is checked separately against its pool's pinned users.
       sccacheTrustUsers = map (
         pool: lib.sort builtins.lessThan (lib.unique (map lib.toLower pool.trust.users))
       ) sccachePools;
       sccacheProvisioned = (fleet.remote or false) && (fleet.sccacheCi or false);
+      sccacheRoProvisioned = sccacheProvisioned && (fleet.sccacheCiRo or false);
       # Slot hosts have no pool definitions. Prepare their guest and deliver
       # protocol once the fleet prerequisites are present; only the dispatcher
       # opts each pool into receiving the file.
       sccacheSlot = sccacheProvisioned && cfg.trustedJobs.enable && cfg.egressTrustedAddress != null;
+      sccacheRoSlot = sccacheSlot && (fleet.sccacheCiRo or false);
       # Keep the existing guest and VM units byte-identical on the pilot.
       # Remote slots and any other label/forge selection need boot credentials.
       fixedPilot =
@@ -414,6 +435,7 @@ in
                 inherit (forgeSettings.${pool.forge}) login;
               }
               // lib.optionalAttrs pool.sccache.enable { sccache = true; }
+              // lib.optionalAttrs pool.sccache.readOnly.enable { sccacheReadOnly = true; }
             ) cfg.pools
           )
         );
@@ -484,6 +506,28 @@ in
                 !pool.sccache.enable
                 || lib.all (machine: trustedSource machine != null) (builtins.attrValues serves);
               message = "forgejoEphemeral: sccache for pool ${name} requires trusted egress on every slot host it serves.";
+            }
+            {
+              assertion = !pool.sccache.enable || pool.publicRepos;
+              message = "forgejoEphemeral: sccache for pool ${name} requires publicRepos = true: untrusted jobs read sccache-ci, so non-public pools must use a separate bucket and key if they need cache writes.";
+            }
+            {
+              assertion = !pool.sccache.readOnly.enable || (fleet.remote or false);
+              message = "forgejoEphemeral: sccache readOnly for pool ${name} requires the remote dispatcher.";
+            }
+            {
+              assertion =
+                !pool.sccache.readOnly.enable || ((fleet.sccacheCi or false) && (fleet.sccacheCiRo or false));
+              message = "forgejoEphemeral: sccache readOnly for pool ${name} requires dispatcher.sccacheCi and dispatcher.sccacheCiRo.";
+            }
+            {
+              assertion =
+                !pool.sccache.readOnly.enable
+                || (
+                  cfg.trustedJobs.enable
+                  && lib.all (machine: trustedSource machine != null) (builtins.attrValues serves)
+                );
+              message = "forgejoEphemeral: sccache readOnly for pool ${name} requires trustedJobs and trusted egress on every slot host it serves.";
             }
           ]
         ) cfg.pools
@@ -1183,7 +1227,9 @@ in
             expiry_minutes = expiryMinutes;
           }
           # Only with a second source: `egress trusted` and its cleanup in withdraw/scrub.
-          // lib.optionalAttrs (trustedEgress != null) { trusted_egress = true; };
+          // lib.optionalAttrs (trustedEgress != null) { trusted_egress = true; }
+          # Only with the RO sccache gate: `stage` accepts 5 or 6 fields and writes sccache-ro-credentials.
+          // lib.optionalAttrs sccacheRoSlot { sccache_ro = true; };
           preflight = pkgs.writeShellScript "${slot}-preflight" ''
             set -eu
             # WorkingDirectory is optional so privileged stop hooks can clean a failed start.
@@ -1941,7 +1987,20 @@ in
                   default = lib.max 1 (lib.length dispatcherNames);
                   description = "Maximum simultaneous slot claims for this pool. Defaults to the number of slots served.";
                 };
-                sccache.enable = lib.mkEnableOption "the trusted CI-only sccache bucket for jobs from this pool";
+                publicRepos = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = ''
+                    Whether every repository in this pool is public. Non-public pools must
+                    never enable read-write sccache on the shared sccache-ci bucket because
+                    untrusted jobs hold a read-only key to it; give them a separate bucket
+                    and key if they ever need cache writes.
+                  '';
+                };
+                sccache = {
+                  enable = lib.mkEnableOption "the trusted CI-only sccache bucket for jobs from this pool";
+                  readOnly.enable = lib.mkEnableOption "the read-only CI sccache key for untrusted jobs from this pool";
+                };
                 trust.repos = mkOption {
                   type = types.attrsOf (
                     types.submodule {
@@ -2316,6 +2375,21 @@ in
           systemd.services."${dispatch}@".serviceConfig.LoadCredential = [
             "sccache-credentials:${
               config.clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path
+            }"
+          ];
+        })
+        (lib.mkIf (cfg.enable && dispatching && sccacheRoActive && sccacheRoProvisioned) {
+          assertions = [
+            {
+              assertion =
+                config.clan.core.vars.generators.${sccacheCiKey.roGeneratorName}.files.credentials.path
+                != config.clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path;
+              message = "forgejoEphemeral: sccache-ci RW and RO LoadCredential source paths must differ.";
+            }
+          ];
+          systemd.services."${dispatch}@".serviceConfig.LoadCredential = [
+            "sccache-ro-credentials:${
+              config.clan.core.vars.generators.${sccacheCiKey.roGeneratorName}.files.credentials.path
             }"
           ];
         })

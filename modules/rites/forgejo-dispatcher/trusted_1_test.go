@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type trustHarness struct {
@@ -41,6 +43,7 @@ type trustBuildOpts struct {
 	HasTrusted bool
 	Pool       *Pool
 	Egress     bool
+	SccacheRO  bool
 	ForgeOpts  fakeForgeOpts
 }
 
@@ -86,6 +89,7 @@ func newTrustHarness(t *testing.T, opts trustBuildOpts) *trustHarness {
 		TrustDir:      trustDir,
 		Deliver:       trusted,
 		TrustedEgress: opts.Egress,
+		SccacheRO:     opts.SccacheRO,
 	})
 
 	logs := &bytes.Buffer{}
@@ -120,7 +124,7 @@ func newTrustHarness(t *testing.T, opts trustBuildOpts) *trustHarness {
 
 	t.Cleanup(func() {
 		checkNoLeakedSecrets(t, th.logs.String(), th.system, th.slotctls, th.stateDir, []string{
-			testPAT, testToken, testSigningSecret, testNetrcPassword, testSccacheKey,
+			testPAT, testToken, testSigningSecret, testNetrcPassword, testSccacheKey, testSccacheROKey,
 		})
 	})
 	return th
@@ -453,6 +457,103 @@ func TestTrustedJob_bad_trust_source_is_named_and_blocks_sccache_delivery(t *tes
 			if len(th.system.EgressCalls("start")) != 0 ||
 				!strings.Contains(th.logs.String(), fmt.Sprintf("untrusted: %s credential missing or malformed; withheld", source)) {
 				t.Fatal("expected bad trust source named and withheld")
+			}
+		})
+	}
+}
+
+func TestStageSccacheRO_five_field_compat_and_six_field_with_distinct_guard(t *testing.T) {
+	// Gate-off contract: when sccacheReadOnly is false, stage payload has exact 5 fields.
+	t.Run("gate_off_five_fields", func(t *testing.T) {
+		var captured map[string]any
+		id := mustConfigure(defaultSlot, defaultMachine)
+		slot := &CommandSlot{
+			Command:  []string{"slotctl"},
+			Identity: &id,
+			Run: func(argv []string, input []byte, _ []int, _ time.Duration) (SlotRunResult, error) {
+				if err := json.Unmarshal(input, &captured); err != nil {
+					t.Fatal(err)
+				}
+				return SlotRunResult{ReturnCode: 0}, nil
+			},
+		}
+		if err := slot.StageWithSccacheRO(testSlotRun, uuidFor(10), testToken, "h-1", pilotURL, testLabel, ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(captured) != 5 {
+			t.Fatalf("expected 5 fields, got %d: %v", len(captured), captured)
+		}
+		if _, has := captured[sccacheROFile]; has {
+			t.Fatal("unexpected sccache-ro-credentials field in 5-field payload")
+		}
+	})
+
+	// All pools with sccacheReadOnly (including untrusted org pools with empty trust.repos)
+	// stage the RO credential on 6-field stage, while /run/ci-trust stays empty for untrusted runs.
+	t.Run("untrusted_org_pool_stages_ro_and_trust_stays_empty", func(t *testing.T) {
+		p := mustPool(t, "noosphere-org", map[string]any{
+			"forge":           "noosphere",
+			"host":            "forge.noosphere.uk",
+			"login":           "manjo",
+			"scope":           map[string]any{"org": testOrg},
+			"labels":          []any{testLabel},
+			"dispatch":        "owner",
+			"maxSlots":        1,
+			"sccacheReadOnly": true,
+			"trust":           map[string]any{"repos": map[string]any{}, "users": []any{}},
+		})
+		th := newTrustHarness(t, trustBuildOpts{
+			Pool:      p,
+			Egress:    true,
+			SccacheRO: true,
+			ForgeOpts: fakeForgeOpts{Scope: testOrg, Labels: testLabel},
+		})
+		if err := os.WriteFile(filepath.Join(th.sources, sccacheFile), testSccacheCreds, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(th.sources, sccacheROFile), testSccacheROCreds, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		th.forge.Jobs = []map[string]any{makeJob(0, "", map[string]any{"owner_id": testOrgID})}
+		th.tick(0)
+		th.system.Set("", unitStateOpts{Active: "active"})
+		gotRO, err := os.ReadFile(filepath.Join(th.credentialDir, sccacheROFile))
+		if err != nil || !bytes.Equal(gotRO, testSccacheROCreds) {
+			t.Fatalf("expected RO creds staged, got %q err=%v", gotRO, err)
+		}
+		assertDeliveredEmpty(t, th)
+	})
+
+	// Wiring-mistake guard: if RO bytes OR access key ID match RW, refuse to stage RO (fallback to 5 fields -> none\n).
+	sameIDDiffSecret := []byte("[default]\naws_access_key_id = GK" + strings.Repeat("22", 12) + "\naws_secret_access_key = " + testSccacheROKey + "\n")
+	for _, tc := range []struct {
+		name    string
+		roBytes []byte
+		wantLog string
+	}{
+		{"identical_to_rw", testSccacheCreds, "sccache-ro-credentials matches RW credential; withheld"},
+		{"same_key_id_as_rw", sameIDDiffSecret, "sccache-ro-credentials matches RW credential; withheld"},
+		{"malformed_ro", []byte("not-a-cred"), "sccache-ro-credentials missing or malformed; staging without RO cache"},
+		{"missing_ro", nil, "sccache-ro-credentials missing or malformed; staging without RO cache"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := mustPool(t, "ugalabugala", pilotPoolMap(map[string]any{"sccache": true, "sccacheReadOnly": true}))
+			th := newTrustHarness(t, trustBuildOpts{Pool: p, Egress: true, SccacheRO: true})
+			if err := os.WriteFile(filepath.Join(th.sources, sccacheFile), testSccacheCreds, 0o400); err != nil {
+				t.Fatal(err)
+			}
+			if tc.roBytes != nil {
+				if err := os.WriteFile(filepath.Join(th.sources, sccacheROFile), tc.roBytes, 0o400); err != nil {
+					t.Fatal(err)
+				}
+			}
+			th.boot()
+			gotRO, err := os.ReadFile(filepath.Join(th.credentialDir, sccacheROFile))
+			if err != nil || string(gotRO) != "none\n" {
+				t.Fatalf("expected none\\n fallback, got %q err=%v", gotRO, err)
+			}
+			if !strings.Contains(th.logs.String(), tc.wantLog) {
+				t.Fatalf("expected log %q, got:\n%s", tc.wantLog, th.logs.String())
 			}
 		})
 	}
