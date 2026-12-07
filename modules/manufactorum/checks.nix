@@ -1237,8 +1237,12 @@
               ciSlots = historical.hosts;
               fleet = ciDispatcher // {
                 sccacheCi = true;
+                sccacheCiRo = false;
                 trustedJobs = true;
                 takeover = false;
+              };
+              roFleet = fleet // {
+                sccacheCiRo = true;
               };
               slots = lib.recursiveUpdate ciSlots { ryza.egress.trusted = "ryza-eph-trusted"; };
               activate.services.imperium.forgejoEphemeral.pools.ugalabugala.sccache.enable = true;
@@ -1272,27 +1276,65 @@
                   inherit modules;
                 }).config;
               source = "/run/secrets/vars/${sccacheCiKey.generatorName}/credentials";
+              roSource = "/run/secrets/vars/${sccacheCiKey.roGeneratorName}/credentials";
               cc = fixture fleet slots [
                 activate
                 {
                   clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path = lib.mkForce source;
                 }
               ] fleet.host;
+              ccRo = fixture roFleet slots [
+                activate
+                {
+                  clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path = lib.mkForce source;
+                  clan.core.vars.generators.${sccacheCiKey.roGeneratorName}.files.credentials.path =
+                    lib.mkForce roSource;
+                }
+              ] roFleet.host;
+              nonPublicRw = fixture roFleet slots [
+                {
+                  clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path = lib.mkForce source;
+                  clan.core.vars.generators.${sccacheCiKey.roGeneratorName}.files.credentials.path =
+                    lib.mkForce roSource;
+                  services.imperium.forgejoEphemeral.pools.noosphere-org = {
+                    sccache.enable = true;
+                    trust = {
+                      repos."42" = {
+                        owner = "monolith-softworks";
+                        name = "inanna";
+                      };
+                      users = [ "manjo" ];
+                    };
+                  };
+                }
+              ] roFleet.host;
+              sameSourcePath = fixture roFleet slots [
+                activate
+                {
+                  clan.core.vars.generators.${sccacheCiKey.generatorName}.files.credentials.path = lib.mkForce source;
+                  clan.core.vars.generators.${sccacheCiKey.roGeneratorName}.files.credentials.path =
+                    lib.mkForce source;
+                }
+              ] roFleet.host;
               # The pool opts in whenever the fleet provisions the cache (HOM-65);
               # "prepared" is the provisioned state with the opt-in off.
               prepared = fixture fleet slots [
                 { services.imperium.forgejoEphemeral.pools.ugalabugala.sccache.enable = lib.mkForce false; }
               ] fleet.host;
               sc = fixture fleet slots [ ] "ryza";
+              scRo = fixture roFleet slots [ ] "ryza";
               guest = sc.microvm.vms.ryza-eph-1.config.config;
+              guestRo = scRo.microvm.vms.ryza-eph-1.config.config;
               ordinaryGuest = self.nixosConfigurations.ryza.config.microvm.vms.ryza-eph-1.config.config;
               unit = "forgejo-ephemeral-dispatcher@";
               slotUnit = "${unit}ryza-eph-1";
               load = cfg: cfg.systemd.services.${unit}.serviceConfig.LoadCredential;
               exec = cfg: cfg.systemd.services.${slotUnit}.serviceConfig.ExecStart;
               generator = cfg: cfg.clan.core.vars.generators.${sccacheCiKey.generatorName} or null;
+              roGenerator = cfg: cfg.clan.core.vars.generators.${sccacheCiKey.roGeneratorName} or null;
               config = cfg: cfg.services.imperium.forgejoEphemeral;
               vars = generator cc;
+              roVars = roGenerator ccRo;
               failures = cfg: map (a: a.message) (builtins.filter (a: !a.assertion) cfg.assertions);
               expects =
                 reason: cfg:
@@ -1300,12 +1342,113 @@
               refusesSharedCache =
                 cfg: lib.any (lib.hasInfix "sccache-enabled pools must have identical trust.users") (failures cfg);
               cache = import ../rites/_forgejo-ephemeral-sccache.nix { inherit lib pkgs; };
+              cacheRo = import ../rites/_forgejo-ephemeral-sccache.nix {
+                inherit lib pkgs;
+                roCredentialsFile = "/run/credentials/forgejo-one-job.service/sccache-ro-credentials";
+              };
+              mockS3Script = pkgs.writeText "mock-s3.py" ''
+                import http.server, json, os, re, socketserver, sys
+                from pathlib import Path
+
+                port = int(sys.argv[1])
+                state_dir = Path(sys.argv[2])
+                log_file = state_dir / "reqs.jsonl"
+                allow_rw_flag = state_dir / "allow-rw"
+                ro_key = sys.argv[3]
+                rw_key = sys.argv[4]
+
+                def extract_key(auth):
+                    m = re.search(r"Credential=(GK[0-9a-f]{24})/", auth or "")
+                    return m.group(1) if m else ""
+
+                class Handler(http.server.BaseHTTPRequestHandler):
+                    def _handle(self, method):
+                        key = extract_key(self.headers.get("Authorization", ""))
+                        with open(log_file, "a") as f:
+                            f.write(json.dumps({"method": method, "path": self.path, "key": key}) + "\n")
+                        if key == ro_key:
+                            if method in ("GET", "HEAD"):
+                                self.send_response(404)
+                            else:
+                                self.send_response(403)
+                            self.end_headers()
+                            return
+                        if key == rw_key and allow_rw_flag.exists():
+                            if method == "PUT":
+                                length = int(self.headers.get("Content-Length", "0"))
+                                if length > 0:
+                                    self.rfile.read(length)
+                                self.send_response(200)
+                                self.end_headers()
+                                return
+                            self.send_response(404)
+                            self.end_headers()
+                            return
+                        self.send_response(403)
+                        self.end_headers()
+
+                    def do_GET(self): self._handle("GET")
+                    def do_HEAD(self): self._handle("HEAD")
+                    def do_PUT(self): self._handle("PUT")
+                    def log_message(self, *args): pass
+
+                class ReuseTCPServer(socketserver.TCPServer):
+                    allow_reuse_address = True
+
+                with ReuseTCPServer(("127.0.0.1", port), Handler) as srv:
+                    (state_dir / "ready").touch()
+                    srv.serve_forever()
+              '';
             in
             assert
               builtins.isString cc.system.build.toplevel.drvPath
-              && builtins.isString sc.system.build.toplevel.drvPath;
+              && builtins.isString sc.system.build.toplevel.drvPath
+              && builtins.isString ccRo.system.build.toplevel.drvPath
+              && builtins.isString scRo.system.build.toplevel.drvPath;
             assert lib.subtractLists (load prepared) (load cc) == [ "sccache-credentials:${source}" ];
             assert lib.subtractLists (load cc) (load prepared) == [ ];
+            # Gate on: dispatcher loads BOTH distinct RW and RO credentials; all three pools get RO;
+            # only ugalabugala gets RW; non-public noosphere-org is refused RW even with trust config.
+            assert lib.subtractLists (load cc) (load ccRo) == [ "sccache-ro-credentials:${roSource}" ];
+            assert source != roSource;
+            assert sccacheCiKey.generatorName != sccacheCiKey.roGeneratorName;
+            assert sccacheCiKey.importSecret != sccacheCiKey.roImportSecret;
+            assert lib.all (pool: (config ccRo).pools.${pool}.sccache.readOnly.enable) [
+              "ugalabugala"
+              "noosphere-user"
+              "noosphere-org"
+            ];
+            assert lib.all (pool: !(config cc).pools.${pool}.sccache.readOnly.enable) [
+              "ugalabugala"
+              "noosphere-user"
+              "noosphere-org"
+            ];
+            assert (config ccRo).pools.ugalabugala.sccache.enable;
+            assert lib.all (pool: !(config ccRo).pools.${pool}.sccache.enable) [
+              "noosphere-user"
+              "noosphere-org"
+            ];
+            assert !(config ccRo).pools.noosphere-org.publicRepos;
+            assert lib.any (lib.hasInfix "sccache for pool noosphere-org requires publicRepos = true") (
+              failures nonPublicRw
+            );
+            assert lib.any (lib.hasInfix "sccache-ci RW and RO LoadCredential source paths must differ") (
+              failures sameSourcePath
+            );
+            assert
+              roVars.share
+              && roVars.files.credentials.secret
+              && roVars.files.credentials.owner == "root"
+              && roVars.files.credentials.mode == "0400"
+              && !(roVars.files.access-key-id.secret);
+            assert roGenerator cc == null && roGenerator sc == null && roGenerator scRo == null;
+            assert (config scRo).internal.slotctlSlots.ryza-eph-1.sccache_ro;
+            assert !((config sc).internal.slotctlSlots.ryza-eph-1 ? sccache_ro);
+            assert builtins.elem "sccache-ro-credentials"
+              guestRo.systemd.services.forgejo-one-job.serviceConfig.LoadCredential;
+            assert guestRo.microvm.credentialFiles ? sccache-ro-credentials;
+            assert
+              !(builtins.elem "sccache-ro-credentials" guest.systemd.services.forgejo-one-job.serviceConfig.LoadCredential);
             # One dispatcher program with or without the pool opt-in (HOM-32 PR 12).
             assert
               let
@@ -1316,6 +1459,7 @@
                 lib.all (cfg: lib.hasPrefix "${program} --slot " (builtins.unsafeDiscardStringContext (exec cfg)))
                   [
                     cc
+                    ccRo
                     prepared
                   ];
             assert (config cc).pools.ugalabugala.sccache.enable;
@@ -1373,23 +1517,26 @@
                 };
                 systemd.tmpfiles.rules = [ "d /run/ci-trust 0700 root root - -" ];
                 systemd.timers.ci-sccache.wantedBy = lib.mkForce [ ];
+                environment.systemPackages = [
+                  pkgs.python3
+                  pkgs.stdenv.cc
+                ];
               };
               testScript = ''
+                import json
+                from shlex import quote
+
                 guest.wait_for_unit("ci-sccache.path")
                 source = "/run/ci-trust/sccache-credentials"
                 target = "/run/ci-sccache/credentials"
                 wrapper = "runuser -u forgejo-one-job -- ${lib.getExe cache.wrapper}"
-                fixture = ${
-                  builtins.toJSON (
-                    "[default]\naws_access_key_id = GK"
-                    + lib.concatStrings (lib.replicate 12 "ab")
-                    + "\naws_secret_access_key = "
-                    + lib.concatStrings (lib.replicate 32 "cd")
-                    + "\n"
-                  )
-                }
-                from shlex import quote
-                publish = f"umask 077; printf %s {quote(fixture)} > {source}.tmp; mv {source}.tmp {source}"
+                ro_wrapper = "${lib.getExe cacheRo.wrapper}"
+                cc_bin = "${lib.getExe' pkgs.stdenv.cc "cc"}"
+                ro_key_id = "GK" + "11" * 12
+                rw_key_id = "GK" + "22" * 12
+                ro_fixture = f"[default]\naws_access_key_id = {ro_key_id}\naws_secret_access_key = {'ee' * 32}\n"
+                rw_fixture = f"[default]\naws_access_key_id = {rw_key_id}\naws_secret_access_key = {'cd' * 32}\n"
+                publish = f"umask 077; printf %s {quote(rw_fixture)} > {source}.tmp; mv {source}.tmp {source}"
 
                 guest.succeed(f"test ! -e {target}")
                 assert guest.succeed(f"{wrapper} ${lib.getExe' pkgs.coreutils "printf"} '%s' 'direct compile'") == "direct compile"
@@ -1418,6 +1565,135 @@
                 guest.wait_until_succeeds(f"cmp {source} {target}")
                 guest.succeed("systemctl stop ci-sccache.service")
                 guest.succeed(f"test ! -e {target}")
+
+                # HOM-65 step 3: RO boot credential via forgejo-one-job LoadCredential,
+                # separate RO/RW server ports, and distinct RO (GK11...) vs RW (GK22...) keys.
+                guest.succeed(f"rm -f {source} && systemctl start ci-sccache.path")
+                guest.wait_until_succeeds(f"test ! -e {target}")
+                guest.succeed(
+                    "mkdir -p /run/mock-s3 /tmp/sccache-work",
+                    f"printf %s {quote(ro_fixture)} > /run/mock-s3/ro-creds",
+                    "printf 'none\\n' > /run/mock-s3/none-creds",
+                    "chmod 0400 /run/mock-s3/ro-creds /run/mock-s3/none-creds",
+                    "printf 'int f(void) { return 42; }\\n' > /tmp/sccache-work/a.c",
+                    "chmod 0777 /tmp/sccache-work",
+                    f"systemd-run --unit=mock-s3 -p Type=exec ${lib.getExe pkgs.python3} ${mockS3Script} 19000 /run/mock-s3 {ro_key_id} {rw_key_id}",
+                )
+                guest.wait_until_succeeds("test -f /run/mock-s3/ready")
+
+                def read_reqs():
+                    raw = guest.succeed("cat /run/mock-s3/reqs.jsonl 2>/dev/null || true")
+                    return [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+                def clear_reqs():
+                    guest.succeed(": > /run/mock-s3/reqs.jsonl")
+
+                def run_in_job_unit(cred_src, script):
+                    return guest.succeed(
+                        "systemd-run --unit=forgejo-one-job --wait --pipe --collect "
+                        "-p User=forgejo-one-job -p Group=forgejo-one-job "
+                        "-p Environment=PATH=/run/current-system/sw/bin "
+                        f"-p LoadCredential=sccache-ro-credentials:{cred_src} "
+                        "-p Environment=SCCACHE_BUCKET=sccache-ci "
+                        "-p Environment=SCCACHE_ENDPOINT=http://127.0.0.1:19000 "
+                        "-p Environment=SCCACHE_REGION=main "
+                        "-p Environment=SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE=false "
+                        "-p Environment=SCCACHE_IGNORE_SERVER_IO_ERROR=1 "
+                        f"-- ${pkgs.runtimeShell} -eu -c {quote(script)}"
+                    )
+
+                with subtest("Untrusted job with RO credential: RO key, READ_ONLY on port+1, zero PUTs, RW absent"):
+                    guest.succeed(f"rm -f {source} && test ! -e {target}")
+                    clear_reqs()
+                    out = run_in_job_unit("/run/mock-s3/ro-creds", f"""
+                        cred=/run/credentials/forgejo-one-job.service/sccache-ro-credentials
+                        test -r "$cred"
+                        test ! -e {target}
+                        ! chmod u+w "$cred" 2>/dev/null
+                        ! rm -f "$cred" 2>/dev/null
+                        # Default port 4226 -> RO server on 4227
+                        {ro_wrapper} {cc_bin} -c /tmp/sccache-work/a.c -o /tmp/sccache-work/a.o
+                        (exec 3<>/dev/tcp/127.0.0.1/4227)
+                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        {ro_wrapper} --show-stats
+                        {ro_wrapper} --stop-server
+                        # Custom private server port 51000 -> RO server on 51001
+                        SCCACHE_SERVER_PORT=51000 {ro_wrapper} --start-server
+                        (exec 3<>/dev/tcp/127.0.0.1/51001)
+                        SCCACHE_SERVER_PORT=51000 {ro_wrapper} --show-stats
+                        SCCACHE_SERVER_PORT=51000 {ro_wrapper} --stop-server
+                    """)
+                    assert "Cache misses" in out, out
+                    reqs = read_reqs()
+                    assert len(reqs) >= 3, reqs
+                    assert all(r["key"] == ro_key_id for r in reqs), reqs
+                    assert all(r["method"] == "GET" for r in reqs), reqs
+                    assert any(r["path"] == "/sccache-ci/.sccache_check" for r in reqs), reqs
+
+                with subtest("Untrusted job with none sentinel: passes compile straight through"):
+                    clear_reqs()
+                    out = run_in_job_unit("/run/mock-s3/none-creds", f"""
+                        test "$({ro_wrapper} ${lib.getExe' pkgs.coreutils "printf"} '%s' direct)" = "direct"
+                        ! {ro_wrapper} --start-server 2>/dev/null
+                        echo ok
+                    """)
+                    assert out.strip() == "ok", out
+                    assert read_reqs() == []
+
+                with subtest("RW key on untrusted source (403 on GET): start-server fails, not ReadOnly"):
+                    guest.succeed("rm -f /run/mock-s3/allow-rw /tmp/sccache-unavailable-*")
+                    guest.succeed(publish)
+                    guest.wait_until_succeeds(f"cmp {source} {target}")
+                    clear_reqs()
+                    out = run_in_job_unit("/run/mock-s3/ro-creds", f"""
+                        ! {ro_wrapper} --start-server 2>/dev/null
+                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        {ro_wrapper} {cc_bin} -c /tmp/sccache-work/a.c -o /tmp/sccache-work/a2.o
+                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        echo failed-closed
+                    """)
+                    assert "failed-closed" in out.splitlines(), out
+                    reqs = read_reqs()
+                    assert len(reqs) >= 1, reqs
+                    assert all(r["key"] == rw_key_id for r in reqs), reqs
+                    assert all(r["method"] == "GET" for r in reqs), reqs
+
+                with subtest("Trusted RW upgrades to port 4226 with RW key and PUTs without killing RO on 4227"):
+                    guest.succeed(f"rm -f {source}")
+                    guest.wait_until_succeeds(f"test ! -e {target}")
+                    guest.succeed("rm -f /tmp/sccache-unavailable-* && touch /run/mock-s3/allow-rw")
+                    clear_reqs()
+                    # Run one job unit: start RO on 4227 before RW delivery, wait for RW delivery, then compile with RW on 4226.
+                    guest.succeed(
+                        "rm -f /tmp/ro-started /tmp/rw-done && "
+                        "systemd-run --unit=forgejo-one-job --collect -p Type=exec "
+                        "-p User=forgejo-one-job -p Group=forgejo-one-job "
+                        "-p Environment=PATH=/run/current-system/sw/bin "
+                        "-p LoadCredential=sccache-ro-credentials:/run/mock-s3/ro-creds "
+                        "-p Environment=SCCACHE_BUCKET=sccache-ci "
+                        "-p Environment=SCCACHE_ENDPOINT=http://127.0.0.1:19000 "
+                        "-p Environment=SCCACHE_REGION=main "
+                        "-p Environment=SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE=false "
+                        "-p Environment=SCCACHE_IGNORE_SERVER_IO_ERROR=1 "
+                        "-- ${pkgs.runtimeShell} -eu -c " + quote(f"""
+                            {ro_wrapper} --start-server
+                            (exec 3<>/dev/tcp/127.0.0.1/4227)
+                            touch /tmp/ro-started
+                            while [ ! -r {target} ]; do sleep 0.2; done
+                            {ro_wrapper} {cc_bin} -c /tmp/sccache-work/a.c -o /tmp/sccache-work/a3.o
+                            # Both servers live on their separate ports: RO on 4227 was NOT killed, RW is on 4226.
+                            (exec 3<>/dev/tcp/127.0.0.1/4227)
+                            (exec 3<>/dev/tcp/127.0.0.1/4226)
+                            {ro_wrapper} --stop-server
+                            touch /tmp/rw-done
+                        """)
+                    )
+                    guest.wait_until_succeeds("test -f /tmp/ro-started")
+                    guest.succeed(publish)
+                    guest.wait_until_succeeds("test -f /tmp/rw-done")
+                    reqs = read_reqs()
+                    assert any(r["key"] == ro_key_id and r["method"] == "GET" for r in reqs), reqs
+                    assert any(r["key"] == rw_key_id and r["method"] == "PUT" for r in reqs), reqs
               '';
             };
           # HOM-32 PR 12 (README "Ryza takeover"), evaluated with the gate on:

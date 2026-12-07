@@ -3,24 +3,71 @@
   lib,
   pkgs,
   credentialsFile,
+  roCredentialsFile ? null,
   requireCredentials ? false,
 }:
 pkgs.writeShellScriptBin "sccache" (
-  lib.optionalString requireCredentials ''
-    # No key until this exact run has been resolved as trusted. Never start a
-    # server with ambient credentials (or a local cache) before delivery.
-    if [ ! -r ${lib.escapeShellArg credentialsFile} ]; then
-      case "''${1:-}" in
-        "" | -*) echo "sccache: no trusted CI cache credentials" >&2; exit 1 ;;
-        *) exec "$@" ;;
-      esac
-    fi
-    export AWS_SHARED_CREDENTIALS_FILE=${lib.escapeShellArg credentialsFile}
+  lib.optionalString requireCredentials (
+    if roCredentialsFile == null then
+      ''
+        # No key until this exact run has been resolved as trusted. Never start a
+        # server with ambient credentials (or a local cache) before delivery.
+        if [ ! -r ${lib.escapeShellArg credentialsFile} ]; then
+          case "''${1:-}" in
+            "" | -*) echo "sccache: no trusted CI cache credentials" >&2; exit 1 ;;
+            *) exec "$@" ;;
+          esac
+        fi
+        export AWS_SHARED_CREDENTIALS_FILE=${lib.escapeShellArg credentialsFile}
 
-    # Use a 45-second cooldown rather than the retired host runners' five minutes:
-    # trusted slot egress can come up after the key arrives, so try again
-    # after that short gap without hammering an unresponsive Garage.
-  ''
+        # Use a 45-second cooldown rather than the retired host runners' five minutes:
+        # trusted slot egress can come up after the key arrives, so try again
+        # after that short gap without hammering an unresponsive Garage.
+      ''
+    else
+      ''
+        # Prefer the trusted RW credential when delivered; otherwise fall back to
+        # the boot-staged RO credential if present and populated (not "none").
+        # RO uses a separate server port (port + 1, or .ro UDS) so a trusted job
+        # upgrading from RO to RW never races or kills an in-flight RO compile,
+        # and cooldown markers stay independent per mode.
+        _sccache_ro_ready() {
+          [ -r ${lib.escapeShellArg roCredentialsFile} ] || return 1
+          _first=""
+          IFS= read -r _first < ${lib.escapeShellArg roCredentialsFile} || [ -n "$_first" ]
+          [ "$_first" = "[default]" ]
+        }
+        if [ -r ${lib.escapeShellArg credentialsFile} ]; then
+          export AWS_SHARED_CREDENTIALS_FILE=${lib.escapeShellArg credentialsFile}
+          export SCCACHE_S3_RW_MODE=READ_WRITE
+        elif _sccache_ro_ready; then
+          export AWS_SHARED_CREDENTIALS_FILE=${lib.escapeShellArg roCredentialsFile}
+          export SCCACHE_S3_RW_MODE=READ_ONLY
+          if [ -n "''${SCCACHE_SERVER_UDS:-}" ]; then
+            export SCCACHE_SERVER_UDS="''${SCCACHE_SERVER_UDS}.ro"
+          else
+            _ro_port="''${SCCACHE_SERVER_PORT:-4226}"
+            case "$_ro_port" in "" | *[!0-9]*) _ro_port=4226 ;; esac
+            [ "''${#_ro_port}" -le 5 ] && [ "$_ro_port" -ge 1 ] && [ "$_ro_port" -le 65535 ] || _ro_port=4226
+            if [ "$_ro_port" -lt 65535 ]; then
+              _ro_port=$((_ro_port + 1))
+            else
+              _ro_port=65534
+            fi
+            export SCCACHE_SERVER_PORT="$_ro_port"
+          fi
+        else
+          case "''${1:-}" in
+            "" | -*) echo "sccache: no CI cache credentials" >&2; exit 1 ;;
+            *) exec "$@" ;;
+          esac
+        fi
+
+        # Use a 45-second cooldown rather than the retired host runners' five minutes:
+        # trusted slot egress can come up after the key arrives, so try again
+        # after that short gap without hammering an unresponsive Garage.
+      ''
+  )
   + ''
     # 1. Cache keys. sccache 0.19 hashes EVERY CARGO_* env var of the
     #    client process verbatim into the Rust key (compiler/rust.rs;

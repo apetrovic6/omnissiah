@@ -856,7 +856,8 @@ in
           ++ lib.optionals (!fixedPilot) [
             "forgejo-url"
             "runner-label"
-          ];
+          ]
+          ++ lib.optional sccacheRoSlot "sccache-ro-credentials";
           # Root-only host dir behind a second virtiofs share (HOM-31).
           trustDir = "${credentials}/${slot}-trust";
           overlay = "/nix/.rw-store";
@@ -1270,7 +1271,11 @@ in
             }:
             let
               stateDir = "/var/lib/forgejo-one-job";
-              sccache = import ./_forgejo-ephemeral-sccache.nix { inherit lib pkgs; };
+              sccache = import ./_forgejo-ephemeral-sccache.nix {
+                inherit lib pkgs;
+                roCredentialsFile =
+                  if sccacheRoSlot then "/run/credentials/forgejo-one-job.service/sccache-ro-credentials" else null;
+              };
               pickupRunner = pkgs.forgejo-runner.overrideAttrs (old: {
                 patches = (old.patches or [ ]) ++ [ ./_forgejo-runner-wait-timeout.patch ];
               });
