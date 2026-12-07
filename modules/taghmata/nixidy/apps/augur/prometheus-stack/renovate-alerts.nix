@@ -32,7 +32,7 @@
                 };
                 annotations = {
                   summary = "The weekly Renovate run on ryza failed";
-                  description = "renovate.service is failed on {{ $labels.instance }}. `journalctl -u renovate` on ryza says which step: `renovate-token` (mint or revoke: the password var and the account no longer match, or the forge is down), `renovate-mirror ... prepare` (the fork's master diverged from the template's: reset it by hand), Renovate itself, or `renovate-mirror ... mirror` (an upstream pull request could not be opened or edited). A failed revoke can leave a `renovate-<time>` token on the account until the next run deletes it. `sudo systemctl start renovate` retries.";
+                  description = "renovate.service is failed on {{ $labels.instance }}. `journalctl -u renovate` on ryza says which step: `renovate-token` (mint or revoke: the password var and the account no longer match, or the forge is down), `renovate-mirror ... prepare` (the fork's master diverged from the template's: reset it by hand), Renovate itself (`renovate exited with status N`: 3 system, 4 platform, 5 config, 6 temporary, 7 lock file / external host / credentials, 8 unknown; the `result` of its `Repository finished` line names it, and `LOG_LEVEL=debug` shows the cause), or `renovate-mirror ... mirror` (an upstream pull request could not be opened or edited). A failed revoke can leave a `renovate-<time>` token on the account until the next run deletes it. `sudo systemctl start renovate` retries.";
                 };
               }
             ];

@@ -2494,7 +2494,12 @@ One run, in order:
    wiki, projects, packages and releases off, and fast-forwards its `master`
    to the template's with Forgejo's `sync_fork`. A fork `master` that diverged
    is an error, never forced.
-3. Renovate on the fork (`forkProcessing = "enabled"`).
+3. Renovate on the fork (`forkProcessing = "enabled"`). With
+   `exitCodeForErrors`, a repository run that ends in a known error (say
+   `Lock file error - aborting`, which opens no pull request at all) exits
+   non-zero; the mirror step still runs, then the unit fails with that code
+   (`renovate exited with status N`). Without it Renovate exited 0 and the
+   2026-12-06 run failed silently.
 4. `renovate-mirror mirror`: opens an upstream pull request for each new fork
    pull request, keeps title and body in step, and closes the upstream one
    when the fork's pull request or branch is gone. It touches only upstream
@@ -2538,13 +2543,17 @@ Renovate force-pushes its branches.
 - Cargo: the workspace's `Cargo.toml`s and `Cargo.lock`, majors included.
   All non-breaking updates share one pull request (`renovate/cargo-non-breaking`);
   every breaking one (a major, or a minor below 1.0) gets its own, except
-  crates released together (opentelemetry, sea-orm, wasm-bindgen, icu4x,
-  rand), which share one per family. A dry run on 2026-12-06 planned 13
-  branches: the group (58 updates) and 12 breaking ones.
+  crates released together (opentelemetry, sea-orm, icu4x, rand), which
+  share one per family. Only releases at least 3 days old go in
+  (`minimumReleaseAge`). A dry run on 2026-12-06 planned 13 branches: the
+  group (58 updates) and 12 breaking ones. A breaking bump that needs a
+  code change (say a removed crate feature) still gets its pull request,
+  with Renovate's lock file error in the body: fix it on top by hand.
 - The Forgejo workflows' `uses:` pins (`.forgejo/workflows`), all in one pull
-  request. These lookups go to github.com and **need a GitHub token**, which
-  ryza doesn't have yet: until then Renovate skips them and says so in its log
-  ("GitHub token is required for some dependencies").
+  request. These lookups go to github.com with the read-only
+  `renovate-github-token` var (see renovate.nix); without it Renovate skips
+  them and says so in its log ("GitHub token is required for some
+  dependencies").
 
 **What it leaves alone.**
 
@@ -2553,13 +2562,19 @@ Renovate force-pushes its branches.
 - `nix/deps-base/**` (the frozen dependency layer, ADR 0025, rebased by
   policy), `templates/**` (what `cli new` renders), and the CLI's fixtures
   (`tools/cli/archetypes-deps/**`, `tools/xtask/fixtures/**`).
+- The wasm-bindgen family (wasm-bindgen, js-sys, web-sys,
+  wasm-bindgen-futures): bump it by hand, together with the template's
+  `wasm-bindgen-cli_0_2_<n>` alias (`nix/web.nix`, `nix/pipeline/pipeline.nix`),
+  using `cargo update -p wasm-bindgen -p js-sys -p web-sys -p wasm-bindgen-futures`.
+  Its crates pin each other exactly, so Renovate's one-crate-at-a-time lock
+  update always fails on them.
 - Gradle (`libs.versions.toml`): a catalog bump makes `gradle-deps.json`
   stale and ci-android fail, so it waits for a lock refresh Renovate can run.
   Every other manager (nix, npm, …) is off too.
 
 **Budget.** Every pull request is a full template CI run, so: branches only in
-the Sunday-night window (`schedule`), at most 2 open pull requests and 1 new
-one an hour, rebases only on conflicts, no automerge. The rest waits in the
+the Sunday-night window (`schedule`), at most 3 open pull requests and 3 new
+ones an hour, rebases only on conflicts, no automerge. The rest waits in the
 fork's Dependency Dashboard, where ticking an update's box creates it on the
 next run. To run it now: `sudo systemctl start renovate` on ryza. Outside the
 window that run only refreshes the dashboard and makes what was ticked there.
