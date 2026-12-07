@@ -240,6 +240,11 @@ in
               ugalabugala = {
                 forge = "ugalabugala";
                 scope.user = "manjo";
+                # Every repo it dispatches (rust-app-template, pilot, fishing, nopresh,
+                # omnissiah, cuda-packages) is public, checked 2026-12-07. That is the
+                # precondition for read-write sccache-ci, which untrusted jobs can read.
+                # A private repo added here means publicRepos = false and its own bucket.
+                publicRepos = true;
                 # The CI-only sccache bucket (HOM-65) whenever the fleet provisions
                 # it and has its prerequisites (trusted jobs, trusted egress on every
                 # slot host): trusted runs only, after the trust recheck. Every trusted repo
@@ -1994,9 +1999,10 @@ in
                 };
                 publicRepos = mkOption {
                   type = types.bool;
-                  default = true;
+                  default = false;
                   description = ''
-                    Whether every repository in this pool is public. Non-public pools must
+                    Whether every repository in this pool is public. Defaults to false (fail
+                    closed): a pool declares it only after its repositories were checked. Non-public pools must
                     never enable read-write sccache on the shared sccache-ci bucket because
                     untrusted jobs hold a read-only key to it; give them a separate bucket
                     and key if they ever need cache writes.

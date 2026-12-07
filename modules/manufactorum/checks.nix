@@ -1672,6 +1672,9 @@
               "noosphere-org"
             ];
             assert !(config ccRo).pools.noosphere-org.publicRepos;
+            # Fail closed: only a pool that declares it is public (noosphere-user does not yet).
+            assert (config ccRo).pools.ugalabugala.publicRepos;
+            assert !(config ccRo).pools.noosphere-user.publicRepos;
             assert lib.any (lib.hasInfix "sccache for pool noosphere-org requires publicRepos = true") (
               failures nonPublicRw
             );
@@ -1852,12 +1855,12 @@
                         cred=/run/credentials/forgejo-one-job.service/sccache-ro-credentials
                         test -r "$cred"
                         test ! -e {target}
-                        ! chmod u+w "$cred" 2>/dev/null
-                        ! rm -f "$cred" 2>/dev/null
+                        if chmod u+w "$cred" 2>/dev/null; then exit 1; fi
+                        if rm -f "$cred" 2>/dev/null; then exit 1; fi
                         # Default port 4226 -> RO server on 4227
                         {ro_wrapper} {cc_bin} -c /tmp/sccache-work/a.c -o /tmp/sccache-work/a.o
                         (exec 3<>/dev/tcp/127.0.0.1/4227)
-                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        if (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null; then exit 1; fi
                         {ro_wrapper} --show-stats
                         {ro_wrapper} --stop-server
                         # Custom private server port 51000 -> RO server on 51001
@@ -1877,7 +1880,7 @@
                     clear_reqs()
                     out = run_in_job_unit("/run/mock-s3/none-creds", f"""
                         test "$({ro_wrapper} ${lib.getExe' pkgs.coreutils "printf"} '%s' direct)" = "direct"
-                        ! {ro_wrapper} --start-server 2>/dev/null
+                        if {ro_wrapper} --start-server 2>/dev/null; then exit 1; fi
                         echo ok
                     """)
                     assert out.strip() == "ok", out
@@ -1889,10 +1892,13 @@
                     guest.wait_until_succeeds(f"cmp {source} {target}")
                     clear_reqs()
                     out = run_in_job_unit("/run/mock-s3/ro-creds", f"""
-                        ! {ro_wrapper} --start-server 2>/dev/null
-                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        if {ro_wrapper} --start-server 2>/dev/null; then exit 1; fi
+                        if (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null; then exit 1; fi
                         {ro_wrapper} {cc_bin} -c /tmp/sccache-work/a.c -o /tmp/sccache-work/a2.o
-                        ! (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null
+                        # The compile path found no server, failed to start one, and set the
+                        # cooldown marker (the wrapper writes it only there, not on --start-server).
+                        test -e /tmp/sccache-unavailable-$(id -u)-4226
+                        if (exec 3<>/dev/tcp/127.0.0.1/4226) 2>/dev/null; then exit 1; fi
                         echo failed-closed
                     """)
                     assert "failed-closed" in out.splitlines(), out
