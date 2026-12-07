@@ -1458,6 +1458,14 @@ in
                 # five cold slots at 25 each OOM-killed it at 1Gi (2026-12-05).
                 # Bandwidth, not parallelism, bounds a cold pull.
                 http-connections = 16;
+                # Substitute even derivations marked allowSubstitutes = false
+                # (runCommandLocal, writeText, applyPatches). On a 2-vCPU slot,
+                # building them costs more than fetching. The CI profile of
+                # 2026-12-07 counted devenv's `devenv-nixpkgs-patched` IFD
+                # rebuilt in every job (29-61 s) and ~294 tiny NixOS-test
+                # derivations in every ci-vm (~274 s). Trusted master jobs upload
+                # them like any other build, so ncps has them.
+                always-allow-substitutes = true;
                 trusted-public-keys = [
                   (builtins.readFile (self.lib.vars.shared "ncps-signing-key" "ncps-signing-key.pub"))
                 ];
