@@ -256,6 +256,13 @@ in
       onboarding = false;
       requireConfig = "optional";
       binarySource = "global";
+      # A repository run that ends in a known error exits non-zero (3 system,
+      # 4 platform, 5 config, 6 temporary, 7 lock file / external host /
+      # credentials, 8 unknown), so the unit fails and RenovateRunFailed fires.
+      # Without it Renovate exits 0 after e.g. "Lock file error - aborting",
+      # which opens no pull request at all (2026-12-06). A disabled repository
+      # (fork processing off, archived, no package files) still exits 0.
+      exitCodeForErrors = true;
 
       # Gradle stays out until gradle-deps.json can be refreshed with it
       # (ci-android fails on a stale lock); nix (flake.lock) stays with
@@ -293,6 +300,16 @@ in
       prHourlyLimit = 3;
       # Rebase only on conflicts: each rebase is a force-push and a new CI run.
       rebaseWhen = "conflicted";
+      # Only releases at least this old go into a branch (internalChecksFilter
+      # "strict", the default, leaves newer ones out until they age). Besides
+      # the usual reason (a bad release is often yanked within days), it keeps
+      # Renovate off its abort path: a branch whose lock file update fails and
+      # whose newest release is under 2 hours old makes Renovate throw
+      # `lockfile-error` and abort the whole repository, so no branch at all
+      # gets a pull request that week (2026-12-06). With every release older,
+      # such a branch still gets its pull request, with the lock file error
+      # in its body.
+      minimumReleaseAge = "3 days";
       automerge = false;
       dependencyDashboard.enabled = true;
       semanticCommits = "enabled";
@@ -320,10 +337,6 @@ in
             {
               name = "sea-orm";
               matchSourceUrls = [ "https://github.com/SeaQL/sea-orm" ];
-            }
-            {
-              name = "wasm-bindgen";
-              matchSourceUrls = [ "https://github.com/wasm-bindgen/wasm-bindgen" ];
             }
             {
               name = "icu4x";
@@ -359,6 +372,21 @@ in
             groupSlug = "forgejo-actions";
             separateMajorMinor = false;
           }
+          {
+            # The wasm-bindgen family (wasm-bindgen, js-sys, web-sys,
+            # wasm-bindgen-futures) is bumped by hand, never by Renovate:
+            #   - a bump must move the template's `wasm-bindgen-cli_0_2_<n>`
+            #     alias (nix/web.nix, nix/pipeline/pipeline.nix) to the same
+            #     version, or trunk's build fails;
+            #   - its crates pin each other exactly (`js-sys = "=0.3.103"`), so
+            #     only `cargo update -p` of all four together resolves. Renovate
+            #     updates one crate at a time (`--precise`), which always fails.
+            # On 2026-12-06 that failure put the cargo non-breaking group on the
+            # abort path (minimumReleaseAge above).
+            matchManagers = [ "cargo" ];
+            matchSourceUrls = [ "https://github.com/wasm-bindgen/wasm-bindgen" ];
+            enabled = false;
+          }
         ];
     };
   };
@@ -382,15 +410,22 @@ in
     # is minted after the unit starts. Each step's failure fails the run (and
     # RenovateRunFailed, nixidy prometheus-stack/renovate-alerts.nix, says so);
     # the token reaches Renovate only through its environment and
-    # renovate-mirror only through the file.
+    # renovate-mirror only through the file. A failed Renovate run still
+    # mirrors the pull requests it left in the fork, then fails the unit with
+    # Renovate's exit code (exitCodeForErrors above).
     script = lib.mkForce ''
       set -euo pipefail
       token_file="$RUNTIME_DIRECTORY/token"
       ${lib.getExe mirror} ${mirrorArgs} -token-file "$token_file" prepare
+      renovate_status=0
       RENOVATE_TOKEN="$(< "$token_file")" \
         RENOVATE_GITHUB_COM_TOKEN="$(< "$CREDENTIALS_DIRECTORY/github-com-token")" \
-        ${lib.getExe cfg.package}
+        ${lib.getExe cfg.package} || renovate_status=$?
       ${lib.getExe mirror} ${mirrorArgs} -token-file "$token_file" mirror
+      if ((renovate_status != 0)); then
+        echo "renovate exited with status $renovate_status" >&2
+        exit "$renovate_status"
+      fi
     '';
   };
 
