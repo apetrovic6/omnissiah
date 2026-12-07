@@ -31,6 +31,7 @@
     ./memos.nix
     ./davical.nix
     ./heartbeat.nix
+    ./forge-collab-audit.nix
     ./ntfy.nix
     ./pilot.nix
   ];
