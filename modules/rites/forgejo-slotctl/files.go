@@ -332,12 +332,34 @@ type observeOutput struct {
 	Support [][2]any `json:"support"`
 	Again   [2]any   `json:"again"`
 	Run     *string  `json:"run"`
+	Paused  *bool    `json:"paused,omitempty"`
 }
 
 // Slot implements the verbs. Each checks its own input; nothing here trusts the caller.
 type Slot struct {
 	systemctl *Systemctl
 	files     *SlotFiles
+	pauseFile string
+}
+
+func (s *Slot) hostPaused() *bool {
+	if s.pauseFile == "" {
+		return nil
+	}
+	var st syscall.Stat_t
+	err := syscall.Lstat(s.pauseFile, &st)
+	if err == nil {
+		p := true
+		return &p
+	}
+	if errors.Is(err, syscall.ENOENT) {
+		p := false
+		return &p
+	}
+	// Any error other than ENOENT (e.g. EACCES, ENOTDIR, ELOOP) fails closed so new claims stop
+	// while observe still succeeds to monitor or scrub a running VM.
+	p := true
+	return &p
 }
 
 func (s *Slot) observe(current *string) (observeOutput, error) {
@@ -363,6 +385,7 @@ func (s *Slot) observe(current *string) (observeOutput, error) {
 		Support: support,
 		Again:   [2]any{againIdle, againRes},
 		Run:     current,
+		Paused:  s.hostPaused(),
 	}, nil
 }
 

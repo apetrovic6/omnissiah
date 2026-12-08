@@ -27,6 +27,7 @@ type slotConfigEntry struct {
 	Group         string
 	MinFreeBytes  uint64
 	ExpiryMinutes int64
+	PauseFile     string
 }
 
 func parseHex4(b []byte) (uint16, bool) {
@@ -172,7 +173,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 		"expiry_minutes",
 	}
 	for k := range entryMap {
-		if k != "trusted_egress" && k != "sccache_ro" && !slices.Contains(requiredKeys, k) {
+		if k != "trusted_egress" && k != "sccache_ro" && k != "pause_file" && !slices.Contains(requiredKeys, k) {
 			return slotConfigEntry{}, &UsageError{}
 		}
 	}
@@ -200,6 +201,16 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 			return slotConfigEntry{}, &UsageError{}
 		}
 		sccacheRO = true
+	}
+
+	// Optional absolute path whose presence pauses new claims on this slot host.
+	pauseFile := ""
+	if pfRaw, present := entryMap["pause_file"]; present {
+		pf, ok := validAbsPathString(pfRaw)
+		if !ok || pf == "/" || strings.HasSuffix(pf, "/") {
+			return slotConfigEntry{}, &UsageError{}
+		}
+		pauseFile = pf
 	}
 
 	vmDir, ok1 := validAbsPathString(entryMap["vm_dir"])
@@ -244,6 +255,7 @@ func loadConfig(path string, slot string) (slotConfigEntry, error) {
 		Group:         groupStr,
 		MinFreeBytes:  minFreeBytes,
 		ExpiryMinutes: expiryMinutes,
+		PauseFile:     pauseFile,
 	}, nil
 }
 

@@ -448,3 +448,58 @@ func TestObservePaused_ParsingAndClaimGating(t *testing.T) {
 		t.Fatalf("expected job-1 cleaned up and job-2 NOT claimed while paused, active=%+v", h.state().Active)
 	}
 }
+
+// End-to-end integration test exercising the real forgejo-slotctl binary with pause_file configured.
+func TestObservePaused_EndToEndWithRealSlotctl(t *testing.T) {
+	resetPilotSlot(t)
+	h := newDispHarness(t)
+	hostPausePath := filepath.Join(h.root, "slot-host-pause", "paused")
+	if err := os.MkdirAll(filepath.Dir(hostPausePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSlotctlConfig(t, h.config, h.id.Slot, h.vmDir, h.credentialDir, slotctlConfigOptions{
+		MinFreeBytes: 1,
+		PauseFile:    hostPausePath,
+	})
+	h.restart()
+
+	job1 := makeJob(1, "job-e2e-1", nil)
+	job2 := makeJob(2, "job-e2e-2", nil)
+	h.forge.Jobs = []map[string]any{job1}
+
+	// Create pause file on disk -> real slotctl reports paused=true -> dispatcher skips claim.
+	if err := os.WriteFile(hostPausePath, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(0)
+	if h.state().Active != nil {
+		t.Fatalf("claimed job despite real slotctl pause_file: %+v", h.state().Active)
+	}
+
+	// Remove pause file -> real slotctl reports paused=false -> dispatcher claims job1.
+	if err := os.Remove(hostPausePath); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(poll)
+	if got := claimedHandle(t, h.stateDir, h.id); got != "job-e2e-1" {
+		t.Fatalf("claimed %q after removing pause_file, want job-e2e-1", got)
+	}
+
+	// Recreate pause file while VM is running -> active VM is NOT stopped; after finish, job2 is skipped.
+	if err := os.WriteFile(hostPausePath, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.system.Set("", unitStateOpts{Active: "active"})
+	h.forge.Jobs = []map[string]any{mergeMap(job1, map[string]any{"status": "running", "task_id": int64(71)}), job2}
+	h.tick(poll)
+	if len(h.system.Mutations("stop")) != 0 {
+		t.Fatalf("real slotctl pause_file killed a running VM: %v", h.system.Mutations("stop"))
+	}
+
+	h.system.SetDefault()
+	h.forge.Jobs = []map[string]any{job2}
+	h.tick(poll)
+	if h.state().Active != nil {
+		t.Fatalf("expected job-e2e-1 cleaned up and job-e2e-2 NOT claimed while paused, active=%+v", h.state().Active)
+	}
+}

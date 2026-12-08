@@ -112,6 +112,7 @@ type configOpts struct {
 	expiryMinutes int64
 	trustedEgress bool
 	sccacheRO     bool
+	pauseFile     string
 }
 
 func currentUserAndGroup(t *testing.T) (string, string) {
@@ -158,6 +159,9 @@ func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credDir string, opts co
 	}
 	if opts.sccacheRO {
 		entry["sccache_ro"] = true
+	}
+	if opts.pauseFile != "" {
+		entry["pause_file"] = opts.pauseFile
 	}
 	raw, err := json.Marshal(map[string]any{
 		"slots": map[string]any{
@@ -2634,5 +2638,137 @@ func TestDefaultCommandRunnerAndLookupIDs(t *testing.T) {
 	_, _, err = defaultCommandRunner([]string{shPath, "-c", "sleep 10"}, nil, 50*time.Millisecond)
 	if err == nil {
 		t.Fatalf("expected timeout error")
+	}
+}
+
+func TestPauseFileConfigValidation(t *testing.T) {
+	h := newHarness(t)
+	uName, gName := currentUserAndGroup(t)
+	baseEntry := func(pf any) map[string]any {
+		return map[string]any{
+			"vm_dir":         h.vmDir,
+			"credential_dir": h.credDir,
+			"trust_dir":      h.trustDir,
+			"deliver":        false,
+			"fixed_pilot":    false,
+			"user":           uName,
+			"group":          gName,
+			"min_free_bytes": 1,
+			"expiry_minutes": 75,
+			"pause_file":     pf,
+		}
+	}
+	for i, bad := range []any{
+		"",
+		"relative/pause",
+		"/",
+		"/run/forgejo-ephemeral-pause/",
+		"/run/pause\x00bad",
+		true,
+		123,
+		nil,
+	} {
+		cfgPath := filepath.Join(h.root, fmt.Sprintf("bad-pause-%d.json", i))
+		raw, err := json.Marshal(map[string]any{"slots": map[string]any{testSlot: baseEntry(bad)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.config = cfgPath
+		assertResult(t, invalidRequestResult, h.call("--slot", testSlot, "observe"))
+	}
+}
+
+func TestObservePauseFile(t *testing.T) {
+	// 1. Without pause_file configured: observe returns exact 4-key JSON (no "paused" key).
+	h := newHarness(t)
+	res := h.call("--slot", testSlot, "observe")
+	if res.code != 0 {
+		t.Fatalf("observe without pause_file failed: %+v", res)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(res.stdout), &obj); err != nil {
+		t.Fatalf("unmarshal observe output: %v", err)
+	}
+	if len(obj) != 4 {
+		t.Fatalf("expected 4 keys without pause_file, got %d: %s", len(obj), res.stdout)
+	}
+	if _, exists := obj["paused"]; exists {
+		t.Fatalf("unexpected paused key without pause_file: %s", res.stdout)
+	}
+
+	// 2. With pause_file configured: false when absent, true when regular file or dangling symlink, false after removal.
+	pauseDir := filepath.Join(h.root, "pause-dir")
+	pausePath := filepath.Join(pauseDir, "paused")
+	h.config = writeSlotctlConfig(t, filepath.Join(h.root, "pause.json"), testSlot, h.vmDir, h.credDir, configOpts{
+		pauseFile: pausePath,
+	})
+
+	observePaused := func() bool {
+		t.Helper()
+		r := h.call("--slot", testSlot, "observe")
+		if r.code != 0 {
+			t.Fatalf("observe failed: %+v", r)
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(r.stdout), &m); err != nil {
+			t.Fatalf("unmarshal observe: %v", err)
+		}
+		if len(m) != 5 {
+			t.Fatalf("expected 5 keys with pause_file, got %d: %s", len(m), r.stdout)
+		}
+		v, ok := m["paused"].(bool)
+		if !ok {
+			t.Fatalf("paused not bool in %s", r.stdout)
+		}
+		return v
+	}
+
+	// Missing parent dir -> ENOENT -> paused: false.
+	if observePaused() {
+		t.Fatal("expected paused=false when parent dir is missing")
+	}
+	if err := os.MkdirAll(pauseDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Existing parent dir, missing pause file -> paused: false.
+	if observePaused() {
+		t.Fatal("expected paused=false when pause file is absent")
+	}
+	// Regular pause file present -> paused: true.
+	if err := os.WriteFile(pausePath, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !observePaused() {
+		t.Fatal("expected paused=true when pause file exists")
+	}
+	if err := os.Remove(pausePath); err != nil {
+		t.Fatal(err)
+	}
+	// Dangling symlink at pause file -> Lstat succeeds -> paused: true (fail closed).
+	if err := os.Symlink("/nonexistent/target", pausePath); err != nil {
+		t.Fatal(err)
+	}
+	if !observePaused() {
+		t.Fatal("expected paused=true for dangling symlink at pause file")
+	}
+	if err := os.Remove(pausePath); err != nil {
+		t.Fatal(err)
+	}
+	if observePaused() {
+		t.Fatal("expected paused=false after removing pause file")
+	}
+
+	// Non-ENOENT error (ENOTDIR: parent path is a regular file) -> fail closed (paused: true) while observe still succeeds.
+	if err := os.Remove(pauseDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pauseDir, []byte("not-a-dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !observePaused() {
+		t.Fatal("expected paused=true (fail closed) on ENOTDIR")
 	}
 }
