@@ -173,6 +173,17 @@
       # of every quant that day with only blk.40 (its MTP) changed, which the
       # trunk does not contain, so the trunks and packs stay as they are.
       #
+      # quant = "GSQ-RCO-IQ3_XXS" is ISTA-DASLab's GSQ-RCO build (3.25 bpw,
+      # ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF rev 57c1c9fe, shard 1 sha256
+      # 6c9edd5e...; needs engine 0.1.76+), prepared with the same two
+      # commands (iq_pack needs Python's regex module for the tokenizer). It
+      # has no shard 2 of its own: upstream pairs it with Unsloth's Q8_0
+      # table, but the IQ4_NL one (any UD quant's shard 2) measured the same,
+      # so pleGguf points there. On enginseer (8 GB, 2026-12-08, DFlash2) it
+      # decoded 18% faster than UD-IQ4_XS after a 32.6K-token context and
+      # 14% on Rust, holding 56% more experts on the card, with the same
+      # tests passing (32/40 vs 33/40 over both sets).
+      #
       # drafter = "dflash2" swaps the MTP layer for the DFlash2 block drafter
       # (RadixArk/Qwen4-35B-A3B-Dflash2, rev e2d57346, Apache-2.0), as
       # terminal/strata_control/drafting_fetch.py ensure_qwen4 makes it
@@ -239,7 +250,7 @@
           "--native-dense-gguf"
           q4Trunk
           "--ple-gguf"
-          "${q4.unslothDir}/${q4.quant}/Qwen4-35B-A3B-${q4.quant}-00002-of-00002.gguf"
+          q4.pleGguf
           "--expert-profile"
           "${q4Profile}"
           "--expert-cache"
@@ -455,18 +466,30 @@
               "UD-IQ3_XXS"
               "UD-IQ4_XS"
               "UD-Q4_K_XL"
+              "GSQ-RCO-IQ3_XXS"
             ];
             default = "UD-IQ4_XS";
             description = ''
-              Unsloth quant, prepared as dataDir/qwen4/{trunk40-<quant>.gguf,pack-<quant>}.
-              Upstream's choices; measured on phalanx (3080) IQ3_XXS decodes
-              fastest, Q4_K_XL slowest, and IQ4_XS is the middle.
+              Quant, prepared as dataDir/qwen4/{trunk40-<quant>.gguf,pack-<quant>}.
+              The UD-* ones are Unsloth's: measured on phalanx (3080) IQ3_XXS
+              decodes fastest, Q4_K_XL slowest, and IQ4_XS is the middle.
+              GSQ-RCO-IQ3_XXS is ISTA-DASLab's (see the comment above
+              qwen4Config); it has no shard 2, so set pleGguf.
             '';
           };
           unslothDir = mkOption {
             type = types.str;
             default = "${cfg.dataDir}/models/Qwen4-35B-A3B";
             description = "Unsloth's repo layout: <quant>/Qwen4-35B-A3B-<quant>-0000{1,2}-of-00002.gguf. Only shard 2 is read.";
+          };
+          pleGguf = mkOption {
+            type = types.str;
+            default = "${q4.unslothDir}/${q4.quant}/Qwen4-35B-A3B-${q4.quant}-00002-of-00002.gguf";
+            defaultText = lib.literalExpression ''"''${unslothDir}/''${quant}/Qwen4-35B-A3B-''${quant}-00002-of-00002.gguf"'';
+            description = ''
+              The per-layer n-gram (PLE) table, an Unsloth shard 2 read in place.
+              The IQ4_NL table is the same file in every UD quant up to Q4_K_XL.
+            '';
           };
           modelName = mkOption {
             type = types.str;

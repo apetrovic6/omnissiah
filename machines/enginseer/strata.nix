@@ -36,10 +36,23 @@
     # quant buys no speed and IQ4_XS keeps the better quality. RAM is the real
     # limit with 32 GB: 4.4 GB left available while it ran (desktop up), zram
     # under 1 GB, no disk swap. The card sat at 7.3 of 8 GB.
+    #
+    # GSQ-RCO-IQ3_XXS (ISTA-DASLab, 2026-12-08, 0.1.77, DFlash2) is a 3-bit
+    # build that does buy speed: its experts are ~25% smaller, so the cache
+    # holds 2,549 slots instead of 1,630, and it decoded 117 vs 99 tok/s (+18%)
+    # on the coding harness after a 32.6K-token context, 114 vs 100 (+14%) on
+    # the Rust one, passing the same (18/20 vs 18/20, 14/20 vs 15/20). Its
+    # trunk is 15 GB instead of 20, which this 32 GB laptop needs more than
+    # anything. pleGguf: the UD-IQ4_XS shard 2 (IQ4_NL table) measured the
+    # same as upstream's Q8_0 pairing (113 tok/s, 19/20) at half the size.
     qwen4 = {
       enable = true;
-      quant = "UD-IQ4_XS";
+      quant = "GSQ-RCO-IQ3_XXS";
       unslothDir = "/models/Qwen4-35B-A3B";
+      pleGguf = "/models/Qwen4-35B-A3B/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf";
+      # Kept from the UD-IQ4_XS days: magos's pi/omp model list knows this id.
+      # It is enginseer's Qwen4, whatever the quant.
+      modelName = "qwen4-35b-a3b-ud-iq4_xs";
       maxContext = 262144;
       # Coding harness after a 32.6K-token context, 2026-12-08 (0.1.77): 102
       # vs 84 tok/s (+21%); the drafter's smaller footprint lifts the expert
