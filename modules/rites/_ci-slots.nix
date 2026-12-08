@@ -14,9 +14,16 @@
 #
 #   uplink            the host interface slot traffic is source-NATed out of
 #   egress.interface  absent: the SNAT addresses sit on `uplink` (Ryza, by
-#                     networkd). The nodes: a routeless dummy that
-#                     forgejo-ephemeral-snat.service creates (taghmata/node.nix),
-#                     so the cluster uplink's addresses never change.
+#                     networkd). Nodes and phalanx: a routeless dummy created by
+#                     forgejo-ephemeral-snat.service, so the host uplink's
+#                     addresses never change.
+#   allowOffline      optional bool (default false): this slot host may sleep or
+#                     power off (workstation). Passes --allow-offline to the
+#                     dispatcher, enables idle-sleep inhibition while a job runs,
+#                     and re-announces SNAT addresses on post-resume.target.
+#   pauseFile         optional absolute path on the slot host whose presence
+#                     pauses new claims via slotctl observe without stopping an
+#                     active job.
 #   egress.untrusted  chart name (`self.lib.lan.<name>`) of the dedicated SNAT
 #                     address of this host's slots. Caddy on the guard tells
 #                     slot traffic apart by it, so it is never a DNS host and
@@ -42,15 +49,21 @@
 #                     it is the node's forgejoEphemeral.nodeMemory
 #                     (taghmata/node.nix, asserted). The host slice allows one GiB
 #                     more for QEMU and virtiofsd.
-#     class           std (100 GiB overlay + 20 GiB /var, 3 h runner) or large
-#                     (150 GiB + 60 GiB /var, 6 h). Both sizes are the class's
-#                     (forgejo-runner-ephemeral.nix `slotClasses`), never a
-#                     slot's, so "large" cannot mean a small /var (HOM-57).
-#                     The overlay also holds Nix's build dir; /var the
-#                     workspace, TMPDIR and CARGO_HOME.
+#     class           std (100 GiB overlay + 20 GiB /var, 3 h runner), large
+#                     (150 GiB + 60 GiB /var, 6 h), or workstation (same disk/
+#                     time/network caps as large, buffered btrfs images with a
+#                     100 GiB host free-space floor, no io.max cap). Both sizes
+#                     are the class's (forgejo-runner-ephemeral.nix
+#                     `slotClasses`), never a slot's, so "large" cannot mean a
+#                     small /var (HOM-57). The overlay also holds Nix's build
+#                     dir; /var the workspace, TMPDIR and CARGO_HOME.
 #     nodeWriteMBps   node-only image-disk write cap in decimal MB/s (default 40).
 #     guestDirtyLimits  null (default), or { backgroundBytes; bytes; } for
 #                       guest background writeback and dirty page thresholds.
+#     trustedOnly     optional bool (default false): pass --trusted-only to the
+#                     dispatcher and serve only pools with non-empty trust.repos
+#                     (requires Forgejo >= 16 run_id, trustedJobs, and
+#                     egress.trusted).
 #
 # The takeover (HOM-32 PR 12, operator flip; README "Ryza takeover"): the
 # arguments below. Flip them here, never per machine: dispatcher and slot
@@ -96,6 +109,12 @@
       slotsEnabled = true;
       trustedEgress = true;
     };
+  },
+  # Workstation trusted-only slot on phalanx (README "Trusted-only workstation
+  # slot on Phalanx"). Gated off until Forgejo 16 is deployed on both forges.
+  phalanx ? {
+    slotsEnabled = false;
+    trustedEgress = false;
   },
 }:
 let
@@ -154,6 +173,40 @@ let
           builtins.filter (name: !nodeStates.${name}.slotsEnabled) (builtins.attrNames nodeStates)
         )
       );
+  phalanxState =
+    (
+      {
+        slotsEnabled ? false,
+        trustedEgress ? false,
+      }:
+      {
+        inherit slotsEnabled trustedEgress;
+      }
+    )
+      phalanx;
+  phalanxHost =
+    if !phalanxState.slotsEnabled then
+      { }
+    else
+      {
+        phalanx = {
+          uplink = "enp6s0";
+          egress = {
+            interface = "dummy-ci-snat";
+            untrusted = "phalanx-eph";
+            trusted = if phalanxState.trustedEgress then "phalanx-eph-trusted" else null;
+          };
+          allowOffline = true;
+          pauseFile = "/run/forgejo-ephemeral-pause/paused";
+          slots.phalanx-eph-1 = {
+            index = 1;
+            vcpu = 16;
+            memory = 32;
+            class = "workstation";
+            trustedOnly = true;
+          };
+        };
+      };
 in
 {
   nodes = nodeStates;
@@ -199,50 +252,53 @@ in
     endpointPrefix = "s3.${region}.garage";
   };
   guard = "cerberus";
-  hosts = nodeHosts // {
-    ryza = {
-      uplink = "ens18";
-      egress.untrusted = "ryza-eph";
-      # Trusted runs SNAT to .240 (README "Trusted slot egress").
-      egress.trusted = "ryza-eph-trusted";
-      # The pre-HOM-29 single guest; its images may still be on disk. After
-      # the takeover also the two retired `nix-vm` guests, until their state
-      # is removed by hand (README "Ryza takeover").
-      legacyVMs = [
-        "ryza-ci"
-      ]
-      ++ (
-        if takeover then
-          [
-            "ryza-ci-ugalabugala"
-            "ryza-ci-noosphere"
-          ]
-        else
-          [ ]
-      );
-      # After takeover the CI slices plus Hermes cap at 18 GiB for two
-      # slots, leaving a nominal 2 GiB on the 20 GiB VM for the kernel,
-      # Blocky, tor, nix-daemon and sshd. Three cap at 23 GiB and require
-      # at least 24 GiB. Caps, not reservations: the guests balloon.
-      slots = {
-        ryza-eph-1 = std 1;
-      }
-      // (
-        if !takeover then
-          { }
-        else if ryzaSlots == 2 then
-          { ryza-eph-2 = std 2; }
-        else if ryzaSlots == 3 then
-          assert
-            ryzaMemory >= 24
-            || throw "3 CI slots on Ryza require at least 24 GiB of VM RAM; set ryzaSlots = 2 or raise Ryza's RAM in _ryza-memory.nix.";
-          {
-            ryza-eph-2 = std 2;
-            ryza-eph-3 = std 3;
-          }
-        else
-          throw "_ci-slots.nix: ryzaSlots must be 2 or 3."
-      );
+  hosts =
+    nodeHosts
+    // phalanxHost
+    // {
+      ryza = {
+        uplink = "ens18";
+        egress.untrusted = "ryza-eph";
+        # Trusted runs SNAT to .240 (README "Trusted slot egress").
+        egress.trusted = "ryza-eph-trusted";
+        # The pre-HOM-29 single guest; its images may still be on disk. After
+        # the takeover also the two retired `nix-vm` guests, until their state
+        # is removed by hand (README "Ryza takeover").
+        legacyVMs = [
+          "ryza-ci"
+        ]
+        ++ (
+          if takeover then
+            [
+              "ryza-ci-ugalabugala"
+              "ryza-ci-noosphere"
+            ]
+          else
+            [ ]
+        );
+        # After takeover the CI slices plus Hermes cap at 18 GiB for two
+        # slots, leaving a nominal 2 GiB on the 20 GiB VM for the kernel,
+        # Blocky, tor, nix-daemon and sshd. Three cap at 23 GiB and require
+        # at least 24 GiB. Caps, not reservations: the guests balloon.
+        slots = {
+          ryza-eph-1 = std 1;
+        }
+        // (
+          if !takeover then
+            { }
+          else if ryzaSlots == 2 then
+            { ryza-eph-2 = std 2; }
+          else if ryzaSlots == 3 then
+            assert
+              ryzaMemory >= 24
+              || throw "3 CI slots on Ryza require at least 24 GiB of VM RAM; set ryzaSlots = 2 or raise Ryza's RAM in _ryza-memory.nix.";
+            {
+              ryza-eph-2 = std 2;
+              ryza-eph-3 = std 3;
+            }
+          else
+            throw "_ci-slots.nix: ryzaSlots must be 2 or 3."
+        );
+      };
     };
-  };
 }

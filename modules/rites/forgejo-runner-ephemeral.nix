@@ -67,6 +67,20 @@ in
         ) nodes
       );
       largeActive = lib.any (state: state.slotsEnabled) (builtins.attrValues nodes);
+      workstationChecks = lib.concatLists (
+        lib.mapAttrsToList (
+          machine: entry:
+          lib.concatLists (
+            lib.mapAttrsToList (
+              slot: spec:
+              lib.optional ((spec.class or null) == "workstation" && (hostName == machine || dispatches)) {
+                assertion = fleet.remote && takeover;
+                message = "forgejoEphemeral: workstation slot ${slot} on ${machine} requires the remote takeover fleet.";
+              }
+            ) (entry.slots or { })
+          )
+        ) inventory
+      );
       # manjo/omnissiah is in that queue, and machines.yml's 5 h builds,
       # pushes and ntfy can't run in an untrusted 90-minute slot: it must be
       # off the served labels (PR 11 moves it to nix-machines). Only this one
@@ -119,7 +133,7 @@ in
 
       config = lib.mkMerge [
         { services.imperium.forgejoEphemeral.inventory = lib.mkDefault inventory; }
-        { assertions = nodeChecks; }
+        { assertions = nodeChecks ++ workstationChecks; }
         (lib.mkIf active {
           services.imperium.forgejoEphemeral.enable = true;
           services.imperium.forgejoEphemeral.trustedJobs.enable = lib.mkDefault fleet.trustedJobs;
@@ -422,8 +436,12 @@ in
         }
       );
       writePools =
-        labelOverrides:
-        pkgs.writeText "${hostName}-forgejo-ephemeral-pools.json" (
+        {
+          labelOverrides ? { },
+          poolFilter ? (_: _: true),
+          suffix ? "",
+        }:
+        pkgs.writeText "${hostName}-forgejo-ephemeral-pools${suffix}.json" (
           builtins.toJSON (
             lib.mapAttrs (
               name: pool:
@@ -441,14 +459,32 @@ in
               }
               // lib.optionalAttrs pool.sccache.enable { sccache = true; }
               // lib.optionalAttrs pool.sccache.readOnly.enable { sccacheReadOnly = true; }
-            ) cfg.pools
+            ) (lib.filterAttrs poolFilter cfg.pools)
           )
         );
       poolsFile = writePools { };
-      largePoolsFile = writePools (fleet.largeLabels or { });
+      largePoolsFile = writePools { labelOverrides = fleet.largeLabels or { }; };
+      trustedPoolsFile = writePools {
+        poolFilter = _: pool: pool.trust.repos != { };
+        suffix = "-trusted";
+      };
+      trustedLargePoolsFile = writePools {
+        labelOverrides = fleet.largeLabels or { };
+        poolFilter = _: pool: pool.trust.repos != { };
+        suffix = "-trusted";
+      };
       classPoolsFile =
         slot: machine:
-        if inventory.${machine}.slots.${slot}.class == "large" then largePoolsFile else poolsFile;
+        let
+          spec = inventory.${machine}.slots.${slot};
+          isLarge = spec.class == "large" || spec.class == "workstation";
+        in
+        if spec.trustedOnly or false then
+          (if isLarge then trustedLargePoolsFile else trustedPoolsFile)
+        else if isLarge then
+          largePoolsFile
+        else
+          poolsFile;
       poolAssertions = lib.concatLists (
         lib.mapAttrsToList (
           name: pool:
@@ -699,6 +735,15 @@ in
           runnerMinutes = 360;
           netMBps = 30;
         };
+        # Workstation slot (phalanx): same image, swap, timeout and tap-shaping
+        # caps as large, but buffered btrfs images without a host io.max cap.
+        workstation = {
+          overlayGiB = 150;
+          varGiB = 60;
+          swapGiB = 16;
+          runnerMinutes = 360;
+          netMBps = 30;
+        };
       };
       tc = lib.getExe' pkgs.iproute2 "tc";
       # `ci-shape-tap <tap> <MB/s>`, root, from the slot's tap-up before every
@@ -815,6 +860,136 @@ in
       # The bare-metal cluster nodes (_ci-slots.nix `nodes`), with Calico and
       # kube-proxy rules in filter/nat and RKE2's memory reservation.
       nodeHost = builtins.hasAttr hostName (args.ciNodes or self.lib.ciNodes);
+      hostUseNetworkd = config.networking.useNetworkd;
+      usesDummySnat = hosted && (host.egress.interface or null) != null;
+      snatUnit = "forgejo-ephemeral-snat.service";
+      snatAddresses = builtins.filter (address: address != null) [
+        cfg.egressAddress
+        cfg.egressTrustedAddress
+      ];
+      # Standalone dummy SNAT service for non-node hosts that declare
+      # egress.interface (e.g. phalanx); nodes keep their own definition in
+      # modules/taghmata/node.nix so existing node units remain byte-identical.
+      standaloneSnatServices =
+        let
+          inherit (host) uplink;
+          inherit (host.egress) interface;
+          ip = lib.getExe' pkgs.iproute2 "ip";
+          arping = lib.getExe' pkgs.iputils "arping";
+          nft = lib.getExe pkgs.nftables;
+          dropArpTable = "add table arp ${nodeArpTable}; delete table arp ${nodeArpTable}";
+          arpRules = ''
+            add table arp ${nodeArpTable}
+            delete table arp ${nodeArpTable}
+            table arp ${nodeArpTable} {
+              chain output {
+                type filter hook output priority filter; policy accept;
+                arp saddr ip { ${lib.concatStringsSep ", " snatAddresses} } oifname != "${uplink}" counter drop
+              }
+            }
+          '';
+          uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";
+        in
+        lib.optionalAttrs (usesDummySnat && !nodeHost) {
+          forgejo-ephemeral-snat = {
+            description = "Claim the CI SNAT addresses on ${interface}";
+            wantedBy = [ "multi-user.target" ];
+            wants = [ "network-online.target" ];
+            bindsTo = [ uplinkDevice ];
+            after = [
+              "network-online.target"
+              uplinkDevice
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 10;
+              OOMScoreAdjust = 1000;
+            };
+            script = ''
+              set -eu
+              for _ in $(seq 60); do
+                [[ -n $(${ip} -4 -o address show dev ${uplink} scope global) ]] && break
+                sleep 1
+              done
+              if [[ -z $(${ip} -4 -o address show dev ${uplink} scope global) ]]; then
+                echo "CI SNAT: ${uplink} has no IPv4 address after 60 s" >&2
+                exit 1
+              fi
+              for dev in all ${uplink}; do
+                for key in arp_ignore arp_filter; do
+                  if [[ $(<"/proc/sys/net/ipv4/conf/$dev/$key") != 0 ]]; then
+                    echo "CI SNAT needs $key=0 on $dev to answer LAN ARP for the dummy addresses" >&2
+                    exit 1
+                  fi
+                done
+              done
+              for address in ${lib.escapeShellArgs snatAddresses}; do
+                if ! ${addressProbe} ${uplink} "$address"; then
+                  echo "CI SNAT refused: ARP duplicate-address probe for $address on ${uplink} failed" >&2
+                  exit 1
+                fi
+              done
+              ${ip} link delete ${interface} 2>/dev/null || true
+              unclaim() {
+                ${ip} link delete ${interface} 2>/dev/null || true
+                ${nft} ${lib.escapeShellArg dropArpTable}
+              }
+              trap unclaim EXIT
+              ${nft} -f - <<'NFT'
+              ${arpRules}NFT
+              ${ip} link add ${interface} type dummy
+              ${ip} link set ${interface} up
+              for address in ${lib.escapeShellArgs snatAddresses}; do
+                ${ip} -4 address add "$address/32" dev ${interface}
+              done
+              for address in ${lib.escapeShellArgs snatAddresses}; do
+                ${arping} -q -U -c 2 -I ${uplink} "$address"
+                echo "CI SNAT: announced $address on ${uplink} (gratuitous ARP)"
+              done
+              trap - EXIT
+            '';
+            preStop = ''
+              if ${ip} link show dev ${interface} >/dev/null 2>&1; then
+                ${ip} link delete ${interface}
+              fi
+              ${nft} ${lib.escapeShellArg dropArpTable}
+            '';
+          };
+        }
+        // lib.optionalAttrs (usesDummySnat && (host.allowOffline or false)) {
+          forgejo-ephemeral-snat-resume = {
+            description = "Re-announce CI SNAT addresses on ${uplink} after system resume";
+            wantedBy = [ "post-resume.target" ];
+            after = [
+              "post-resume.target"
+              snatUnit
+            ];
+            requires = [ snatUnit ];
+            serviceConfig = {
+              Type = "oneshot";
+              OOMScoreAdjust = 1000;
+            };
+            script = ''
+              set -eu
+              for _ in $(seq 30); do
+                [[ -n $(${ip} -4 -o address show dev ${uplink} scope global) ]] && break
+                sleep 1
+              done
+              if [[ -z $(${ip} -4 -o address show dev ${uplink} scope global) ]]; then
+                echo "CI SNAT resume: ${uplink} has no IPv4 address after 30 s" >&2
+                exit 0
+              fi
+              for address in ${lib.escapeShellArgs snatAddresses}; do
+                if [[ -n $(${ip} -4 -o address show dev ${interface} to "$address/32") ]]; then
+                  ${arping} -q -U -c 2 -I ${uplink} "$address"
+                  echo "CI SNAT resume: re-announced $address on ${uplink} (gratuitous ARP)"
+                fi
+              done
+            '';
+          };
+        };
       mkSlot =
         slot: declared:
         let
@@ -830,10 +1005,20 @@ in
           # buffered btrfs uncapped to avoid shared writeback and reclaim stalls.
           nodeWriteMBps = spec.nodeWriteMBps or 40;
           guestDirtyLimits = spec.guestDirtyLimits or null;
-          protectSlot = nodeSlot || (fleet.protectStdSlots or false);
+          workstationSlot = spec.class == "workstation";
+          # Per-trait flags: node slots carry ext4 O_DIRECT, io.max write cap,
+          # and mangle guards for RKE2/Calico; workstation slots share the
+          # dummy SNAT interface, 100 GiB host free-space floor, and OOM/high
+          # memory protection without O_DIRECT, io.max, or mangle chains.
+          directIO = nodeSlot;
+          ioLimit = nodeSlot;
+          mangleGuard = nodeSlot;
+          protectSlot = nodeSlot || workstationSlot || (fleet.protectStdSlots or false);
           slotOOM = lib.optionalAttrs protectSlot { OOMScoreAdjust = 1000; };
-          nodeFloorGiB = if nodeSlot then 100 else 0;
-          snatUnit = "forgejo-ephemeral-snat.service";
+          hostFloorGiB = if nodeSlot || workstationSlot then 100 else 0;
+          allowOffline = host.allowOffline or false;
+          pauseFile = host.pauseFile or null;
+          inhibitUnit = "forgejo-ephemeral-sleep-inhibit@${slot}";
           class = classFor spec;
           # Keep index 1's names. Later slices are siblings, not children of
           # forgejo-ephemeral.slice (which has its own quota).
@@ -908,7 +1093,10 @@ in
           # Install outside the stock firewall/NAT chains. Their reload flushes
           # those chains non-atomically; this tap's restrictions must stay in force.
           guardChainTable =
-            if nodeSlot then ''"$cmd" = iptables && "$table" != nat'' else ''"$cmd/$table" = iptables/filter'';
+            if mangleGuard then
+              ''"$cmd" = iptables && "$table" != nat''
+            else
+              ''"$cmd/$table" = iptables/filter'';
           guardScript = ''
             set -eu -o pipefail
             apply() {
@@ -924,7 +1112,7 @@ in
             -F ${inChain}
             -A ${outChain} ! -s ${address} -j DROP
             -A ${outChain} ! -o ${uplink} -j DROP
-            -A ${outChain} -m conntrack --ctstate INVALID -j DROP${lib.optionalString nodeSlot "\n-A ${outChain} -m conntrack --ctstate DNAT -j DROP"}
+            -A ${outChain} -m conntrack --ctstate INVALID -j DROP${lib.optionalString mangleGuard "\n-A ${outChain} -m conntrack --ctstate DNAT -j DROP"}
             -A ${outChain} -d ${guardAddress} -p udp --dport 53 -j ACCEPT
             -A ${outChain} -d ${guardAddress} -p tcp --dport 53 -j ACCEPT
             -A ${outChain} -d ${guardAddress} -p tcp --dport 443 -j ACCEPT
@@ -946,7 +1134,7 @@ in
                 done
                 if [[ "$action" = stop && ${guardChainTable} ]]; then
                   for chain in ${outChain} ${inChain}; do
-                    if iptables -w ${lib.optionalString nodeSlot ''-t "$table" ''}-S "$chain" >/dev/null 2>&1; then
+                    if iptables -w ${lib.optionalString mangleGuard ''-t "$table" ''}-S "$chain" >/dev/null 2>&1; then
                       printf -- '-F %s\n-X %s\n' "$chain" "$chain"
                     fi
                   done
@@ -956,7 +1144,7 @@ in
             }
             apply_rules() {
               local action="$1"
-              ${lib.optionalString nodeSlot ''
+              ${lib.optionalString mangleGuard ''
                 # mangle INPUT/FORWARD run after PREROUTING DNAT but before
                 # filter. A later filter ACCEPT from Calico cannot undo a drop.
                 apply iptables mangle 'INPUT -i ${tap} -j DROP' 'OUTPUT -o ${tap} -j DROP' \
@@ -1088,7 +1276,7 @@ in
             # and drops it on a conflict, so a missing address means don't use it.
             if ! present; then
               echo "trusted egress refused for ${slot}: ${trustedEgress} is not on ${addressInterface}${
-                lib.optionalString (!nodeSlot) "; networkd drops it on an address conflict"
+                lib.optionalString (!usesDummySnat) "; networkd drops it on an address conflict"
               }" >&2
               exit 11
             fi
@@ -1223,15 +1411,17 @@ in
             fixed_pilot = fixedPilot;
             user = slotUser;
             group = slotUser;
-            # A node's /mnt/storage also holds Garage data and swap, which can
-            # grow during a long job: leave them 100 GiB more there.
-            min_free_bytes = (class.overlayGiB + class.varGiB + 10 + nodeFloorGiB) * 1024 * 1024 * 1024;
+            # A node's /mnt/storage (Garage + swap) and a workstation's shared
+            # btrfs pool keep an extra 100 GiB free headroom above the slot images.
+            min_free_bytes = (class.overlayGiB + class.varGiB + 10 + hostFloorGiB) * 1024 * 1024 * 1024;
             expiry_minutes = expiryMinutes;
           }
           # Only with a second source: `egress trusted` and its cleanup in withdraw/scrub.
           // lib.optionalAttrs (trustedEgress != null) { trusted_egress = true; }
           # Only with the RO sccache gate: `stage` accepts 5 or 6 fields and writes sccache-ro-credentials.
-          // lib.optionalAttrs sccacheRoSlot { sccache_ro = true; };
+          // lib.optionalAttrs sccacheRoSlot { sccache_ro = true; }
+          # Only when the slot host defines a local pause file (workstation pause switch).
+          // lib.optionalAttrs (pauseFile != null) { pause_file = pauseFile; };
           preflight = pkgs.writeShellScript "${slot}-preflight" ''
             set -eu
             # WorkingDirectory is optional so privileged stop hooks can clean a failed start.
@@ -1396,15 +1586,22 @@ in
                 virtiofsd.group = slotUser;
                 # The upstream tap-up script hardcodes user microvm. Match its
                 # vnet header and multi-queue flags, but attach this slot's UID.
-                binScripts.tap-up = lib.mkForce ''
-                  set -euo pipefail
-                  if [ -e /sys/class/net/${tap} ]; then
-                    ${lib.getExe' pkgs.iproute2 "ip"} link delete ${tap}
-                  fi
-                  ${lib.getExe' pkgs.iproute2 "ip"} tuntap add name ${tap} mode tap user ${slotUser} vnet_hdr multi_queue
-                  ${lib.getExe' pkgs.iproute2 "ip"} link set ${tap} up
-                  ${shapeTap} ${tap} ${toString class.netMBps}
-                '';
+                binScripts.tap-up = lib.mkForce (
+                  ''
+                    set -euo pipefail
+                    if [ -e /sys/class/net/${tap} ]; then
+                      ${lib.getExe' pkgs.iproute2 "ip"} link delete ${tap}
+                    fi
+                    ${lib.getExe' pkgs.iproute2 "ip"} tuntap add name ${tap} mode tap user ${slotUser} vnet_hdr multi_queue
+                  ''
+                  + lib.optionalString (!hostUseNetworkd) ''
+                    ${lib.getExe' pkgs.iproute2 "ip"} addr replace ${gateway}/24 dev ${tap}
+                  ''
+                  + ''
+                    ${lib.getExe' pkgs.iproute2 "ip"} link set ${tap} up
+                    ${shapeTap} ${tap} ${toString class.netMBps}
+                  ''
+                );
                 shares = [
                   {
                     tag = "ro-store";
@@ -1425,7 +1622,7 @@ in
                 # cache. Ryza stays buffered: O_DIRECT on btrfs with data
                 # checksums can fail checksums when the guest changes a buffer
                 # in flight. Node images are on ext4 (asserted).
-                volumes = map (volume: volume // { direct = nodeSlot; }) [
+                volumes = map (volume: volume // { direct = directIO; }) [
                   {
                     image = builtins.elemAt images 0;
                     mountPoint = overlay;
@@ -1594,7 +1791,7 @@ in
             ;
           inherit (class) runnerMinutes netMBps varGiB;
           inherit tap shapePreflight ioPreflight;
-          writeMBps = if nodeSlot then nodeWriteMBps else null;
+          writeMBps = if ioLimit then nodeWriteMBps else null;
           users.groups.${slotUser} = { };
           users.users.${slotUser} = {
             isSystemUser = true;
@@ -1640,7 +1837,7 @@ in
             MemorySwapMax = 0;
             IOWeight = 20;
           }
-          // lib.optionalAttrs nodeSlot {
+          // lib.optionalAttrs ioLimit {
             # The write limit on the disk holding the images (io.max works
             # without an IO scheduler, unlike IOWeight). systemd resolves the
             # path to its whole disk; the VM's io preflight checks the result.
@@ -1672,9 +1869,9 @@ in
                   };
                   ${guard} = {
                     description = "Restrict traffic on the Forgejo one-job tap";
-                    after = [ "firewall.service" ] ++ lib.optional nodeSlot snatUnit;
+                    after = [ "firewall.service" ] ++ lib.optional usesDummySnat snatUnit;
                     requires = [ "firewall.service" ];
-                    bindsTo = lib.optional nodeSlot snatUnit;
+                    bindsTo = lib.optional usesDummySnat snatUnit;
                     path = [
                       config.networking.firewall.package
                       pkgs.coreutils
@@ -1709,7 +1906,14 @@ in
                       # The pre-created TAP carries frames via /dev/net/tun, not IP sockets.
                       RestrictAddressFamilies = [ "AF_UNIX" ];
                       IPAddressDeny = "any";
-                      InaccessiblePaths = persistentPaths;
+                      InaccessiblePaths =
+                        persistentPaths
+                        ++ lib.optionals workstationSlot [
+                          "-/run/secrets"
+                          "-/run/secrets.d"
+                          "-/var/lib/sops-nix"
+                          "-/var/lib/libvirt"
+                        ];
                       NoNewPrivileges = true;
                       Restart = "no";
                       RuntimeMaxSec = "${toString class.hostMinutes}min";
@@ -1720,14 +1924,15 @@ in
                         preflight
                         "+${shapePreflight}"
                       ]
-                      ++ lib.optionals nodeSlot [
-                        "+${ioPreflight}"
-                        "+${egressAddressPreflight}"
-                      ]
+                      ++ lib.optional ioLimit "+${ioPreflight}"
+                      ++ lib.optional usesDummySnat "+${egressAddressPreflight}"
                       ++ lib.optional (trustedEgress != null) "+${egressPreflight}";
                       ExecStopPost = [ "+${scrub}" ];
                       LimitCORE = 0;
                     };
+                  }
+                  // lib.optionalAttrs allowOffline {
+                    wants = [ "${inhibitUnit}.service" ];
                   };
                   "microvm-set-booted@${slot}" = {
                     overrideStrategy = "asDropin";
@@ -1785,6 +1990,17 @@ in
                       ExecStart = egressCleanup;
                       # Inside slotctl's 70 s wait and the remote sandbox's 95 s.
                       TimeoutStartSec = "60s";
+                    };
+                  };
+                }
+                // lib.optionalAttrs allowOffline {
+                  ${inhibitUnit} = {
+                    description = "Inhibit idle sleep while Forgejo one-job slot ${slot} is running";
+                    bindsTo = [ "${vm}.service" ];
+                    partOf = [ "${vm}.service" ];
+                    serviceConfig = {
+                      Type = "simple";
+                      ExecStart = "${lib.getExe' pkgs.systemd "systemd-inhibit"} --what=sleep --mode=block --who=forgejo-ephemeral --why=\"CI job running in ${slot}\" ${lib.getExe' pkgs.coreutils "sleep"} infinity";
                     };
                   };
                 }
@@ -1919,6 +2135,8 @@ in
                 ++ lib.optional cfg.trustedJobs.enable "--trusted-jobs"
                 # The slot host has a second source; used only for delivered runs.
                 ++ lib.optional (trustedSource machine != null) "--trusted-egress"
+                ++ lib.optional (inventory.${machine}.slots.${slot}.trustedOnly or false) "--trusted-only"
+                ++ lib.optional (inventory.${machine}.allowOffline or false) "--allow-offline"
               );
               LoadCredential =
                 lib.optional (!local)
@@ -2142,7 +2360,7 @@ in
               forcedCommand
               forcedCommandEtc
               ;
-            inherit largePoolsFile;
+            inherit largePoolsFile trustedLargePoolsFile;
             inherit untrustedLimitSeconds pickupSeconds expiryBootMarginMinutes;
           };
           description = "Slot, pool, and transport details for checks.";
@@ -2236,10 +2454,45 @@ in
                 lib.all egressSourceFree egressNames && allUnique (map (name: self.lib.lan.${name}) egressNames);
               message = "forgejoEphemeral: slot SNAT sources must be unique across slot hosts and each its own chart address: no host, other lan entry or VIP.";
             }
+            {
+              assertion = !usesDummySnat || host.egress.interface != host.uplink;
+              message = "forgejoEphemeral: egress.interface must be a separate dummy interface, not the uplink ${host.uplink}.";
+            }
+            {
+              assertion =
+                (host.pauseFile or null) == null
+                || (
+                  builtins.isString host.pauseFile
+                  && lib.hasPrefix "/" host.pauseFile
+                  && host.pauseFile != "/"
+                  && !lib.hasSuffix "/" host.pauseFile
+                );
+              message = "forgejoEphemeral: host pauseFile must be an absolute file path.";
+            }
+            {
+              assertion = lib.all (
+                spec: !(spec.trustedOnly or false) || (cfg.trustedJobs.enable && cfg.egressTrustedAddress != null)
+              ) (builtins.attrValues (host.slots or { }));
+              message = "forgejoEphemeral: trusted-only slots on ${hostName} require trustedJobs and egress.trusted.";
+            }
           ];
           users = slotDefinitions (data: data.users);
           microvm.vms = slotDefinitions (data: data.microvm.vms);
-          systemd.network.networks = slotDefinitions (data: data.systemd.network.networks);
+          systemd.network.networks = lib.mkMerge [
+            (slotDefinitions (data: data.systemd.network.networks))
+            (lib.mkIf (usesDummySnat && !nodeHost) {
+              "10-${host.egress.interface}" = {
+                matchConfig.Name = host.egress.interface;
+                linkConfig.Unmanaged = true;
+              };
+            })
+          ];
+          networking.networkmanager.unmanaged =
+            lib.mkIf (config.networking.networkmanager.enable && !nodeHost)
+              (
+                [ "interface-name:vm-eph-*" ]
+                ++ lib.optional usesDummySnat "interface-name:${host.egress.interface}"
+              );
           systemd.slices = lib.mkMerge [
             (slotDefinitions (data: data.systemd.slices))
             {
@@ -2254,7 +2507,10 @@ in
               forgejo.sliceConfig.CPUWeight = 20;
             }
           ];
-          systemd.services = slotDefinitions (data: data.systemd.services);
+          systemd.services = lib.mkMerge [
+            (slotDefinitions (data: data.systemd.services))
+            standaloneSnatServices
+          ];
           systemd.tmpfiles.settings."10-microvm" = slotDefinitions (
             data: data.systemd.tmpfiles.settings."10-microvm"
           );
@@ -2263,6 +2519,9 @@ in
             "d ${credParent} 0755 root root - -"
             "d ${lockRoot} 0700 root root - -"
           ]
+          ++ lib.optional (
+            (host.pauseFile or null) != null
+          ) "d ${builtins.dirOf host.pauseFile} 0770 root wheel - -"
           ++ lib.concatMap (
             slot:
             let
@@ -2280,6 +2539,21 @@ in
           environment.systemPackages = lib.optional (cfg.egressTrustedAddress != null) pkgs.conntrack-tools;
         })
         (lib.mkIf (cfg.enable && dispatching) {
+          assertions = lib.concatLists (
+            lib.mapAttrsToList (
+              slot: machine:
+              lib.optionals (inventory.${machine}.slots.${slot}.trustedOnly or false) [
+                {
+                  assertion = cfg.trustedJobs.enable && trustedSource machine != null;
+                  message = "forgejoEphemeral: trusted-only slot ${slot} on ${machine} requires trustedJobs and egress.trusted.";
+                }
+                {
+                  assertion = lib.filterAttrs (_: pool: pool.trust.repos != { }) cfg.pools != { };
+                  message = "forgejoEphemeral: trusted-only slot ${slot} on ${machine} requires at least one pool with trust.repos.";
+                }
+              ]
+            ) serves
+          );
           clan.core.vars.generators = lib.mapAttrs' (
             forge:
             {

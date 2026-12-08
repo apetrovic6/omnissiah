@@ -2533,6 +2533,209 @@
                     large = lib.mapAttrs (_: pool: pool.labels) largePools;
                   };
                 };
+              phalanxCutover =
+                let
+                  slot = "phalanx-eph-1";
+                  phalanxData =
+                    phalanxArgs:
+                    import ../rites/_ci-slots.nix {
+                      phalanx = phalanxArgs;
+                    };
+                  phalanxEval =
+                    machine: d: extraModules:
+                    (self.nixosConfigurations.${machine}.extendModules {
+                      specialArgs = {
+                        ciDispatcher = d.dispatcher;
+                        ciSlots = d.hosts;
+                        ciNodes = d.nodes;
+                        ciMachinesWorkflow = pr11;
+                      };
+                      modules = extraModules;
+                    }).config;
+                  dOn = phalanxData {
+                    slotsEnabled = true;
+                    trustedEgress = true;
+                  };
+                  dNoEgress = phalanxData {
+                    slotsEnabled = true;
+                    trustedEgress = false;
+                  };
+                  dNoTrust = dOn // {
+                    dispatcher = dOn.dispatcher // {
+                      trustedJobs = false;
+                      untrustedTakeover = true;
+                    };
+                  };
+                  dNoTakeover = dOn // {
+                    dispatcher = dOn.dispatcher // {
+                      takeover = false;
+                    };
+                  };
+                  noNftables = [ { networking.nftables.enable = lib.mkForce false; } ];
+                  enabled = phalanxEval "phalanx" dOn noNftables;
+                  dispatcher = phalanxEval "cerberus" dOn [ ];
+                  # Run refusal and non-networkd host checks on lightweight server
+                  # configs (ryza/cerberus) so this check does not evaluate
+                  # phalanx's desktop closure five times in one Nix process.
+                  nonNetworkd = phalanxEval "ryza" dOn [ { networking.useNetworkd = lib.mkForce false; } ];
+                  ryzaTrustedOnly =
+                    d:
+                    phalanxEval "ryza" (
+                      d
+                      // {
+                        hosts = lib.recursiveUpdate d.hosts {
+                          ryza.slots.ryza-eph-1 = {
+                            class = "workstation";
+                            trustedOnly = true;
+                          };
+                        };
+                      }
+                    ) [ ];
+                  refusedNoEgressHost = ryzaTrustedOnly (
+                    dOn // { hosts = lib.recursiveUpdate dOn.hosts { ryza.egress.trusted = null; }; }
+                  );
+                  refusedNoEgressDisp = phalanxEval "cerberus" dNoEgress [ ];
+                  refusedNoTrustHost = ryzaTrustedOnly dNoTrust;
+                  refusedNoTrustDisp = phalanxEval "cerberus" dNoTrust [ ];
+                  refusedNoTakeover = ryzaTrustedOnly dNoTakeover;
+                  refusedNoTakeoverDisp = phalanxEval "cerberus" dNoTakeover [ ];
+                  slice = sliceOf enabled "forgejo-ephemeral";
+                  vmUnit = enabled.systemd.services."microvm@${slot}";
+                  guardUnit = enabled.systemd.services.forgejo-ephemeral-firewall;
+                  snatUnit = enabled.systemd.services.forgejo-ephemeral-snat;
+                  resumeUnit = enabled.systemd.services.forgejo-ephemeral-snat-resume;
+                  inhibitUnit = enabled.systemd.services."forgejo-ephemeral-sleep-inhibit@${slot}";
+                  guestCfg = enabled.microvm.vms.${slot}.config.config;
+                  internal = enabled.services.imperium.forgejoEphemeral.internal;
+                  dispInternal = dispatcher.services.imperium.forgejoEphemeral.internal;
+                  trustedPools = builtins.fromJSON dispInternal.trustedLargePoolsFile.text;
+                  dispExec =
+                    dispatcher.systemd.services."forgejo-ephemeral-dispatcher@${slot}".serviceConfig.ExecStart;
+                  s3Host = "${self.lib.sccacheCiKey.endpointPrefix}.${dispatcher.noosphere.domain}";
+                  oomUnits = [
+                    "microvm@${slot}"
+                    "microvm-virtiofsd@${slot}"
+                    "microvm-tap-interfaces@${slot}"
+                    "microvm-pci-devices@${slot}"
+                    "microvm-set-booted@${slot}"
+                    "install-microvm-${slot}"
+                    "forgejo-ephemeral-firewall"
+                    "forgejo-ephemeral-trusted-egress@${slot}"
+                    "forgejo-ephemeral-trusted-egress-cleanup@${slot}"
+                    "forgejo-ephemeral-sleep-inhibit@${slot}"
+                    "forgejo-ephemeral-snat"
+                    "forgejo-ephemeral-snat-resume"
+                  ];
+                in
+                # Live default stays gated off on both phalanx and cerberus.
+                assert !self.nixosConfigurations.phalanx.config.services.imperium.forgejoEphemeral.enable;
+                assert !self.nixosConfigurations.phalanx.config.microvm.host.enable;
+                assert
+                  !(
+                    self.nixosConfigurations.cerberus.config.systemd.services ? "forgejo-ephemeral-dispatcher@${slot}"
+                  );
+                # Enabled fixture evaluates cleanly on both phalanx and cerberus.
+                assert clean enabled && clean dispatcher;
+                # Refusals: missing trusted egress, missing trustedJobs (even with untrustedTakeover), or no takeover.
+                assert lib.all (refuses "require trustedJobs and egress.trusted") [
+                  refusedNoEgressHost
+                  refusedNoTrustHost
+                ];
+                assert lib.all (refuses "requires trustedJobs and egress.trusted") [
+                  refusedNoEgressDisp
+                  refusedNoTrustDisp
+                ];
+                assert refuses "workstation slot ryza-eph-1 on ryza requires the remote takeover fleet"
+                  refusedNoTakeover;
+                assert refuses "workstation slot ${slot} on phalanx requires the remote takeover fleet"
+                  refusedNoTakeoverDisp;
+                # Slice and OOM sizing: 16 vCPU, 32 GiB guest -> 33G Max, 33536M High, no io.max cap.
+                assert slice.CPUQuota == "1600%";
+                assert slice.MemoryMax == "33G";
+                assert slice.MemoryHigh == "33536M";
+                assert slice.MemorySwapMax == 0;
+                assert slice.IOWeight == 20;
+                assert !(slice ? IOWriteBandwidthMax);
+                assert lib.all (
+                  u: (enabled.systemd.services.${u}.serviceConfig.OOMScoreAdjust or null) == 1000
+                ) oomUnits;
+                # Guest specs: 16 vCPU, 32 GiB, max-jobs=1, cores=16, buffered btrfs images (direct=false), workstation class.
+                assert guestCfg.microvm.vcpu == 16 && guestCfg.microvm.mem == 32 * 1024;
+                assert guestCfg.nix.settings.max-jobs == 1 && guestCfg.nix.settings.cores == 16;
+                assert lib.all (vol: !(vol.direct or false)) guestCfg.microvm.volumes;
+                assert internal.slots.${slot}.varGiB == 60 && internal.slots.${slot}.netMBps == 30;
+                assert internal.slots.${slot}.runnerMinutes == 360 && internal.slots.${slot}.writeMBps == null;
+                # slotctl config: 320 GiB free-space floor, pause_file, trusted_egress, deliver.
+                assert internal.slotctlSlots.${slot}.min_free_bytes == 320 * 1024 * 1024 * 1024;
+                assert internal.slotctlSlots.${slot}.pause_file == "/run/forgejo-ephemeral-pause/paused";
+                assert internal.slotctlSlots.${slot}.trusted_egress && internal.slotctlSlots.${slot}.deliver;
+                assert lib.elem "d /run/forgejo-ephemeral-pause 0770 root wheel - -" enabled.systemd.tmpfiles.rules;
+                # Host isolation: QEMU hides host secrets and libvirt; guard binds to dummy SNAT without mangle chains.
+                assert lib.all (p: lib.elem p vmUnit.serviceConfig.InaccessiblePaths) [
+                  "-/run/secrets"
+                  "-/run/secrets.d"
+                  "-/var/lib/sops-nix"
+                  "-/var/lib/libvirt"
+                ];
+                assert !(lib.elem "+${internal.slots.${slot}.ioPreflight}" vmUnit.serviceConfig.ExecStartPre);
+                assert lib.any (lib.hasInfix "egress-address-preflight") vmUnit.serviceConfig.ExecStartPre;
+                assert lib.any (lib.hasInfix "trusted-egress-preflight") vmUnit.serviceConfig.ExecStartPre;
+                assert guardUnit.bindsTo == [ "forgejo-ephemeral-snat.service" ];
+                assert !(lib.hasInfix "apply iptables mangle" guardUnit.script);
+                # Dummy SNAT, post-resume gratuitous ARP, and idle-sleep inhibitor.
+                assert lib.hasInfix self.lib.lan.phalanx-eph snatUnit.script;
+                assert lib.hasInfix self.lib.lan.phalanx-eph-trusted snatUnit.script;
+                assert lib.hasInfix "enp6s0" snatUnit.script && lib.hasInfix "dummy-ci-snat" snatUnit.script;
+                assert lib.elem "post-resume.target" resumeUnit.wantedBy;
+                assert lib.hasInfix "arping" resumeUnit.script;
+                assert inhibitUnit.bindsTo == [ "microvm@${slot}.service" ];
+                assert lib.elem "forgejo-ephemeral-sleep-inhibit@${slot}.service" vmUnit.wants;
+                assert lib.hasInfix "systemd-inhibit" inhibitUnit.serviceConfig.ExecStart;
+                assert lib.hasInfix "--what=sleep --mode=block" inhibitUnit.serviceConfig.ExecStart;
+                # NetworkManager unmanaged + networkd unmanaged + non-networkd tap-up IP fallback.
+                assert enabled.systemd.network.networks."10-dummy-ci-snat".linkConfig.Unmanaged;
+                assert lib.all (p: lib.elem p enabled.networking.networkmanager.unmanaged) [
+                  "interface-name:vm-eph-*"
+                  "interface-name:dummy-ci-snat"
+                ];
+                assert lib.hasInfix "addr replace 10.99.2.1/24 dev vm-eph-1"
+                  nonNetworkd.microvm.vms.ryza-eph-1.config.config.microvm.binScripts.tap-up;
+                # Dispatcher & Caddy guard on cerberus.
+                assert lib.all (flag: lib.hasInfix flag (builtins.unsafeDiscardStringContext dispExec)) [
+                  "--trusted-jobs"
+                  "--trusted-egress"
+                  "--trusted-only"
+                  "--allow-offline"
+                  "--pools ${builtins.unsafeDiscardStringContext (toString dispInternal.trustedLargePoolsFile)}"
+                ];
+                assert
+                  builtins.attrNames trustedPools == [
+                    "noosphere-user"
+                    "ugalabugala"
+                  ];
+                assert lib.all
+                  (
+                    name:
+                    trustedPools.${name}.labels == [
+                      "nix"
+                      "nix-machines"
+                      "nix-kvm"
+                    ]
+                  )
+                  [
+                    "ugalabugala"
+                    "noosphere-user"
+                  ];
+                assert lib.hasInfix self.lib.lan.phalanx-eph dispatcher.services.caddy.extraConfig;
+                assert lib.hasInfix self.lib.lan.phalanx-eph-trusted dispatcher.services.caddy.extraConfig;
+                assert lib.hasInfix self.lib.lan.phalanx-eph-trusted
+                  dispatcher.services.caddy.virtualHosts.${s3Host}.extraConfig;
+                {
+                  slot = slot;
+                  pools = builtins.attrNames trustedPools;
+                  untrusted = self.lib.lan.phalanx-eph;
+                  trusted = self.lib.lan.phalanx-eph-trusted;
+                };
             in
             # The flake reads the same file; on adds slots and the retired guests.
             assert
@@ -2731,6 +2934,7 @@
                     trusted = builtins.attrNames pool.trust.repos;
                   }) pools;
                   nodes = lib.genAttrs largeNodes nodeCutover;
+                  phalanx = phalanxCutover;
                 }
               )
             );
