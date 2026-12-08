@@ -35,8 +35,8 @@
         resources.deployments.tautulli = {
           metadata = { inherit labels; };
           spec = {
-            # Keep the new writer fenced until the SQLite tree is restored.
-            replicas = 0;
+            # Live since 2026-12-08 (fresh install, no Cerberus history); 0 fences the writer.
+            replicas = 1;
             # SQLite must have only one writer, even during upgrades.
             strategy.type = "Recreate";
             selector.matchLabels = labels;
