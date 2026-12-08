@@ -160,15 +160,21 @@
       #
       #   python T/qwen4_split_gguf.py --gguf <shard 1> --out qwen4/trunk40-<quant>.gguf
       #   python T/iq_pack.py --gguf qwen4/trunk40-<quant>.gguf --out qwen4/pack-<quant> --compat-bf16
-      #   python T/mtp_fetch.py fetch --out W --repo https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/849378c8db0d4537b7c6731738147378729d8920/
+      #   python T/mtp_fetch.py fetch --out W --repo https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/e45bb9529f2e6c3f4c2c91984926a3e1619f296d/
       #   python T/mtp_pack.py --src W --experts q8_0 --out W/mtp-q8_0.gguf
-      #   python T/mtp_rt.py --gguf W/mtp-q8_0.gguf --out qwen4/mtp-rt
+      #   python T/mtp_rt.py --gguf W/mtp-q8_0.gguf --out qwen4/mtp-rt-<q4MtpRev>
       #
       # The MTP runtime does not depend on the quant. Shard 2 (the per-layer
       # n-gram table, 11.5 GB) is read in place and is the same file in every
-      # quant.
+      # quant. The draft layer is named after the Qwen revision it came from
+      # (q4MtpRev), so a new one ships with the engine that expects it and a
+      # rollback brings both back: Qwen replaced it on 2026-12-07 (rev
+      # e45bb952, from 849378c8; Strata v0.2.29). Unsloth re-uploaded shard 1
+      # of every quant that day with only blk.40 (its MTP) changed, which the
+      # trunk does not contain, so the trunks and packs stay as they are.
       q4 = cfg.qwen4;
       q4Data = "${cfg.dataDir}/qwen4";
+      q4MtpRev = "e45bb952";
       q4Trunk = "${q4Data}/trunk40-${q4.quant}.gguf";
       q4Pack = "${q4Data}/pack-${q4.quant}";
       # setup.py writes a uniform expert-cache profile (40 layers x 256 experts);
@@ -201,7 +207,7 @@
           "--kv"
           q4.kvType
           "--mtp"
-          "${q4Data}/mtp-rt"
+          "${q4Data}/mtp-rt-${q4MtpRev}"
           "--spec"
           (toString q4.specTokens)
           "--spec-min-p"
