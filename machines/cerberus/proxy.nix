@@ -141,6 +141,10 @@ in
     '';
   };
 
+  # Compatibility URL on the LAN/VPN; Kaneo itself runs on taghmata.
+  services.caddy.virtualHosts."${mkDomain "kaneo"}".extraConfig =
+    self.lib.mkRedirectVHost "https://kaneo.${config.noosphere.domain}";
+
   services.caddy.virtualHosts = {
     "${mkDomain "syn"}" = {
       extraConfig = mkRevProxyVHost {

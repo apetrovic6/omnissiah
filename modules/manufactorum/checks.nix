@@ -1,4 +1,4 @@
-{ self, ... }: {
+{ self, config, ... }: {
   perSystem =
     {
       pkgs,
@@ -592,15 +592,11 @@
               echo "lab vhosts: ${lib.concatStringsSep " " labVhosts}"
               touch "$out"
             '';
-          # Kaneo's attachments bucket: Garage answers a preflight with ALL of a
-          # matching rule's AllowedOrigins comma-joined in one header, which
-          # browsers reject. Both writers' policies (cerberus' kaneo-s3-cors
-          # unit and the committed prod Job manifest) must carry exactly one
-          # origin per rule, and be the same policy, since each replaces the
-          # other's.
+          # Garage joins a matching rule's AllowedOrigins into one header.
+          # Kaneo's attachment bucket must allow only its serving origin.
           kaneo-cors-one-origin-per-rule =
             let
-              unit = self.nixosConfigurations.cerberus.config.systemd.services.kaneo-s3-cors;
+              origin = "https://kaneo.${config.noosphere.domain}";
               job = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/kaneo/Job-kaneo-s3-cors.yaml";
             in
             pkgs.runCommand "kaneo-cors-one-origin-per-rule"
@@ -609,20 +605,13 @@
                   pkgs.jq
                   pkgs.yq-go
                 ];
-                script = unit.script;
-                passAsFile = [ "script" ];
               }
               ''
                 set -euo pipefail
-                cerberus=$(grep -o 'file://[^"]*' "$scriptPath" | sed 's|^file://||')
                 yq -r '.spec.template.spec.containers[0].args as $a
                   | $a[($a | to_entries | map(select(.value == "--cors-configuration")) | .[0].key) + 1]' \
-                  ${job} > cluster.json
-                for policy in "$cerberus" cluster.json; do
-                  jq -c '.CORSRules | map(.AllowedOrigins)' "$policy"
-                  jq -e '(.CORSRules | length > 0) and all(.CORSRules[]; (.AllowedOrigins | length) == 1)' "$policy"
-                done
-                jq -e --slurpfile c cluster.json '. == $c[0]' "$cerberus"
+                  ${job} | jq -e --arg origin ${lib.escapeShellArg origin} \
+                  '.CORSRules | map(.AllowedOrigins) == [[$origin]]'
                 touch "$out"
               '';
           # Also: the slot traffic limits (tc on the tap, both ways) and

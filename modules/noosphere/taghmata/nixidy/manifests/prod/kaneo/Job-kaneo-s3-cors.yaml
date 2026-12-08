@@ -20,7 +20,7 @@ spec:
             - --bucket
             - kaneo
             - --cors-configuration
-            - '{"CORSRules":[{"AllowedHeaders":["*"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedOrigins":["https://kaneo.noosphere.uk"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000},{"AllowedHeaders":["*"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedOrigins":["https://kaneo.ugalabugala.org"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}'
+            - '{"CORSRules":[{"AllowedHeaders":["*"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedOrigins":["https://kaneo.noosphere.uk"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}'
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
