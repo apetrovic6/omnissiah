@@ -1,35 +1,12 @@
-# Strata -- the inference engine for Qwen3.8-Flash-Next, replacing both
-# ./llama-cpp.nix and ./llama-swap.nix (both left on disk, no longer imported).
+# Strata -- local inference engines on GPU1, served through llama-swap
+# (./llama-swap.nix): Qwen4-35B-A3B, Inkling 2 Mini and Hy4-Flash.
 #
-# Why it replaced llama.cpp, measured on this machine 2026-10-15 with a
-# 31,086-token prompt built from this repo's own .nix files:
-#
-#                      llama.cpp qwen38-flash-q3   Strata IQ3_XXS
-#   decode                    ~21 tok/s            39.5 - 42.6 tok/s
-#   prefill (cold)     "minutes" at 128K           1340 tok/s (~98s at 128K)
-#   prefill (warm)     re-prefill after compaction ~free: 31081/31086 cached
-#   MTP speculation    crashes on stock llama.cpp  working, 72-79% accepted
-#
-# Prefill was the binding constraint on the old setup, and it is the number
-# that moved most. MTP is the other win: ./llama-swap.nix carries a long
-# comment explaining why qwen4exp MTP aborts on stock llama.cpp; Strata ships
-# its own MTP path and enables it by default (--spec 4 in the engine config).
-#
-# v0.2.11 -> v0.2.17 (engine 0.1.57 -> 0.1.63), measured 2026-11-21, single
-# GPU, same method (35,316-token prompt from this repo's .nix files, temp 0,
-# 400 generated tokens):
-#
-#                      v0.2.11 (above)   v0.2.17
-#   decode             39.5 - 42.6       55.0 cold / 58.6 warm tok/s
-#   prefill (cold)     1340 tok/s        1129 tok/s (31 s for 35K)
-#   prefill (warm)     ~free             5 of 35,316 tokens re-processed
-#   MTP accepted       72-79%            65-70%
-#
-# Decode is the gain (~+35%), despite 0.2.17 turning the route tail skip off
-# by default (STRATA_ROUTE_TAIL_SKIP=7 re-enables it). Prefill is not directly
-# comparable -- longer prompt, different files -- so treat it as "unchanged
-# within the noise", not a regression. The two-GPU notes below were re-run on
-# 0.2.17 with a layer split; single-GPU still wins.
+# Qwen3.8-Flash-Next was the first model here (2026-10-15, replacing
+# llama.cpp: 2x decode, ~10x prefill) and was removed on 2026-12-08 after
+# Qwen4 beat it on both coding benchmarks with 2.6-7x fewer tokens. Its
+# measurements (route tail skip, v0.2.11 -> v0.2.17) are in git history.
+# The GPU-count and huge-page notes below were measured on it and still
+# hold for the engine.
 #
 { self, ... }: {
   imports = [ self.nixosModules.strata ];
@@ -43,25 +20,8 @@
     dataDir = "/models/strata-data";
     gpu = 1;
 
-    qwen.family = "qwen";
-    qwen.quant = "IQ3_XXS";
-
-    # ROUTE TAIL SKIP: ON, measured 2026-11-21 on v0.2.17. When an expert the
-    # router ranked 7th or lower for every token in the window is not cached
-    # on the GPU, the engine skips it instead of fetching it from RAM. Upstream
-    # turned it OFF by default in 0.2.17 because it changes answer text
-    # slightly -- an approximation, not a free speedup. Same 35K benchmark,
-    # three runs each, decode tok/s cold / warm:
-    #
-    #   off (default)   55.0/58.6  51.5/61.4  52.0/52.2
-    #   7               68.5/71.0  65.8/69.3  (28.3/22.6 outlier, not repeated)
-    #
-    # About +20-25% decode, more than upstream's +8% on 2x A4000 -- plausibly
-    # because a 10GB card misses more experts, so there is more to skip.
-    # Prefill unchanged (~1060-1130 tok/s). Set "0" to compare quality.
-    qwen.engineEnv.STRATA_ROUTE_TAIL_SKIP = "7";
-    qwen.maxContext = 262144;
-    qwen.ttl = 3600;
+    # Qwen3.8-Flash-Next, removed 2026-12-08 (see the top of this file).
+    qwen.enable = false;
 
     # ONLY ONE GPU, AND THAT IS MEASURED, NOT AN OVERSIGHT. The engine config
     # carries "gpu": 1 -- physical card 1, the idle one; card 0 drives DP-2 and is
@@ -204,10 +164,10 @@
     # (5.2 GiB at 512K); the cost on the card is fewer expert slots (2,370 vs
     # 2,613 at 256K, 1,885 at 1M), so 1M was left out.
     #
-    # Against Qwen3.8 (`qwen` above), on the coding benchmark in
+    # Against Qwen3.8, on the coding benchmark in
     # ~/.herdr/notes/strata-qwen4-pr7790: 19/20 Python and 16/20 Rust tasks
-    # solved against 17 and 14, with 2.6-7x fewer tokens. Qwen3.8 stays as its
-    # own entry until this one has been used for a while.
+    # solved against 17 and 14, with 2.6-7x fewer tokens. It replaced Qwen3.8
+    # here on 2026-12-08.
     qwen4 = {
       enable = true;
       quant = "UD-IQ4_XS";

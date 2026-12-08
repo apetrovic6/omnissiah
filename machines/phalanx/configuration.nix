@@ -19,9 +19,8 @@ in
 
     ./vllm.nix
 
-    # Strata serves Qwen3.8 on :8000. llama-swap is back on :8001 for models
-    # Strata cannot run (it only knows the qwen/coder families) -- re-imported
-    # 2026-11-21 for Inkling 2 Mini. ./llama-cpp.nix stays unimported.
+    # Strata's models (Qwen4, Inkling 2 Mini, Hy4-Flash) are llama-swap entries
+    # on :8001 (./strata.nix registers them). ./llama-cpp.nix stays unimported.
     ./strata.nix
     ./llama-swap.nix
   ];
