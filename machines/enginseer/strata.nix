@@ -41,6 +41,10 @@
       quant = "UD-IQ4_XS";
       unslothDir = "/models/Qwen4-35B-A3B";
       maxContext = 262144;
+      # Coding harness after a 32.6K-token context, 2026-12-08 (0.1.77): 102
+      # vs 84 tok/s (+21%); the drafter's smaller footprint lifts the expert
+      # cache from 1,405 to 1,630 slots on this 8 GB card. 18/20 vs 17/20 passed.
+      drafter = "dflash2";
     };
   };
 }
