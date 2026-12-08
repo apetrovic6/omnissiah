@@ -76,13 +76,23 @@
               spec = {
                 ipAddressPools = [ "lan-pool" ];
                 interfaces = [ "enp1s0" ];
-                # nodeSelectors = [
-                #   {
-                #     matchLabels = {
-                #       "kubernetes.io/hostname" = "sol";
-                #     };
-                #   }
-                # ];
+                # Only bare-metal nodes can advertise LAN VIPs; Lucius also
+                # has enp1s0, so the interface restriction is not enough.
+                nodeSelectors = [
+                  {
+                    matchExpressions = [
+                      {
+                        key = "kubernetes.io/hostname";
+                        operator = "In";
+                        values = [
+                          "luna"
+                          "sol"
+                          "terra"
+                        ];
+                      }
+                    ];
+                  }
+                ];
               };
             };
           };

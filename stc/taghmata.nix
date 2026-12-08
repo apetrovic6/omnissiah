@@ -367,9 +367,6 @@ in
 
             # No autoDeployCharts or manifests on an agent: charts and manifests
             # are applied by server nodes only.
-            #
-            # Not exercised yet: every skitarii is still a fabricator, so this
-            # has only ever been evaluated, never run.
             services.imperium.taghmata.rke2.agent = lib.mkIf (!commands) {
               enable = true;
               inherit clusterName;

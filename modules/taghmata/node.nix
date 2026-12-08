@@ -1,6 +1,5 @@
-# What the bare-metal taghmata machines (terra, luna, sol) have in common as
-# hosts, apart from their cluster roles (stc/taghmata.nix): the static address
-# on the LAN NIC and the large CI slot they each carry.
+# Common host configuration for taghmata: a static address on the LAN NIC
+# and, on hosts in the CI node inventory, configuration for the large slot.
 #
 # A machine sets only what differs, in machines/<name>/configuration.nix.
 { self, ... }: {
@@ -13,7 +12,9 @@
     }:
     let
       inherit (config.networking) hostName;
-      state = (args.ciNodes or self.lib.ciNodes).${hostName};
+      state = (args.ciNodes or self.lib.ciNodes).${hostName} or null;
+      ciNode = state != null;
+      slotsEnabled = ciNode && state.slotsEnabled;
       slot = config.services.imperium.forgejoEphemeral;
       host = slot.inventory.${hostName};
       inherit (host) uplink;
@@ -98,16 +99,15 @@
           '';
         };
 
-      # Deliberately no addresses on enp1s0 beyond the node's primary /24.
-      # Calico first-found excludes ^dummy.*; this device has no default route
-      # so k3s's default-route-interface address lookup also excludes it.
-      systemd.network.networks = lib.mkIf state.slotsEnabled {
+      # Keep the CI /32s on a separate interface, not on the node's LAN NIC.
+      # Calico uses the Kubernetes InternalIP, not interface autodetection.
+      systemd.network.networks = lib.optionalAttrs slotsEnabled {
         "10-${interface}" = {
           matchConfig.Name = interface;
           linkConfig.Unmanaged = true;
         };
       };
-      systemd.services.forgejo-ephemeral-snat = lib.mkIf state.slotsEnabled {
+      systemd.services.forgejo-ephemeral-snat = lib.mkIf slotsEnabled {
         description = "Claim the CI SNAT addresses on ${interface}";
         wantedBy = [ "multi-user.target" ];
         # network-online.target alone does not wait for the uplink here
@@ -187,9 +187,9 @@
 
       # Job images live on the second NVMe (_node-disko.nix), not the root
       # device holding the RKE2 etcd datastore. Never fall back to the root.
-      microvm.stateDir = lib.mkIf state.slotsEnabled "/mnt/storage/microvms";
+      microvm.stateDir = lib.mkIf slotsEnabled "/mnt/storage/microvms";
       # mkIf on the whole unit: a nested one would still declare an empty unit.
-      systemd.services."install-microvm-${hostName}-eph-1" = lib.mkIf state.slotsEnabled {
+      systemd.services."install-microvm-${hostName}-eph-1" = lib.mkIf slotsEnabled {
         unitConfig.AssertPathIsMountPoint = "/mnt/storage";
       };
 
@@ -243,25 +243,22 @@
       # kubelet whether or not the slot is enabled, so toggling slotsEnabled
       # never changes the flag and never restarts rke2. Changing the amount
       # does; roll that out one etcd member at a time.
-      services.imperium.forgejoEphemeral.nodeMemory = lib.mkDefault 4;
-      assertions = [
-        {
-          assertion = slot.nodeMemory != null;
-          message = "taghmata-node: services.imperium.forgejoEphemeral.nodeMemory must be set; kubelet's system-reserved and the node's large slot use it.";
-        }
-      ];
+      services.imperium.forgejoEphemeral.nodeMemory = lib.mkIf ciNode (lib.mkDefault 4);
+      assertions = lib.optional ciNode {
+        assertion = slot.nodeMemory != null;
+        message = "taghmata-node: services.imperium.forgejoEphemeral.nodeMemory must be set; kubelet's system-reserved and the node's large slot use it.";
+      };
 
-      # system-reserved is the slot's whole cap: the guest (nodeMemory) plus
-      # the slice's extra GiB for QEMU and virtiofsd (its MemoryMax,
-      # forgejo-runner-ephemeral.nix). It also comes off kubepods.slice's
-      # memory.max, a real ceiling for the pods (taghmata/rke2/kubelet.nix).
+      # On CI nodes, system-reserved is the guest size plus the slice's GiB
+      # for QEMU and virtiofsd. With no CI slot budget, hold 1 GiB for the host.
+      # This comes off kubepods.slice's memory.max (rke2/kubelet.nix).
       #
       # mkAfter pins the flag to the end of the command line. Without it the
       # position follows module import order, and moving an import would
       # change the unit and restart rke2 for nothing.
       services.rke2.extraFlags = lib.mkIf config.services.rke2.enable (
         lib.mkAfter [
-          "--kubelet-arg=system-reserved=memory=${toString (slot.nodeMemory + 1)}Gi"
+          "--kubelet-arg=system-reserved=memory=${toString (if ciNode then slot.nodeMemory + 1 else 1)}Gi"
         ]
       );
 

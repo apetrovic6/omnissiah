@@ -59,6 +59,10 @@
               defaultSettings = {
                 storageNetwork = "longhorn-system/longhorn-storage-network";
 
+                # Opt in via node.longhorn.io/create-default-disk. Compute
+                # workers like Lucius must not create disks on their root VM volume.
+                createDefaultDiskLabeledNodes = true;
+
                 # Was do-nothing (the default). With that, when a node dies a
                 # StatefulSet pod on it with a Longhorn volume stays
                 # Terminating forever, and a Deployment's replacement pod waits

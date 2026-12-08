@@ -2062,7 +2062,10 @@
               # Trust and trusted egress off: refused without the acknowledgement.
               on = data { };
               ack = data { untrustedTakeover = true; };
-              threeSlots = data { ryzaSlots = 3; };
+              threeSlots = data {
+                ryzaSlots = 3;
+                ryzaMemory = 24;
+              };
               off = data { takeover = false; };
               trusted = fleet: fleet // { trustedJobs = true; };
               egressOn = hosts: lib.recursiveUpdate hosts { ryza.egress.trusted = "ryza-eph-trusted"; };
@@ -2562,6 +2565,13 @@
               };
             assert on.hosts.ryza.slots.ryza-eph-1 == off.hosts.ryza.slots.ryza-eph-1;
             assert on.hosts.ryza.legacyVMs == off.hosts.ryza.legacyVMs ++ retiredVMs;
+            assert
+              !(builtins.tryEval
+                (data {
+                  ryzaSlots = 3;
+                  ryzaMemory = 23;
+                }).hosts.ryza.slots
+              ).success;
             assert !(builtins.tryEval (data { ryzaSlots = 4; }).hosts.ryza.slots).success;
             # Gate off: still no guest or CI credential on Ryza (HOM-32 PR 14).
             assert

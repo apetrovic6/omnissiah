@@ -1,8 +1,7 @@
 # The always-on agent (modules/rites/hermes.nix), on the host side of ryza.
 # CI runs in microVMs, so jobs never share a kernel with the logins in
-# /var/lib/hermes: two or three one-job slots (10 or 15 GiB of slices,
-# modules/rites/_ci-slots.nix).
-# Hermes is capped at 6 GiB (gateway) plus 2 GiB (dashboard), of Ryza's 24.
+# /var/lib/hermes: two one-job slots (10 GiB of slices, modules/rites/_ci-slots.nix).
+# Hermes is capped at 6 GiB (gateway) plus 2 GiB (dashboard) on the 20 GiB VM.
 #
 # API keys: the DeepSeek and Qwen keys pi already uses (shared var
 # pi-api-keys), by default. Hermes-only ones go in `secrets`, one prompt each:
