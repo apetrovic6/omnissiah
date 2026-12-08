@@ -57,6 +57,16 @@ with `_` are skipped and must be imported explicitly.
 | `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
 | `stygies` | Persistent Proxmox dev VM for the operator and the unprivileged Hermes SSH user |
 
+### Home Assistant recorder retention
+
+Cerberus keeps seven days of raw recorder history; long-term statistics
+are not affected. Wait for HA's automatic purge, then compare `hass` size
+before and after ordinary `VACUUM (ANALYZE)`. Ordinary vacuum makes space
+reusable and may not return it to the filesystem. At 967 MB a manual
+`VACUUM FULL` is not part of the rollout. Consider one only if measured
+reclaim and filesystem pressure justify an exclusive-lock maintenance
+window and space for a table rewrite.
+
 ### The taghmata cluster roles
 
 `stc/taghmata.nix` is one clan service with two roles, assigned by the machine

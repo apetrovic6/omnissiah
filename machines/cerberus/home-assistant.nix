@@ -140,7 +140,10 @@ in
         };
 
         mobile_app = { };
-        recorder.db_url = "!secret db_url";
+        recorder = {
+          db_url = "!secret db_url";
+          purge_keep_days = 7;
+        };
 
         # Today's energy per device, for the Glance Homelab Power card
         # (apps/augur/glances/_config/homelab.nix). HA names each meter's
