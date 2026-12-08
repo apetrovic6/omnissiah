@@ -83,6 +83,7 @@
           "servitor"
           "ryza"
           "stygies"
+          "lucius"
           self.lib.hosts.phalanx # phalanx
           self.lib.hosts.enginseer # enginseer
           self.lib.hosts.servitor # servitor
@@ -96,6 +97,7 @@
           self.lib.hosts.alfrost # alfrost
           self.lib.hosts.ryza
           self.lib.hosts.stygies
+          self.lib.hosts.lucius
         ];
         identityFile = "~/.ssh/apetrovic.pub";
         identitiesOnly = true;
