@@ -2726,9 +2726,9 @@ func TestObservePauseFile(t *testing.T) {
 		return v
 	}
 
-	// Missing parent dir -> ENOENT -> paused: false.
-	if observePaused() {
-		t.Fatal("expected paused=false when parent dir is missing")
+	// Missing parent dir -> fail closed (paused: true) while observe still succeeds.
+	if !observePaused() {
+		t.Fatal("expected paused=true (fail closed) when parent dir is missing")
 	}
 	if err := os.MkdirAll(pauseDir, 0o700); err != nil {
 		t.Fatal(err)

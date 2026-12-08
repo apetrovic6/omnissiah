@@ -417,7 +417,7 @@ func runMain(argv []string, stdout io.Writer, stderr io.Writer, opts MainOptions
 		if err := dispatcher.Withdraw(); err != nil {
 			var transportErr *TransportError
 			if args.AllowOffline && errors.As(err, &transportErr) {
-				dispatcher.deferWithdraw()
+				dispatcher.deferWithdraw(transportErr.Error())
 			} else {
 				var slotErr *SlotError
 				if errors.As(err, &slotErr) {

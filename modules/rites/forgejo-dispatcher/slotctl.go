@@ -473,9 +473,8 @@ func (c *CommandSlot) call(verb string, args []string, payload any) ([]byte, err
 		if errors.As(err, &slotErr) {
 			return nil, slotErr
 		}
-		if c.Remote && errors.Is(err, errSSHTimeout) {
-			return nil, newTransportError(fmt.Sprintf("slotctl %s failed or timed out for %s; reconciling unit state", verb, id.Slot))
-		}
+		// Keep the 120s whole-command timeout as a plain SlotError so wedged remote verbs
+		// are never silently masked as offline by --allow-offline.
 		return nil, newSlotError(fmt.Sprintf("slotctl %s failed or timed out for %s; reconciling unit state", verb, id.Slot))
 	}
 
@@ -488,7 +487,7 @@ func (c *CommandSlot) call(verb string, args []string, payload any) ([]byte, err
 
 	// OpenSSH uses 255 for transport errors; its diagnostics are not slotctl protocol.
 	if c.Remote && result.ReturnCode == 255 {
-		return nil, newTransportError(fmt.Sprintf("SSH transport failed for %s; refusing slot reuse", id.Slot))
+		return nil, newTransportError(fmt.Sprintf("SSH transport failed during %s for %s; refusing slot reuse", verb, id.Slot))
 	}
 	if result.ReturnCode == 1 {
 		message := c.refusal(verb, result.Stderr)

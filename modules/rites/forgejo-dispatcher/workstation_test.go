@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,7 +163,7 @@ func TestTrustedOnly_LiveRepoPolicyAndAPIErrorsFailClosed(t *testing.T) {
 		t.Fatal("claimed despite RunByID 500")
 	}
 
-	// 2. Write deploy key -> fail closed, no claim, not permanently cached.
+	// 2. Write deploy key -> fail closed, no claim, cached for preClaimPolicyTTL (not re-probed immediately).
 	th.forge.Keys = []map[string]any{{"id": int64(1), "read_only": false}}
 	th.tick(poll)
 	if st, _ := loadStore(th.stateDir, "state.json", th.id.Slot); st.Data.Active != nil {
@@ -170,19 +172,24 @@ func TestTrustedOnly_LiveRepoPolicyAndAPIErrorsFailClosed(t *testing.T) {
 	if !strings.Contains(th.logs.String(), "repository has a write deploy key") {
 		t.Fatalf("expected deploy key policy refusal log, got:\n%s", th.logs.String())
 	}
+	probesWhileCached := len(probePaths(th.forge))
+	th.tick(poll)
+	if len(probePaths(th.forge)) != probesWhileCached {
+		t.Fatalf("expected policy-gap TTL to skip re-probing within %ds, got %d -> %d probes", preClaimPolicyTTL, probesWhileCached, len(probePaths(th.forge)))
+	}
 
-	// 3. Remove write deploy key, remove branch protection -> still fails closed.
+	// 3. After TTL expires, remove write deploy key and remove branch protection -> still fails closed.
 	th.forge.Keys = nil
 	savedProt := th.forge.Protections
 	th.forge.Protections = []map[string]any{}
-	th.tick(poll)
+	th.tick(preClaimPolicyTTL)
 	if st, _ := loadStore(th.stateDir, "state.json", th.id.Slot); st.Data.Active != nil {
 		t.Fatal("claimed despite missing branch protection")
 	}
 
-	// 4. Restore branch protection -> next tick immediately claims the same job!
+	// 4. Restore branch protection and advance past TTL -> immediately claims the same job!
 	th.forge.Protections = savedProt
-	th.tick(poll)
+	th.tick(preClaimPolicyTTL)
 	if got := claimedHandle(t, th.stateDir, th.id); got != "master-push" {
 		t.Fatalf("claimed %q after fixing policy, want master-push", got)
 	}
@@ -257,9 +264,9 @@ func TestAllowOffline_DeferredWithdrawBackoffAndRecovery(t *testing.T) {
 	if !errors.As(err, &slotErr) {
 		t.Fatalf("expected *TransportError to unwrap to *SlotError")
 	}
-	h.dispatcher.deferWithdraw()
+	h.dispatcher.deferWithdraw(transportErr.Error())
 
-	// Subsequent ticks while offline back off 30 -> 60 -> 60 (startup logged once at 15s) and claim nothing.
+	// Subsequent ticks while offline back off 30 -> 60 -> 60 (startup logged once with underlying reason) and claim nothing.
 	waits := []float64{
 		h.tick(15),
 		h.tick(30),
@@ -272,8 +279,35 @@ func TestAllowOffline_DeferredWithdrawBackoffAndRecovery(t *testing.T) {
 	if h.state().Active != nil {
 		t.Fatalf("offline host claimed a job: %+v", h.state().Active)
 	}
-	if count := strings.Count(h.logs.String(), "slot host unreachable; treating as offline (no capacity)"); count != 1 {
-		t.Fatalf("expected 1 offline transition log, got %d in:\n%s", count, h.logs.String())
+	if count := strings.Count(h.logs.String(), "slot host unreachable; treating as offline (no capacity): SSH transport failed during observe"); count != 1 {
+		t.Fatalf("expected 1 offline transition log with underlying error, got %d in:\n%s", count, h.logs.String())
+	}
+
+	// After offlineReminderInterval (1h), re-logs once while still offline.
+	if w := h.tick(offlineReminderInterval); w != offlineMaxBackoff {
+		t.Fatalf("wait at 1h reminder = %v, want %v", w, offlineMaxBackoff)
+	}
+	if count := strings.Count(h.logs.String(), "slot host still unreachable (offline for "); count != 1 {
+		t.Fatalf("expected 1 hourly offline reminder log, got %d in:\n%s", count, h.logs.String())
+	}
+
+	// Whole-command SSH timeout (120s) stays a plain SlotError, never masked as offline by --allow-offline.
+	timeoutSlot := &CommandSlot{
+		Command:  []string{"/stub"},
+		Identity: &h.id,
+		Remote:   true,
+		Run: func([]string, []byte, []int, time.Duration) (SlotRunResult, error) {
+			return SlotRunResult{}, errSSHTimeout
+		},
+	}
+	_, toErr := timeoutSlot.Observe()
+	var toTransport *TransportError
+	if errors.As(toErr, &toTransport) {
+		t.Fatalf("120s errSSHTimeout must stay a plain SlotError, got *TransportError: %v", toErr)
+	}
+	var toSlot *SlotError
+	if !errors.As(toErr, &toSlot) {
+		t.Fatalf("expected *SlotError on errSSHTimeout, got %v", toErr)
 	}
 
 	// Host wakes up: deferred Withdraw runs FIRST, then observe/check-space/stage/start claims the job!
@@ -501,5 +535,358 @@ func TestObservePaused_EndToEndWithRealSlotctl(t *testing.T) {
 	h.tick(poll)
 	if h.state().Active != nil {
 		t.Fatalf("expected job-e2e-1 cleaned up and job-e2e-2 NOT claimed while paused, active=%+v", h.state().Active)
+	}
+}
+
+// End-to-end runMain test with --trusted-jobs --trusted-egress --trusted-only across two pools:
+// untrusted waiting jobs on both pools yield zero runner registrations and zero starts; a trusted
+// waiting job on the second pool is claimed and started.
+func TestTrustedOnly_RunMainEndToEndTwoPools(t *testing.T) {
+	resetPilotSlot(t)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state")
+	claimRoot := filepath.Join(root, "claims")
+	credDir := filepath.Join(root, "creds")
+	for _, d := range []string{stateDir, claimRoot, credDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{
+		"forgejo-pat-ugalabugala": testPAT + "\n",
+		"forgejo-pat-noosphere":   testPAT + "\n",
+		"ci-signing-key":          "ci.noosphere.uk-2:" + strings.Repeat("A", 43) + "=\n",
+		"ncps-netrc":              "machine ncps.noosphere.uk login forgejo-runner password synthetic-pass\n",
+	} {
+		if err := os.WriteFile(filepath.Join(credDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	forge1 := newFakeForge(t, fakeForgeOpts{})
+	forge2 := newFakeForge(t, fakeForgeOpts{RepoName: "auspex"})
+	forge1.Runs = []map[string]any{prRun(1)}
+	forge1.Jobs = []map[string]any{makeJob(11, "uga-pr", map[string]any{"run_id": int64(501)})}
+	forge2.Runs = []map[string]any{
+		prRun(2),
+		makeRun(7, map[string]any{
+			"repository": map[string]any{
+				"id":             testRepoID,
+				"name":           "auspex",
+				"default_branch": "master",
+				"owner":          map[string]any{"id": testOwnerID, "login": "manjo"},
+			},
+		}),
+	}
+	forge2.Jobs = []map[string]any{makeJob(12, "noo-pr", map[string]any{"run_id": int64(502)})}
+
+	pool1 := pilotPoolMap(nil)
+	pool2 := pilotPoolMap(map[string]any{
+		"forge": "noosphere",
+		"host":  "forge.noosphere.uk",
+		"trust": map[string]any{
+			"repos": map[string]any{
+				strconv.FormatInt(testRepoID, 10): map[string]any{
+					"owner":     "manjo",
+					"name":      "auspex",
+					"schedules": false,
+				},
+			},
+			"users": []any{"manjo"},
+		},
+	})
+	poolsPath := filepath.Join(root, "pools.json")
+	poolsRaw, _ := json.Marshal(map[string]any{
+		"ugalabugala":    pool1,
+		"noosphere-user": pool2,
+	})
+	_ = os.WriteFile(poolsPath, poolsRaw, 0o600)
+
+	claimsPath := filepath.Join(root, "claim-states.json")
+	claimsRaw, _ := json.Marshal(map[string]string{"phalanx-eph-1": stateDir})
+	_ = os.WriteFile(claimsPath, claimsRaw, 0o600)
+
+	// Fake remote slotctl command recording every verb invoked.
+	verbsFile := filepath.Join(root, "verbs.log")
+	obsJSON := `{"vm":[true,"success"],"support":[["microvm-tap-interfaces@phalanx-eph-1.service",true],["microvm-macvtap-interfaces@phalanx-eph-1.service",true],["microvm-pci-devices@phalanx-eph-1.service",true],["microvm-virtiofsd@phalanx-eph-1.service",true],["microvm-set-booted@phalanx-eph-1.service",true]],"again":[true,"success"],"run":null,"paused":false}`
+	fakeSSH := filepath.Join(root, "fake-ssh")
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$1\" >> %q\ncase \"$1\" in\n  *' observe'*) printf '%%s' '%s' ;;\nesac\nexit 0\n", verbsFile, obsJSON)
+	if err := os.WriteFile(fakeSSH, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	argv := []string{
+		"--slot", "phalanx-eph-1",
+		"--machine", "phalanx",
+		"--ssh-command", fakeSSH,
+		"--pools", poolsPath,
+		"--state-dir", stateDir,
+		"--pause-file", filepath.Join(root, "pause"),
+		"--host-pause-file", filepath.Join(root, "host-pause"),
+		"--claim-states", claimsPath,
+		"--vm-deadline", "22620",
+		"--untrusted-limit", "5400",
+		"--trusted-jobs",
+		"--trusted-egress",
+		"--trusted-only",
+	}
+	uid := uint32(os.Getuid())
+	mainOpts := MainOptions{
+		ClaimRoot:     claimRoot,
+		ExpectedUID:   &uid,
+		CredentialDir: credDir,
+		ForgeBaseURLs: map[string]string{
+			"ugalabugala": forge1.URL(),
+			"noosphere":   forge2.URL(),
+		},
+		MaxTicks: 2,
+		Sleep:    func(float64) {},
+	}
+
+	// Pass 1: untrusted waiting jobs on both pools -> zero runner registrations, zero starts.
+	var out1, err1 bytes.Buffer
+	if code := runMain(argv, &out1, &err1, mainOpts); code != 0 {
+		t.Fatalf("runMain pass 1 exited %d, stderr=%s", code, err1.String())
+	}
+	if len(forge1.Runners) != 0 || len(forge2.Runners) != 0 {
+		t.Fatalf("expected zero runner registrations for untrusted jobs, got pool1=%d pool2=%d", len(forge1.Runners), len(forge2.Runners))
+	}
+	verbsRaw, _ := os.ReadFile(verbsFile)
+	if strings.Contains(string(verbsRaw), " start ") {
+		t.Fatalf("unexpected VM start for untrusted jobs:\n%s", string(verbsRaw))
+	}
+
+	// Pass 2: add a trusted waiting job on pool 2 -> runMain claims and starts ONLY the trusted job.
+	forge2.Jobs = []map[string]any{
+		makeJob(12, "noo-pr", map[string]any{"run_id": int64(502)}),
+		makeJob(22, "noo-master", map[string]any{"run_id": int64(507)}),
+	}
+	var out2, err2 bytes.Buffer
+	mainOpts.MaxTicks = 1
+	if code := runMain(argv, &out2, &err2, mainOpts); code != 0 {
+		t.Fatalf("runMain pass 2 exited %d, stderr=%s", code, err2.String())
+	}
+	if len(forge1.Runners) != 0 || len(forge2.Runners) != 1 {
+		t.Fatalf("expected 1 runner on pool2 only, got pool1=%d pool2=%d; stderr=%s", len(forge1.Runners), len(forge2.Runners), err2.String())
+	}
+	verbsRaw, _ = os.ReadFile(verbsFile)
+	if !strings.Contains(string(verbsRaw), " start ") {
+		t.Fatalf("expected VM start for trusted pool2 job:\n%s", string(verbsRaw))
+	}
+}
+
+// Negative pre-claim cases: run_id pointing at another repo's run, run_id 404, pull mirror repo,
+// and incomplete trust pins must all fail closed with zero claims.
+func TestTrustedOnly_AdditionalNegativeCases(t *testing.T) {
+	// 1. Cross-repo run_id (run belongs to a different repo ID) & 404 run_id -> both rejected & cached.
+	th := newTrustedOnlyHarness(t, trustBuildOpts{})
+	otherRepoRun := makeRun(1, map[string]any{
+		"repository": map[string]any{
+			"id":             testRepoID + 777,
+			"name":           "other-repo",
+			"default_branch": "master",
+			"owner":          map[string]any{"id": testOwnerID, "login": "manjo"},
+		},
+	})
+	th.forge.Runs = []map[string]any{otherRepoRun}
+	th.forge.Jobs = []map[string]any{
+		makeJob(11, "cross-repo-run", map[string]any{"run_id": int64(501)}),
+		makeJob(12, "missing-404-run", map[string]any{"run_id": int64(999)}),
+	}
+	th.tick(0)
+	if st, _ := loadStore(th.stateDir, "state.json", th.id.Slot); st.Data.Active != nil {
+		t.Fatalf("claimed cross-repo or 404 run_id: %+v", st.Data.Active)
+	}
+	probes1 := len(probePaths(th.forge))
+	if probes1 != 2 {
+		t.Fatalf("expected 2 RunByID probes, got %d", probes1)
+	}
+	th.tick(poll)
+	if len(probePaths(th.forge)) != probes1 {
+		t.Fatalf("expected cross-repo and 404 rejections to be cached")
+	}
+
+	// 2. Pull mirror repo -> rejected pre-claim.
+	thMirror := newTrustedOnlyHarness(t, trustBuildOpts{})
+	thMirror.forge.Repository["mirror"] = true
+	thMirror.forge.Runs = []map[string]any{makeRun(7, nil)}
+	thMirror.forge.Jobs = []map[string]any{makeJob(14, "mirror-push", map[string]any{"run_id": int64(507)})}
+	thMirror.tick(0)
+	if st, _ := loadStore(thMirror.stateDir, "state.json", thMirror.id.Slot); st.Data.Active != nil {
+		t.Fatalf("claimed job from pull mirror repo: %+v", st.Data.Active)
+	}
+	if !strings.Contains(thMirror.logs.String(), "repository is a pull mirror") {
+		t.Fatalf("missing mirror refusal log:\n%s", thMirror.logs.String())
+	}
+
+	// 3. Trust pins not ready -> fails closed with zero RunByID calls.
+	thPins := newTrustedOnlyHarness(t, trustBuildOpts{
+		Pool: mustPool(t, "ugalabugala", pilotPoolMap(map[string]any{
+			"trust": map[string]any{
+				"repos": pilotPoolMap(nil)["trust"].(map[string]any)["repos"],
+				"users": []any{"manjo", "alice"},
+			},
+		})),
+	})
+	thPins.forge.ReplyOnce("GET", "/api/v1/users/alice", 500, nil, nil)
+	thPins.forge.Runs = []map[string]any{makeRun(7, nil)}
+	thPins.forge.Jobs = []map[string]any{makeJob(15, "unpinned-push", map[string]any{"run_id": int64(507)})}
+	thPins.tick(0)
+	if st, _ := loadStore(thPins.stateDir, "state.json", thPins.id.Slot); st.Data.Active != nil {
+		t.Fatalf("claimed job while trust pins were not ready: %+v", st.Data.Active)
+	}
+	if len(probePaths(thPins.forge)) != 0 {
+		t.Fatalf("expected zero RunByID probes while pins not ready, got %v", probePaths(thPins.forge))
+	}
+}
+
+// Defense-in-depth (#4a): if a --trusted-only slot's runner reports "active" across consecutive
+// polls while its target job is still waiting, stop the VM immediately.
+func TestTrustedOnly_StopsVMIfRunnerActiveWhileTargetWaiting(t *testing.T) {
+	th := newTrustedOnlyHarness(t, trustBuildOpts{})
+	th.forge.Runs = []map[string]any{makeRun(7, nil)}
+	waiting := makeJob(14, "master-push", map[string]any{"run_id": int64(507)})
+	th.forge.Jobs = []map[string]any{waiting}
+	th.forge.RunnerStatus = "idle"
+
+	th.tick(0)
+	if got := claimedHandle(t, th.stateDir, th.id); got != "master-push" {
+		t.Fatalf("claimed %q, want master-push", got)
+	}
+
+	// VM is active and target job is still waiting; runner is idle -> VM must stay alive.
+	th.system.Set("", unitStateOpts{Active: "active"})
+	th.tick(poll)
+	th.tick(poll)
+	if len(th.system.Mutations("stop")) != 0 {
+		t.Fatalf("idle runner triggered false stop: %v", th.system.Mutations("stop"))
+	}
+
+	// Runner becomes "active" while target job stays waiting: 1st poll tolerates pickup race, 2nd poll stops VM.
+	th.forge.RunnerStatus = "active"
+	th.tick(poll)
+	if len(th.system.Mutations("stop")) != 0 {
+		t.Fatalf("expected 1-poll grace for pickup race before stop")
+	}
+	th.tick(poll)
+	if len(th.system.Mutations("stop")) != 1 {
+		t.Fatalf("expected immediate VM stop on 2nd active-while-waiting poll, got %d", len(th.system.Mutations("stop")))
+	}
+	if !strings.Contains(th.logs.String(), "trusted-only runner active while target job is still waiting; stopping VM") {
+		t.Fatalf("missing wrong-job stop log:\n%s", th.logs.String())
+	}
+}
+
+// Pause race: if the slot host pauses between idle Observe and Submit's post-registration Observe,
+// Submit refuses to stage or start the VM and the next tick releases the unused runner cleanly.
+func TestSubmit_RefusesStageAndStartIfHostPausedDuringRegistration(t *testing.T) {
+	resetPilotSlot(t)
+	h := newDispHarness(t)
+	h.forge.Jobs = []map[string]any{makeJob(1, "race-job", nil)}
+
+	observeCount := 0
+	realSlot := h.dispatcher.LocalQueue.Slot
+	realRunner := realSlot.Run
+	realSlot.Run = func(argv []string, input []byte, passFDs []int, timeout time.Duration) (SlotRunResult, error) {
+		res, err := realRunner(argv, input, passFDs, timeout)
+		if err == nil && res.ReturnCode == 0 && slices.Contains(argv, "observe") {
+			observeCount++
+			var obj map[string]any
+			if jerr := json.Unmarshal(res.Stdout, &obj); jerr == nil {
+				// 1st observe (localState) unpaused; 2nd observe (inside Submit after Register) paused!
+				obj["paused"] = observeCount >= 2
+				if b, merr := json.Marshal(obj); merr == nil {
+					res.Stdout = b
+				}
+			}
+		}
+		return res, err
+	}
+
+	h.tick(0)
+	if len(h.system.Mutations("start")) != 0 {
+		t.Fatalf("expected zero VM starts when host paused mid-registration, got %v", h.system.Mutations("start"))
+	}
+	if !strings.Contains(h.logs.String(), "slot host paused during registration; refusing to stage or start") {
+		t.Fatalf("missing mid-registration pause refusal log:\n%s", h.logs.String())
+	}
+
+	// Next tick: cleans up unused registered runner and releases claim without starting any VM.
+	h.tick(poll)
+	if h.state().Active != nil {
+		t.Fatalf("expected unused registered runner released cleanly, active=%+v", h.state().Active)
+	}
+	if len(h.forge.Runners) != 0 {
+		t.Fatalf("expected unused runner deleted, remaining=%d", len(h.forge.Runners))
+	}
+}
+
+// 20 jobs from a policy-gapped repo ahead of a healthy trusted repo must not starve the healthy
+// repo (policy-gap TTL stops re-probing after the 1st job) and must not flap error logs across ticks.
+func TestTrustedOnly_GappedRepoDoesNotStarveHealthyRepoOrFlapLogs(t *testing.T) {
+	healthyID := testRepoID + 50
+	poolOverrides := map[string]any{
+		"dispatch": "owner",
+		"trust": map[string]any{
+			"repos": map[string]any{
+				strconv.FormatInt(testRepoID, 10): map[string]any{
+					"owner":     "manjo",
+					"name":      testRepoName,
+					"schedules": false,
+				},
+				strconv.FormatInt(healthyID, 10): map[string]any{
+					"owner":     "manjo",
+					"name":      "healthy-repo",
+					"schedules": false,
+				},
+			},
+			"users": []any{"manjo"},
+		},
+	}
+	th := newTrustedOnlyHarness(t, trustBuildOpts{
+		Pool: mustPool(t, "ugalabugala", pilotPoolMap(poolOverrides)),
+	})
+	// Broken repo: write deploy key.
+	th.forge.Keys = []map[string]any{{"id": int64(1), "read_only": false}}
+	th.forge.Runs = []map[string]any{makeRun(7, nil)}
+
+	// Serve a second healthy repo via scripted replies (FakeForge only handles one default RepositoryPath).
+	healthyPath := "/api/v1/repos/manjo/healthy-repo"
+	healthyRun := makeRun(1, map[string]any{
+		"id": int64(801),
+		"repository": map[string]any{
+			"id":             healthyID,
+			"name":           "healthy-repo",
+			"default_branch": "master",
+			"owner":          map[string]any{"id": testOwnerID, "login": "manjo"},
+		},
+	})
+	healthyRepo := map[string]any{
+		"id":     healthyID,
+		"name":   "healthy-repo",
+		"owner":  map[string]any{"id": testOwnerID, "login": "manjo"},
+		"mirror": false,
+	}
+	th.forge.ReplyOnce("GET", healthyPath+"/actions/runs/801", 200, healthyRun, nil)
+	th.forge.ReplyOnce("GET", healthyPath, 200, healthyRepo, nil)
+	th.forge.ReplyOnce("GET", healthyPath+"/keys?page=1&limit=50", 200, []map[string]any{}, map[string]string{"X-Total-Count": "0"})
+	th.forge.ReplyOnce("GET", healthyPath+"/collaborators?page=1&limit=50", 200, []map[string]any{}, map[string]string{"X-Total-Count": "0"})
+	th.forge.ReplyOnce("GET", healthyPath+"/branch_protections", 200, []map[string]any{makeProtection("master", nil)}, nil)
+
+	// Queue 20 jobs from the broken repo AHEAD of 1 job from healthy-repo.
+	var jobs []map[string]any
+	for i := int64(1); i <= 20; i++ {
+		jobs = append(jobs, makeJob(i, fmt.Sprintf("broken-%d", i), map[string]any{"run_id": int64(507)}))
+	}
+	jobs = append(jobs, makeJob(99, "healthy-job", map[string]any{"repo_id": healthyID, "run_id": int64(801)}))
+	th.forge.Jobs = jobs
+
+	th.tick(0)
+	if got := claimedHandle(t, th.stateDir, th.id); got != "healthy-job" {
+		t.Fatalf("healthy-job starved behind 20 gapped jobs! claimed=%q, logs:\n%s", got, th.logs.String())
+	}
+	// Broken repo policy error logged once, not repeated/flapped.
+	if count := strings.Count(th.logs.String(), "repository has a write deploy key"); count != 1 {
+		t.Fatalf("expected 1 policy gap log, got %d in:\n%s", count, th.logs.String())
 	}
 }

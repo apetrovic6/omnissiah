@@ -46,12 +46,15 @@ const (
 	preStartMaxBackoff = 60
 	// A boot without pickup while the job still waits. Forgejo 15 lists a job held behind a
 	// concurrency group as plain waiting, so back off (shared by all slots) and never retire it.
-	unpickedBackoff       = 60
-	unpickedMaxBackoff    = 30 * 60
-	startMaxBackoff       = 10 * 60
-	startEscalate         = 5
-	offlineInitialBackoff = 15
-	offlineMaxBackoff     = 60
+	unpickedBackoff         = 60
+	unpickedMaxBackoff      = 30 * 60
+	startMaxBackoff         = 10 * 60
+	startEscalate           = 5
+	offlineInitialBackoff   = 15
+	offlineMaxBackoff       = 60
+	offlineReminderInterval = 60 * 60
+	preClaimPolicyTTL       = 60
+	preClaimTickBudget      = 10
 
 	defaultPauseFile     = "/run/forgejo-ephemeral-dispatcher/pause"
 	defaultHostPauseFile = "/run/forgejo-ephemeral/pause"

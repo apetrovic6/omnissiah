@@ -50,6 +50,11 @@ type preClaimKey struct {
 	runID int64
 }
 
+type policyGapEntry struct {
+	gap   string
+	until float64
+}
+
 // Queue manages one pool's API and durable registration lifecycle on this slot.
 type Queue struct {
 	API            *Forgejo
@@ -78,6 +83,7 @@ type Queue struct {
 	inventoryAfter   float64
 	busyAfter        float64
 	busyMisses       int
+	wrongJobMisses   int
 	observed         *string
 	lastWaitingAt    float64
 	stopQueued       *stopRecord
@@ -92,11 +98,12 @@ type Queue struct {
 	pushClasses  map[int64]bool
 	pushProbeErr string
 	// preClaimUntrusted caches immutable run-level rejections for --trusted-only slots so
-	// queued untrusted PRs are not re-probed every tick. Mutable repo policy is never cached
-	// across ticks.
-	preClaimUntrusted     map[preClaimKey]bool
-	preClaimErr           string
-	preClaimNoRunIDLogged bool
+	// queued untrusted PRs are not re-probed every tick. preClaimPolicyGaps caches failed live
+	// repo policy checks for preClaimPolicyTTL seconds so broken repos neither spam the API nor
+	// burn the per-tick probe budget and starve healthy repos.
+	preClaimUntrusted  map[preClaimKey]bool
+	preClaimPolicyGaps map[int64]policyGapEntry
+	preClaimErrors     map[string]bool
 }
 
 type QueueOptions struct {
@@ -131,22 +138,24 @@ func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opt
 		credDir = opts.Trust.Sources
 	}
 	q := &Queue{
-		API:               api,
-		Slot:              slot,
-		Store:             store,
-		Claims:            claims,
-		Pool:              api.Pool,
-		Monotonic:         mono,
-		Wall:              wall,
-		Trust:             opts.Trust,
-		CredentialDir:     credDir,
-		TrustedEgress:     opts.TrustedEgress,
-		TrustedOnly:       opts.TrustedOnly,
-		VMDeadline:        opts.VMDeadline,
-		UntrustedLimit:    opts.UntrustedLimit,
-		preStartRetries:   make(map[string]preStartRetry),
-		pushClasses:       make(map[int64]bool),
-		preClaimUntrusted: make(map[preClaimKey]bool),
+		API:                api,
+		Slot:               slot,
+		Store:              store,
+		Claims:             claims,
+		Pool:               api.Pool,
+		Monotonic:          mono,
+		Wall:               wall,
+		Trust:              opts.Trust,
+		CredentialDir:      credDir,
+		TrustedEgress:      opts.TrustedEgress,
+		TrustedOnly:        opts.TrustedOnly,
+		VMDeadline:         opts.VMDeadline,
+		UntrustedLimit:     opts.UntrustedLimit,
+		preStartRetries:    make(map[string]preStartRetry),
+		pushClasses:        make(map[int64]bool),
+		preClaimUntrusted:  make(map[preClaimKey]bool),
+		preClaimPolicyGaps: make(map[int64]policyGapEntry),
+		preClaimErrors:     make(map[string]bool),
 	}
 
 	if err := q.Claims.Recover(store); err != nil {
@@ -388,6 +397,7 @@ func (q *Queue) localState() (bool, bool, error) {
 			q.deadlineLogged = false
 			q.busyAfter = 0
 			q.busyMisses = 0
+			q.wrongJobMisses = 0
 			q.lastWaitingAt = *active.QueuedAt
 			q.log(fmt.Sprintf("monitoring VM for runner %d; systemd owns its deadline", active.Runner.ID))
 		}
@@ -422,6 +432,7 @@ func (q *Queue) localState() (bool, bool, error) {
 	}
 	q.verdict = nil
 	q.egress = nil
+	q.wrongJobMisses = 0
 
 	if result == "success" {
 		q.resetPending = false
@@ -620,25 +631,47 @@ func (q *Queue) remote(idle bool) ([]JobRow, error) {
 		}
 		if target != nil && target.Status == "waiting" && target.TaskID == 0 {
 			q.lastWaitingAt = q.Wall()
-		} else if isPickedUp(target) {
-			if active.PickedUpAt == nil {
-				now := q.Wall()
-				timely := now-q.lastWaitingAt <= busyPoll+3*q.API.reqTimeout()
-				// A poll after an outage must not give an already-running job a fresh untrusted limit.
-				pickedUpAt := q.lastWaitingAt
-				if timely {
-					pickedUpAt = now
+			// Defense-in-depth for --trusted-only: if the runner is actively reporting task
+			// execution across consecutive polls while our target job is still waiting, the
+			// runner took a different job on the same label; stop the VM immediately.
+			if q.TrustedOnly && active != nil && active.Runner != nil {
+				status, rerr := q.API.RunnerStatus(*active.Runner)
+				if rerr != nil {
+					return nil, rerr
 				}
-				updated := active.clone()
-				updated.PickedUpAt = &pickedUpAt
-				if err := q.Store.Save(StorePatch{SetActive: true, Active: updated}); err != nil {
-					return nil, err
+				if status == "active" {
+					q.wrongJobMisses++
+					if q.wrongJobMisses >= 2 {
+						if serr := q.stop("trusted-only runner active while target job is still waiting; stopping VM"); serr != nil {
+							return nil, serr
+						}
+					}
+				} else {
+					q.wrongJobMisses = 0
 				}
-				delete(q.preStartRetries, active.Handle)
 			}
-			if q.Trust != nil && q.untilUntrustedLimit() > 0 {
-				if err := q.settleTrust(*target, owner, account); err != nil {
-					return nil, err
+		} else {
+			q.wrongJobMisses = 0
+			if isPickedUp(target) {
+				if active.PickedUpAt == nil {
+					now := q.Wall()
+					timely := now-q.lastWaitingAt <= busyPoll+3*q.API.reqTimeout()
+					// A poll after an outage must not give an already-running job a fresh untrusted limit.
+					pickedUpAt := q.lastWaitingAt
+					if timely {
+						pickedUpAt = now
+					}
+					updated := active.clone()
+					updated.PickedUpAt = &pickedUpAt
+					if err := q.Store.Save(StorePatch{SetActive: true, Active: updated}); err != nil {
+						return nil, err
+					}
+					delete(q.preStartRetries, active.Handle)
+				}
+				if q.Trust != nil && q.untilUntrustedLimit() > 0 {
+					if err := q.settleTrust(*target, owner, account); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -1234,15 +1267,23 @@ func (q *Queue) resolve(job JobRow, path string, owner int64, trustIDs map[strin
 // trust verification before Claims.Reserve. Fail closed on every error, missing run_id (Forgejo < 16),
 // unallowlisted repository, incomplete trust pins, or policy gap.
 func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
+	seenErrors := make(map[string]bool)
+	logPreClaimError := func(key, msg string) {
+		if !seenErrors[key] && !q.preClaimErrors[key] {
+			q.log(msg)
+		}
+		seenErrors[key] = true
+	}
+	defer func() {
+		q.preClaimErrors = seenErrors
+	}()
+
 	if !q.hasIdentity || !q.pinsReady || len(q.Pool.TrustRepos) == 0 {
 		return nil
 	}
 	trustIDs, err := q.pinTrustUsers(q.lastAccount, false)
 	if err != nil {
-		if err.Error() != q.preClaimErr {
-			q.preClaimErr = err.Error()
-			q.log(fmt.Sprintf("trusted-only pre-claim: %s; refusing claims", err.Error()))
-		}
+		logPreClaimError("pins:"+err.Error(), fmt.Sprintf("trusted-only pre-claim: %s; refusing claims", err.Error()))
 		return nil
 	}
 
@@ -1250,7 +1291,11 @@ func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
 		repoID int64
 		branch string
 	}
-	// Checked live on every tick (never cached across ticks), deduplicated within one pass.
+	now := q.Monotonic()
+	deadline := now + preClaimTickBudget
+	// Checked live when passing (never cached across ticks), deduplicated within one pass.
+	// Failed policies are cached per repo for preClaimPolicyTTL so gapped repos neither spam
+	// the API nor burn the probe budget and starve healthy repos.
 	repoPolicyGap := make(map[repoPolicyKey]string)
 	var trusted []JobRow
 	probes := 0
@@ -1261,35 +1306,39 @@ func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
 			continue
 		}
 		if job.RunID <= 0 {
-			if !q.preClaimNoRunIDLogged {
-				q.preClaimNoRunIDLogged = true
-				q.log("trusted-only pre-claim: waiting job has no run_id (Forgejo < 16); refusing claim")
-			}
+			logPreClaimError("no-run-id", "trusted-only pre-claim: waiting job has no run_id (Forgejo < 16); refusing claim")
 			continue
 		}
-		q.preClaimNoRunIDLogged = false
 
 		key := preClaimKey{jobID: job.ID, runID: job.RunID}
 		if q.preClaimUntrusted[key] {
 			continue
 		}
-		if probes >= pushProbeMax {
+		if cached, ok := q.preClaimPolicyGaps[job.RepoID]; ok && now < cached.until {
+			msg := fmt.Sprintf("repo %s/%s failed policy (%s)", repo.Owner, repo.Name, cached.gap)
+			logPreClaimError(fmt.Sprintf("policy:%d:%s", job.RepoID, cached.gap), fmt.Sprintf("trusted-only pre-claim: %s; refusing claim", msg))
 			continue
+		}
+		remaining := deadline - q.Monotonic()
+		if probes >= pushProbeMax || remaining <= 0 {
+			break
 		}
 		probes++
 
 		path := fmt.Sprintf("/repos/%s/%s", repo.Owner, repo.Name)
-		run, err := q.API.RunByID(path, job.RunID)
+		var run map[string]any
+		err := q.API.Within(remaining, func() error {
+			var rerr error
+			run, rerr = q.API.RunByID(path, job.RunID)
+			return rerr
+		})
 		if err != nil {
 			var httpErr *HTTPError
 			if errors.As(err, &httpErr) && httpErr.Status == 404 {
 				q.preClaimUntrusted[key] = true
 				continue
 			}
-			if err.Error() != q.preClaimErr {
-				q.preClaimErr = err.Error()
-				q.log(fmt.Sprintf("trusted-only pre-claim: run lookup failed; refusing claim (%s)", err.Error()))
-			}
+			logPreClaimError("run-lookup:"+err.Error(), fmt.Sprintf("trusted-only pre-claim: run lookup failed; refusing claim (%s)", err.Error()))
 			break
 		}
 		runID, okID := exactInt(run["id"])
@@ -1306,33 +1355,45 @@ func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
 		pk := repoPolicyKey{repoID: job.RepoID, branch: branch}
 		gap, checked := repoPolicyGap[pk]
 		if !checked {
-			repository, err := q.API.Repository(path, job.RepoID, q.lastOwner)
-			if err != nil {
-				if err.Error() != q.preClaimErr {
-					q.preClaimErr = err.Error()
-					q.log(fmt.Sprintf("trusted-only pre-claim: repository check failed; refusing claim (%s)", err.Error()))
-				}
+			remaining = deadline - q.Monotonic()
+			if remaining <= 0 {
 				break
 			}
-			gap, err = q.verifyRepoPolicy(repository, branch, path, q.lastOwner, trustIDs)
+			var repository map[string]any
+			err := q.API.Within(remaining, func() error {
+				var rerr error
+				repository, rerr = q.API.Repository(path, job.RepoID, q.lastOwner)
+				return rerr
+			})
 			if err != nil {
-				if err.Error() != q.preClaimErr {
-					q.preClaimErr = err.Error()
-					q.log(fmt.Sprintf("trusted-only pre-claim: policy check failed; refusing claim (%s)", err.Error()))
-				}
+				logPreClaimError("repo-check:"+err.Error(), fmt.Sprintf("trusted-only pre-claim: repository check failed; refusing claim (%s)", err.Error()))
+				break
+			}
+			remaining = deadline - q.Monotonic()
+			if remaining <= 0 {
+				break
+			}
+			err = q.API.Within(remaining, func() error {
+				var perr error
+				gap, perr = q.verifyRepoPolicy(repository, branch, path, q.lastOwner, trustIDs)
+				return perr
+			})
+			if err != nil {
+				logPreClaimError("policy-check:"+err.Error(), fmt.Sprintf("trusted-only pre-claim: policy check failed; refusing claim (%s)", err.Error()))
 				break
 			}
 			repoPolicyGap[pk] = gap
 		}
 		if gap != "" {
-			msg := fmt.Sprintf("repo %s/%s failed policy (%s)", repo.Owner, repo.Name, gap)
-			if msg != q.preClaimErr {
-				q.preClaimErr = msg
-				q.log(fmt.Sprintf("trusted-only pre-claim: %s; refusing claim", msg))
+			q.preClaimPolicyGaps[job.RepoID] = policyGapEntry{
+				gap:   gap,
+				until: q.Monotonic() + preClaimPolicyTTL,
 			}
+			msg := fmt.Sprintf("repo %s/%s failed policy (%s)", repo.Owner, repo.Name, gap)
+			logPreClaimError(fmt.Sprintf("policy:%d:%s", job.RepoID, gap), fmt.Sprintf("trusted-only pre-claim: %s; refusing claim", msg))
 			continue
 		}
-		q.preClaimErr = ""
+		delete(q.preClaimPolicyGaps, job.RepoID)
 		q.pushClasses[job.ID] = pushRunPriority(run)
 		trusted = append(trusted, job)
 	}
@@ -1627,6 +1688,9 @@ func (q *Queue) Submit(reserved *ReservedJob) error {
 	if err != nil {
 		return err
 	}
+	if snapshot.Paused {
+		return newSlotError("slot host paused during registration; refusing to stage or start")
+	}
 	if snapshot.Run != nil || !snapshot.VMIdle || len(snapshot.Residual()) > 0 || !snapshot.AgainIdle {
 		return newSlotError("slot changed during registration; refusing to stage or start")
 	}
@@ -1713,16 +1777,18 @@ type Dispatcher struct {
 	HostPause    string
 	AllowOffline bool
 
-	LocalQueue    *Queue
-	nextPool      int
-	startRefusals int
-	startDelay    float64
-	startAfter    float64
-	spaceError    *string
-	needsWithdraw bool
-	offline       bool
-	offlineDelay  float64
-	hostPaused    bool
+	LocalQueue     *Queue
+	nextPool       int
+	startRefusals  int
+	startDelay     float64
+	startAfter     float64
+	spaceError     *string
+	needsWithdraw  bool
+	offline        bool
+	offlineDelay   float64
+	offlineSince   float64
+	offlineLastLog float64
+	hostPaused     bool
 }
 
 type DispatcherOptions struct {
@@ -1781,17 +1847,24 @@ func (d *Dispatcher) Withdraw() error {
 	return d.LocalQueue.Withdraw()
 }
 
-func (d *Dispatcher) deferWithdraw() {
+func (d *Dispatcher) deferWithdraw(reason string) {
 	d.needsWithdraw = true
-	d.noteOffline()
+	d.noteOffline(reason)
 }
 
-func (d *Dispatcher) noteOffline() float64 {
+func (d *Dispatcher) noteOffline(reason string) float64 {
+	now := d.Monotonic()
 	if !d.offline {
 		d.offline = true
 		d.offlineDelay = offlineInitialBackoff
-		logMsg(d.slotName(), nil, "slot host unreachable; treating as offline (no capacity)")
+		d.offlineSince = now
+		d.offlineLastLog = now
+		logMsg(d.slotName(), nil, fmt.Sprintf("slot host unreachable; treating as offline (no capacity): %s", reason))
 		return d.offlineDelay
+	}
+	if now-d.offlineLastLog >= offlineReminderInterval {
+		d.offlineLastLog = now
+		logMsg(d.slotName(), nil, fmt.Sprintf("slot host still unreachable (offline for %dm): %s", int64((now-d.offlineSince)/60), reason))
 	}
 	d.offlineDelay = min(float64(offlineMaxBackoff), max(float64(offlineInitialBackoff), d.offlineDelay*2))
 	return d.offlineDelay
@@ -1801,6 +1874,8 @@ func (d *Dispatcher) noteOnline() {
 	if d.offline {
 		d.offline = false
 		d.offlineDelay = 0
+		d.offlineSince = 0
+		d.offlineLastLog = 0
 		logMsg(d.slotName(), nil, "slot host reachable again")
 	}
 }
@@ -1819,7 +1894,7 @@ func (d *Dispatcher) handleSlotError(err error) (float64, error) {
 	if d.AllowOffline {
 		var transportErr *TransportError
 		if errors.As(err, &transportErr) {
-			return d.noteOffline(), nil
+			return d.noteOffline(transportErr.Error()), nil
 		}
 	}
 	var slotErr *SlotError

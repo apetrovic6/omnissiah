@@ -346,6 +346,13 @@ func (s *Slot) hostPaused() *bool {
 	if s.pauseFile == "" {
 		return nil
 	}
+	var dirSt syscall.Stat_t
+	if err := syscall.Lstat(filepath.Dir(s.pauseFile), &dirSt); err != nil || (dirSt.Mode&syscall.S_IFMT) != syscall.S_IFDIR {
+		// Parent directory is created by systemd-tmpfiles before slotctl runs; if missing or
+		// not a real directory, fail closed so new claims stop while observe still succeeds.
+		p := true
+		return &p
+	}
 	var st syscall.Stat_t
 	err := syscall.Lstat(s.pauseFile, &st)
 	if err == nil {
