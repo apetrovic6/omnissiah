@@ -43,8 +43,8 @@ let
   # forgejo.slice, the slot slices' parent, has CPUWeight 20 against
   # kubepods/system at the cgroup root; each tap-up shapes its tap at the
   # class rate (large 30, std 20 MB/s) and the VM's root preflight checks it;
-  # a node slot's slice caps writes to the image disk (40 MB/s, checked
-  # by a second preflight; none on Ryza); node images are O_DIRECT, Ryza's buffered.
+  # a node slot's slice caps writes to the image disk at its configured rate
+  # (checked by a second preflight; none on Ryza). Node images are O_DIRECT.
   # Hosts without slots (cerberus, the dispatcher) get no forgejo.slice.
   slotHosts = nodeHosts // {
     ryza = self.nixosConfigurations.ryza.config;
@@ -53,8 +53,6 @@ let
     large = 30;
     std = 20;
   };
-  # Node slots only (none on Ryza): its buffered btrfs images stay uncapped.
-  nodeWriteMBps = 40;
   shapingProblems =
     lib.concatLists (
       lib.mapAttrsToList (
@@ -74,9 +72,13 @@ let
               spec = inventory.slots.${slot};
               rate = classRates.${spec.class};
               node = host != "ryza";
-              write = if node then nodeWriteMBps else null;
+              write = if node then spec.nodeWriteMBps or 40 else null;
               ioLimit = cfg.systemd.slices.${slice}.sliceConfig.IOWriteBandwidthMax or null;
               guest = cfg.microvm.vms.${slot}.config.config;
+              dirtyLimits = {
+                "vm.dirty_background_bytes" = 67108864;
+                "vm.dirty_bytes" = 268435456;
+              };
               preflights = cfg.systemd.services."microvm@${slot}".serviceConfig.ExecStartPre;
               slice = "forgejo-ephemeral${lib.optionalString (spec.index != 1) (toString spec.index)}";
               tapUp = cfg.microvm.vms.${slot}.config.config.microvm.binScripts.tap-up;
@@ -102,10 +104,16 @@ let
                   data.writeMBps != write
                   || ioLimit != (if node then "${cfg.microvm.stateDir} ${toString (write * 1000000)}" else null)
                 )
-                "${slot}: ${slice} must cap writes under ${cfg.microvm.stateDir} at 40 MB/s on a node and not at all on Ryza"
+                "${slot}: ${slice} must ${
+                  if node then "cap writes under ${cfg.microvm.stateDir} at ${toString write} MB/s" else "not cap writes"
+                }"
             ++ lib.optional (
               builtins.elem "+${data.ioPreflight}" preflights != node
             ) "${slot}: the VM must have the io preflight on a node and not on Ryza"
+            ++ lib.optional (
+              builtins.intersectAttrs dirtyLimits guest.boot.kernel.sysctl
+              != lib.optionalAttrs (slot == "terra-eph-1") dirtyLimits
+            ) "${slot}: guest dirty writeback limits must be set only on terra-eph-1"
             ++ lib.optional (
               map (volume: volume.direct) guest.microvm.volumes != [
                 node

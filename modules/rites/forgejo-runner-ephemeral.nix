@@ -700,17 +700,6 @@ in
           netMBps = 30;
         };
       };
-      # A node slot's writes to the disk holding its images (io.max on the
-      # slot slice). Luna saturated while its own slot wrote ~70-110 MB/s
-      # (whole disk); host system time grows by ~0.01 core per MB/s, and 40
-      # leaves the node the headroom it had while only relaying. The
-      # incident's warm job (80 GB written in 50 min) would take <= 12 min
-      # longer. Node slots only, like cache=none: Ryza has no pods to protect,
-      # and there the cap would throttle buffered btrfs writeback under a slice
-      # that routinely sits at MemoryMax (reclaim stalls, shared-fs inversion),
-      # while the mars bursts it shares a disk with were discards, which wbps
-      # does not limit.
-      nodeWriteMBps = 40;
       tc = lib.getExe' pkgs.iproute2 "tc";
       # `ci-shape-tap <tap> <MB/s>`, root, from the slot's tap-up before every
       # boot: tbf (with fq_codel, so DNS and API calls don't queue behind NAR
@@ -834,6 +823,13 @@ in
           # already holds back (nodeMemory, taghmata/node.nix); asserted below.
           reservedMemory = cfg.nodeMemory;
           spec = declared // lib.optionalAttrs nodeSlot { memory = declared.memory or reservedMemory; };
+          # The cap protects the shared SN700 (Longhorn/CNPG, Garage, swap).
+          # etcd is on a separate NVMe; WAL fsync p99 did not rise during
+          # capped writes. O_DIRECT removed the buffered-write host CPU cost,
+          # but SN700 co-tenant latency above 40 MB/s is unmeasured. Ryza keeps
+          # buffered btrfs uncapped to avoid shared writeback and reclaim stalls.
+          nodeWriteMBps = spec.nodeWriteMBps or 40;
+          guestDirtyLimits = spec.guestDirtyLimits or null;
           protectSlot = nodeSlot || (fleet.protectStdSlots or false);
           slotOOM = lib.optionalAttrs protectSlot { OOMScoreAdjust = 1000; };
           nodeFloorGiB = if nodeSlot then 100 else 0;
@@ -1350,7 +1346,13 @@ in
                 memoryPercent = 100;
               };
               # zram is cheap to page to, so prefer it over dropping file pages.
-              boot.kernel.sysctl."vm.swappiness" = 180;
+              boot.kernel.sysctl = {
+                "vm.swappiness" = 180;
+              }
+              // lib.optionalAttrs (guestDirtyLimits != null) {
+                "vm.dirty_background_bytes" = guestDirtyLimits.backgroundBytes;
+                "vm.dirty_bytes" = guestDirtyLimits.bytes;
+              };
               # Disk swap behind zram, for the rest. zram alone was not enough:
               # on the second luna run (2026-11-29) `nix` evaluated enginseer for
               # 28 minutes and was OOM-killed again with zram full. The old host
