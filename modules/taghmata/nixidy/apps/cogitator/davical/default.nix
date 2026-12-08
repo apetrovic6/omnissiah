@@ -32,12 +32,15 @@
           readOnlyRootFilesystem = true;
           capabilities.drop = [ "ALL" ];
         };
+        # davical-go builds a whole REPORT/GET response in memory: 128Mi was OOMKilled on the first
+        # full address-book REPORT (319 vCards) at go-live. Cerberus's podman ran it unlimited.
+        # GOMEMLIMIT keeps the Go GC working below the cgroup limit.
         resources = {
           requests = {
             cpu = "25m";
-            memory = "32Mi";
+            memory = "64Mi";
           };
-          limits.memory = "128Mi";
+          limits.memory = "512Mi";
         };
         env = [
           {
@@ -50,6 +53,10 @@
           {
             name = "TZ";
             value = timeZone;
+          }
+          {
+            name = "GOMEMLIMIT";
+            value = "400MiB";
           }
         ];
       };
