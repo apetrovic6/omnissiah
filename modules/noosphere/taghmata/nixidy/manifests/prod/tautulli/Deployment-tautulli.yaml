@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: tautulli
+  name: tautulli
+  namespace: tautulli
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: tautulli
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: tautulli
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: TAUTULLI_BACKUP_DIR
+              value: /config/backups
+            - name: TAUTULLI_CACHE_DIR
+              value: /config/cache
+            - name: TAUTULLI_ENABLE_HTTPS
+              value: "0"
+            - name: TAUTULLI_EXPORT_DIR
+              value: /config/exports
+            - name: TAUTULLI_HTTP_HOST
+              value: 0.0.0.0
+            - name: TAUTULLI_HTTP_PORT
+              value: "8181"
+            - name: TAUTULLI_HTTP_PROXY
+              value: "1"
+            - name: TAUTULLI_HTTP_ROOT
+              value: /
+            - name: TAUTULLI_LOG_DIR
+              value: /config/logs
+            - name: TAUTULLI_NEWSLETTER_DIR
+              value: /config/newsletters
+            - name: TAUTULLI_PMS_IP
+              value: 192.168.1.105
+            - name: TAUTULLI_PMS_PORT
+              value: "32400"
+            - name: TAUTULLI_PMS_SSL
+              value: "0"
+            - name: TAUTULLI_PMS_URL
+              value: http://192.168.1.105:32400
+          image: docker.io/tautulli/tautulli:v2.19.1@sha256:239cd6dbc429a0eb441bdf88a7a015871e2d4d6e02b6e6039af30c0487528a8e
+          name: tautulli
+          ports:
+            - containerPort: 8181
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          volumeMounts:
+            - mountPath: /config
+              name: config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: tautulli-config

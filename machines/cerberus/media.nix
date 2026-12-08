@@ -1,5 +1,5 @@
-# Media libraries: Plex, Tautulli, Immich and Audiobookshelf, and the Intel GPU
-# they transcode with.
+# Media libraries: Plex, Immich and Audiobookshelf, and the Intel GPU they
+# transcode with.
 {
   self,
   lib,
@@ -65,16 +65,13 @@
     accelerationDevices = [ "*" ];
   };
 
-  services.imperium.tautulli = {
-    enable = true;
-    group = "media";
-    user = "plexpy";
-    port = 8181;
-  };
+  # The Tautulli service moved to taghmata; keep the old LAN/VPN URL working.
+  services.caddy.virtualHosts."${self.lib.mkDomain "tautulli"}".extraConfig =
+    self.lib.mkRedirectVHost "https://tautulli.${config.noosphere.domain}";
 
-  # Tiles on the Glance Services page (modules/rites/dashboard.nix). Plex,
-  # Tautulli and Immich have no di: icon, hence sh:. Plex answers 401 at /
-  # without a token, so it is probed at /identity, as JSON (XML otherwise).
+  # Tiles on the Glance Services page (modules/rites/dashboard.nix). Plex and
+  # Immich have no di: icon, hence sh:. Plex answers 401 at / without a token,
+  # so it is probed at /identity, as JSON (XML otherwise).
   imperium.dashboard =
     let
       labUrl = name: "https://${config.services.imperium.${name}.subdomain}.${self.lib.lab.domain}";
@@ -94,13 +91,6 @@
         checkUrl = "${labUrl "plex"}/identity";
         acceptJson = true;
         icon = "sh:plex";
-      };
-      tautulli = {
-        category = "media";
-        description = "Plex statistics";
-        url = labUrl "tautulli";
-        checkUrl = "${labUrl "tautulli"}/status";
-        icon = "sh:tautulli";
       };
       audiobookshelf = {
         category = "media";

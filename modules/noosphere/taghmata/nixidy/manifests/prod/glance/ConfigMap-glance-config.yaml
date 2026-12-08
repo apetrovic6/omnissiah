@@ -694,16 +694,6 @@ data:
               url: https://matrix.ugalabugala.org
             - acceptjson: false
               alt: []
-              check: https://memos.ugalabugala.org/healthz
-              description: Notes
-              flat: false
-              host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/memos.svg
-              insecure: false
-              name: Memos
-              url: https://memos.ugalabugala.org
-            - acceptjson: false
-              alt: []
               check: https://vaultwarden.ugalabugala.org/alive
               description: Password manager
               flat: false
@@ -715,7 +705,15 @@ data:
           template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
           title: Productivity
           type: custom-api
+        - allow-potentially-dangerous-html: true
+          cache: 1m
+          parameters:
+            show-if: "namespace != \"kube-system\" and\n\"glance/name\" in annotations and\nannotations[\"glance/hide\"] != \"true\" and\n(\"category\" in annotations && annotations[\"category\"] == \"media\")\n"
+          title: Media
+          type: extension
+          url: http://glance-k8s/extension/apps
         - cache: 1m
+          hide-header: true
           options:
             sites:
             - acceptjson: false
@@ -748,16 +746,6 @@ data:
               insecure: false
               name: Plex
               url: https://plex.ugalabugala.org
-            - acceptjson: false
-              alt: []
-              check: https://tautulli.ugalabugala.org/status
-              description: Plex statistics
-              flat: false
-              host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/tautulli.svg
-              insecure: false
-              name: Tautulli
-              url: https://tautulli.ugalabugala.org
           template: "<ul class=\"dynamic-columns list-gap-20 list-with-separator\">\n{{- range $s := index .Options \"sites\" }}\n  {{- $req := newRequest $s.check }}\n  {{- if $s.acceptjson }}{{ $req = withHeader \"Accept\" \"application/json\" $req }}{{ end }}\n  {{- if $s.insecure }}{{ $req = withAllowInsecure true $req }}{{ end }}\n  {{- $r := getResponse $req }}\n  {{- $code := $r.Response.StatusCode }}\n  {{- $status := $r.Response.Status }}\n  {{- $up := or (and (ge $code 200) (lt $code 300)) (eq $status \"invalid response JSON\") }}\n  {{- range $a := $s.alt }}{{ if eq $code $a }}{{ $up = true }}{{ end }}{{ if findMatch (printf \"^%v \" $a) $status }}{{ $up = true }}{{ end }}{{ end }}\n  <li class=\"docker-container flex items-center gap-15\">\n    <div class=\"shrink-0\" data-popover-type=\"html\" data-popover-position=\"above\" data-popover-offset=\"0.25\" data-popover-margin=\"0.1rem\" data-popover-max-width=\"400px\">\n      <img class=\"docker-container-icon{{ if $s.flat }} flat-icon{{ end }}\" src=\"{{ $s.icon }}\" alt=\"\" loading=\"lazy\">\n      <div data-popover-html>\n        <div class=\"color-highlight\">{{ $s.host }}</div>\n        <div class=\"text-truncate\">{{ $s.check }}</div>\n        <div>{{ if eq $status \"invalid response JSON\" }}2xx (not JSON){{ else }}{{ $status }}{{ end }}</div>\n      </div>\n    </div>\n    <div class=\"min-width-0 grow\">\n      <a class=\"color-highlight size-title-dynamic block text-truncate\" href=\"{{ $s.url }}\" target=\"_blank\" rel=\"noreferrer\">{{ $s.name }}</a>\n      {{- if $s.description }}\n      <div class=\"text-truncate\">{{ $s.description }}</div>\n      {{- end }}\n    </div>\n    <div class=\"margin-left-auto shrink-0\" data-popover-type=\"text\" data-popover-position=\"above\" data-popover-text=\"{{ if $up }}Up{{ else }}Down{{ end }}\">\n      {{- if $up }}\n      <svg class=\"docker-container-status-icon color-positive\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z\" clip-rule=\"evenodd\" /></svg>\n      {{- else }}\n      <svg class=\"docker-container-status-icon color-negative\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z\" clip-rule=\"evenodd\" /></svg>\n      {{- end }}\n    </div>\n  </li>\n{{- end }}\n</ul>\n"
           title: Media
           type: custom-api

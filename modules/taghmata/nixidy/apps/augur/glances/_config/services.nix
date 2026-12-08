@@ -33,7 +33,6 @@ let
     {
       id = "media";
       title = "Media";
-      cluster = false;
     }
     {
       id = "yarr";

@@ -1,15 +1,7 @@
 # Kaneo, the project/task tracker, from its official chart (usekaneo/kaneo).
-# It moved here from a podman container on cerberus (machines/cerberus/kaneo.nix).
-# The README section "Kaneo on the cluster" has the cutover runbook.
-#
-# - Database: CNPG pg-kaneo, which replaces the `kaneo` database in cerberus' Postgres. Its data
-#   was moved with pg_dump/pg_restore, so the cluster bootstraps empty.
-# - AUTH_SECRET: the SopsSecret kaneo-auth, holding the same value cerberus had
-#   (reliquary/kaneo). The var must exist before a render.
-# - Uploads: the existing bucket `kaneo` on garage-main, with the existing imported key
-#   (garage.keys.kaneo below), until cerberus no longer runs Kaneo.
-# - Host: kaneo.noosphere.uk. After the cutover, cerberus answers the old kaneo.ugalabugala.org
-#   with an uncached 307 to it, until the user confirms Kaneo works here.
+# The Cerberus deployment is retired. See README "Kaneo on the cluster".
+# PostgreSQL is CNPG pg-kaneo; the existing Better Auth and Garage upload
+# credentials stay in use. The old lab hostname remains an uncached 307.
 #
 # The chart's own Ingress and bundled Postgres are off. The Ingress comes from the repo helper.
 { self, ... }: {
@@ -17,7 +9,6 @@
     {
       charts,
       config,
-      cartographa,
       lib,
       ...
     }:
@@ -65,13 +56,20 @@
         };
       };
 
-      # Uploads are presigned PUTs issued to the browser, so the bucket must allow Kaneo's
-      # origin. Both origins, one rule each (self.lib.mkKaneoCorsConfig), the same policy
-      # cerberus' kaneo-s3-cors.service applies: each side replaces the whole policy, so they
-      # must agree until cerberus' kaneo.nix goes.
-      corsConfig = self.lib.mkKaneoCorsConfig [
-        "https://${host}"
-        "https://kaneo.${cartographa.lab.domain}"
+      # Garage joins all AllowedOrigins in a matching rule into one header.
+      # Only the serving origin needs CORS; the old host serves a redirect.
+      corsConfig.CORSRules = [
+        {
+          AllowedHeaders = [ "*" ];
+          AllowedMethods = [
+            "GET"
+            "PUT"
+            "HEAD"
+          ];
+          AllowedOrigins = [ "https://${host}" ];
+          ExposeHeaders = [ "ETag" ];
+          MaxAgeSeconds = 3000;
+        }
       ];
     in
     {
@@ -101,19 +99,14 @@
           values = {
             fullnameOverride = "kaneo";
 
-            # It was 0 until the database had been restored (README runbook), so the app would
-            # not migrate an empty database first. The count only ever changes in Git, never
-            # with `kubectl scale`: the app auto-syncs every new master revision, so a manual
-            # scale does not hold. A rollback reverts this commit.
+            # Change in Git: ArgoCD auto-syncs every master revision.
             replicaCount = 1;
 
             # Bundled postgres:16-alpine; CNPG instead.
             postgresql.enabled = false;
 
             kaneo = {
-              # The version cerberus runs, so the restored database needs no migration and a
-              # rollback to cerberus needs no schema change. 2.50.0, the chart's appVersion, is
-              # a separate change.
+              # Keep the migrated schema version; upgrades are separate.
               image.tag = "2.48.0";
 
               env = {
@@ -219,7 +212,7 @@
         };
 
         # The GarageBucket CRD has no CORS field, so the policy goes in over the S3 API
-        # (Garage implements PutBucketCors). This replaces cerberus' kaneo-s3-cors.service.
+        # (Garage implements PutBucketCors).
         # PutBucketCors is idempotent, and the hook re-applies it on every sync. It is a hook
         # on a Job, never on stateful resources (see the CNPG template). Until the reflected
         # Secret exists, the pod waits in CreateContainerConfigError, and the sync with it.
@@ -361,10 +354,8 @@
         };
       };
 
-      # The upload bucket and its key, rendered into the garage-operator application (see
-      # _modules/garage-keys.nix). The key pair is still imported from the clan var cerberus
-      # uses (reliquary/kaneo). The operator also writes it to kaneo-s3-secret-key, which
-      # reflector copies here. The key owns the bucket, which authorises PutBucketCors.
+      # Keep the existing imported key and bucket in garage-operator. The
+      # operator writes kaneo-s3-secret-key and reflector copies it here.
       garage.keys.kaneo = {
         cluster = "main";
         importSecret = "kaneo-s3-import";

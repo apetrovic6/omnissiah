@@ -281,12 +281,13 @@ in
   # Kaneo's key (also imported) is declared with the app, in
   # apps/cogitator/kaneo.
 
-  # Memos' attachments, on cerberus. See taghmata/reliquary/memos/default.nix.
+  # Memos' attachments keep the key imported from taghmata/reliquary/memos.
   # The key owns the bucket, which is what authorises PutBucketCors: attachment
   # downloads are presigned GETs fetched by the browser cross-origin.
   garage.keys.memos = {
     cluster = "main";
     importSecret = "memos-s3-import";
+    secret.namespace = "memos";
   };
 
   # The OpenTofu state bucket (taghmata/_tofunix). No Secret is requested: its

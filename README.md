@@ -57,6 +57,16 @@ with `_` are skipped and must be imported explicitly.
 | `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
 | `stygies` | Persistent Proxmox dev VM for the operator and the unprivileged Hermes SSH user |
 
+### Home Assistant recorder retention
+
+Cerberus keeps seven days of raw recorder history; long-term statistics
+are not affected. Wait for HA's automatic purge, then compare `hass` size
+before and after ordinary `VACUUM (ANALYZE)`. Ordinary vacuum makes space
+reusable and may not return it to the filesystem. At 967 MB a manual
+`VACUUM FULL` is not part of the rollout. Consider one only if measured
+reclaim and filesystem pressure justify an exclusive-lock maintenance
+window and space for a table rewrite.
+
 ### The taghmata cluster roles
 
 `stc/taghmata.nix` is one clan service with two roles, assigned by the machine
@@ -90,7 +100,8 @@ enables nothing. Three exports are different:
 | `workstation-host` | What phalanx and enginseer share as hosts: encrypted btrfs root, secure boot, impermanence, NVIDIA settings, NAS shares. The desktop and tooling come from the `workstation` role |
 | `taghmata-node` | What the bare-metal cluster machines share as hosts: static address, CI runner. `machines/{terra,luna,sol}` set only what differs; their disk layout is `taghmata/_node-disko.nix` |
 | `reliquary` | Generators for secrets that only the cluster consumes. Imported by the `taghmata` servers, so `clan vars generate terra` creates them |
-| `reliquary-kaneo`, `-memos`, `-ntfy`, `-ncps`, `-obsidian` | Generators for secrets shared between the cluster and a host. Each is imported by the module that consumes it on the host side |
+| `reliquary-memos`, `-ntfy`, `-ncps`, `-obsidian` | Generators for secrets shared between the cluster and a host. Each is imported by the module that consumes it on the host side |
+| `reliquary/kaneo` | Generators for Kaneo's existing cluster authentication and Garage import secrets |
 | `vox-matrix` | The Matrix homeserver. Not option-gated: importing it runs Synapse |
 
 ### Litanies
@@ -1103,372 +1114,24 @@ runs by hand; `--no-push` only makes the commits.
 
 ### Kaneo on the cluster
 
-Kaneo moved from a podman container on cerberus (`machines/cerberus/kaneo.nix`)
-to `apps/cogitator/kaneo`. It uses the official chart, CNPG `pg-kaneo`, and the
-host `kaneo.noosphere.uk`. After the cutover, the old `kaneo.ugalabugala.org`
-answers with a 307 to the new host. The redirect has `Cache-Control: no-store`,
-so no client remembers it after a rollback.
+Kaneo runs at `https://kaneo.noosphere.uk` on taghmata (LAN/VPN only), with
+CNPG `pg-kaneo` and the existing attachments bucket and imported key on
+garage-main. The cluster's PostSync Job manages the serving origin's CORS
+policy. The old `https://kaneo.ugalabugala.org` still sends an uncached 307
+that preserves the path and query.
 
-**cerberus is retired only after the user confirms that Kaneo works fully on
-`kaneo.noosphere.uk`.** Until then, cerberus keeps:
+The user confirmed the migration on 2026-12-08. Before deploying Cerberus
+without the old container and nightly backup, take a final custom-format
+`pg_dump -Fc kaneo` as the local Postgres administrator onto
+`/mnt/nas/postgres_backup/manjo`. Verify the NAS mount, archive and checksum;
+rehearse a scratch restore before retiring the database.
 
-- the container definition (stopped, `autoStart = false`)
-- the `kaneo` database and its nightly pg_dump
-- the vars
-
-So a rollback needs no rebuilt state (see below). The removal PR ("retire Kaneo
-on cerberus") is prepared, but is merged only after that confirmation. The same
-goes for the 2.50.0 bump: on 2.48.0 the two databases have the same schema, so a
-rollback needs no schema thought.
-
-The PRs, in merge order:
-
-| Branch | When |
-|---|---|
-| `manjo/kaneo-k8s` (the app, 0 replicas) | after the AUTH_SECRET is carried over (below) |
-| `manjo/kaneo-cerberus-fence` (cerberus never starts the container) | cutover step 1 |
-| `manjo/kaneo-k8s-replicas` (replicas 1) | cutover step 6 |
-| `manjo/kaneo-cerberus-redirect` (the 307) | cutover step 8 |
-| `manjo/kaneo-clients`, magos `manjo/kaneo-noosphere` | cutover step 9 |
-| `manjo/kaneo-cerberus-retire` | **only after the user confirms** |
-| `manjo/kaneo-2.50` | **only after the user confirms**, after the retire PR |
-
-Rules for every step below:
-
-- kubectl always runs with `--context default`.
-- Kaneo's replica count changes only in Git, never with `kubectl scale`. The
-  ArgoCD app auto-syncs every new master revision, so a manual scale is undone
-  by the next unrelated merge, whether selfHeal is on or off.
-- Database administration runs as the `postgres` superuser on both sides
-  (`sudo -u postgres` on cerberus, `-U postgres` in the CNPG pod).
-- The custom-format dump into the cluster streams under `set -o pipefail` into
-  a single-transaction `pg_restore`. pg_restore rejects a truncated archive, so
-  a failed transfer leaves the target as it was.
-- Every plain-format dump towards cerberus is first captured to a file and
-  checked for its end marker, and only then replayed in a single transaction.
-  psql would commit a truncated stream's valid prefix.
-- A cerberus PR is deployed with `clan machines update cerberus` right after
-  its merge.
-- Before each write to `pg-kaneo`, resolve the primary again. Do not assume
-  `pg-kaneo-1`: the cluster runs two instances and switches over on updates.
-  ```sh
-  primary=$(kubectl --context default -n kaneo get cluster pg-kaneo -o jsonpath='{.status.currentPrimary}'); echo "$primary"
-  ```
-
-**Before the PR that adds the app is merged.** The PR is not mergeable until
-this is done: the render reads the var, and the nixidy check fails without it.
-
-1. In the `manjo/kaneo-k8s` worktree, copy cerberus' AUTH_SECRET into the
-   `kaneo-auth` generator. It must be the original: a new random value would
-   break whatever Better Auth signed or encrypted with the old one.
-   - The value stays in a shell variable inside a subshell. It is never
-     printed, pasted or typed at a hidden prompt.
-   - It is read and validated completely before anything is stored. A failed
-     `clan vars get` or a malformed value stops the subshell before
-     `clan vars set` runs, and a failed `set` stops it before `generate`.
-   - Every command checks its own exit status. `set -e` would not do: Bash
-     ignores it in a subshell whose status is tested, as with `( … ) && …`.
-   - Continue only if the last line is `AUTH-OK`.
-   ```sh
-   (
-     set -uo pipefail
-     envfile=$(clan vars get cerberus kaneo-secrets/kaneo.env) \
-       || { echo "clan vars get failed; nothing stored" >&2; exit 1; }
-     secret=$(printf '%s\n' "$envfile" | sed -n 's/^AUTH_SECRET=//p') \
-       || { echo "extracting AUTH_SECRET failed; nothing stored" >&2; exit 1; }
-     unset envfile
-     if ! [[ $secret =~ ^[0-9a-f]{64}$ ]]; then
-       echo "AUTH_SECRET is not 64 lowercase hex characters (got ${#secret}); nothing stored" >&2
-       exit 1
-     fi
-     printf '%s' "$secret" | clan vars set terra kaneo-auth/auth-secret \
-       || { echo "clan vars set failed; not generating" >&2; exit 1; }
-     unset secret
-     clan vars generate terra --generator kaneo-auth \
-       || { echo "clan vars generate failed" >&2; exit 1; }
-     echo AUTH-OK
-   )
-   ```
-   - `auth-secret` is a persisted prompt, so `generate` reuses the stored value
-     and does not ask. The generator checks the 64 hex characters again.
-   - The persisted copy is not deployed to any machine.
-2. Check that both sides hold the same value. This prints two hashes, which
-   must be equal:
-   ```sh
-   clan vars get cerberus kaneo-secrets/kaneo.env | sed -n 's/^AUTH_SECRET=//p' | tr -d '\n' | sha256sum
-   clan vars get terra kaneo-auth/auth-secret | tr -d '\n' | sha256sum
-   ```
-3. Run `nix run .#render-prod`. Commit
-   `manifests/prod/kaneo/SopsSecret-kaneo-auth.yaml` together with the
-   `vars/shared/kaneo-auth/` files that clan committed. Then
-   `nix build --no-link .#nixidyChecks.x86_64-linux.prod` must pass.
-
-**After it is merged.** Kaneo stays at 0 replicas, and users are still on
-cerberus.
-
-1. Deploy cerberus with `clan machines update cerberus`. The PR also adds the
-   new host to cerberus' bucket CORS policy, so the two CORS writers (cerberus'
-   `kaneo-s3-cors.service` and the cluster's PostSync Job) apply the same
-   two-origin list from here on. The deploy reruns only that oneshot; the
-   container keeps running.
-2. `kubectl cnpg status pg-kaneo -n kaneo --context default` shows 2 instances,
-   continuous archiving OK, and a first completed backup. The cnpg plugin
-   rejects flags placed before its name.
-3. The Secrets `kaneo-auth`, `pg-kaneo-app`, `kaneo-s3-secret-key` and
-   `kaneo-backup-s3-secret-key` exist in `kaneo`.
-4. The S3 key is unchanged. Compare IDs only:
-   - `kubectl --context default -n garage-operator get garagekey kaneo -o jsonpath='{.status.accessKeyId}'`
-     is still `GK65aac6cd1500a4468698b8a9`.
-   - The reflected `kaneo-s3-secret-key` has the same `MINIO_ACCESS_KEY_ID`.
-5. The same AUTH_SECRET on the cluster. These print hashes, not values:
-   ```sh
-   clan vars get cerberus kaneo-secrets/kaneo.env | sed -n 's/^AUTH_SECRET=//p' | tr -d '\n' | sha256sum
-   kubectl --context default -n kaneo get secret kaneo-auth -o jsonpath='{.data.auth-secret}' | base64 -d | sha256sum
-   ```
-6. The certificate `kaneo-tls` is Ready.
-7. Check the CORS policy in force on the bucket, not just the Job's past run.
-   Both origins must get an `access-control-allow-origin` header back:
-   ```sh
-   for o in https://kaneo.noosphere.uk https://kaneo.ugalabugala.org; do
-     curl -si -X OPTIONS -H "Origin: $o" -H 'Access-Control-Request-Method: PUT' \
-       https://s3.main.garage.noosphere.uk/kaneo/cors-check | grep -i '^access-control-allow-origin'
-   done
-   ```
-
-**Cutover** (about 10 minutes of downtime)
-
-1. Fence cerberus' writer before any data moves.
-   1. Merge "stop cerberus' Kaneo container" (`startContainer = false`) and
-      deploy cerberus. From now on nothing starts the container, not even a
-      reboot. The deploy does not stop the running container, so Kaneo is
-      still up during it.
-   2. Stop the container by hand, and check that it is stopped and that
-      nothing wants it. The last command prints nothing.
-      ```sh
-      ssh root@192.168.1.105 'systemctl stop podman-kaneo; systemctl is-active podman-kaneo; systemctl show -p WantedBy --value podman-kaneo'
-      ```
-      The first check prints `inactive`. Cerberus' database is not written
-      from here on.
-2. Resolve `primary`, as in the rules above.
-3. Move the data. Cerberus runs PostgreSQL 17 and the cluster runs 18; this is
-   the supported direction.
-   ```sh
-   set -o pipefail
-   ssh root@192.168.1.105 'cd /tmp && sudo -u postgres pg_dump -Fc --no-owner --no-acl kaneo' \
-     | kubectl --context default -n kaneo exec -i "$primary" -c postgres -- \
-       pg_restore -U postgres -d app --no-owner --no-acl --role=app --single-transaction --exit-on-error \
-     && echo RESTORE-OK
-   ```
-4. Compare the row counts on both sides:
-   - `select count(*) from task`, `activity`, `"user"`, `integration`
-   - `drizzle.__drizzle_migrations`, which is 67 on 2.48.0
-
-   On the cluster:
-   `kubectl --context default -n kaneo exec "$primary" -c postgres -- psql -U postgres -d app -Atc '...'`.
-   On cerberus: `sudo -u postgres psql -d kaneo -Atc '...'`.
-5. Rehearse the way back, into a scratch database. The way back goes from
-   PostgreSQL 18 to 17, which pg_dump does not guarantee, so it is tested here,
-   while nothing has been written on the cluster. A plain-format dump is
-   captured to a file, checked for its end marker, and only then replayed by
-   psql 17 as the `kaneo` role, so the objects belong to that role. This is the
-   same procedure as rollback path A.
-   - The block runs its stages in order and stops at the first one that
-     fails: removing leftovers from an earlier attempt, the capture, the end
-     marker check (exactly one), then creating the scratch database and the
-     replay.
-   - The rehearsal passed only if the last line is `REPLAY-OK`.
-   ```sh
-   (
-     set -uo pipefail
-     cerberus=root@192.168.1.105
-     [[ -n ${primary:-} ]] || { echo "resolve primary first" >&2; exit 1; }
-     ssh "$cerberus" 'cd /tmp && sudo -u postgres dropdb --if-exists kaneo_rehearsal && rm -f /root/kaneo-rehearsal.sql' \
-       || { echo "removing leftovers failed; not replaying" >&2; exit 1; }
-     kubectl --context default -n kaneo exec "$primary" -c postgres -- \
-         pg_dump -U postgres --no-owner --no-acl app \
-       | ssh "$cerberus" 'umask 077 && cat > /root/kaneo-rehearsal.sql' \
-       || { echo "capture failed; not replaying" >&2; exit 1; }
-     marker=$(ssh "$cerberus" grep -c "'PostgreSQL database dump complete'" /root/kaneo-rehearsal.sql) \
-       || { echo "end marker check failed; not replaying" >&2; exit 1; }
-     [[ $marker == 1 ]] || { echo "end marker count is '$marker', not 1; not replaying" >&2; exit 1; }
-     ssh "$cerberus" 'set -o pipefail; cd /tmp && sudo -u postgres createdb -O kaneo kaneo_rehearsal \
-       && { echo "SET ROLE kaneo;"; cat /root/kaneo-rehearsal.sql; } \
-       | sudo -u postgres psql -d kaneo_rehearsal -X -q -v ON_ERROR_STOP=1 --single-transaction' \
-       || { echo "replay failed" >&2; exit 1; }
-     echo REPLAY-OK
-   )
-   ```
-   - Compare the step 4 counts against `kaneo_rehearsal`.
-   - Then clean up, whether the rehearsal passed or not. This prints
-     `CLEAN-OK`:
-     `ssh root@192.168.1.105 'cd /tmp && sudo -u postgres dropdb --if-exists kaneo_rehearsal && rm -f /root/kaneo-rehearsal.sql && echo CLEAN-OK'`.
-   - If the rehearsal fails, a rollback can only discard the cluster's writes
-     (rollback path B). Either accept that, or abort the cutover here:
-     1. Revert the fence, deploy cerberus, and run
-        `systemctl start podman-kaneo` if it is not active yet.
-     2. Empty `app` before the next attempt:
-        `DROP DATABASE app; CREATE DATABASE app OWNER app`, as `postgres` on the
-        primary.
-6. Merge "replicas 1". Wait until ArgoCD has synced it (Refresh in the UI
-   shortens the wait), then run
-   `kubectl --context default -n kaneo rollout status deploy/kaneo --timeout=10m`.
-7. Check on `https://kaneo.noosphere.uk`:
-   - Log in. This is a new login, because cookies are per host.
-   - Boards, tasks, activity.
-   - Upload, download and delete an attachment. This tests the presigned URLs
-     and CORS.
-   - The Gitea integration: list repositories, then create a test task and check
-     that its issue appears on forge.
-8. Merge "redirect to the cluster", then deploy it with
-   `clan machines update cerberus`. The vhost name does not change, so the
-   Blocky mappings do not change either. On the LAN and on the VPN,
-   `curl -sI https://kaneo.ugalabugala.org/x` must return:
-   - a `307`
-   - `location: https://kaneo.noosphere.uk/x`
-   - `cache-control: no-store`
-9. Merge "Kaneo clients to kaneo.noosphere.uk", then deploy ryza and the
-   workstations.
-   - magos: merge its branch `manjo/kaneo-noosphere`, wait for the GitHub
-     mirror, then run `nix flake update magos` here.
-   - Re-authorise the MCP clients on the new host:
-     - Hermes: `sudo -iu hermes hermes -p coder mcp login kaneo --flow browser`
-     - Claude Code: `/mcp`
-     - pi and omp
-   - Point the mobile app at the new host.
-
-**Rollback before the removal PR**
-
-Which steps apply depends on what has merged. The rollback works from any
-state after the fence:
-
-| Merged so far | Cluster writes possible | Steps |
-|---|---|---|
-| fence only (cutover steps 1–5) | no | 3, then empty `app` for the next attempt |
-| fence + "replicas 1" | yes | 1, decide A or B, 2 if A, 3 |
-| + redirect | yes | 1, decide A or B, 2 if A, 3 |
-| + clients | yes | as above, plus 4 |
-
-Where the cluster may have written, first decide what happens to anything
-written on it since cutover step 1:
-
-- **A, keep it.** It is dumped back into a new database on cerberus, checked,
-  and only then swapped in.
-- **B, discard it.** Cerberus resumes on its `kaneo` database as it was at the
-  cutover.
-
-Cerberus' container stays fenced (`startContainer = false`) until step 3. A
-reboot in between does not start it.
-
-1. If "replicas 1" has merged, stop the cluster writer the declarative way.
-   Merge a revert of "replicas 1" (`replicaCount = 0`), and wait for ArgoCD to
-   sync it. Do not continue until both of these hold:
-   - `kubectl --context default -n kaneo get pods -l app.kubernetes.io/component=kaneo`
-     lists no pods.
-   - `ssh root@192.168.1.105 systemctl is-active podman-kaneo` says `inactive`.
-2. Path A only. Path B skips this step.
-   1. Resolve `primary`.
-   2. Dump to a file on cerberus and restore it into a new database, in one
-      block. `kaneo` stays untouched.
-      - The block runs its stages in order and stops at the first one that
-        fails: removing leftovers from an earlier attempt, the capture, the
-        end marker check (exactly one), then creating `kaneo_rollback` and
-        the restore. A failed or incomplete capture is never restored.
-      - Continue only if the last line is `RESTORE-OK`. Otherwise fix the
-        cause and run the whole block again.
-      ```sh
-      (
-        set -uo pipefail
-        cerberus=root@192.168.1.105
-        [[ -n ${primary:-} ]] || { echo "resolve primary first" >&2; exit 1; }
-        ssh "$cerberus" 'cd /tmp && sudo -u postgres dropdb --if-exists kaneo_rollback && rm -f /root/kaneo-from-cluster.sql' \
-          || { echo "removing leftovers failed; not restoring" >&2; exit 1; }
-        kubectl --context default -n kaneo exec "$primary" -c postgres -- \
-            pg_dump -U postgres --no-owner --no-acl app \
-          | ssh "$cerberus" 'umask 077 && cat > /root/kaneo-from-cluster.sql' \
-          || { echo "capture failed; not restoring" >&2; exit 1; }
-        marker=$(ssh "$cerberus" grep -c "'PostgreSQL database dump complete'" /root/kaneo-from-cluster.sql) \
-          || { echo "end marker check failed; not restoring" >&2; exit 1; }
-        [[ $marker == 1 ]] || { echo "end marker count is '$marker', not 1; not restoring" >&2; exit 1; }
-        ssh "$cerberus" 'set -o pipefail; cd /tmp && sudo -u postgres createdb -O kaneo kaneo_rollback \
-          && { echo "SET ROLE kaneo;"; cat /root/kaneo-from-cluster.sql; } \
-          | sudo -u postgres psql -d kaneo_rollback -X -q -v ON_ERROR_STOP=1 --single-transaction' \
-          || { echo "restore failed" >&2; exit 1; }
-        echo RESTORE-OK
-      )
-      ```
-   3. Compare the cutover step 4 counts between the cluster and
-      `kaneo_rollback`.
-   4. On cerberus, swap the databases, keeping the old one.
-      1. Quit every psql session opened for the counts, then list what is
-         still connected. The container is fenced, so this should be empty:
-         ```sh
-         sudo -u postgres psql -d postgres -XAtc "select datname, pid, usename, application_name from pg_stat_activity where datname in ('kaneo', 'kaneo_rollback')"
-         ```
-      2. Run both renames in one transaction, from the `postgres` maintenance
-         database, after ending any leftover session such as a nightly
-         pg_dump. If either rename fails, neither happens, so retry the step:
-         ```sh
-         sudo -u postgres psql -d postgres -X -v ON_ERROR_STOP=1 --single-transaction \
-           -c "select count(pg_terminate_backend(pid)) from pg_stat_activity where datname in ('kaneo', 'kaneo_rollback') and pid <> pg_backend_pid()" \
-           -c 'ALTER DATABASE kaneo RENAME TO kaneo_pre_rollback' \
-           -c 'ALTER DATABASE kaneo_rollback RENAME TO kaneo' && echo SWAP-OK
-         ```
-      3. Do not start the container without `SWAP-OK`.
-3. Revert, in one PR, whichever of "redirect to the cluster" and "stop
-   cerberus' Kaneo container" (the fence) have merged, and deploy cerberus.
-   - Then run
-     `ssh root@192.168.1.105 'systemctl is-active podman-kaneo || systemctl start podman-kaneo'`.
-     The deploy usually starts the container already; this makes sure. The
-     CORS oneshot runs before it and still applies both origins.
-   - `systemctl is-active podman-kaneo` says `active`.
-   - `curl -sI https://kaneo.ugalabugala.org/` returns a 200, not a 307.
-   - If the redirect had merged: in a browser that followed it before, open
-     `https://kaneo.ugalabugala.org`, and check that it stays there.
-4. If the clients PR had merged, move the clients back:
-   - Revert "Kaneo clients to kaneo.noosphere.uk", and revert the magos commit.
-   - Merge both, wait for the magos mirror, and run `nix flake update magos`.
-   - Deploy ryza and the workstations.
-   - Re-authorise the MCP clients against the old host, with the same commands
-     as in cutover step 9.
-   - Point the mobile app back to the old host.
-5. Path A only: after the user is satisfied, run
-   `sudo -u postgres dropdb kaneo_pre_rollback` and
-   `rm /root/kaneo-from-cluster.sql`.
-
-`pg-kaneo` stays at 0 replicas for another attempt. That attempt needs an empty
-`app` database (cutover step 5, abort).
-
-**After the user confirms**: merge "retire Kaneo on cerberus", then deploy
-cerberus, ryza and servitor as a set. Then on cerberus:
-
-1. Take a last dump:
-   `sudo -u postgres pg_dump -Fc kaneo > /mnt/nas/postgres_backup/manjo/kaneo-final-$(date +%F).dump`
-2. Drop the database by hand, because NixOS never does:
-   `sudo -u postgres psql -c 'DROP DATABASE kaneo' -c 'DROP ROLE kaneo'`
-3. Run `clan vars fix` for the removed per-machine vars.
-
-After that, the 2.50.0 PR. It runs 7 additive migrations. Before merging it,
-take a backup and wait for it to complete. A created Backup is not a
-completed one.
-- Each attempt gets a new Backup name, and the wait runs only after creating
-  that exact Backup succeeded. A Backup left by an earlier attempt can never
-  satisfy the check.
-- Merge only if the last line is `BACKUP-OK <name>`. A failed Backup never
-  reaches `completed`, so its wait times out.
-```sh
-(
-  set -uo pipefail
-  name=pg-kaneo-pre-2-50-$(date -u +%Y%m%d-%H%M%S)
-  kubectl cnpg backup pg-kaneo -n kaneo --method plugin \
-    --plugin-name barman-cloud.cloudnative-pg.io --backup-name "$name" --context default \
-    || { echo "creating $name failed" >&2; exit 1; }
-  kubectl --context default -n kaneo wait "backup/$name" \
-    --for=jsonpath='{.status.phase}'=completed --timeout=30m \
-    || { echo "$name did not complete" >&2; exit 1; }
-  echo "BACKUP-OK $name"
-)
-```
-Afterwards, `drizzle.__drizzle_migrations` must hold 74 rows.
+After Cerberus deploys, verify the old container and backup timer are gone,
+the redirect works, and the cluster UI can upload and download an attachment.
+NixOS does not drop the old database or role. With explicit retirement
+approval and no remaining sessions or role dependencies, drop `kaneo` from
+**Cerberus's local PostgreSQL only**, then drop the local `kaneo` role.
+Do not touch CNPG, the Garage bucket or the cluster's authentication secret.
 
 ### Redis (OT redis-operator)
 
@@ -1653,6 +1316,96 @@ coordinate through the try-locks.
    the new master (the check requires one), plus HAProxy's `rise 2` at a 1 s
    interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
    numbers to know before Forgejo moves onto Redis.
+
+### Tautulli and Memos cutover from Cerberus
+
+The new URLs are `https://tautulli.noosphere.uk` and `https://memos.noosphere.uk`.
+Both stay LAN/VPN-only; the old `ugalabugala.org` URLs become uncached 307s
+that preserve path and query when Cerberus deploys. Plex stays on Cerberus
+at `192.168.1.105:32400`.
+
+**Stage, don't start.** Keep the old Cerberus generation and pause host
+deploys/reboots. In ArgoCD (cluster context `default`), sync the parent and
+garage-operator. Both apps use manual sync and are fenced at zero replicas
+in Git, so even a full sync cannot start an empty writer. The Memos CORS
+Job is also absent while the fence is up. Selectively sync only the PVCs
+and Memos database prerequisites, not the Ingresses. Check for zero app
+pods, usable PVCs (mount via a temporary pod if they await a consumer),
+one ready `pg-memos` instance with WAL archiving, and the `pg-memos-app`
+and reflected Garage Secrets. Compare the Memos attachment key ID with
+the old one; do not rotate it.
+
+Pre-pull the four exact `image` references from the Tautulli and Memos
+Nix app definitions on every eligible RKE2 worker: Tautulli, Memos,
+Python (storage init) and AWS CLI (CORS). Use `crictl pull <image:tag@sha256:…>`
+with the node's RKE2 containerd socket and wait for every pull to succeed
+before fencing Cerberus. Checking upstream digests alone does not test the
+nodes' registry mirror or egress. Glance's Cerberus tiles go away at merge;
+the replacement tiles appear once their Ingresses sync. Use the old
+Cerberus URLs directly while the source is still running.
+
+**Tautulli.** Gate client traffic; confirm the source is compatible with
+v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
+`/var/lib/plexpy` tree to the NAS with restricted permissions, including
+`config.ini`, `tautulli.db` and any SQLite sidecars; verify the archive.
+Record `PRAGMA integrity_check` and `SELECT count(*) FROM session_history`.
+Restore the contents directly in the `tautulli-config` Longhorn claim,
+mounted by the app at `/config`, owned by `1000:1000`. The Deployment
+overrides the standard log, backup, cache, export and newsletter paths
+under `/config`; leave `config.ini` and its Plex token and server identity
+intact. Remove the helper pod and keep the fence until go-live.
+
+**Memos.** Check the source version before moving data. The cluster runs
+0.31.0, matching the pinned NixOS package; never restore a newer schema
+into it. Gate client traffic, stop `memos.service` and keep the old CORS
+unit from running during the handoff. On Cerberus, archive `/var/lib/memos`
+and make a restricted custom-format dump of the local `memos` DB on the NAS
+(`pg_dump -Fc --no-owner --no-acl memos` as local `postgres`). Verify the
+archive, record counts of `memo`, `"user"` and `attachment`, and inventory
+any local attachment paths. Leave S3 objects in the existing `memos` bucket.
+
+Resolve the current CNPG primary from `pg-memos`'s `.status.currentPrimary`
+before the restore. Restore into the **empty** `app` database as `postgres`
+in the `postgres` container with
+`pg_restore -U postgres -d app --role=app --no-owner --no-acl --single-transaction --exit-on-error`;
+transfer a verified archive, or use a pipe with `set -o pipefail`. Restore
+local files to `memos-data` under the same `/var/lib/memos` paths, owned by
+`10001:10001`. Compare counts, then remove the helper pod. Keep the fence
+until go-live.
+
+**Go live.** After both restores and checks pass, merge a follow-up PR
+that changes both app Deployments to one replica and re-renders prod. Keep
+manual sync. Full-sync the apps (selective sync skips the Memos PostSync
+CORS Job). Verify Tautulli `/status`, the history count, pod-to-Plex
+`/identity`, and a live Plex playback in the UI. Recheck notifiers and
+callbacks configured with the old URL. In Memos, sign in, open a
+pre-existing memo, download existing S3 and local attachments where
+present, and test a new upload and download. Require a completed
+post-restore CNPG backup, not just a created Backup object.
+
+**Finish.** Only after both migrations pass, deploy Cerberus. Check the
+old services and Memos backup timer are absent, all three legacy 307s
+preserve path/query, and both apps work over LAN and VPN but are not
+publicly reachable. After acceptance, restore normal app auto-sync in
+Git. Keep the Memos source DB, files and encrypted variables for rollback.
+After the rollback window, remove whole `memos-secrets` and
+`postgresql-memos` var directories on Cerberus, and whole `memos-s3.env`
+and `memos-instance-setting-storage.json` output directories under
+`vars/shared/memos-s3-key` (or use `clan vars fix` for the retired
+outputs). Keep the active `memos-s3-key/memos-s3-key` SopsSecret output:
+Garage still imports the attachment key from it.
+
+**Rollback.** Revert to zero replicas in Git, re-render and sync. Wait
+for zero app pods before restarting the old source. Keep the PVCs, CNPG
+cluster and Garage objects.
+If there are no target writes to keep, restore the previous Cerberus
+generation's services and routes against the untouched source. Otherwise
+archive target Tautulli state offline, or dump the target Memos DB into
+a scratch Cerberus DB with `memos` ownership and copy back local files.
+Verify integrity/counts before swapping source data and adjust paths and
+ownership back to the old host values. Restore old Memos bucket CORS
+through its old systemd unit; verify the old UI and attachments before
+reopening traffic. Never run both writers.
 
 ### Obsidian sync (HOM-53)
 

@@ -27,7 +27,6 @@
     ./forgejo.nix
     ./home-assistant.nix
     ./nopresh.nix
-    ./kaneo.nix
     ./memos.nix
     ./davical.nix
     ./heartbeat.nix
