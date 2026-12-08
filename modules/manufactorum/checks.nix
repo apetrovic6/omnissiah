@@ -558,6 +558,8 @@
 
               # Redirects or aliases with no page of their own.
               ignoredVhosts = [
+                # The cluster ingress lists Tautulli.
+                "tautulli"
                 # 307 to kaneo.noosphere.uk, which the Services page lists.
                 "kaneo"
               ];

@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: media
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Plex statistics
+    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/tautulli.svg
+    glance/id: tautulli
+    glance/name: Tautulli
+    glance/parent: tautulli
+    glance/url: https://tautulli.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: tautulli-ip-root
+  namespace: tautulli
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: tautulli.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: tautulli
+                port:
+                  number: 8181
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - tautulli.noosphere.uk
+      secretName: tautulli-tls
