@@ -10,3 +10,11 @@ spec:
     - enp1s0
   ipAddressPools:
     - lan-pool
+  nodeSelectors:
+    - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+            - luna
+            - sol
+            - terra

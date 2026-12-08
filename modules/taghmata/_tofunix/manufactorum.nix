@@ -6,15 +6,14 @@
 # ISO; after that the machine is managed like any other clan machine.
 { config, ... }:
 let
-  # QEMU disk caps (MiB/s and ops/s), kept ready but OFF. mars (VM 100, an
+  # QEMU disk caps (MiB/s and ops/s). Start Lucius at A. mars (VM 100, an
   # etcd member) shares the `storage` thin pool with these VMs, and ryza's CI
   # pushed its WAL fsync p99 from <=8 ms to 16-32 ms on 2026-11-29 (HOM-50).
   # Write throughput correlated weakly with that (a 29 MB/s peak gave 16 ms,
   # so did 117); both 32 ms windows lined up with ryza discard bursts, which
   # QEMU throttling does not touch. So the first fix is the discard limit in
-  # machines/ryza/discard.nix, and a cap is switched on (`diskSpeed =
-  # ladder.A;`) only if the README runbook ("Disk limits on pve2") still
-  # measures mars above 8 ms with it in place.
+  # machines/ryza/discard.nix. Leave the caps off on ryza and stygies unless
+  # the README runbook ("Disk limits on pve2") calls for them.
   ladder = {
     A = {
       write = 40;
@@ -57,7 +56,7 @@ in
       # Proxmox's OUI, BC:24:11.
       mac = "BC:24:11:5A:6E:01";
       cores = 8;
-      memory = 24;
+      memory = import ./_ryza-memory.nix;
       disk = 350; # two std CI slots at 100 GiB overlay + 20 GiB /var each, plus the host
       diskSpeed = null; # ladder.A, only per the runbook
     };
@@ -70,6 +69,16 @@ in
       memory = 16;
       disk = 250;
       diskSpeed = null; # ladder.A, only per the runbook
+    };
+
+    vms.lucius = {
+      description = "Opt-in RKE2 worker. Managed by tofunix.";
+      vmId = 122;
+      mac = "BC:24:11:5A:6E:03";
+      cores = 6;
+      memory = 10;
+      disk = 100;
+      diskSpeed = ladder.A;
     };
   };
 

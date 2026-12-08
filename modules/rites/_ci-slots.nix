@@ -64,10 +64,10 @@
 #   untrustedTakeover the operator's acknowledgement that, with trust or
 #                     trusted egress off, pilot's master publish fails and
 #                     slot-run master builds don't reach ncps.
-#   ryzaSlots         2 or 3. Each std slot's slice is 2 vCPU / 5 GiB; with
-#                     Hermes's caps (gateway 6, dashboard 2 GiB) 2 slots
-#                     commit 18 of ryza's 24 GiB and 3 commit 23. With 3,
-#                     check memory pressure after.
+#   ryzaSlots         2 or 3. Two 5 GiB std slices plus Hermes's 6 + 2 GiB caps
+#                     use up to 18 of Ryza's 20 GiB. Three cap at 23 GiB:
+#                     _ryza-memory.nix must specify at least 24 GiB for that mode.
+#                     With 3, check host memory pressure under load.
 # The fleet module asserts the preconditions (forgejo-runner-ephemeral.nix).
 #
 # The three bare-metal nodes have independent operator gates (README "Large
@@ -77,6 +77,7 @@
   takeover ? true,
   untrustedTakeover ? false,
   ryzaSlots ? 2,
+  ryzaMemory ? import ../taghmata/_tofunix/_ryza-memory.nix,
   # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
   # deploy: luna, sol and terra enabled (their large slots run CI).
   nodes ? {
@@ -208,11 +209,10 @@ in
         else
           [ ]
       );
-      # The slots take the nix-vm guests' 6 vCPU / 14 GiB. Today ryza
-      # commits 14 + 5 (ryza-eph-1) + 8 (Hermes) = 27 GiB of caps on 24 GiB;
-      # after the takeover 2 slots make it 18 (6 GiB left at peak for the
-      # kernel, Blocky, tor, nix-daemon and sshd) and 3 make it 23 (about 1).
-      # Caps, not reservations: the guests balloon.
+      # After takeover the CI slices plus Hermes cap at 18 GiB for two
+      # slots, leaving a nominal 2 GiB on the 20 GiB VM for the kernel,
+      # Blocky, tor, nix-daemon and sshd. Three cap at 23 GiB and require
+      # at least 24 GiB. Caps, not reservations: the guests balloon.
       slots = {
         ryza-eph-1 = std 1;
       }
@@ -222,6 +222,9 @@ in
         else if ryzaSlots == 2 then
           { ryza-eph-2 = std 2; }
         else if ryzaSlots == 3 then
+          assert
+            ryzaMemory >= 24
+            || throw "3 CI slots on Ryza require at least 24 GiB of VM RAM; set ryzaSlots = 2 or raise Ryza's RAM in _ryza-memory.nix.";
           {
             ryza-eph-2 = std 2;
             ryza-eph-3 = std 3;

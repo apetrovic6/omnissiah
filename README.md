@@ -53,6 +53,7 @@ with `_` are skipped and must be imported explicitly.
 | `alfrost` | VPS |
 | `terra`, `luna`, `sol` | Bare-metal `taghmata` nodes: control plane and workloads. terra founded the cluster |
 | `mars` | `taghmata` control-plane node (Proxmox VM) that takes no workloads |
+| `lucius` | Opt-in `taghmata` worker on pve2; no CI slot, Longhorn storage or VIP announcements |
 | `servitor` | Banana Pi BPI-M5 single-board computer; not part of the cluster |
 | `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
 | `stygies` | Persistent Proxmox dev VM for the operator and the unprivileged Hermes SSH user |
@@ -79,12 +80,17 @@ recovery before the next. A machine may hold either role or both:
 |---|---|
 | `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra, luna, sol) |
 | `fabricator` | RKE2 server, tainted so only the control plane runs there (mars) |
-| `skitarii` | RKE2 agent (nobody yet) |
+| `skitarii` | RKE2 agent (lucius) |
 
 `fabricator` is the control plane: etcd, the ArgoCD chart, the cluster's secret
-generators. `skitarii` brings what workloads need from the host: the Longhorn,
-iSCSI and NFS helpers and the swap file. Nodes register with the founder
-(terra) unless `roles.fabricator.settings.joinAddress` is set.
+generators. `skitarii` brings iSCSI and NFS helpers for workloads. The
+bare-metal workers also use a swap file on their storage drive. Nodes
+register with the founder (terra) unless `roles.fabricator.settings.joinAddress`
+is set.
+
+To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
+`NoSchedule` toleration. Do not select it for workloads that need Longhorn
+PVCs. Only Luna, Sol and Terra may announce MetalLB's LAN VIPs.
 
 ### Modules
 
@@ -1652,7 +1658,7 @@ the state in the `opentofu` Garage bucket.
 | `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
-| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies) and their installer ISO |
+| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies, lucius) and their installer ISO |
 
 | Option | Declares |
 |---|---|
@@ -1669,10 +1675,10 @@ path before and after a refactor means the plan cannot have changed.
 ### Disk limits on pve2
 
 mars (VM 100) is an etcd member. It was made by hand and is not in tofunix. Its
-disk is in the same `storage` thin pool as ryza's and stygies'. On 2026-11-29,
-while ryza ran CI, mars's etcd WAL fsync p99 rose from ≤8 ms to 16–32 ms
-(HOM-50). luna, sol and terra stayed at ≤8 ms, and so did mars whenever the
-ryza slots were paused.
+disk is in the same `storage` thin pool as ryza, stygies and lucius. On
+2026-11-29, while ryza ran CI, mars's etcd WAL fsync p99 rose from ≤8 ms to
+16–32 ms (HOM-50). luna, sol and terra stayed at ≤8 ms, and so did mars
+whenever the ryza slots were paused.
 
 Two things on ryza could cause this:
 
@@ -1689,7 +1695,7 @@ Two things on ryza could cause this:
 The figures above are in MB (10⁶) from node_exporter. The Proxmox limits below
 are in MiB.
 
-So there are two knobs. The first is on. The second is ready but off.
+For ryza, discard pacing is on and the QEMU cap is off.
 
 1. **Discard pacing on ryza, live.** `machines/ryza/discard.nix` sets btrfs
    `kbps_limit` to 20 MiB/s, `max_discard_size` to 16 MiB and `iops_limit` to
@@ -1707,12 +1713,13 @@ So there are two knobs. The first is on. The second is ready but off.
    `kbps_limit`. It stays on, though. btrfs drops the queued discard backlog at
    unmount, and after a mount it counts all free space as already trimmed. So
    without fstrim, a backlog still queued at a reboot would stay out of the
-   pool until that space is reused and freed again. Both VMs run it at a fixed quiet hour, with no random delay and no
-   catch-up at boot: stygies Sun 01:30, ryza Sun 03:30. stygies is ext4 without
-   online discard, so fstrim is its only trim.
+   pool until that space is reused and freed again. The VMs trim at fixed
+   quiet hours without random delay or catch-up after reboot: stygies Sun
+   01:30, ryza Sun 03:30 and lucius Sun 04:30. Stygies and Lucius use ext4
+   without online discard, so fstrim is their only trim.
 2. **QEMU caps on `scsi0`.** These are `manufactorum.vms.<name>.diskSpeed` and
-   the `ladder` in `manufactorum.nix`. They are `null` on master. Turn them on
-   (`diskSpeed = ladder.A;`) only when the runbook below says to.
+   the `ladder` in `manufactorum.nix`. Lucius starts on ladder A. Leave
+   ryza and stygies uncapped unless the runbook below calls for a cap.
 
    They cover everything the guest reads and writes: the slot images, host
    builds, swap and Hermes. PVE applies a change to a running VM live. Every
@@ -2846,9 +2853,12 @@ Repeat the ephemeral run with fresh images; fresh disks do not mean cold
 shared caches.
 
 **Pause before maintenance, rotation or disable.** On the dispatcher host,
-`sudo touch /run/forgejo-ephemeral/pause` pauses every slot. To pause only
-`ryza-eph-1`, use `sudo touch /run/forgejo-ephemeral-dispatcher/pause`.
-For another slot, find its `--pause-file` in
+`sudo touch /run/forgejo-ephemeral/pause` pauses every slot. For Ryza-only
+maintenance, pause its two slots on Cerberus instead:
+`sudo touch /run/forgejo-ephemeral-ryza-eph-1/pause /run/forgejo-ephemeral-ryza-eph-2/pause`.
+Wait for both `microvm@ryza-eph-{1,2}.service` units on Ryza to be inactive
+before rebooting. Remove those two files after Ryza recovers. To locate
+another slot's pause file, find `--pause-file` in
 `systemctl cat forgejo-ephemeral-dispatcher@<slot>.service`.
 Pause blocks new dispatches, not cleanup. Before reconfiguring pools or
 rolling back, use the global pause. Let in-flight jobs finish (or cancel
@@ -2907,7 +2917,7 @@ single-slot upgrade, pause and drain both the `nix-eph` and persistent
 reduce the persistent guests' combined budget from 6 vCPUs / 14 GiB to
 4 vCPUs / 8 GiB. In `modules/rites/_ci-slots.nix` add `ryza-eph-2` under
 `ryza.slots`: same sizing as `ryza-eph-1`, but `index = 2`. The two 5 GiB
-slot slices plus the 8 GiB persistent budget total 18 GiB of Ryza's 24 GiB.
+slot slices plus the 8 GiB persistent budget total 18 GiB of Ryza's then 24 GiB.
 Keep the host-wide pause in place during the deploy so the new instance
 starts paused. No SSH key or new PAT is needed for local slots.
 
@@ -4020,7 +4030,7 @@ Change them there, never per machine:
 |---|---|---|
 | `takeover` | `false` | Off: nothing changes. |
 | `untrustedTakeover` | `false` | Your acknowledgement that `nix` is taken while trust or trusted egress is off. |
-| `ryzaSlots` | `2` | 2 or 3 std slots on Ryza. |
+| `ryzaSlots` | `2` | Three std slots require raising Ryza to at least 24 GiB in `modules/taghmata/_tofunix/_ryza-memory.nix`. |
 
 The fourth, `takeoverLabels`, is gone since HOM-32 PR 16: the takeover
 serves `nix` only. It used to choose between `["nix-vm" "nix-eph"]` and
@@ -4054,24 +4064,21 @@ run on large node slots, never on these std slots.
 
 **Capacity.** Each std slot's slice is 2 vCPU / 5 GiB (guest memory plus
 QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
-(dashboard). Ryza has 8 vCPU / 24 GiB.
+(dashboard). Ryza has 8 vCPU / 20 GiB.
 
-| Slots | CPU quota | Memory caps | Left at peak |
+| Slots | CPU quota | Memory caps | RAM left at the caps |
 |---|---|---|---|
-| Today: 2 `nix-vm` guests + 1 slot | 8 vCPU | 14 + 5 + 8 = 27 GiB | overcommitted |
-| 2 (default) | 4 vCPU | 10 + 8 = 18 GiB | ≈ 6 GiB |
-| 3 | 6 vCPU | 15 + 8 = 23 GiB | ≈ 1 GiB |
+| Before takeover: 2 `nix-vm` guests + 1 slot | 8 vCPU | 14 + 5 + 8 = 27 GiB | Overcommitted at the then 24 GiB |
+| 2 (current) | 4 vCPU | 10 + 8 = 18 GiB | ≈ 2 GiB at 20 GiB |
+| 3 (requires at least 24 GiB) | 6 vCPU | 15 + 8 = 23 GiB | ≈ 1 GiB at 24 GiB |
 
 Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
-These are caps, not reservations, and the guests balloon. Still, 3 slots
-leave no margin when every cap is in use at once. So the default is 2
-slots (it was chosen when only `nix-vm`/`nix-eph` were served and demand
-was low). With 3, run the memory check under **Verify**. Each claim also
-needs 80 GiB free on Ryza's 200 GiB disk (overlay 50 + var 20 + 10).
-There is no reservation: three worst-case std jobs (210 GiB sparse) don't
-fit together, and a fork PR can fill its images on purpose. That's the
-same as today's two guests plus one slot. A reservation-aware check-space
-is a follow-up.
+These are caps, not reservations, and the guests balloon. With three
+slots, run the memory check under **Verify**. Each claim needs 130 GiB
+free on Ryza's 350 GiB disk (100 GiB overlay + 20 GiB `/var` + 10 GiB
+headroom). There is no reservation: three worst-case std jobs can grow
+to 360 GiB, before counting the host. A job from a fork PR can fill its
+images on purpose.
 
 **Inventory (2026-11-26).** These are the workflows on the default branches,
 read anonymously from both forges. Private repos and the non-public

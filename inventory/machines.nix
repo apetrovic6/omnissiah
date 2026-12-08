@@ -116,5 +116,15 @@ in
       deploy.targetHost = "root@${hosts.mars}";
       deploy.buildHost = "localhost";
     };
+
+    lucius = {
+      tags = [
+        "base"
+        "taghmata"
+        "skitarii"
+      ];
+      deploy.targetHost = "root@${hosts.lucius}";
+      deploy.buildHost = "localhost";
+    };
   };
 }
