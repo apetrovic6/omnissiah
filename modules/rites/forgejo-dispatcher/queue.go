@@ -77,6 +77,11 @@ type Queue struct {
 	deadlineLogged   bool
 	verdict          *trustVerdict
 	preStartRetries  map[string]preStartRetry
+	// pushClasses maps a job id to "its run is a push to the default branch", probed once
+	// per job through RunByID and cached for the job's lifetime. In-memory only: ordering
+	// never outlives the process and never touches state.json.
+	pushClasses  map[int64]bool
+	pushProbeErr string
 }
 
 type QueueOptions struct {
@@ -120,6 +125,7 @@ func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opt
 		VMDeadline:      opts.VMDeadline,
 		UntrustedLimit:  opts.UntrustedLimit,
 		preStartRetries: make(map[string]preStartRetry),
+		pushClasses:     make(map[int64]bool),
 	}
 
 	if err := q.Claims.Recover(store); err != nil {
@@ -989,6 +995,86 @@ func isPickedUp(job *JobRow) bool {
 	return job != nil && job.Status == "running" && job.TaskID > 0
 }
 
+// pushRunPriority reports whether a run is a push to the repository's default branch.
+//
+// This is the field condition of trustedRun's push branch minus its identity, allowlist and repository
+// checks, and it only ever orders claims: a job sorted first still goes through the normal trust path
+// after pickup, so ordering can never bypass or loosen trust. The run comes from the runs API (RunByID)
+// and carries the same server-set fields trustedRun reads: event, trigger_event, prettyref,
+// event_payload and repository.default_branch. Schedules carry trigger_event "schedule" and dispatches
+// event "" (see trustedRun), so neither is prioritised.
+func pushRunPriority(run map[string]any) bool {
+	event, okEvent := run["event"].(string)
+	triggerEvent, okTrigger := run["trigger_event"].(string)
+	if !okEvent || !okTrigger || event != "push" || triggerEvent != "push" {
+		return false
+	}
+	repository, okRepo := run["repository"].(map[string]any)
+	if !okRepo {
+		return false
+	}
+	defaultBranch, okBranch := repository["default_branch"].(string)
+	prettyref, okPretty := run["prettyref"].(string)
+	if !okBranch || !okPretty || defaultBranch == "" || prettyref != defaultBranch {
+		return false
+	}
+	return onDefaultBranchRef(run, defaultBranch)
+}
+
+// pushPriority reports whether a job is cached as belonging to a default-branch push run.
+func (q *Queue) pushPriority(job JobRow) bool {
+	return q.pushClasses[job.ID]
+}
+
+// classifyPushJobs probes the run of each uncached job that can be prioritised and caches the verdict.
+//
+// Only jobs the API labels with a run_id (Forgejo v16.0.0+; v15.0.12 leaves it 0, and then this makes
+// zero extra calls and the order stays oldest-first) in a pool trust.repos entry are probed: other
+// repositories can never be trusted, so prioritising them would be pointless. At most pushProbeMax
+// probes run per tick per pool, oldest job first. A probe error never fails the poll: the job stays
+// unclassified (oldest-first) until a later tick, and the first error ends the pass. A 404 is a
+// settled verdict (the run is gone or foreign) and caches as not-a-push.
+func (q *Queue) classifyPushJobs(jobs []JobRow) {
+	probes := 0
+	for _, job := range jobs {
+		if job.RunID <= 0 || probes >= pushProbeMax {
+			continue
+		}
+		if _, cached := q.pushClasses[job.ID]; cached {
+			continue
+		}
+		repo, allowlisted := q.Pool.TrustRepos[job.RepoID]
+		if !allowlisted {
+			continue
+		}
+		probes++
+		run, err := q.API.RunByID(fmt.Sprintf("/repos/%s/%s", repo.Owner, repo.Name), job.RunID)
+		if err != nil {
+			var httpErr *HTTPError
+			if errors.As(err, &httpErr) && httpErr.Status == 404 {
+				q.pushClasses[job.ID] = false
+				continue
+			}
+			if err.Error() != q.pushProbeErr {
+				q.pushProbeErr = err.Error()
+				q.log(fmt.Sprintf("push ordering: run lookup failed; jobs keep the oldest-first order (%s)", err.Error()))
+			}
+			return
+		}
+		q.pushClasses[job.ID] = pushRunPriority(run)
+	}
+	if len(q.pushClasses) > pushClassMax {
+		ids := make([]int64, 0, len(q.pushClasses))
+		for id := range q.pushClasses {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids[:len(ids)/2] {
+			delete(q.pushClasses, id)
+		}
+	}
+}
+
 func (q *Queue) pinTrustUsers(account int64, resolve bool) (map[string]int64, error) {
 	if !q.pinsReady {
 		users := make([]string, 0, len(q.Pool.TrustUsers))
@@ -1603,8 +1689,19 @@ func (d *Dispatcher) idle() error {
 					}
 				}
 				if spaceOK {
+					// Classify only when this pool is about to claim: no probes while paused, out of
+					// space, or when the API is cooling down. Failures leave jobs unclassified, i.e.
+					// oldest-first, and never error the tick.
+					queue.classifyPushJobs(jobs)
 					sortedJobs := slices.Clone(jobs)
 					slices.SortStableFunc(sortedJobs, func(a, b JobRow) int {
+						pa, pb := queue.pushPriority(a), queue.pushPriority(b)
+						if pa != pb {
+							if pa {
+								return -1
+							}
+							return 1
+						}
 						return cmp.Compare(a.ID, b.ID)
 					})
 					reserved, err := queue.Claims.Reserve(queue.Store, sortedJobs, queue.Wall())

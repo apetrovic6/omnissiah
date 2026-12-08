@@ -36,6 +36,10 @@ type JobRow struct {
 	RunsOn  []string
 	Attempt int64
 	TaskID  int64
+	// RunID is the run the job belongs to. Forgejo v16.0.0+ lists it on the runners/jobs
+	// endpoint (convert.ToActionRunJob); v15.0.12 does not, leaving it 0, and ordering
+	// then stays oldest-first with no extra API calls.
+	RunID int64
 }
 
 type RunnerRow struct {
@@ -314,6 +318,16 @@ func (f *Forgejo) Jobs(owner int64) ([]JobRow, error) {
 		id, okID := positiveInt(row["id"])
 		attempt, okAttempt := nonnegInt(row["attempt"])
 		taskID, okTask := nonnegInt(row["task_id"])
+		// run_id is optional: absent on v15.0.12, present on v16.0.0+. Present-but-invalid
+		// metadata is refused like every other field.
+		runID := int64(0)
+		if rawRunID, exists := row["run_id"]; exists {
+			parsedRunID, okRunID := nonnegInt(rawRunID)
+			if !okRunID {
+				return nil, newAPIError("Forgejo jobs: unexpected job metadata")
+			}
+			runID = parsedRunID
+		}
 		if !okRepo || !okRunsOn || !okOwner || ownerID != owner ||
 			!okStatus || (status != "waiting" && status != "running") ||
 			!okHandle || !okID || !okAttempt || !okTask {
@@ -337,6 +351,7 @@ func (f *Forgejo) Jobs(owner int64) ([]JobRow, error) {
 				RunsOn:  runsOn,
 				Attempt: attempt,
 				TaskID:  taskID,
+				RunID:   runID,
 			})
 		}
 	}
@@ -866,6 +881,34 @@ func (f *Forgejo) RunByNumber(path string, number int64) (map[string]any, error)
 	_, okID := positiveInt(run["id"])
 	if !okIdx || idx != number || !okID {
 		return nil, newAPIError("Forgejo runs: no single run for the task's run number")
+	}
+	return run, nil
+}
+
+// RunByID returns one run by its database id (GET /repos/{o}/{r}/actions/runs/{id}, GetActionRun).
+//
+// The single-run response has the same server-set fields as the runs listing (convert.ToActionRun):
+// event, trigger_event, prettyref, event_payload and repository.default_branch. The server answers 404
+// when the id belongs to another repository, so a wrong path can never leak another repo's run.
+func (f *Forgejo) RunByID(path string, runID int64) (map[string]any, error) {
+	rawBody, _, _, err := f.request(
+		"runs",
+		"GET",
+		fmt.Sprintf("%s/actions/runs/%d", path, runID),
+		[]int{200},
+		nil,
+		maxRunResponse,
+	)
+	if err != nil {
+		return nil, err
+	}
+	run, ok := rawBody.(map[string]any)
+	if !ok {
+		return nil, newAPIError("Forgejo runs: unexpected run response")
+	}
+	id, okID := positiveInt(run["id"])
+	if !okID || id != runID {
+		return nil, newAPIError("Forgejo runs: response is not the requested run")
 	}
 	return run, nil
 }

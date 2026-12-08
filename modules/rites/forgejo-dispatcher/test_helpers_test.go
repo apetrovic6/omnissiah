@@ -59,14 +59,14 @@ const (
 )
 
 var (
-	testSlotRun      = "eph-" + strings.Repeat("0", 12) + "-ryza-" + strings.Repeat("a", 32)
-	testSigningKey   = []byte("ci.noosphere.uk-2:" + testSigningSecret)
-	testNetrc        = []byte("machine ncps.noosphere.uk\nlogin forgejo-runner\npassword " + testNetrcPassword + "\n")
+	testSlotRun        = "eph-" + strings.Repeat("0", 12) + "-ryza-" + strings.Repeat("a", 32)
+	testSigningKey     = []byte("ci.noosphere.uk-2:" + testSigningSecret)
+	testNetrc          = []byte("machine ncps.noosphere.uk\nlogin forgejo-runner\npassword " + testNetrcPassword + "\n")
 	testSccacheKey     = strings.Repeat("0123456789abcdef", 4) // gitleaks:allow (synthetic)
 	testSccacheCreds   = []byte("[default]\naws_access_key_id = GK" + strings.Repeat("22", 12) + "\naws_secret_access_key = " + testSccacheKey + "\n")
 	testSccacheROKey   = strings.Repeat("fedcba9876543210", 4) // gitleaks:allow (synthetic)
 	testSccacheROCreds = []byte("[default]\naws_access_key_id = GK" + strings.Repeat("11", 12) + "\naws_secret_access_key = " + testSccacheROKey + "\n")
-	guestCredentials = []string{"forgejo-url", "job-handle", "runner-label", "runner-token", "runner-uuid"}
+	guestCredentials   = []string{"forgejo-url", "job-handle", "runner-label", "runner-token", "runner-uuid"}
 
 	slotctlBinary   string
 	slotLockRoot    string
@@ -1320,6 +1320,20 @@ func (ff *FakeForge) routeLocked(method, fullPath string, payload any) (int, any
 		if uObj, ok := ff.Users[uName]; ok {
 			return 200, uObj, nil, nil
 		}
+	}
+	if method == "GET" && strings.HasPrefix(fullPath, ff.RepositoryPath+"/actions/runs/") {
+		// Single run by database id (GetActionRun); the run listing above answers run_number queries.
+		idPart := strings.TrimPrefix(fullPath, ff.RepositoryPath+"/actions/runs/")
+		wantID, err := strconv.ParseInt(idPart, 10, 64)
+		if err != nil || wantID <= 0 {
+			return 400, map[string]any{"error": "unexpected run id"}, nil, nil
+		}
+		for _, row := range ff.Runs {
+			if toInt64(row["id"]) == wantID {
+				return 200, row, nil, nil
+			}
+		}
+		return 404, map[string]any{"error": "not found"}, nil, nil
 	}
 	if method == "GET" && strings.HasPrefix(fullPath, ff.RepositoryPath+"/actions/runs?") {
 		u, _ := url.Parse(fullPath)

@@ -68,6 +68,12 @@ const (
 	taskPages      = 5
 	noRun          = "none"
 	maxRunResponse = 8 * 1024 * 1024 // One run, but its event_payload carries PR bodies and commit lists.
+
+	// Push-first claim ordering. Within a pool, jobs whose run is a push to the default branch are
+	// claimed before other jobs; each group keeps the current oldest-first order. Only ordering changes:
+	// trust, claims, the space check, pauses, backoff and the untrusted limit are untouched.
+	pushProbeMax = 16   // Run probes per tick per pool; the rest stay unclassified (oldest-first) until next tick.
+	pushClassMax = 4096 // Cached job classifications; halved (oldest first) when exceeded.
 )
 
 var (
