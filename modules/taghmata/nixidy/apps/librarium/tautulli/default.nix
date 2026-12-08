@@ -20,7 +20,6 @@
       applications.tautulli = {
         inherit namespace;
         createNamespace = true;
-        syncPolicy.autoSync.enable = false;
         syncPolicy.syncOptions.serverSideApply = true;
 
         resources.persistentVolumeClaims.tautulli-config = {
