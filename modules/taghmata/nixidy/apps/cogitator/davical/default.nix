@@ -6,8 +6,8 @@
       namespace = "davical";
       host = "dav.${config.noosphere.domain}";
       port = 8080;
-      # Keep the HTTP writer and both maintenance writers off until after restore verification.
-      replicas = 0;
+      # 0 fences the HTTP writer and both maintenance writers (see the README cutover).
+      replicas = 1; # live since 2026-12-08: restored from cerberus, parity identical (348 rows, fingerprint 0a158b6c)
       labels.app = "davical";
       # Replace only after pushing the Nix image. Use the registry manifest digest.
       digest = "sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a"; # pushed 2026-12-08 from .#davical-go-image (davical-go 1.0.1)

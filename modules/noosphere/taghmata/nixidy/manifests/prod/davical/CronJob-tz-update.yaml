@@ -53,5 +53,5 @@ spec:
               type: RuntimeDefault
   schedule: 17 3 * * *
   startingDeadlineSeconds: 600
-  suspend: true
+  suspend: false
   timeZone: Europe/Zagreb

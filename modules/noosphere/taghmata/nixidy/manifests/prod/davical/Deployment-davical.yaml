@@ -6,7 +6,7 @@ metadata:
   name: davical
   namespace: davical
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: davical
