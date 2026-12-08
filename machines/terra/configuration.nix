@@ -1,8 +1,6 @@
 { self, ... }: {
   imports = [ self.nixosModules.taghmata-node ];
 
-  services.imperium.taghmata.rke2.server.nodeLabels = [ "node.longhorn.io/create-default-disk=true" ];
-
   # No kube-reserved yet: terra's pods' working set was 9.2-9.3 GiB with its
   # slot running (2026-12-01), against a pods limit of 10.39 GiB without it.
   # Set the 1Gi default back once the CNPG, controller and Prometheus trims

@@ -12,7 +12,10 @@
 
   # Match the MAC from manufactorum.nix; don't depend on QEMU's PCI naming.
   systemd.network.links."10-lan" = {
-    matchConfig.MACAddress = "bc:24:11:5a:6e:03";
+    matchConfig = {
+      MACAddress = "bc:24:11:5a:6e:03";
+      Type = "ether";
+    };
     linkConfig.Name = "enp1s0";
   };
 }

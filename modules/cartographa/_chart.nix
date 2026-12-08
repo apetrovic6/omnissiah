@@ -55,7 +55,7 @@ rec {
     # router may lease it to another device: .47 was taken that way, hence a
     # high address, which the router hands out least.
     stygies = "192.168.1.248";
-    lucius = "192.168.1.254"; # Proxmox worker on pve2; static, MAC BC:24:11:5A:6E:03.
+    lucius = "192.168.1.234"; # Proxmox worker on pve2; reserved outside DHCP for BC:24:11:5A:6E:03.
     cypramundi = "152.53.34.16";
     alfrost = "172.245.55.111";
 

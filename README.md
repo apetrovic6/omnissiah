@@ -4074,8 +4074,11 @@ QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
 
 Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
 These are caps, not reservations, and the guests balloon. With three
-slots, run the memory check under **Verify**. Free-space checks are per
-claim; they do not reserve disk space for other slots' jobs.
+slots, run the memory check under **Verify**. Each claim needs 130 GiB
+free on Ryza's 350 GiB disk (100 GiB overlay + 20 GiB `/var` + 10 GiB
+headroom). There is no reservation: three worst-case std jobs can grow
+to 360 GiB, before counting the host. A job from a fork PR can fill its
+images on purpose.
 
 **Inventory (2026-11-26).** These are the workflows on the default branches,
 read anonymously from both forges. Private repos and the non-public

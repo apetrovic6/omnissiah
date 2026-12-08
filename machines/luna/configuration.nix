@@ -2,7 +2,6 @@
   imports = [ self.nixosModules.taghmata-node ];
 
   services.imperium.forgejoEphemeral.nodeMemory = 3;
-  services.imperium.taghmata.rke2.server.nodeLabels = [ "node.longhorn.io/create-default-disk=true" ];
 
   # No kube-reserved yet: luna's pods' working set was 8.9-9.8 GiB with its
   # slot running (2026-12-01), against a pods limit of 11.39 GiB without it.
