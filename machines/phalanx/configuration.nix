@@ -7,6 +7,18 @@
 }:
 let
   diskId = "/dev/disk/by-id/nvme-WD_BLACK_SN770_2TB_23462Z801872";
+  # Derive the slot name and pause path from _ci-slots.nix (single source of
+  # truth even while phalanx.slotsEnabled is gated off).
+  phalanxSlotDef =
+    (import ../../modules/rites/_ci-slots.nix {
+      phalanx = {
+        slotsEnabled = true;
+        trustedEgress = true;
+      };
+    }).hosts.phalanx;
+  ciSlotName = builtins.head (builtins.attrNames phalanxSlotDef.slots);
+  ciPauseFile = phalanxSlotDef.pauseFile;
+  ciPauseDir = builtins.dirOf ciPauseFile;
 in
 {
   imports = [
@@ -91,7 +103,7 @@ in
   ]
   ++ lib.optional (
     !config.services.imperium.forgejoEphemeral.enable
-  ) "d /run/forgejo-ephemeral-pause 0770 root wheel - -";
+  ) "d ${ciPauseDir} 0770 root wheel - -";
 
   environment.systemPackages = [
     (pkgs.writeShellApplication {
@@ -101,10 +113,11 @@ in
         pkgs.systemd
       ];
       text = ''
-        pause_dir=/run/forgejo-ephemeral-pause
-        pause_file="$pause_dir/paused"
-        vm_unit=microvm@phalanx-eph-1.service
-        inhibit_unit=forgejo-ephemeral-sleep-inhibit@phalanx-eph-1.service
+        pause_dir=${lib.escapeShellArg ciPauseDir}
+        pause_file=${lib.escapeShellArg ciPauseFile}
+        slot_name=${lib.escapeShellArg ciSlotName}
+        vm_unit="microvm@$slot_name.service"
+        inhibit_unit="forgejo-ephemeral-sleep-inhibit@$slot_name.service"
 
         vm_state() {
           local load active sub
@@ -128,17 +141,19 @@ in
             : > "$pause_file"
             state=$(vm_state)
             if [[ "$state" == active* || "$state" == activating* ]]; then
-              echo "Paused new CI claims; active job in phalanx-eph-1 ($state) will finish cleanly."
+              echo "Paused new CI claims; active job in $slot_name ($state) will finish cleanly."
             else
-              echo "Paused new CI claims for phalanx-eph-1 (vm: $state)."
+              echo "Paused new CI claims for $slot_name (vm: $state)."
             fi
             ;;
           resume)
             rm -f "$pause_file"
-            echo "Resumed CI claims for phalanx-eph-1 (vm: $(vm_state))."
+            echo "Resumed CI claims for $slot_name (vm: $(vm_state))."
             ;;
           status)
-            if [[ -e "$pause_file" || -L "$pause_file" ]]; then
+            if [[ ! -d "$pause_dir" ]]; then
+              echo "claims:  paused ($pause_dir missing; slotctl fails closed)"
+            elif [[ -e "$pause_file" || -L "$pause_file" ]]; then
               echo "claims:  paused ($pause_file present)"
             else
               echo "claims:  accepting"

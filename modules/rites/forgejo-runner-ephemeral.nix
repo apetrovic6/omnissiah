@@ -73,10 +73,22 @@ in
           lib.concatLists (
             lib.mapAttrsToList (
               slot: spec:
-              lib.optional ((spec.class or null) == "workstation" && (hostName == machine || dispatches)) {
-                assertion = fleet.remote && takeover;
-                message = "forgejoEphemeral: workstation slot ${slot} on ${machine} requires the remote takeover fleet.";
-              }
+              lib.optionals
+                (
+                  ((spec.class or null) == "workstation" || machine == "phalanx")
+                  && (hostName == machine || dispatches)
+                )
+                [
+                  {
+                    assertion = fleet.remote && takeover;
+                    message = "forgejoEphemeral: workstation slot ${slot} on ${machine} requires the remote takeover fleet.";
+                  }
+                  {
+                    assertion =
+                      (spec.trustedOnly or false) && fleet.trustedJobs && (entry.egress.trusted or null) != null;
+                    message = "forgejoEphemeral: workstation slot ${slot} on ${machine} must set trustedOnly = true and requires trustedJobs and egress.trusted.";
+                  }
+                ]
             ) (entry.slots or { })
           )
         ) inventory
@@ -2475,6 +2487,14 @@ in
               ) (builtins.attrValues (host.slots or { }));
               message = "forgejoEphemeral: trusted-only slots on ${hostName} require trustedJobs and egress.trusted.";
             }
+            {
+              assertion = lib.all (
+                spec:
+                !((spec.class or null) == "workstation" || hostName == "phalanx")
+                || ((spec.trustedOnly or false) && cfg.trustedJobs.enable && cfg.egressTrustedAddress != null)
+              ) (builtins.attrValues (host.slots or { }));
+              message = "forgejoEphemeral: workstation slots on ${hostName} must set trustedOnly = true and require trustedJobs and egress.trusted.";
+            }
           ];
           users = slotDefinitions (data: data.users);
           microvm.vms = slotDefinitions (data: data.microvm.vms);
@@ -2542,7 +2562,11 @@ in
           assertions = lib.concatLists (
             lib.mapAttrsToList (
               slot: machine:
-              lib.optionals (inventory.${machine}.slots.${slot}.trustedOnly or false) [
+              let
+                spec = inventory.${machine}.slots.${slot};
+                isWorkstation = (spec.class or null) == "workstation" || machine == "phalanx";
+              in
+              lib.optionals (spec.trustedOnly or false) [
                 {
                   assertion = cfg.trustedJobs.enable && trustedSource machine != null;
                   message = "forgejoEphemeral: trusted-only slot ${slot} on ${machine} requires trustedJobs and egress.trusted.";
@@ -2552,6 +2576,10 @@ in
                   message = "forgejoEphemeral: trusted-only slot ${slot} on ${machine} requires at least one pool with trust.repos.";
                 }
               ]
+              ++ lib.optional isWorkstation {
+                assertion = (spec.trustedOnly or false) && cfg.trustedJobs.enable && trustedSource machine != null;
+                message = "forgejoEphemeral: workstation slot ${slot} on ${machine} must set trustedOnly = true and requires trustedJobs and egress.trusted.";
+              }
             ) serves
           );
           clan.core.vars.generators = lib.mapAttrs' (

@@ -2598,6 +2598,26 @@
                   refusedNoTrustDisp = phalanxEval "cerberus" dNoTrust [ ];
                   refusedNoTakeover = ryzaTrustedOnly dNoTakeover;
                   refusedNoTakeoverDisp = phalanxEval "cerberus" dNoTakeover [ ];
+                  # Dropping trustedOnly = true from a workstation / phalanx slot must fail eval on both sides.
+                  refusedNoTrustedOnlyHost = phalanxEval "ryza" (
+                    dOn
+                    // {
+                      hosts = lib.recursiveUpdate dOn.hosts {
+                        ryza.slots.ryza-eph-1 = {
+                          class = "workstation";
+                          trustedOnly = false;
+                        };
+                      };
+                    }
+                  ) [ ];
+                  refusedNoTrustedOnlyDisp = phalanxEval "cerberus" (
+                    dOn
+                    // {
+                      hosts = lib.recursiveUpdate dOn.hosts {
+                        phalanx.slots.${slot}.trustedOnly = false;
+                      };
+                    }
+                  ) [ ];
                   slice = sliceOf enabled "forgejo-ephemeral";
                   vmUnit = enabled.systemd.services."microvm@${slot}";
                   guardUnit = enabled.systemd.services.forgejo-ephemeral-firewall;
@@ -2648,6 +2668,10 @@
                   refusedNoTakeover;
                 assert refuses "workstation slot ${slot} on phalanx requires the remote takeover fleet"
                   refusedNoTakeoverDisp;
+                assert refuses "must set trustedOnly = true and requires trustedJobs and egress.trusted"
+                  refusedNoTrustedOnlyHost;
+                assert refuses "must set trustedOnly = true and requires trustedJobs and egress.trusted"
+                  refusedNoTrustedOnlyDisp;
                 # Slice and OOM sizing: 16 vCPU, 32 GiB guest -> 33G Max, 33536M High, no io.max cap.
                 assert slice.CPUQuota == "1600%";
                 assert slice.MemoryMax == "33G";

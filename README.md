@@ -5934,17 +5934,25 @@ Cerberus and restricted strictly to verified trusted jobs:
     runs Forgejo >= 16.
 - **Workstation pause switch (`ci-slot`):** Phalanx configures
   `pause_file = "/run/forgejo-ephemeral-pause/paused"` (cleared on reboot;
-  directory `0770 root:wheel`). Run `ci-slot pause`, `ci-slot resume`, or
+  directory `0770 root:wheel`, created by `systemd-tmpfiles-setup.service`
+  before `slotctl` can run). Run `ci-slot pause`, `ci-slot resume`, or
   `ci-slot status` on Phalanx without `sudo` or SSH. `forgejo-slotctl observe`
-  reports `"paused": true` when the file exists; Cerberus stops claiming new
-  jobs while letting any active job finish cleanly.
+  reports `"paused": true` when the file exists — and fails closed (`"paused": true`)
+  if the parent directory is missing or unreadable — so Cerberus stops claiming
+  new jobs (including aborting a mid-registration boot on `Submit`'s re-observe)
+  while letting any already-running job finish cleanly.
 - **Sleep and offline tolerance (`--allow-offline`):** While `microvm@phalanx-eph-1`
   is active, `forgejo-ephemeral-sleep-inhibit@phalanx-eph-1.service` holds a
   `systemd-inhibit --what=sleep --mode=block` lock to prevent idle suspend
   mid-build (`ci-slot pause` first or `systemctl suspend -i` to override). When
-  Phalanx is asleep or powered off, `forgejo-dispatcher --allow-offline` defers
-  startup `Withdraw` until wake, logs once on offline/online transitions, and
-  backs off SSH probes (`15s -> 30s -> 60s`) without crash-looping. On resume,
+  Phalanx is asleep or powered off (SSH exit 255), `forgejo-dispatcher --allow-offline`
+  defers startup `Withdraw` until wake, logs the transport error on offline
+  transition (and hourly while it persists), and backs off SSH probes
+  (`15s -> 30s -> 60s`) without crash-looping. Whole-command 120 s SSH timeouts
+  stay plain `SlotError`s and are never hidden as offline. If Phalanx loses
+  power in the brief window between `check-space` and `stage`/`start`, the
+  `registered`-phase claim remains held until Phalanx wakes (when Cerberus
+  deletes the unused runner and releases the claim). On resume,
   `forgejo-ephemeral-snat-resume.service` (`post-resume.target`) re-announces
   the SNAT `/32`s with gratuitous ARP on `enp6s0`.
 - **SNAT and firewall:** `phalanx-eph` (`192.168.1.238`, untrusted) and
@@ -5957,8 +5965,12 @@ Cerberus and restricted strictly to verified trusted jobs:
 
 **Pre-flight before enabling:**
 
-1. Confirm `networking.nftables.enable` removal on Phalanx works cleanly with
-   `waydroid`, `libvirtd` (`virbr0`), and `podman`/`podman-vllm`.
+1. Deploy Phalanx with `networking.nftables.enable` removed and **reboot
+   Phalanx** (this firewall switch is **not inert**: libvirt's
+   `firewallBackend` flips to `iptables`, `waydroid-1.6.3` rebuilds against its
+   iptables-nft script, and `nf_tables` initrd/modprobe config changes). After
+   reboot, verify `waydroid`, `libvirtd` (`virbr0` DHCP/NAT), and
+   `podman`/`podman-vllm`.
 2. Confirm at least one target forge (`forge.noosphere.uk` or
    `forge.ugalabugala.org`) runs Forgejo >= 16 (a v15 forge stays safely
    ignored by `--trusted-only` until upgraded).
@@ -5977,14 +5989,23 @@ Cerberus and restricted strictly to verified trusted jobs:
    and `ip -4 addr show dev dummy-ci-snat`), and verify SSH `slotctl observe`
    from Cerberus.
 5. Remove `/run/forgejo-ephemeral-phalanx-eph-1/pause` on Cerberus and run:
-   - **Negative check:** queue an untrusted PR (`runs-on: nix`) on a v16 forge
-     and confirm `forgejo-ephemeral-dispatcher@phalanx-eph-1` never claims or
-     boots it (Ryza/nodes run it).
+   - **Negative check (pre-claim gate):** queue an untrusted PR (`runs-on: nix`)
+     on a v16 forge and confirm `forgejo-ephemeral-dispatcher@phalanx-eph-1`
+     never claims or boots it (Ryza/nodes run it).
+   - **Negative check (`one-job --handle` enforcement):** pause all other slots
+     on Cerberus, queue an untrusted `runs-on: nix` job alongside a trusted
+     `workflow_dispatch` job on a v16 forge, and confirm `phalanx-eph-1` claims
+     only the trusted job and runs only its target handle (never the waiting
+     untrusted job), then unpause the other slots.
    - **Positive check:** run a trusted `workflow_dispatch` on a default branch
-     and confirm trusted egress (`.239`), ncps upload, and full scrub.
+     and confirm trusted egress (`.239`), ncps upload, NOCOW on the active disk
+     images (`lsattr /var/lib/microvms/phalanx-eph-1/job/*`, not just the top
+     directory), and full scrub.
    - **Workstation checks:** verify `ci-slot pause`/`status`/`resume`, active
-     `systemd-inhibit --list` during a job, and clean suspend/wake recovery
-     without log spam on Cerberus.
+     `systemd-inhibit --list` during a job and confirm the `forgejo-ephemeral`
+     inhibitor disappears once the job ends (so a late job does not keep
+     Phalanx awake all night), and clean suspend/wake recovery without log spam
+     on Cerberus.
 
 **Rollback:**
 
