@@ -217,6 +217,10 @@
       # Its own id, apart from enginseer's 256K entry: pi and omp (magos) tie a
       # model id to one contextWindow, like inkling-2-mini-sq-15 vs -sq-10.
       modelName = "qwen4-35b-a3b-ud-iq4_xs-512k";
+      # Coding harness, 2026-12-08 (0.1.77): 164 vs 145 tok/s (+13%) on short
+      # prompts, 152 vs 139 (+9%) after a 32.6K-token context; tests passed
+      # the same (28/30 both; 18/20 vs 17/20).
+      drafter = "dflash2";
     };
   };
 }

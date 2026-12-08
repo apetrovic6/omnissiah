@@ -172,9 +172,53 @@
       # e45bb952, from 849378c8; Strata v0.2.29). Unsloth re-uploaded shard 1
       # of every quant that day with only blk.40 (its MTP) changed, which the
       # trunk does not contain, so the trunks and packs stay as they are.
+      #
+      # drafter = "dflash2" swaps the MTP layer for the DFlash2 block drafter
+      # (RadixArk/Qwen4-35B-A3B-Dflash2, rev e2d57346, Apache-2.0), as
+      # terminal/strata_control/drafting_fetch.py ensure_qwen4 makes it
+      # (W = the download of config.json + model.safetensors at that rev):
+      #
+      #   python T/dflash2_pack.py W/model.safetensors W/config.json W/q4.pack --q4_0
+      #   python T/dflash2_pack.py --convert-selector W/q4.pack dflash2/qwen4-35b-a3b-dflash2.q4_0-selq4.pack
+      #
+      # (sha256 5998c272..., upstream's QWEN4_CONVERTED_SHA256). The flags are
+      # upstream's measured Qwen4 GGUF ones (drafting.py: window 6, conf 0.35).
+      # On the coding harness (~/.herdr/notes/strata-qwen4-0226/ab-df2*,
+      # 2026-12-08) it decoded 13% faster than the MTP on phalanx with short
+      # prompts, 9% after a 32.6K-token context, and 21% on enginseer's 8 GB
+      # card (where the ~580 MiB it saves buys 16% more expert slots), with
+      # the same answers passing. It serves one request at a time.
       q4 = cfg.qwen4;
       q4Data = "${cfg.dataDir}/qwen4";
       q4MtpRev = "e45bb952";
+      q4Df2Pack = "${cfg.dataDir}/dflash2/qwen4-35b-a3b-dflash2.q4_0-selq4.pack";
+      q4DrafterArgs =
+        if q4.drafter == "dflash2" then
+          [
+            "--draft"
+            "dflash2"
+            "--draft-model"
+            q4Df2Pack
+            "--draft-fallback"
+            "none"
+            "--mtp-draft-vocab"
+            "${strata.src}/terminal/data/draft_vocab.bin"
+            "--spec"
+            "6"
+            "--draft-conf"
+            "0.35"
+            "--draft-tap"
+            "block-input"
+          ]
+        else
+          [
+            "--mtp"
+            "${q4Data}/mtp-rt-${q4MtpRev}"
+            "--spec"
+            (toString q4.specTokens)
+            "--spec-min-p"
+            "0.5"
+          ];
       q4Trunk = "${q4Data}/trunk40-${q4.quant}.gguf";
       q4Pack = "${q4Data}/pack-${q4.quant}";
       # setup.py writes a uniform expert-cache profile (40 layers x 256 experts);
@@ -206,12 +250,9 @@
           "512"
           "--kv"
           q4.kvType
-          "--mtp"
-          "${q4Data}/mtp-rt-${q4MtpRev}"
-          "--spec"
-          (toString q4.specTokens)
-          "--spec-min-p"
-          "0.5"
+        ]
+        ++ q4DrafterArgs
+        ++ [
           "--max-context"
           (toString q4.maxContext)
           "--kv-resident"
@@ -226,7 +267,9 @@
         lib_dirs = [ ];
         inherit (cfg) gpu;
         gpus_asked = true;
-      };
+      }
+      # strata-server picks a drafter itself unless told to keep the arguments.
+      // lib.optionalAttrs (q4.drafter == "dflash2") { drafting = "manual"; };
 
       # ---- Tencent Hy4-Flash (.strata pack + Engram), the `strata-hy4` engine ----
       hy = cfg.hy4;
@@ -466,7 +509,20 @@
           specTokens = mkOption {
             type = types.ints.unsigned;
             default = 3;
-            description = "Speculative MTP draft tokens; zero disables speculation. 3 beat 2 on phalanx.";
+            description = "Speculative MTP draft tokens; zero disables speculation. 3 beat 2 on phalanx. Unused with drafter = \"dflash2\" (window 6).";
+          };
+          drafter = mkOption {
+            type = types.enum [
+              "mtp"
+              "dflash2"
+            ];
+            default = "mtp";
+            description = ''
+              Speculative drafter: Qwen's MTP layer (dataDir/qwen4/mtp-rt-<rev>)
+              or the DFlash2 block drafter (dataDir/dflash2/qwen4-35b-a3b-dflash2.q4_0-selq4.pack,
+              prepared by hand as the comment above qwen4Config says). DFlash2
+              decoded 9-21% faster on the coding harness on both workstations.
+            '';
           };
           ttl = mkOption {
             type = types.ints.unsigned;
