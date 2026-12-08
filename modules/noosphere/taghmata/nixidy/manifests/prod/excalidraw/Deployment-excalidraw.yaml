@@ -15,10 +15,25 @@ spec:
       labels:
         app: excalidraw
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       containers:
-        - image: excalidraw/excalidraw
+        - image: docker.io/excalidraw/excalidraw@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9
           name: excalidraw
           ports:
             - containerPort: 80
               name: http
               protocol: TCP
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2

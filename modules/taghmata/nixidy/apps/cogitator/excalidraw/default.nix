@@ -7,6 +7,7 @@
       labels = {
         app = "excalidraw";
       };
+      pve2Pool = import ../../_pve2-pool.nix;
     in
     {
       applications.excalidraw = {
@@ -27,10 +28,12 @@
               metadata.labels = labels;
 
               spec = {
+                inherit (pve2Pool) tolerations affinity;
                 containers = [
                   {
                     name = "excalidraw";
-                    image = "excalidraw/excalidraw";
+                    # `latest` as of 2026-12-08, pinned to the digest that was running.
+                    image = "docker.io/excalidraw/excalidraw@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9";
 
                     ports = [
                       {

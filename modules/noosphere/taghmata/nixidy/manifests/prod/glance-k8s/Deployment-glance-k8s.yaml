@@ -24,6 +24,16 @@ spec:
         app.kubernetes.io/version: v0.0.0
         helm.sh/chart: glance-k8s-v0.0.0
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       containers:
         - image: ghcr.io/lukasdietrich/glance-k8s/glance-k8s:v0.5.9
           imagePullPolicy: IfNotPresent
@@ -50,3 +60,8 @@ spec:
       securityContext:
         fsGroup: 2000
       serviceAccountName: glance-k8s
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2

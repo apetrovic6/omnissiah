@@ -280,6 +280,7 @@
             template = {
               metadata.labels = labels;
               spec = {
+                inherit (import ../../_pve2-pool.nix) tolerations affinity;
                 volumes = [
                   {
                     name = "glance-config";
@@ -362,6 +363,7 @@
               # with the input's release.
               tag = "v0.5.9";
             };
+            inherit (import ../../_pve2-pool.nix) tolerations affinity;
           };
         };
       };
