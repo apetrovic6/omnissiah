@@ -1,6 +1,6 @@
-# One generated secret per product (./_products.nix) for its Harbor robot account. tofunix sets
-# it on the robot and on the product repo's HARBOR_PASSWORD action secret, so no human ever
-# copies it (see the Harbor OIDC hand-copied-secret incident).
+# One generated secret per Harbor push robot. Fabricata also wires each
+# product's robot into its repo's HARBOR_PASSWORD action secret. DAViCal has
+# no forge wiring: its image is pushed by the cutover operator.
 #
 # A sops-encrypted YAML file that the tofunix sops provider decrypts, so the var file itself
 # is not a clan secret.
@@ -10,7 +10,9 @@
   ...
 }:
 let
-  products = import ../../_products.nix;
+  projects = (import ../../_products.nix) // {
+    davical = { };
+  };
 in
 {
   flake.nixosModules.reliquary = { pkgs, ... }: {
@@ -36,7 +38,7 @@ in
             pkgs.gnugrep
           ];
         }
-      ) products
+      ) projects
     );
   };
 }

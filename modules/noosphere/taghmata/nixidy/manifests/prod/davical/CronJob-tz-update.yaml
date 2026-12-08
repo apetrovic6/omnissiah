@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tz-update
+  namespace: davical
+spec:
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    metadata:
+      labels:
+        app: davical-cron
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: davical-cron
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - tz-update
+              command:
+                - /davical-cron
+              env:
+                - name: DATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      key: uri
+                      name: pg-davical-app
+                - name: TZ
+                  value: Europe/Zagreb
+              image: harbor.noosphere.uk/davical/davical-go@sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a
+              name: davical
+              resources:
+                limits:
+                  memory: 128Mi
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+          restartPolicy: Never
+          securityContext:
+            runAsGroup: 65532
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+  schedule: 17 3 * * *
+  startingDeadlineSeconds: 600
+  suspend: true
+  timeZone: Europe/Zagreb

@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Calendars and contacts
+    glance/icon: mdi:calendar-account
+    glance/name: DAViCal
+    glance/url: https://dav.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: davical
+  namespace: davical
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dav.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: davical
+                port:
+                  number: 8080
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - dav.noosphere.uk
+      secretName: davical-tls

@@ -564,6 +564,8 @@
                 "kaneo"
                 # The cluster ingress lists Memos.
                 "memos"
+                # The cluster ingress lists DAViCal; this is its legacy proxy.
+                "dav"
               ];
 
               machines = lib.attrValues self.nixosConfigurations;
