@@ -283,6 +283,8 @@ in
         "nix/deps-base/**"
         "templates/**"
         "tools/cli/archetypes-deps/**"
+        # HOM-69 phase 2: the frozen archetypes base, rebased only by `just rebase-archetypes-deps`.
+        "tools/cli/archetypes-deps-base/**"
         "tools/xtask/fixtures/**"
       ];
 
