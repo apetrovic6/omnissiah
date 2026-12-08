@@ -15,6 +15,16 @@ spec:
       labels:
         app: glance
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       containers:
         - envFrom:
             - secretRef:
@@ -36,6 +46,11 @@ spec:
               name: glance-config
             - mountPath: /app/assets
               name: glance-assets
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - configMap:
             name: glance-config
