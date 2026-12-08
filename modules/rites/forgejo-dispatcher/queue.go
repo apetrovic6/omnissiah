@@ -45,6 +45,11 @@ type preStartRetry struct {
 	After float64
 }
 
+type preClaimKey struct {
+	jobID int64
+	runID int64
+}
+
 // Queue manages one pool's API and durable registration lifecycle on this slot.
 type Queue struct {
 	API            *Forgejo
@@ -57,6 +62,7 @@ type Queue struct {
 	Trust          *Trust
 	CredentialDir  string
 	TrustedEgress  bool
+	TrustedOnly    bool
 	VMDeadline     int64
 	UntrustedLimit int64
 
@@ -64,6 +70,9 @@ type Queue struct {
 	pinsAfter        float64
 	pinsReady        bool
 	pinsError        string
+	lastOwner        int64
+	lastAccount      int64
+	hasIdentity      bool
 	apiAfter         float64
 	apiDelay         float64
 	inventoryAfter   float64
@@ -82,6 +91,12 @@ type Queue struct {
 	// never outlives the process and never touches state.json.
 	pushClasses  map[int64]bool
 	pushProbeErr string
+	// preClaimUntrusted caches immutable run-level rejections for --trusted-only slots so
+	// queued untrusted PRs are not re-probed every tick. Mutable repo policy is never cached
+	// across ticks.
+	preClaimUntrusted     map[preClaimKey]bool
+	preClaimErr           string
+	preClaimNoRunIDLogged bool
 }
 
 type QueueOptions struct {
@@ -92,9 +107,13 @@ type QueueOptions struct {
 	Trust          *Trust
 	CredentialDir  string
 	TrustedEgress  bool
+	TrustedOnly    bool
 }
 
 func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opts QueueOptions) (*Queue, error) {
+	if opts.TrustedOnly && opts.Trust == nil {
+		return nil, newStateError("trusted-only slot requires --trusted-jobs")
+	}
 	mono := opts.Monotonic
 	if mono == nil {
 		mono = defaultMonotonic
@@ -112,20 +131,22 @@ func newQueue(api *Forgejo, slot *CommandSlot, store *Store, claims *Claims, opt
 		credDir = opts.Trust.Sources
 	}
 	q := &Queue{
-		API:             api,
-		Slot:            slot,
-		Store:           store,
-		Claims:          claims,
-		Pool:            api.Pool,
-		Monotonic:       mono,
-		Wall:            wall,
-		Trust:           opts.Trust,
-		CredentialDir:   credDir,
-		TrustedEgress:   opts.TrustedEgress,
-		VMDeadline:      opts.VMDeadline,
-		UntrustedLimit:  opts.UntrustedLimit,
-		preStartRetries: make(map[string]preStartRetry),
-		pushClasses:     make(map[int64]bool),
+		API:               api,
+		Slot:              slot,
+		Store:             store,
+		Claims:            claims,
+		Pool:              api.Pool,
+		Monotonic:         mono,
+		Wall:              wall,
+		Trust:             opts.Trust,
+		CredentialDir:     credDir,
+		TrustedEgress:     opts.TrustedEgress,
+		TrustedOnly:       opts.TrustedOnly,
+		VMDeadline:        opts.VMDeadline,
+		UntrustedLimit:    opts.UntrustedLimit,
+		preStartRetries:   make(map[string]preStartRetry),
+		pushClasses:       make(map[int64]bool),
+		preClaimUntrusted: make(map[preClaimKey]bool),
 	}
 
 	if err := q.Claims.Recover(store); err != nil {
@@ -211,11 +232,19 @@ func (q *Queue) Withdraw() error {
 func (q *Queue) Monitor() (float64, error) {
 	now := q.Monotonic()
 	active := q.Store.Data.Active
-	if active != nil && active.Trusted != nil && q.verdict != nil && q.verdict.State == "untrusted" {
-		if err := q.stop("previously trusted job failed revalidation"); err != nil {
-			return 0, err
+	if active != nil && q.verdict != nil && q.verdict.State == "untrusted" {
+		if active.Trusted != nil {
+			if err := q.stop("previously trusted job failed revalidation"); err != nil {
+				return 0, err
+			}
+			return poll, nil
 		}
-		return poll, nil
+		if q.TrustedOnly {
+			if err := q.stop("trusted-only slot resolved job as untrusted"); err != nil {
+				return 0, err
+			}
+			return poll, nil
+		}
 	}
 	if err := q.beginRevalidation(); err != nil {
 		return 0, err
@@ -255,20 +284,28 @@ func (q *Queue) Monitor() (float64, error) {
 		}
 	}
 	active = q.Store.Data.Active
-	if q.verdict != nil && q.verdict.State == "untrusted" && active != nil && active.Trusted != nil {
-		// Do not grant another recovery window if the dispatcher dies while stopping the VM.
-		nowWall := q.Wall()
-		if active.RevalidateBy != nil && *active.RevalidateBy > nowWall {
-			updated := active.clone()
-			updated.RevalidateBy = &nowWall
-			if err := q.Store.Save(StorePatch{SetActive: true, Active: updated}); err != nil {
+	if q.verdict != nil && q.verdict.State == "untrusted" && active != nil {
+		if active.Trusted != nil {
+			// Do not grant another recovery window if the dispatcher dies while stopping the VM.
+			nowWall := q.Wall()
+			if active.RevalidateBy != nil && *active.RevalidateBy > nowWall {
+				updated := active.clone()
+				updated.RevalidateBy = &nowWall
+				if err := q.Store.Save(StorePatch{SetActive: true, Active: updated}); err != nil {
+					return 0, err
+				}
+			}
+			if err := q.stop("previously trusted job failed revalidation"); err != nil {
 				return 0, err
 			}
+			return poll, nil
 		}
-		if err := q.stop("previously trusted job failed revalidation"); err != nil {
-			return 0, err
+		if q.TrustedOnly {
+			if err := q.stop("trusted-only slot resolved job as untrusted"); err != nil {
+				return 0, err
+			}
+			return poll, nil
 		}
-		return poll, nil
 	}
 	wait := min(float64(poll), q.busyAfter-q.Monotonic(), q.untilUntrustedLimit())
 	return max(0, wait), nil
@@ -324,21 +361,26 @@ func (q *Queue) IdleJobs() ([]JobRow, bool, error) {
 }
 
 func (q *Queue) local() (bool, error) {
+	idle, _, err := q.localState()
+	return idle, err
+}
+
+func (q *Queue) localState() (bool, bool, error) {
 	active := q.Store.Data.Active
 	// One slotctl call reads the VM, each support unit, then the VM again.
 	snapshot, err := q.Slot.Observe()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !snapshot.VMIdle {
 		if unknownRun(snapshot, active) {
-			return false, newSlotError("live or pending VM has an unknown slot run; refusing slot reuse")
+			return false, snapshot.Paused, newSlotError("live or pending VM has an unknown slot run; refusing slot reuse")
 		}
 		if active == nil || active.Phase != "start" {
-			return false, newSlotError("VM is live or has a pending job without a recorded start; refusing slot reuse")
+			return false, snapshot.Paused, newSlotError("VM is live or has a pending job without a recorded start; refusing slot reuse")
 		}
 		if snapshot.Run == nil || *snapshot.Run != active.Name {
-			return false, newSlotError("live VM has no matching slot run; refusing slot reuse")
+			return false, snapshot.Paused, newSlotError("live VM has no matching slot run; refusing slot reuse")
 		}
 		if q.observed == nil || *q.observed != active.Name {
 			obs := active.Name
@@ -353,30 +395,30 @@ func (q *Queue) local() (bool, error) {
 			q.deadlineLogged = true
 			q.log("VM is still busy past its recorded deadline estimate; inspect the systemd unit")
 		}
-		return false, nil
+		return false, snapshot.Paused, nil
 	}
 
 	residual := snapshot.Residual()
 	if len(residual) > 0 {
 		if snapshot.AgainIdle {
 			if err := q.Slot.StopSupport(residual); err != nil {
-				return false, err
+				return false, snapshot.Paused, err
 			}
 		}
-		return false, newSlotError("waiting for slot support units to stop")
+		return false, snapshot.Paused, newSlotError("waiting for slot support units to stop")
 	}
 
 	// Re-observed after inspecting support units, also before any destructive cleanup
 	// (and slotctl's scrub checks the VM once more).
 	idle, result := snapshot.AgainIdle, snapshot.AgainResult
 	if !idle {
-		return false, newSlotError("VM state changed during reconciliation; waiting before slot cleanup")
+		return false, snapshot.Paused, newSlotError("VM state changed during reconciliation; waiting before slot cleanup")
 	}
 	if unknownRun(snapshot, active) {
 		q.log("scrubbing idle slot with unknown run marker")
 	}
 	if err := q.Slot.Scrub(snapshot.Run); err != nil {
-		return false, err
+		return false, snapshot.Paused, err
 	}
 	q.verdict = nil
 	q.egress = nil
@@ -402,7 +444,7 @@ func (q *Queue) local() (bool, error) {
 				if errors.As(err, &slotErr) {
 					q.log(slotErr.Error())
 				} else {
-					return false, err
+					return false, snapshot.Paused, err
 				}
 			} else {
 				q.resetPending = false
@@ -412,7 +454,7 @@ func (q *Queue) local() (bool, error) {
 	}
 
 	if active == nil || active.Phase == "cleanup" || active.Phase == "release" {
-		return true, nil
+		return true, snapshot.Paused, nil
 	}
 	if active.Phase == "intent" {
 		nextAmb := make(map[string]AmbiguousIntent, len(q.Store.Data.Ambiguous)+1)
@@ -426,14 +468,14 @@ func (q *Queue) local() (bool, error) {
 			SetAmbiguous: true,
 			Ambiguous:    nextAmb,
 		}); err != nil {
-			return false, err
+			return false, snapshot.Paused, err
 		}
 		q.log(fmt.Sprintf("registration outcome unresolved for %s; searching owned runners by exact name", active.Name))
 	} else if active.Phase == "registered" {
 		rel := active.clone()
 		rel.Phase = "release"
 		if err := q.Store.Save(StorePatch{SetActive: true, Active: rel}); err != nil {
-			return false, err
+			return false, snapshot.Paused, err
 		}
 		q.log(fmt.Sprintf("VM start not submitted; local files scrubbed for unused runner %d", active.Runner.ID))
 	} else {
@@ -445,11 +487,11 @@ func (q *Queue) local() (bool, error) {
 			QueuedAt: nil,
 		}
 		if err := q.Store.Save(StorePatch{SetActive: true, Active: cleanup}); err != nil {
-			return false, err
+			return false, snapshot.Paused, err
 		}
 		q.log(fmt.Sprintf("VM idle (%s); local files scrubbed for runner %d", result, active.Runner.ID))
 	}
-	return true, nil
+	return true, snapshot.Paused, nil
 }
 
 func (q *Queue) remote(idle bool) ([]JobRow, error) {
@@ -458,6 +500,9 @@ func (q *Queue) remote(idle bool) ([]JobRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	q.lastOwner = owner
+	q.lastAccount = account
+	q.hasIdentity = true
 	if !q.identityVerified {
 		q.log(fmt.Sprintf("Forgejo PAT identity verified as %s", q.Pool.Login))
 		q.identityVerified = true
@@ -1126,6 +1171,35 @@ func (q *Queue) pinTrustUsers(account int64, resolve bool) (map[string]int64, er
 	return pins, nil
 }
 
+func (q *Queue) verifyRepoPolicy(repository map[string]any, branch string, path string, owner int64, trustIDs map[string]int64) (string, error) {
+	// A pull mirror's sync pushes as the repository owner (services/mirror/mirror_pull.go SyncPushCommits).
+	if mirror, _ := repository["mirror"].(bool); mirror {
+		return "repository is a pull mirror", nil
+	}
+	readOnly, err := q.API.DeployKeysReadOnly(path)
+	if err != nil {
+		return "", err
+	}
+	if !readOnly {
+		return "repository has a write deploy key", nil
+	}
+	if q.Pool.Kind == "user" && trustIDs[q.Pool.Owner] != owner {
+		return "repository owner is outside trust.users", nil
+	}
+	gap, err := q.API.WriterGap(path, trustIDs)
+	if err != nil {
+		return "", err
+	}
+	if gap != "" {
+		return gap, nil
+	}
+	rules, err := q.API.BranchProtections(path)
+	if err != nil {
+		return "", err
+	}
+	return protectionGap(rules, branch, q.Pool.TrustUsers)
+}
+
 func (q *Queue) resolve(job JobRow, path string, owner int64, trustIDs map[string]int64) (string, map[string]any, error) {
 	repository, err := q.API.Repository(path, job.RepoID, owner)
 	if err != nil {
@@ -1147,38 +1221,138 @@ func (q *Queue) resolve(job JobRow, path string, owner int64, trustIDs map[strin
 	if reason := trustedRun(run, job.RepoID, owner, q.Pool, trustIDs); reason != "" {
 		return reason, run, nil
 	}
-	// A pull mirror's sync pushes as the repository owner (services/mirror/mirror_pull.go SyncPushCommits).
-	if mirror, _ := repository["mirror"].(bool); mirror {
-		return "repository is a pull mirror", run, nil
-	}
-	readOnly, err := q.API.DeployKeysReadOnly(path)
-	if err != nil {
-		return "", nil, err
-	}
-	if !readOnly {
-		return "repository has a write deploy key", run, nil
-	}
-	if q.Pool.Kind == "user" && trustIDs[q.Pool.Owner] != owner {
-		return "repository owner is outside trust.users", run, nil
-	}
-	gap, err := q.API.WriterGap(path, trustIDs)
-	if err != nil {
-		return "", nil, err
-	}
-	if gap != "" {
-		return gap, run, nil
-	}
 	repoMeta := run["repository"].(map[string]any)
 	branch := repoMeta["default_branch"].(string)
-	rules, err := q.API.BranchProtections(path)
-	if err != nil {
-		return "", nil, err
-	}
-	protGap, err := protectionGap(rules, branch, q.Pool.TrustUsers)
+	protGap, err := q.verifyRepoPolicy(repository, branch, path, owner, trustIDs)
 	if err != nil {
 		return "", nil, err
 	}
 	return protGap, run, nil
+}
+
+// filterTrustedPreClaim filters waiting jobs to only those whose run and repository pass full
+// trust verification before Claims.Reserve. Fail closed on every error, missing run_id (Forgejo < 16),
+// unallowlisted repository, incomplete trust pins, or policy gap.
+func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
+	if !q.hasIdentity || !q.pinsReady || len(q.Pool.TrustRepos) == 0 {
+		return nil
+	}
+	trustIDs, err := q.pinTrustUsers(q.lastAccount, false)
+	if err != nil {
+		if err.Error() != q.preClaimErr {
+			q.preClaimErr = err.Error()
+			q.log(fmt.Sprintf("trusted-only pre-claim: %s; refusing claims", err.Error()))
+		}
+		return nil
+	}
+
+	type repoPolicyKey struct {
+		repoID int64
+		branch string
+	}
+	// Checked live on every tick (never cached across ticks), deduplicated within one pass.
+	repoPolicyGap := make(map[repoPolicyKey]string)
+	var trusted []JobRow
+	probes := 0
+
+	for _, job := range jobs {
+		repo, allowlisted := q.Pool.TrustRepos[job.RepoID]
+		if !allowlisted {
+			continue
+		}
+		if job.RunID <= 0 {
+			if !q.preClaimNoRunIDLogged {
+				q.preClaimNoRunIDLogged = true
+				q.log("trusted-only pre-claim: waiting job has no run_id (Forgejo < 16); refusing claim")
+			}
+			continue
+		}
+		q.preClaimNoRunIDLogged = false
+
+		key := preClaimKey{jobID: job.ID, runID: job.RunID}
+		if q.preClaimUntrusted[key] {
+			continue
+		}
+		if probes >= pushProbeMax {
+			continue
+		}
+		probes++
+
+		path := fmt.Sprintf("/repos/%s/%s", repo.Owner, repo.Name)
+		run, err := q.API.RunByID(path, job.RunID)
+		if err != nil {
+			var httpErr *HTTPError
+			if errors.As(err, &httpErr) && httpErr.Status == 404 {
+				q.preClaimUntrusted[key] = true
+				continue
+			}
+			if err.Error() != q.preClaimErr {
+				q.preClaimErr = err.Error()
+				q.log(fmt.Sprintf("trusted-only pre-claim: run lookup failed; refusing claim (%s)", err.Error()))
+			}
+			break
+		}
+		runID, okID := exactInt(run["id"])
+		if !okID || runID != job.RunID {
+			q.preClaimUntrusted[key] = true
+			continue
+		}
+		if reason := trustedRun(run, job.RepoID, q.lastOwner, q.Pool, trustIDs); reason != "" {
+			q.preClaimUntrusted[key] = true
+			continue
+		}
+		repoMeta := run["repository"].(map[string]any)
+		branch := repoMeta["default_branch"].(string)
+		pk := repoPolicyKey{repoID: job.RepoID, branch: branch}
+		gap, checked := repoPolicyGap[pk]
+		if !checked {
+			repository, err := q.API.Repository(path, job.RepoID, q.lastOwner)
+			if err != nil {
+				if err.Error() != q.preClaimErr {
+					q.preClaimErr = err.Error()
+					q.log(fmt.Sprintf("trusted-only pre-claim: repository check failed; refusing claim (%s)", err.Error()))
+				}
+				break
+			}
+			gap, err = q.verifyRepoPolicy(repository, branch, path, q.lastOwner, trustIDs)
+			if err != nil {
+				if err.Error() != q.preClaimErr {
+					q.preClaimErr = err.Error()
+					q.log(fmt.Sprintf("trusted-only pre-claim: policy check failed; refusing claim (%s)", err.Error()))
+				}
+				break
+			}
+			repoPolicyGap[pk] = gap
+		}
+		if gap != "" {
+			msg := fmt.Sprintf("repo %s/%s failed policy (%s)", repo.Owner, repo.Name, gap)
+			if msg != q.preClaimErr {
+				q.preClaimErr = msg
+				q.log(fmt.Sprintf("trusted-only pre-claim: %s; refusing claim", msg))
+			}
+			continue
+		}
+		q.preClaimErr = ""
+		q.pushClasses[job.ID] = pushRunPriority(run)
+		trusted = append(trusted, job)
+	}
+
+	if len(q.preClaimUntrusted) > pushClassMax {
+		keys := make([]preClaimKey, 0, len(q.preClaimUntrusted))
+		for k := range q.preClaimUntrusted {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b preClaimKey) int {
+			if c := cmp.Compare(a.jobID, b.jobID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.runID, b.runID)
+		})
+		for _, k := range keys[:len(keys)/2] {
+			delete(q.preClaimUntrusted, k)
+		}
+	}
+	return trusted
 }
 
 func (q *Queue) observeQueue(seen map[string]bool, inventoryOK bool) error {
@@ -1533,10 +1707,11 @@ func (q *Queue) recordRefusal(handle string) error {
 
 // Dispatcher runs one slot, rotating through queues and taking the oldest eligible job within each queue.
 type Dispatcher struct {
-	Queues    []*Queue
-	Monotonic func() float64
-	Pause     string
-	HostPause string
+	Queues       []*Queue
+	Monotonic    func() float64
+	Pause        string
+	HostPause    string
+	AllowOffline bool
 
 	LocalQueue    *Queue
 	nextPool      int
@@ -1544,12 +1719,17 @@ type Dispatcher struct {
 	startDelay    float64
 	startAfter    float64
 	spaceError    *string
+	needsWithdraw bool
+	offline       bool
+	offlineDelay  float64
+	hostPaused    bool
 }
 
 type DispatcherOptions struct {
-	Monotonic func() float64
-	Pause     string
-	HostPause string
+	Monotonic    func() float64
+	Pause        string
+	HostPause    string
+	AllowOffline bool
 }
 
 func newDispatcher(queues []*Queue, opts DispatcherOptions) (*Dispatcher, error) {
@@ -1583,12 +1763,13 @@ func newDispatcher(queues []*Queue, opts DispatcherOptions) (*Dispatcher, error)
 	}
 
 	return &Dispatcher{
-		Queues:     slices.Clone(queues),
-		Monotonic:  mono,
-		Pause:      pause,
-		HostPause:  hostPause,
-		LocalQueue: queues[localIdx],
-		nextPool:   nextPool,
+		Queues:       slices.Clone(queues),
+		Monotonic:    mono,
+		Pause:        pause,
+		HostPause:    hostPause,
+		AllowOffline: opts.AllowOffline,
+		LocalQueue:   queues[localIdx],
+		nextPool:     nextPool,
 	}, nil
 }
 
@@ -1598,6 +1779,55 @@ func (d *Dispatcher) slotName() string {
 
 func (d *Dispatcher) Withdraw() error {
 	return d.LocalQueue.Withdraw()
+}
+
+func (d *Dispatcher) deferWithdraw() {
+	d.needsWithdraw = true
+	d.noteOffline()
+}
+
+func (d *Dispatcher) noteOffline() float64 {
+	if !d.offline {
+		d.offline = true
+		d.offlineDelay = offlineInitialBackoff
+		logMsg(d.slotName(), nil, "slot host unreachable; treating as offline (no capacity)")
+		return d.offlineDelay
+	}
+	d.offlineDelay = min(float64(offlineMaxBackoff), max(float64(offlineInitialBackoff), d.offlineDelay*2))
+	return d.offlineDelay
+}
+
+func (d *Dispatcher) noteOnline() {
+	if d.offline {
+		d.offline = false
+		d.offlineDelay = 0
+		logMsg(d.slotName(), nil, "slot host reachable again")
+	}
+}
+
+func (d *Dispatcher) noteHostPaused(paused bool) {
+	if paused && !d.hostPaused {
+		d.hostPaused = true
+		logMsg(d.slotName(), nil, "slot host paused; skipping new claims")
+	} else if !paused && d.hostPaused {
+		d.hostPaused = false
+		logMsg(d.slotName(), nil, "slot host resumed; accepting new claims")
+	}
+}
+
+func (d *Dispatcher) handleSlotError(err error) (float64, error) {
+	if d.AllowOffline {
+		var transportErr *TransportError
+		if errors.As(err, &transportErr) {
+			return d.noteOffline(), nil
+		}
+	}
+	var slotErr *SlotError
+	if errors.As(err, &slotErr) {
+		logMsg(d.slotName(), d.LocalQueue.Pool, slotErr.Error())
+		return poll, nil
+	}
+	return 0, err
 }
 
 func (d *Dispatcher) paused() (bool, error) {
@@ -1617,6 +1847,12 @@ func (d *Dispatcher) paused() (bool, error) {
 
 func (d *Dispatcher) spaceReady(slot *CommandSlot) (bool, error) {
 	if err := slot.CheckSpace(); err != nil {
+		if d.AllowOffline {
+			var transportErr *TransportError
+			if errors.As(err, &transportErr) {
+				return false, err
+			}
+		}
 		var slotErr *SlotError
 		if !errors.As(err, &slotErr) {
 			return false, err
@@ -1635,7 +1871,7 @@ func (d *Dispatcher) spaceReady(slot *CommandSlot) (bool, error) {
 	return true, nil
 }
 
-func (d *Dispatcher) idle() error {
+func (d *Dispatcher) idle(hostPaused bool) error {
 	local := d.LocalQueue
 	// Finish any known runner cleanup before selecting new work. Reuse the
 	// same queue snapshot if its turn comes up later in this tick.
@@ -1676,65 +1912,75 @@ func (d *Dispatcher) idle() error {
 		}
 
 		if canStart && len(jobs) > 0 {
-			isPaused, err := d.paused()
-			if err != nil {
-				return err
+			isPaused := hostPaused
+			if !isPaused {
+				var err error
+				isPaused, err = d.paused()
+				if err != nil {
+					return err
+				}
 			}
 			if !isPaused {
-				if !spaceChecked {
-					spaceChecked = true
-					spaceOK, err = d.spaceReady(queue.Slot)
-					if err != nil {
-						return err
-					}
+				if queue.TrustedOnly {
+					jobs = queue.filterTrustedPreClaim(jobs)
 				}
-				if spaceOK {
-					// Classify only when this pool is about to claim: no probes while paused, out of
-					// space, or when the API is cooling down. Failures leave jobs unclassified, i.e.
-					// oldest-first, and never error the tick.
-					queue.classifyPushJobs(jobs)
-					sortedJobs := slices.Clone(jobs)
-					slices.SortStableFunc(sortedJobs, func(a, b JobRow) int {
-						pa, pb := queue.pushPriority(a), queue.pushPriority(b)
-						if pa != pb {
-							if pa {
-								return -1
-							}
-							return 1
-						}
-						return cmp.Compare(a.ID, b.ID)
-					})
-					reserved, err := queue.Claims.Reserve(queue.Store, sortedJobs, queue.Wall())
-					if err != nil {
-						return err
-					}
-					if reserved != nil {
-						d.nextPool = (index + 1) % len(d.Queues)
-						d.LocalQueue = queue
-						err := queue.Submit(reserved)
+				if len(jobs) > 0 {
+					if !spaceChecked {
+						spaceChecked = true
+						var err error
+						spaceOK, err = d.spaceReady(queue.Slot)
 						if err != nil {
-							var refusedErr *StartRefusedError
-							if errors.As(err, &refusedErr) {
-								d.startRefusals++
-								d.startDelay = min(float64(startMaxBackoff), max(float64(poll), d.startDelay*2))
-								d.startAfter = d.Monotonic() + d.startDelay
-								logMsg(d.slotName(), queue.Pool, fmt.Sprintf("start refused; slot dispatch backs off for %ds: %s", int64(d.startDelay), refusedErr.Error()))
-								if d.startRefusals == startEscalate {
-									logMsg(d.slotName(), nil, fmt.Sprintf("%d consecutive start refusals; inspect slotctl and the slot host", startEscalate))
-								}
-								return nil
-							}
-							if isAPIError(err) {
-								queue.apiFailed(err)
-								return nil
-							}
 							return err
 						}
-						d.startRefusals = 0
-						d.startDelay = 0
-						d.startAfter = 0
-						queue.apiOK()
-						return nil
+					}
+					if spaceOK {
+						// Classify only when this pool is about to claim: no probes while paused, out of
+						// space, or when the API is cooling down. Failures leave jobs unclassified, i.e.
+						// oldest-first, and never error the tick.
+						queue.classifyPushJobs(jobs)
+						sortedJobs := slices.Clone(jobs)
+						slices.SortStableFunc(sortedJobs, func(a, b JobRow) int {
+							pa, pb := queue.pushPriority(a), queue.pushPriority(b)
+							if pa != pb {
+								if pa {
+									return -1
+								}
+								return 1
+							}
+							return cmp.Compare(a.ID, b.ID)
+						})
+						reserved, err := queue.Claims.Reserve(queue.Store, sortedJobs, queue.Wall())
+						if err != nil {
+							return err
+						}
+						if reserved != nil {
+							d.nextPool = (index + 1) % len(d.Queues)
+							d.LocalQueue = queue
+							err := queue.Submit(reserved)
+							if err != nil {
+								var refusedErr *StartRefusedError
+								if errors.As(err, &refusedErr) {
+									d.startRefusals++
+									d.startDelay = min(float64(startMaxBackoff), max(float64(poll), d.startDelay*2))
+									d.startAfter = d.Monotonic() + d.startDelay
+									logMsg(d.slotName(), queue.Pool, fmt.Sprintf("start refused; slot dispatch backs off for %ds: %s", int64(d.startDelay), refusedErr.Error()))
+									if d.startRefusals == startEscalate {
+										logMsg(d.slotName(), nil, fmt.Sprintf("%d consecutive start refusals; inspect slotctl and the slot host", startEscalate))
+									}
+									return nil
+								}
+								if isAPIError(err) {
+									queue.apiFailed(err)
+									return nil
+								}
+								return err
+							}
+							d.startRefusals = 0
+							d.startDelay = 0
+							d.startAfter = 0
+							queue.apiOK()
+							return nil
+						}
 					}
 				}
 			}
@@ -1745,8 +1991,17 @@ func (d *Dispatcher) idle() error {
 }
 
 func (d *Dispatcher) Tick() (float64, error) {
-	isIdle, err := d.LocalQueue.local()
+	if d.needsWithdraw {
+		if err := d.Withdraw(); err != nil {
+			return d.handleSlotError(err)
+		}
+		d.needsWithdraw = false
+		d.noteOnline()
+	}
+	isIdle, hostPaused, err := d.LocalQueue.localState()
 	if err == nil {
+		d.noteOnline()
+		d.noteHostPaused(hostPaused)
 		if !isIdle {
 			// This is also proof of submission when systemd's reply was lost.
 			d.startRefusals = 0
@@ -1758,16 +2013,11 @@ func (d *Dispatcher) Tick() (float64, error) {
 			}
 			err = merr
 		} else {
-			err = d.idle()
+			err = d.idle(hostPaused)
 		}
 	}
 	if err != nil {
-		var slotErr *SlotError
-		if errors.As(err, &slotErr) {
-			logMsg(d.slotName(), d.LocalQueue.Pool, slotErr.Error())
-			return poll, nil
-		}
-		return 0, err
+		return d.handleSlotError(err)
 	}
 	return poll, nil
 }

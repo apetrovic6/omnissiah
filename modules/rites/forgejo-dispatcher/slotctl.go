@@ -109,6 +109,7 @@ type Snapshot struct {
 	AgainIdle   bool
 	AgainResult string
 	Run         *string
+	Paused      bool
 }
 
 func (s Snapshot) Residual() []string {
@@ -472,6 +473,9 @@ func (c *CommandSlot) call(verb string, args []string, payload any) ([]byte, err
 		if errors.As(err, &slotErr) {
 			return nil, slotErr
 		}
+		if c.Remote && errors.Is(err, errSSHTimeout) {
+			return nil, newTransportError(fmt.Sprintf("slotctl %s failed or timed out for %s; reconciling unit state", verb, id.Slot))
+		}
 		return nil, newSlotError(fmt.Sprintf("slotctl %s failed or timed out for %s; reconciling unit state", verb, id.Slot))
 	}
 
@@ -484,7 +488,7 @@ func (c *CommandSlot) call(verb string, args []string, payload any) ([]byte, err
 
 	// OpenSSH uses 255 for transport errors; its diagnostics are not slotctl protocol.
 	if c.Remote && result.ReturnCode == 255 {
-		return nil, newSlotError(fmt.Sprintf("SSH transport failed for %s; refusing slot reuse", id.Slot))
+		return nil, newTransportError(fmt.Sprintf("SSH transport failed for %s; refusing slot reuse", id.Slot))
 	}
 	if result.ReturnCode == 1 {
 		message := c.refusal(verb, result.Stderr)
@@ -571,7 +575,7 @@ func (c *CommandSlot) Observe() (Snapshot, error) {
 		return unexpected()
 	}
 	data, ok := decoded.(map[string]any)
-	if !ok || len(data) != 4 {
+	if !ok || (len(data) != 4 && len(data) != 5) {
 		return unexpected()
 	}
 	vmRaw, ok1 := data["vm"]
@@ -580,6 +584,18 @@ func (c *CommandSlot) Observe() (Snapshot, error) {
 	runRaw, ok4 := data["run"]
 	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return unexpected()
+	}
+	paused := false
+	if len(data) == 5 {
+		pausedRaw, ok5 := data["paused"]
+		if !ok5 {
+			return unexpected()
+		}
+		p, okBool := pausedRaw.(bool)
+		if !okBool {
+			return unexpected()
+		}
+		paused = p
 	}
 
 	var runPtr *string
@@ -619,6 +635,7 @@ func (c *CommandSlot) Observe() (Snapshot, error) {
 		AgainIdle:   againIdle,
 		AgainResult: againRes,
 		Run:         runPtr,
+		Paused:      paused,
 	}, nil
 }
 

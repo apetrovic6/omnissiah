@@ -46,10 +46,12 @@ const (
 	preStartMaxBackoff = 60
 	// A boot without pickup while the job still waits. Forgejo 15 lists a job held behind a
 	// concurrency group as plain waiting, so back off (shared by all slots) and never retire it.
-	unpickedBackoff    = 60
-	unpickedMaxBackoff = 30 * 60
-	startMaxBackoff    = 10 * 60
-	startEscalate      = 5
+	unpickedBackoff       = 60
+	unpickedMaxBackoff    = 30 * 60
+	startMaxBackoff       = 10 * 60
+	startEscalate         = 5
+	offlineInitialBackoff = 15
+	offlineMaxBackoff     = 60
 
 	defaultPauseFile     = "/run/forgejo-ephemeral-dispatcher/pause"
 	defaultHostPauseFile = "/run/forgejo-ephemeral/pause"
@@ -216,6 +218,21 @@ func newSlotError(msg string) *SlotError {
 
 func (e *SlotError) Error() string {
 	return e.Message
+}
+
+// TransportError means SSH could not reach the remote slot host (OpenSSH exit 255 or timeout).
+// Unwrap exposes the underlying SlotError so callers without --allow-offline treat it identically
+// to any other non-fatal slot error.
+type TransportError struct {
+	SlotError
+}
+
+func newTransportError(msg string) *TransportError {
+	return &TransportError{SlotError: SlotError{Message: msg}}
+}
+
+func (e *TransportError) Unwrap() error {
+	return &e.SlotError
 }
 
 // StartRefusedError means slotctl explicitly refused before asking systemd to queue a start.

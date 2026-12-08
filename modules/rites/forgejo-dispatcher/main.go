@@ -29,9 +29,11 @@ type Arguments struct {
 	HostPauseFile  string
 	TrustedJobs    bool
 	TrustedEgress  bool
+	TrustedOnly    bool
+	AllowOffline   bool
 }
 
-const usageText = `usage: forgejo-dispatcher --slot SLOT --machine MACHINE --vm-deadline SECONDS --untrusted-limit SECONDS (--slotctl PATH | --ssh-command PATH) --pools PATH --state-dir PATH --claim-states PATH [--pause-file PATH] [--host-pause-file PATH] [--trusted-jobs] [--trusted-egress]
+const usageText = `usage: forgejo-dispatcher --slot SLOT --machine MACHINE --vm-deadline SECONDS --untrusted-limit SECONDS (--slotctl PATH | --ssh-command PATH) --pools PATH --state-dir PATH --claim-states PATH [--pause-file PATH] [--host-pause-file PATH] [--trusted-jobs] [--trusted-egress] [--trusted-only] [--allow-offline]
 `
 
 func parseArguments(argv []string) (Arguments, error) {
@@ -76,6 +78,10 @@ func parseArguments(argv []string) (Arguments, error) {
 			args.TrustedJobs = true
 		case arg == "--trusted-egress":
 			args.TrustedEgress = true
+		case arg == "--trusted-only":
+			args.TrustedOnly = true
+		case arg == "--allow-offline":
+			args.AllowOffline = true
 		case arg == "--slot" || strings.HasPrefix(arg, "--slot="):
 			val, err := nextValue(&i, "--slot")
 			if err != nil {
@@ -200,6 +206,10 @@ func parseArguments(argv []string) (Arguments, error) {
 	args.ClaimStates = filepath.Clean(args.ClaimStates)
 	args.PauseFile = filepath.Clean(args.PauseFile)
 	args.HostPauseFile = filepath.Clean(args.HostPauseFile)
+
+	if args.TrustedOnly && !args.TrustedJobs {
+		return Arguments{}, &UsageError{Message: "--trusted-only requires --trusted-jobs"}
+	}
 
 	// Last, so a refused command line never leaves the process half configured.
 	if err := configure(args.Slot, args.Machine); err != nil {
@@ -384,6 +394,7 @@ func runMain(argv []string, stdout io.Writer, stderr io.Writer, opts MainOptions
 					Trust:          trust,
 					CredentialDir:  opts.CredentialDir,
 					TrustedEgress:  args.TrustedEgress,
+					TrustedOnly:    args.TrustedOnly,
 				},
 			)
 			if err != nil {
@@ -393,8 +404,9 @@ func runMain(argv []string, stdout io.Writer, stderr io.Writer, opts MainOptions
 		}
 
 		dispatcher, err := newDispatcher(queues, DispatcherOptions{
-			Pause:     args.PauseFile,
-			HostPause: args.HostPauseFile,
+			Pause:        args.PauseFile,
+			HostPause:    args.HostPauseFile,
+			AllowOffline: args.AllowOffline,
 		})
 		if err != nil {
 			return err
@@ -403,12 +415,17 @@ func runMain(argv []string, stdout io.Writer, stderr io.Writer, opts MainOptions
 		// Withdraw previous delivery even if trust is now off. If still on,
 		// the new dispatcher must re-resolve trust before delivering again.
 		if err := dispatcher.Withdraw(); err != nil {
-			var slotErr *SlotError
-			if errors.As(err, &slotErr) {
-				logMsg(slotID.Slot, nil, slotErr.Error())
-				return errAlreadyLogged
+			var transportErr *TransportError
+			if args.AllowOffline && errors.As(err, &transportErr) {
+				dispatcher.deferWithdraw()
+			} else {
+				var slotErr *SlotError
+				if errors.As(err, &slotErr) {
+					logMsg(slotID.Slot, nil, slotErr.Error())
+					return errAlreadyLogged
+				}
+				return err
 			}
-			return err
 		}
 
 		for tickCount := 0; opts.MaxTicks <= 0 || tickCount < opts.MaxTicks; tickCount++ {
