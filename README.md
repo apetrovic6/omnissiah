@@ -5902,6 +5902,100 @@ std pools and that a rust-app-template `ci-impure` run is picked up.
 **Rollback.** Revert PR 16 and deploy Cerberus the same way; the aliases
 are served again by the std slots.
 
+#### Trusted-only workstation slot on Phalanx
+
+Phalanx (16c/32t Ryzen 9 5950X, 125 GiB RAM, LUKS+btrfs, sleeps at night) can
+host one high-throughput throwaway microVM (`phalanx-eph-1`), dispatched from
+Cerberus and restricted strictly to verified trusted jobs:
+
+- **Class and sizing (`workstation`):** 16 vCPU (`CPUQuota = 1600%`, parent
+  `forgejo.slice` at `CPUWeight = 20`), 32 GiB guest RAM (`MemoryMax = 33G`,
+  `MemoryHigh = 33536M`, `MemorySwapMax = 0`, `OOMScoreAdjust = 1000` so the
+  slot is evicted before desktop or Strata/llama-swap workloads), 150 GiB
+  overlay + 60 GiB `/var` + 16 GiB swapfile, 360 min runner timeout, 30 MB/s
+  tap shaping, `max-jobs = 1` / `cores = 16`. Images stay buffered on btrfs
+  with NOCOW (`h /var/lib/microvms - - - - +C` on `subvol=lib`), no `io.max`
+  cap (LUKS `dm-crypt`), and a 320 GiB free-space floor (`150 + 60 + 10 + 100`).
+  Both GPUs stay untouched; QEMU also masks host secrets and libvirt via
+  `InaccessiblePaths`.
+- **Fail-closed pre-claim trust gate (`--trusted-only`):** Phalanx serves only
+  pools with non-empty `trust.repos` (`ugalabugala` and `noosphere-user`,
+  omitting `noosphere-org`), advertising `["nix", "nix-machines", "nix-kvm"]`.
+  Before reserving a claim or booting a VM, `forgejo-dispatcher --trusted-only`
+  checks `job.RunID`, verifies the run against the allowlist and live repo
+  policy (non-mirror, read-only deploy keys, writer/collaborator checks, branch
+  protections), and fails closed on any mismatch or API error. Post-pickup
+  revalidation remains in place as defense-in-depth and immediately stops the
+  VM if trust breaks mid-boot.
+  - **Forgejo >= 16 prerequisite:** Forgejo 15 omits `run_id` from
+    `GET /user/actions/runners/jobs`. On any forge running Forgejo < 16
+    (`RunID == 0`), `--trusted-only` refuses all claims from that forge (logged
+    once per pool) while continuing to claim normally from any pool whose forge
+    runs Forgejo >= 16.
+- **Workstation pause switch (`ci-slot`):** Phalanx configures
+  `pause_file = "/run/forgejo-ephemeral-pause/paused"` (cleared on reboot;
+  directory `0770 root:wheel`). Run `ci-slot pause`, `ci-slot resume`, or
+  `ci-slot status` on Phalanx without `sudo` or SSH. `forgejo-slotctl observe`
+  reports `"paused": true` when the file exists; Cerberus stops claiming new
+  jobs while letting any active job finish cleanly.
+- **Sleep and offline tolerance (`--allow-offline`):** While `microvm@phalanx-eph-1`
+  is active, `forgejo-ephemeral-sleep-inhibit@phalanx-eph-1.service` holds a
+  `systemd-inhibit --what=sleep --mode=block` lock to prevent idle suspend
+  mid-build (`ci-slot pause` first or `systemctl suspend -i` to override). When
+  Phalanx is asleep or powered off, `forgejo-dispatcher --allow-offline` defers
+  startup `Withdraw` until wake, logs once on offline/online transitions, and
+  backs off SSH probes (`15s -> 30s -> 60s`) without crash-looping. On resume,
+  `forgejo-ephemeral-snat-resume.service` (`post-resume.target`) re-announces
+  the SNAT `/32`s with gratuitous ARP on `enp6s0`.
+- **SNAT and firewall:** `phalanx-eph` (`192.168.1.238`, untrusted) and
+  `phalanx-eph-trusted` (`192.168.1.239`, trusted) sit on `dummy-ci-snat` via
+  `forgejo-ephemeral-snat.service` (with ARP duplicate-address probing and
+  `table arp ci-snat` restricting replies to `enp6s0`), and NetworkManager marks
+  `vm-eph-*` and `dummy-ci-snat` unmanaged. Phalanx uses NixOS's standard
+  `firewall.service` (iptables-nft) rather than `networking.nftables.enable` so
+  firewall reloads do not flush the slot chains.
+
+**Pre-flight before enabling:**
+
+1. Confirm `networking.nftables.enable` removal on Phalanx works cleanly with
+   `waydroid`, `libvirtd` (`virbr0`), and `podman`/`podman-vllm`.
+2. Confirm at least one target forge (`forge.noosphere.uk` or
+   `forge.ugalabugala.org`) runs Forgejo >= 16 (a v15 forge stays safely
+   ignored by `--trusted-only` until upgraded).
+3. Exclude `192.168.1.238` and `192.168.1.239` from router DHCP and confirm
+   both are silent to ARP probes on `enp6s0`.
+
+**Rollout (`modules/rites/_ci-slots.nix`):**
+
+1. Set `phalanx = { slotsEnabled = true; trustedEgress = true; };` in
+   `modules/rites/_ci-slots.nix`.
+2. On Cerberus, pre-pause the new slot before deploying so Caddy loads
+   `.238`/`.239` while claims stay paused:
+   `sudo install -d -m 0700 /run/forgejo-ephemeral-phalanx-eph-1 && sudo touch /run/forgejo-ephemeral-phalanx-eph-1/pause`
+3. Deploy **Cerberus first**, then deploy **Phalanx**.
+4. Verify `forgejo-ephemeral-snat.service` is active on Phalanx (`nft list table arp ci-snat`
+   and `ip -4 addr show dev dummy-ci-snat`), and verify SSH `slotctl observe`
+   from Cerberus.
+5. Remove `/run/forgejo-ephemeral-phalanx-eph-1/pause` on Cerberus and run:
+   - **Negative check:** queue an untrusted PR (`runs-on: nix`) on a v16 forge
+     and confirm `forgejo-ephemeral-dispatcher@phalanx-eph-1` never claims or
+     boots it (Ryza/nodes run it).
+   - **Positive check:** run a trusted `workflow_dispatch` on a default branch
+     and confirm trusted egress (`.239`), ncps upload, and full scrub.
+   - **Workstation checks:** verify `ci-slot pause`/`status`/`resume`, active
+     `systemd-inhibit --list` during a job, and clean suspend/wake recovery
+     without log spam on Cerberus.
+
+**Rollback:**
+
+1. Pause the slot on Cerberus (`sudo touch /run/forgejo-ephemeral-phalanx-eph-1/pause`)
+   and wait until `microvm@phalanx-eph-1.service` is inactive with no remaining
+   trusted NAT rules or conntrack flows.
+2. Set `phalanx = { slotsEnabled = false; trustedEgress = false; };` in
+   `modules/rites/_ci-slots.nix`.
+3. Deploy **Phalanx first**, then **Cerberus** (never remove Cerberus's Caddy
+   matchers while Phalanx still holds `.238`/`.239`).
+
 ### Hermes on Cerberus Forgejo
 
 Hermes pushes topic branches only to `hermes/rust-app-template` and
