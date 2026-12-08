@@ -1447,7 +1447,7 @@ is private and temporary. Use the same `x86_64-linux` image the workers run.
   tmp=$(mktemp -d)
   trap 'rm -rf -- "$tmp"' EXIT
   read -r -p 'Harbor robot full name: ' robot
-  sops decrypt --extract '["robot_secret"]' \
+  sops decrypt --input-type yaml --extract '["robot_secret"]' \
     vars/shared/tofunix-harbor-robot-davical/tofunix-harbor-robot-davical/value \
     | skopeo login --authfile "$tmp/auth.json" --username "$robot" --password-stdin harbor.noosphere.uk
   image=$(nix build --no-link --print-out-paths .#davical-go-image)
@@ -1467,15 +1467,19 @@ rendered prod manifests in the staging PR, and require
 files tracked. The app must render with manual sync, zero replicas, and
 both `refresh-alarms` and `tz-update` suspended. **Merging staging does not
 authorize a Cerberus deploy.** Record the running Cerberus generation
-(including its store path), keep it from garbage collection, and pause
-host deploys and reboots through cutover.
+(including its store path) and keep it from garbage collection. Pause
+host deploys and reboots: until the final deploy removes the units,
+a reboot or NixOS switch can restart the stopped `podman-davical.service`
+and its timers, breaking the writer fence. After the staging render the
+Cerberus Glance tile is gone; the replacement appears when the cluster
+Ingress syncs at go-live. Use the legacy URL directly in the meantime.
 
 #### Stage storage without writers
 
 After merge, sync the Argo parent and `garage-operator` in context
-`default`. Selectively sync only the DAViCal `SopsSecret/davical-secret-key`,
-`ObjectStore/davical-object-store` and `Cluster/pg-davical`; allow Argo to
-create the namespace. Do not sync the Ingress, Service, Deployment,
+`default`. In the DAViCal app, selectively sync `Namespace/davical` first,
+then only `SopsSecret/davical-secret-key`, `ObjectStore/davical-object-store`
+and `Cluster/pg-davical`. Do not sync the Ingress, Service, Deployment,
 CronJobs or ScheduledBackup yet. Check the `davical-backup` Garage bucket
 and key are Ready and the reflected Secret `davical-backup-s3-secret-key`,
 `davical-secret-key`, and CNPG Secret `pg-davical-app` exist in `davical`.
@@ -1486,6 +1490,15 @@ cluster pg-davical`). Check `pg_stat_replication` on the primary and `\dt
 public.*` in `app`; require an empty app schema. Record both servers'
 `SHOW server_version` results and the client tool versions. The target
 must support the source dump; do not infer the running version from Nix.
+
+If staging must recreate `pg-davical`, do not bootstrap a fresh cluster
+into an archive containing WAL from the previous one: Barman refuses it
+with `Expected empty archive`. Keep the old archive and set a new
+`parameters.serverName` on the WAL archiver plugin (not on the ObjectStore)
+or point the ObjectStore at a new empty `destinationPath` prefix in the
+same bucket. Render and sync that change before recreating the cluster.
+Only wipe the previous prefix if it is confirmed disposable and its
+deletion is explicitly approved. Do not bypass the empty-archive check.
 
 Pre-pull the exact digest ref from the rendered Deployment on **every**
 eligible RKE2 worker; wait for success on all of them before stopping the
@@ -1504,19 +1517,29 @@ changes are pending. Disable both sync paths and stop editing until the
 legacy proxy is verified. Keep an Android contacts export if available.
 
 On Cerberus, in a privileged Bash session with the PostgreSQL CLI tools on
-`PATH`, verify `/mnt/nas/postgres_backup` is mounted and the backup folder
-is on the NAS. Create a private directory for this cutover and fetch the
-calendar **before** stopping HTTP. An authenticated GET of the collection
-as its owner gives one VCALENDAR with its events, tasks and VTIMEZONEs;
+`PATH`, verify `/mnt/nas/postgres_backup` is mounted. Keep migration files
+**outside** `postgres_backup/manjo`: the nightly jobs traverse it as
+`postgres`, fail on private directories, and expire matching dumps.
+Create a dated private directory on the NAS and fetch the calendar
+**before** stopping HTTP. An authenticated GET of the collection as its
+owner gives one VCALENDAR with its events, tasks and VTIMEZONEs;
 do not concatenate whole ICS objects into one file.
 
 ```bash
 set -euo pipefail
 umask 077
-dir=$(mktemp -d /mnt/nas/postgres_backup/manjo/davical-cutover.XXXXXXXX)
+mountpoint -q /mnt/nas/postgres_backup
+base=/mnt/nas/postgres_backup/migrations
+mkdir -p -m 0700 -- "$base"
+dir="$base/$(date +%F)"
+mkdir -m 0700 -- "$dir"
 curl --silent --show-error --fail --user apetrovic --output "$dir/calendar.ics" \
   https://dav.ugalabugala.org/apetrovic/calendar/
 ```
+
+Record `dir` and use that exact directory for the rest of the migration,
+including rollback. If it already exists, stop and verify its contents
+before resuming; never overwrite a prior archive.
 
 Stop the timers first, then the container, both maintenance services and
 schema initialization. A stopped timer does not stop a service it
@@ -1543,7 +1566,12 @@ SELECT string_agg(rtrim(replace(caldav_data, chr(13) || chr(10), chr(10)), chr(1
                   chr(10) ORDER BY dav_name COLLATE "C")
 FROM public.caldav_data WHERE caldav_type = 'VCARD';
 SQL
-(cd "$dir" && sha256sum davical.dump contacts.vcf calendar.ics > SHA256SUMS && sha256sum -c SHA256SUMS)
+(
+  cd "$dir"
+  sha256sum davical.dump > davical.dump.sha256
+  sha256sum contacts.vcf calendar.ics > exports.sha256
+  sha256sum -c davical.dump.sha256 exports.sha256
+)
 ```
 
 Require the dump TOC to contain DAViCal schema and data. Inspect the
@@ -1559,10 +1587,10 @@ access to copy the files.
 
 Save this as `parity.sql`. Use the same file against the frozen source,
 restored target, and any rollback scratch database. Save the output on
-the NAS. Expect four collections and 348 `caldav_data` rows: 319 VCARD,
-28 VTODO, and one VEVENT. Investigate any delta from that inventory
-before proceeding. The bytewise sort and quoted pairs make the
-fingerprint comparable across database locales.
+the NAS. Expect four collections, two `usr` rows and 348 `caldav_data`
+rows: 319 VCARD, 28 VTODO, and one VEVENT. Investigate any delta before
+proceeding. The bytewise sort and quoted pairs make the fingerprint
+comparable across database locales.
 
 ```sql
 SET TIME ZONE 'UTC';
@@ -1575,6 +1603,7 @@ UNION ALL SELECT 'addressbook_resource', count(*) FROM public.addressbook_resour
 UNION ALL SELECT 'calendar_alarm', count(*) FROM public.calendar_alarm
 UNION ALL SELECT 'property', count(*) FROM public.property
 UNION ALL SELECT 'principal', count(*) FROM public.principal
+UNION ALL SELECT 'usr', count(*) FROM public.usr
 UNION ALL SELECT 'sync_changes', count(*) FROM public.sync_changes
 UNION ALL SELECT 'timezones', count(*) FROM public.timezones
 ORDER BY 1;
@@ -1584,19 +1613,22 @@ SELECT 'dav_fingerprint', md5(coalesce(string_agg(
 ), '')) FROM public.caldav_data;
 ```
 
-Capture source output with `sudo -u postgres psql -XqAt -v ON_ERROR_STOP=1
--d davical < parity.sql > source.parity`. On an authorized workstation,
-copy the dump, checksums and parity files through a private channel into
-a mode-0700 directory with `umask 077`. Verify the dump against its
-SHA256SUMS entry before using it. In Bash:
+On Cerberus, save `parity.sql` in the dated NAS directory and capture
+source output with `sudo -u postgres psql -XqAt -v ON_ERROR_STOP=1 -d
+davical < "$dir/parity.sql" > "$dir/source.parity"`. On an authorized
+workstation, copy `davical.dump`, `davical.dump.sha256`, `parity.sql` and
+`source.parity` through a private channel into a mode-0700 directory with
+`umask 077`. From that directory, in Bash:
 
 ```bash
 set -euo pipefail
+sha256sum -c davical.dump.sha256
 k=(kubectl --context default -n davical)
 primary=$("${k[@]}" get cluster pg-davical -o jsonpath='{.status.currentPrimary}')
 test -n "$primary"
-test -z "$("${k[@]}" exec "$primary" -c postgres -- \
-  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app -c '\dt public.*')"
+tables=$("${k[@]}" exec "$primary" -c postgres -- \
+  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app -c '\dt public.*')
+test -z "$tables"
 "${k[@]}" exec -i "$primary" -c postgres -- pg_restore -U postgres -d app \
   --role=app --no-owner --no-acl --single-transaction --exit-on-error < davical.dump
 "${k[@]}" exec -i "$primary" -c postgres -- \
@@ -1609,8 +1641,11 @@ Use a temporary non-root pod in `davical` with the pinned image, command
 `DATABASE` via `secretKeyRef: {name: pg-davical-app, key: uri}`. Read the
 logs: require schema revision 1.4.0 and no pending patches; exit 0 alone
 is not sufficient. Delete the pod. Never run `db init` or `db upgrade`
-during this migration. Rehearse the target-to-Cerberus scratch restore
-below before enabling target writers; do not swap databases in rehearsal.
+during this migration. While both ends are still fenced, run **Export
+and restore a fenced CNPG snapshot** below with `purpose=rehearsal`.
+Use the same PostgreSQL 18 tools and restore command as rollback, on the
+actual Cerberus server. Require parity and ownership to match; do not
+swap databases in rehearsal or lift the fence if rehearsal fails.
 
 #### Enable the cluster, then deploy Cerberus
 
@@ -1666,30 +1701,78 @@ this is proven. Keep the cluster, PVCs, bucket and backups in place.
   original timers. Otherwise revert/deploy the old DAViCal config or
   switch to the retained generation, which restores the local vhost and
   units.
-- If target writes need to be kept (even before the proxy deploy), dump
-  the now-fenced target using `kubectl exec` on its current primary as
-  above, but with `pg_dump -U postgres -Fc --no-owner --no-acl app`. Save
-  it and target parity privately to the NAS; verify TOC and checksum.
-  Leave the source stopped. On Cerberus create a **new** scratch DB
-  `davical_rollback` from `template0`, owned by `davical`, and restore as
-  local `postgres` with `--role=davical --no-owner --no-acl
-  --single-transaction --exit-on-error`. Use `pg_restore` from the target
-  major version or newer. A dump from PostgreSQL 18 is *not* guaranteed
-  to restore into 17: require the scratch restore to pass on the actual
-  rollback server. If it does not, keep both writers fenced and use a
-  compatible PostgreSQL rollback instance or validate a compatible SQL
-  export in scratch; never swap in a partial restore.
+- If target writes need to be kept (even before the proxy deploy), run
+  **Export and restore a fenced CNPG snapshot** below with
+  `purpose=rollback`, then swap only after the scratch restore passes.
 
-  Compare scratch parity with the frozen target, verify `davical` owns the
-  database and restored objects, and check schema 1.4.0. Ensure both DBs
-  have zero sessions; pause the Cerberus DAViCal backup timer and any
-  active backup for the rename. As local `postgres`, connected to
-  `postgres`, with `ON_ERROR_STOP=1`, transact
-  `ALTER DATABASE davical RENAME TO davical_pre_cutover;` and
-  `ALTER DATABASE davical_rollback RENAME TO davical;` together (both the
-  scratch and archive names must be distinct and the archive name unused).
-  Then restore the original Cerberus DAViCal config and units as above,
-  and resume the nightly backup. Keep the renamed pre-cutover DB.
+##### Export and restore a fenced CNPG snapshot
+
+CNPG runs PostgreSQL 18; Cerberus was observed running 17.12. Confirm
+the recorded versions. PostgreSQL 18 `pg_dump` omits planner statistics
+by default; `--no-statistics` below makes this explicit, so the archive
+doesn't ask the older server to restore 18's planner statistics. This
+does not guarantee general 18→17 compatibility. If the exact restore
+fails, keep both writers fenced; use a compatible PostgreSQL rollback
+instance or validate a compatible SQL export in scratch. Never swap in
+a partial restore.
+
+On the authorized workstation, use a fresh mode-0700 directory with a
+copy of `parity.sql`. Use `purpose=rehearsal` before go-live or
+`purpose=rollback` to recover target writes. Keep the two archives
+separate: `davical-cluster-rehearsal.dump` and
+`davical-cluster-rollback.dump`.
+
+```bash
+set -euo pipefail
+umask 077
+purpose=rehearsal # use rollback only when recovering target writes
+stem="davical-cluster-$purpose"
+k=(kubectl --context default -n davical)
+primary=$("${k[@]}" get cluster pg-davical -o jsonpath='{.status.currentPrimary}')
+test -n "$primary"
+"${k[@]}" exec "$primary" -c postgres -- pg_dump --version
+"${k[@]}" exec "$primary" -c postgres -- \
+  pg_dump -U postgres -Fc --no-acl --no-statistics app > "$stem.dump"
+"${k[@]}" exec -i "$primary" -c postgres -- \
+  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app < parity.sql > "$stem.parity"
+sha256sum "$stem.dump" "$stem.parity" > "$stem.sha256"
+```
+
+The dump must be from the PostgreSQL 18 tools in the `postgres` container.
+Copy the dump, parity output and checksum privately into the **same**
+dated NAS directory (`dir`), without overwriting prior files. On
+Cerberus, use the PostgreSQL 18 client from Nix, even though its local
+server can be 17. Set `purpose` to match the transferred files. Run
+these exact commands for both rehearsal and rollback:
+
+```bash
+set -euo pipefail
+umask 077
+cd "$dir"
+stem="davical-cluster-$purpose"
+scratch_db="davical_$purpose"
+sha256sum -c "$stem.sha256"
+restore18=$(nix shell nixpkgs#postgresql_18 -c sh -c 'command -v pg_restore')
+"$restore18" --version
+"$restore18" -l "$stem.dump" > "$stem.dump.toc"
+sudo -u postgres createdb -T template0 -O davical "$scratch_db"
+sudo -u postgres "$restore18" -U postgres -d "$scratch_db" \
+  --role=davical --no-owner --no-acl --single-transaction --exit-on-error < "$stem.dump"
+sudo -u postgres psql -XqAt -v ON_ERROR_STOP=1 -d "$scratch_db" \
+  < parity.sql > "$stem.scratch.parity"
+diff -u "$stem.parity" "$stem.scratch.parity"
+```
+
+Verify the TOC, `davical` ownership of the scratch DB and DAViCal objects,
+and schema 1.4.0. Stop here for rehearsal: do not swap or start Cerberus.
+For actual rollback, ensure both DBs have zero sessions; pause the
+Cerberus DAViCal backup timer and any active backup for the rename. As
+local `postgres`, connected to `postgres`, with `ON_ERROR_STOP=1`,
+transact `ALTER DATABASE davical RENAME TO davical_pre_cutover;` and
+`ALTER DATABASE davical_rollback RENAME TO davical;` together (the
+archive name must be unused). Then restore the original Cerberus DAViCal
+config and units as above, and resume the nightly backup. Keep the
+renamed pre-cutover DB.
 
 Before resuming phone sync, check the old URL on LAN/VPN against the
 restored Cerberus writer. Require expected data and DAV responses; keep

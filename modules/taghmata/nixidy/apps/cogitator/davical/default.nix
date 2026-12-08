@@ -53,10 +53,6 @@
           }
         ];
       };
-      healthCheck.httpGet = {
-        path = "/";
-        port = "http";
-      };
     in
     assert lib.assertMsg (builtins.match "sha256:[0-9a-f]{64}" digest != null)
       "DAViCal: push .#davical-go-image to harbor.noosphere.uk/davical/davical-go:1.0.1 and pin its manifest digest in modules/taghmata/nixidy/apps/cogitator/davical/default.nix.";
@@ -101,8 +97,18 @@
                           containerPort = port;
                         }
                       ];
-                      readinessProbe = healthCheck;
-                      livenessProbe = healthCheck;
+                      # TZDist lists zones without auth and returns 500 on a DB
+                      # error. Filter to a far-future cutoff to avoid listing data.
+                      readinessProbe.httpGet = {
+                        path = "/timezones/zones?changedsince=9999-12-31T23:59:59Z";
+                        port = "http";
+                      };
+                      # The landing page needs no DB call. A DB outage should
+                      # remove the pod from service, not make kubelet restart it.
+                      livenessProbe.httpGet = {
+                        path = "/";
+                        port = "http";
+                      };
                       env = container.env ++ [
                         {
                           name = "LISTEN";
