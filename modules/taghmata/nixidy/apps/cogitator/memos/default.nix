@@ -8,8 +8,8 @@
       host = "memos.${domain}";
       origin = "https://${host}";
       port = 5230;
-      # Start only after the Cerberus database and files have been restored.
-      replicas = 0;
+      # The Cerberus database was restored on 2026-12-08; 0 fences the writer for a re-migration.
+      replicas = 1;
       labels.app = "memos";
       healthCheck.httpGet = {
         path = "/healthz";
