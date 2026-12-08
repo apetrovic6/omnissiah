@@ -2571,8 +2571,7 @@
                       takeover = false;
                     };
                   };
-                  noNftables = [ { networking.nftables.enable = lib.mkForce false; } ];
-                  enabled = phalanxEval "phalanx" dOn noNftables;
+                  enabled = phalanxEval "phalanx" dOn [ ];
                   dispatcher = phalanxEval "cerberus" dOn [ ];
                   # Run refusal and non-networkd host checks on lightweight server
                   # configs (ryza/cerberus) so this check does not evaluate

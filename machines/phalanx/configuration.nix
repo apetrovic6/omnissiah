@@ -77,7 +77,84 @@ in
 
   virtualisation.waydroid.enable = true;
 
-  networking.nftables.enable = true;
+  # Use NixOS's iptables-nft firewall (firewall.service) rather than native
+  # nftables.service: nftables.service runs `flush ruleset` on reload, which
+  # wipes the ephemeral CI slot firewall chains (forgejo-runner-ephemeral.nix).
+  # networking.nftables.enable stays off.
+
+  # Copy-on-write fragments microVM images badly on btrfs, so mark
+  # /var/lib/microvms NOCOW (it sits directly on the persistent subvol=lib
+  # subvolume, no impermanence bind-mount needed). Also ensure the runtime pause
+  # directory exists for `ci-slot` even while the slot is gated off.
+  systemd.tmpfiles.rules = [
+    "h /var/lib/microvms - - - - +C"
+  ]
+  ++ lib.optional (
+    !config.services.imperium.forgejoEphemeral.enable
+  ) "d /run/forgejo-ephemeral-pause 0770 root wheel - -";
+
+  environment.systemPackages = [
+    (pkgs.writeShellApplication {
+      name = "ci-slot";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.systemd
+      ];
+      text = ''
+        pause_dir=/run/forgejo-ephemeral-pause
+        pause_file="$pause_dir/paused"
+        vm_unit=microvm@phalanx-eph-1.service
+        inhibit_unit=forgejo-ephemeral-sleep-inhibit@phalanx-eph-1.service
+
+        vm_state() {
+          local load active sub
+          load=$(systemctl show -P LoadState "$vm_unit" 2>/dev/null || echo not-found)
+          if [[ "$load" != loaded ]]; then
+            echo "not-configured"
+            return
+          fi
+          active=$(systemctl show -P ActiveState "$vm_unit" 2>/dev/null || echo unknown)
+          sub=$(systemctl show -P SubState "$vm_unit" 2>/dev/null || echo unknown)
+          echo "$active ($sub)"
+        }
+
+        case "''${1:-}" in
+          pause)
+            if [[ ! -d "$pause_dir" ]]; then
+              echo "ci-slot: $pause_dir is missing (run systemd-tmpfiles --create)" >&2
+              exit 1
+            fi
+            umask 007
+            : > "$pause_file"
+            state=$(vm_state)
+            if [[ "$state" == active* || "$state" == activating* ]]; then
+              echo "Paused new CI claims; active job in phalanx-eph-1 ($state) will finish cleanly."
+            else
+              echo "Paused new CI claims for phalanx-eph-1 (vm: $state)."
+            fi
+            ;;
+          resume)
+            rm -f "$pause_file"
+            echo "Resumed CI claims for phalanx-eph-1 (vm: $(vm_state))."
+            ;;
+          status)
+            if [[ -e "$pause_file" || -L "$pause_file" ]]; then
+              echo "claims:  paused ($pause_file present)"
+            else
+              echo "claims:  accepting"
+            fi
+            echo "vm:      $(vm_state)"
+            inhibit=$(systemctl show -P ActiveState "$inhibit_unit" 2>/dev/null || echo inactive)
+            echo "inhibit: $inhibit"
+            ;;
+          *)
+            echo "usage: ci-slot <pause|resume|status>" >&2
+            exit 2
+            ;;
+        esac
+      '';
+    })
+  ];
 
   boot = {
     kernelParams = [ "amd_iommu=on" ];
