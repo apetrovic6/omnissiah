@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: davical
+  name: davical
+  namespace: davical
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: davical
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: davical
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: DATABASE
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: pg-davical-app
+            - name: TZ
+              value: Europe/Zagreb
+            - name: LISTEN
+              value: :8080
+            - name: BASE_URL
+              value: https://dav.noosphere.uk
+            - name: SERVER_DISPLAYNAME
+              value: UGALA CalDAV
+            - name: ENABLE_SCHEDULING
+              value: "true"
+            - name: ENABLE_AUTO_SCHEDULE
+              value: "true"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: secret-key
+                  name: davical-secret-key
+          image: harbor.noosphere.uk/davical/davical-go@sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+          name: davical
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /timezones/zones?changedsince=9999-12-31T23:59:59Z
+              port: http
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 25m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault

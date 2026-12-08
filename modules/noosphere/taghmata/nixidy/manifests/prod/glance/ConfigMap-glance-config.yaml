@@ -664,16 +664,6 @@ data:
             sites:
             - acceptjson: false
               alt: []
-              check: https://dav.ugalabugala.org
-              description: Calendars and contacts
-              flat: false
-              host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/davical.svg
-              insecure: false
-              name: DAViCal
-              url: https://dav.ugalabugala.org
-            - acceptjson: false
-              alt: []
               check: https://hermes.noosphere.uk
               description: Always-on agent on ryza
               flat: false

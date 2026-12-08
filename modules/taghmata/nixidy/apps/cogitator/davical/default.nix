@@ -10,7 +10,7 @@
       replicas = 0;
       labels.app = "davical";
       # Replace only after pushing the Nix image. Use the registry manifest digest.
-      digest = "REPLACE_WITH_HARBOR_MANIFEST_DIGEST";
+      digest = "sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a"; # pushed 2026-12-08 from .#davical-go-image (davical-go 1.0.1)
       image = "harbor.noosphere.uk/davical/davical-go@${digest}";
       dbCluster = "pg-davical";
       objectStore = "davical-object-store";

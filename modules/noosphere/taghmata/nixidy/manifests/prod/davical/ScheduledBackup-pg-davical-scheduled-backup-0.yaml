@@ -1,0 +1,14 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-davical-scheduled-backup-0
+  namespace: davical
+spec:
+  backupOwnerReference: self
+  cluster:
+    name: pg-davical
+  immediate: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  schedule: 0 45 2 * * *
