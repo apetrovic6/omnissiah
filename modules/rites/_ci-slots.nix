@@ -48,6 +48,9 @@
 #                     slot's, so "large" cannot mean a small /var (HOM-57).
 #                     The overlay also holds Nix's build dir; /var the
 #                     workspace, TMPDIR and CARGO_HOME.
+#     nodeWriteMBps   node-only image-disk write cap in decimal MB/s (default 40).
+#     guestDirtyLimits  null (default), or { backgroundBytes; bytes; } for
+#                       guest background writeback and dirty page thresholds.
 #
 # The takeover (HOM-32 PR 12, operator flip; README "Ryza takeover"): the
 # arguments below. Flip them here, never per machine: dispatcher and slot
@@ -124,6 +127,13 @@ let
         value = nodeState (nodes.${name} or { });
       }) nodeNames
     );
+  slotOverrides.terra-eph-1 = {
+    nodeWriteMBps = 120;
+    guestDirtyLimits = {
+      backgroundBytes = 67108864;
+      bytes = 268435456;
+    };
+  };
   nodeHosts =
     builtins.mapAttrs
       (name: state: {
@@ -136,7 +146,8 @@ let
           vcpu = 2;
           class = "large";
           # memory: the CI share kubelet already reserves (nodeMemory).
-        };
+        }
+        // (slotOverrides."${name}-eph-1" or { });
       })
       (
         builtins.removeAttrs nodeStates (

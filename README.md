@@ -4347,23 +4347,21 @@ failed: disk-space-low` once and nothing alerts, so `nix-machines` jobs
 just queue. When large jobs queue, check `df -h /mnt/storage` on the
 nodes first.
 
-Longhorn is most likely **not** on `/mnt/storage`, despite the disko
-comment: the longhorn-manager DaemonSet mounts the hostPath
-`/var/lib/longhorn/` (rendered `longhorn/DaemonSet-longhorn-manager.yaml`),
-nothing in the repo overrides `defaultDataPath`, and the
-prometheus-stack storage comment counts "~1.6TB free on
-/var/lib/longhorn", i.e. the root NVMe that also holds etcd. Check
-before staging:
+The WD SN700 at `/mnt/storage` holds the node slot images, Garage, swap,
+and 67 of 81 Longhorn replicas in the December 2026 inventory, including
+CNPG data and WAL volumes. The Longhorn manager's `/var/lib/longhorn`
+hostPath does not tell you where individual replicas are. Check the
+configured disks before staging:
 
 ```bash
 kubectl --context default -n longhorn-system get nodes.longhorn.io \
   -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.disks.*}{.path}{" "}{end}{"\n"}{end}'
 ```
 
-`/var/lib/longhorn/` means Longhorn replicas share the etcd disk with
-the host store the slot **reads** through virtiofs (the image writes do
-not go there). That makes the read-side etcd gate during the canary
-(etcd WAL fsync latency, below) the one that matters most.
+etcd's WAL is on the separate Kingston root NVMe, which also serves
+host store reads through virtiofs. Keep the etcd WAL fsync gate during
+the canary; SN700 write latency, CNPG lag and Longhorn health measure
+the risk from raising the slot's write cap on the shared image disk.
 
 The guest is the node's CI memory reservation
 (`services.imperium.forgejoEphemeral.nodeMemory` since PR 14, formerly the
@@ -4795,13 +4793,19 @@ No RKE2 restart is expected.
       contention. The 200 % quota stays: over 7 days the weight rarely
       binds (luna's non-guest load: p99 3.3 cores).
     - **Write limit**, node slots only, through `IOWriteBandwidthMax`
-      (io.max, which works without an IO scheduler, unlike `IOWeight`): 40
-      MB/s on the disk holding the slot images.
-      - 40 leaves luna the headroom it had while only relaying. It adds at
-        most 12 minutes to a warm job like the incident's.
-      - systemd resolves `microvm.stateDir` to its whole disk (partitions
-        included). The VM's root preflight finds the disk itself and
-        refuses to boot unless the slice's `io.max` caps it at 40 MB/s.
+      (`io.max`, which works without an IO scheduler, unlike `IOWeight`).
+      Set `nodeWriteMBps` per slot in `_ci-slots.nix` (decimal MB/s,
+      default 40). Systemd resolves `microvm.stateDir` to its whole disk.
+      The VM's root preflight refuses to boot unless that disk has the
+      exact configured `wbps`.
+      - Terra-only trial: `terra-eph-1` gets 120 MB/s and guest
+        `guestDirtyLimits` of 64 MiB (`vm.dirty_background_bytes`) and
+        256 MiB (`vm.dirty_bytes`) to start writeback earlier and trim
+        the backlog ahead of fsync. Luna and Sol stay at 40 MB/s with
+        kernel-default writeback. At 40 MB/s, depsL1 unpack took 186 s
+        on the nodes vs 41 s on Ryza; guest fsync could wait 5–8 s behind
+        writeback. O_DIRECT removed the old buffered-write host CPU cost;
+        co-tenant latency above 40 MB/s is what the trial tests.
       - Ryza's slots get no limit. Ryza has no pods to protect, and its
         images stay buffered on btrfs under a slice that routinely sits at
         `MemoryMax`: capping that writeback risks reclaim stalls or an OOM
@@ -4837,26 +4841,36 @@ No RKE2 restart is expected.
   - **Check after the deploy:**
     - `cat /sys/fs/cgroup/forgejo.slice/cpu.weight` must read 20.
     - On a node, `cat /sys/fs/cgroup/forgejo.slice/forgejo-ephemeral.slice/io.max`
-      must show `wbps=40000000` on the disk under `/mnt/storage` (`259:4`
-      on luna, sol and terra today; blkext minors follow probe order, so
-      check with `lsblk -dno MAJ:MIN "/dev/$(lsblk -no PKNAME "$(findmnt
-      -no SOURCE /mnt/storage)")"`). On Ryza both slot slices' `io.max`
-      stay empty.
+      must show `wbps=120000000` for Terra during the trial, or
+      `wbps=40000000` for Luna and Sol, on the whole disk under
+      `/mnt/storage`. Find its major:minor with
+      `lsblk -dno MAJ:MIN "/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /mnt/storage)")"`;
+      the device numbers can change across boots. On Ryza both slot
+      slices' `io.max` stay empty.
     - Both apply on the switch's daemon-reload, to a running slot too.
       `checks.forgejo-ephemeral-slot-io` covers this. If either doesn't,
       set it at runtime:
 
       ```bash
       systemctl set-property --runtime forgejo.slice CPUWeight=20
-      # Nodes only:
+      # Nodes only. Use 40000000 on Luna and Sol, 120000000 on trial Terra.
+      wbps=40000000
       systemctl set-property --runtime forgejo-ephemeral.slice \
-        'IOWriteBandwidthMax=/mnt/storage/microvms 40000000'
+        "IOWriteBandwidthMax=/mnt/storage/microvms $wbps"
       ```
 
       If neither works, the change takes effect at the next reboot.
+  - **Rollback of the Terra trial:** pause and drain only `terra-eph-1`.
+    Restore `wbps=40000000` directly in the slice's `io.max` on the image
+    disk if the cgroup still exists (`echo '<major:minor> wbps=40000000' |
+    sudo tee /sys/fs/cgroup/forgejo.slice/forgejo-ephemeral.slice/io.max`).
+    Deploy the revert before unpausing: the trial boot preflight expects
+    120 MB/s, and the guest writeback settings revert on the next boot.
+    Leave `CPUWeight` alone; this rollback restores the old cap, not an
+    uncapped slice.
   - **Rollback: a revert doesn't lift the limits.** A daemon-reload
     after the property is removed leaves a running slice's `io.max` at
-    `wbps=40000000`, while `systemctl show` reports no limit (seen in a
+    its old `wbps`, while `systemctl show` reports no limit (seen in a
     VM test). The same happens if the image path ever moves to another
     disk. After deploying the revert, clear both settings at runtime on
     each slot host. Ryza needs only the weight line.
@@ -4868,7 +4882,7 @@ No RKE2 restart is expected.
     systemctl set-property --runtime forgejo.slice CPUWeight=100
     ```
 
-    Check that `io.max` no longer shows `wbps=40000000` and that
+    Check that `io.max` no longer shows a write cap and that
     `forgejo.slice/cpu.weight` reads 100. A reboot also applies the
     reverted config.
     - The tap caps and cache=none come with the next boot of each slot.
@@ -4881,8 +4895,8 @@ No RKE2 restart is expected.
     - **Watch reads.** With cache=none, host reads aren't cached either:
       every guest page-cache miss on the overlay reaches the NVMe. Over
       its lifetime luna's slice has read 554 GB against 416 GB written.
-      Reads aren't throttled, so this is not a stall risk, but the 40 MB/s
-      cap bounds only about half of the slot's disk traffic.
+      At 40 MB/s the cap bounded only about half of the slot's disk
+      traffic; it doesn't cover reads, so keep watching etcd WAL fsync.
       - While luna was saturated (10:26–10:36, 2-min rates), nvme0n1 read
         45–158 MB/s and wrote 52–88 MB/s. With the relay alone
         (10:40–10:42) it read 9–21 MB/s.
