@@ -54,6 +54,12 @@
 
           spec = {
             replicas = 1;
+
+            # The PVC is ReadWriteOnce: a rolling update deadlocks (the new pod waits for the volume
+
+            # the old pod holds, the old pod waits for the new one to be Ready).
+
+            strategy.type = "Recreate";
             selector.matchLabels = labels;
 
             template = {
@@ -138,6 +144,12 @@
 
           spec = {
             replicas = 1;
+
+            # The PVC is ReadWriteOnce: a rolling update deadlocks (the new pod waits for the volume
+
+            # the old pod holds, the old pod waits for the new one to be Ready).
+
+            strategy.type = "Recreate";
             selector.matchLabels = valkeyLabels;
 
             template = {
