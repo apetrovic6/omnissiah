@@ -1,11 +1,9 @@
 # S3 credentials for Memos' attachment bucket on the `garage-main` cluster.
 #
-# Same inversion as kaneo (see ../kaneo/default.nix): Memos runs on cerberus,
-# OUTSIDE the k8s cluster, so the operator-mints-a-key flow does not reach it.
-# The key pair is generated here and *imported* into Garage via
-# `GarageKey.spec.importKey.secretRef` (see
-# nixidy/apps/datavault/garage-operator/_cluster-main/default.nix), so both sides are
-# fed from one clan var and nothing has to be copied by hand.
+# The existing key pair is imported into Garage (see
+# nixidy/apps/datavault/garage-operator/_cluster-main/default.nix) and
+# reflected into the Memos namespace. Keep the legacy Cerberus outputs
+# and generator for rebuilding a rollback generation.
 #
 # Three outputs:
 #   - memos-s3-key                        (non-secret) sops-encrypted SopsSecret,
@@ -23,8 +21,7 @@
 #                                         The file acts as a runtime override —
 #                                         the Storage page in the UI/API stays
 #                                         read-only while it is present.
-#                                         cerberus imports this module from
-#                                         machines/cerberus/memos.nix
+#                                         Used on Cerberus before cutover.
 { config, ... }:
 let
   ageKey = config.noosphere.agePublicKey;
@@ -72,8 +69,7 @@ in
         access_key_id="GK$(openssl rand -hex 12)"
         secret_access_key="$(openssl rand -hex 32)"
 
-        # Both spellings: AWS_* is what the aws CLI in memos-s3-cors.service
-        # reads; S3_* kept for symmetry with kaneo-s3.env.
+        # The legacy Cerberus CORS unit reads the AWS_* variables.
         cat > "$out/${envFile}" <<EOF
         S3_ACCESS_KEY_ID=$access_key_id
         S3_SECRET_ACCESS_KEY=$secret_access_key

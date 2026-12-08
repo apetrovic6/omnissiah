@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Notes
+    glance/icon: di:memos
+    glance/name: Memos
+    glance/url: https://memos.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: memos
+  namespace: memos
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: memos.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: memos
+                port:
+                  number: 5230
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - memos.noosphere.uk
+      secretName: memos-tls

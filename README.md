@@ -1317,6 +1317,75 @@ coordinate through the try-locks.
    interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
    numbers to know before Forgejo moves onto Redis.
 
+### Tautulli and Memos cutover from Cerberus
+
+The new URLs are `https://tautulli.noosphere.uk` and `https://memos.noosphere.uk`.
+Both stay LAN/VPN-only; the old `ugalabugala.org` URLs become uncached 307s
+that preserve path and query when Cerberus deploys. Plex stays on Cerberus
+at `192.168.1.105:32400`.
+
+**Stage, don't start.** Keep the old Cerberus generation and pause host
+deploys/reboots. In ArgoCD (cluster context `default`), sync the parent and
+garage-operator. Tautulli and Memos are manual-sync apps for the migration:
+selectively sync only their storage and the Memos database prerequisites.
+Do not sync the Deployments or Ingresses yet. Check that the apps have no
+pods, the PVCs are available (mount via a temporary pod if they await a
+consumer), `pg-memos` has one ready instance, WAL is archiving to Garage,
+and `pg-memos-app` and the reflected Garage Secrets exist. Compare the
+Memos attachment key ID with the old one; do not rotate it.
+
+**Tautulli.** Gate client traffic; confirm the source is compatible with
+v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
+`/var/lib/plexpy` tree to the NAS with restricted permissions, including
+`config.ini`, `tautulli.db` and any SQLite sidecars; verify the archive.
+Record `PRAGMA integrity_check` and `SELECT count(*) FROM session_history`.
+Restore the contents directly in the `tautulli-config` Longhorn claim,
+mounted by the app at `/config`, owned by `1000:1000`. Adjust any saved
+absolute paths that point into `/var/lib/plexpy`; don't replace the Plex
+token or server identity. Remove the helper pod and sync Tautulli. Verify
+`/status`, history and count, pod-to-Plex `/identity`, and a live Plex
+playback appearing in the Tautulli UI. Recheck any notifier or callback
+configured with the old URL.
+
+**Memos.** Check the source version before moving data. The cluster runs
+0.31.0, matching the pinned NixOS package; never restore a newer schema
+into it. Gate client traffic, stop `memos.service` and keep the old CORS
+unit from running during the handoff. On Cerberus, archive `/var/lib/memos`
+and make a restricted custom-format dump of the local `memos` DB on the NAS
+(`pg_dump -Fc --no-owner --no-acl memos` as local `postgres`). Verify the
+archive, record counts of `memo`, `"user"` and `attachment`, and inventory
+any local attachment paths. Leave S3 objects in the existing `memos` bucket.
+
+Resolve the current CNPG primary from `pg-memos`'s `.status.currentPrimary`
+before the restore. Restore into the **empty** `app` database as `postgres`
+in the `postgres` container with
+`pg_restore -U postgres -d app --role=app --no-owner --no-acl --single-transaction --exit-on-error`;
+transfer a verified archive, or use a pipe with `set -o pipefail`. Restore
+local files to `memos-data` under the same `/var/lib/memos` paths, owned by
+`10001:10001`. Compare counts before starting Memos. Remove the helper
+pod and full-sync Memos (selective sync skips the Garage PostSync CORS
+Job). Sign in, open a pre-existing memo, download both an existing S3
+attachment and a local attachment if present, and test a new upload and
+download. Require a completed post-restore CNPG backup, not just a
+created Backup object.
+
+**Finish.** Only after both migrations pass, deploy Cerberus. Check the
+old services and Memos backup timer are absent, all three legacy 307s
+preserve path/query, and both apps work over LAN and VPN but are not
+publicly reachable. After acceptance, restore normal app auto-sync in
+Git. Keep the Memos source DB, files and encrypted variables for rollback.
+
+**Rollback.** Disable target writes and wait for zero app pods before
+restarting the old source. Keep the PVCs, CNPG cluster and Garage objects.
+If there are no target writes to keep, restore the previous Cerberus
+generation's services and routes against the untouched source. Otherwise
+archive target Tautulli state offline, or dump the target Memos DB into
+a scratch Cerberus DB with `memos` ownership and copy back local files.
+Verify integrity/counts before swapping source data and adjust paths and
+ownership back to the old host values. Restore old Memos bucket CORS
+through its old systemd unit; verify the old UI and attachments before
+reopening traffic. Never run both writers.
+
 ### Obsidian sync (HOM-53)
 
 Obsidian vaults sync between devices with the community plugin

@@ -562,6 +562,8 @@
                 "tautulli"
                 # 307 to kaneo.noosphere.uk, which the Services page lists.
                 "kaneo"
+                # The cluster ingress lists Memos.
+                "memos"
               ];
 
               machines = lib.attrValues self.nixosConfigurations;

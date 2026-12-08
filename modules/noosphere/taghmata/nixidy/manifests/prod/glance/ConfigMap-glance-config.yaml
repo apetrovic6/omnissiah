@@ -694,16 +694,6 @@ data:
               url: https://matrix.ugalabugala.org
             - acceptjson: false
               alt: []
-              check: https://memos.ugalabugala.org/healthz
-              description: Notes
-              flat: false
-              host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/memos.svg
-              insecure: false
-              name: Memos
-              url: https://memos.ugalabugala.org
-            - acceptjson: false
-              alt: []
               check: https://vaultwarden.ugalabugala.org/alive
               description: Password manager
               flat: false
