@@ -35,8 +35,9 @@
         resources.deployments.tautulli = {
           metadata = { inherit labels; };
           spec = {
+            # Keep the new writer fenced until the SQLite tree is restored.
+            replicas = 0;
             # SQLite must have only one writer, even during upgrades.
-            replicas = 1;
             strategy.type = "Recreate";
             selector.matchLabels = labels;
             template = {
@@ -74,6 +75,13 @@
                       TAUTULLI_HTTP_ROOT = "/";
                       TAUTULLI_HTTP_PROXY = "1";
                       TAUTULLI_ENABLE_HTTPS = "0"; # Traefik terminates TLS.
+
+                      # Use the restored tree without rewriting host paths in config.ini.
+                      TAUTULLI_LOG_DIR = "/config/logs";
+                      TAUTULLI_BACKUP_DIR = "/config/backups";
+                      TAUTULLI_CACHE_DIR = "/config/cache";
+                      TAUTULLI_EXPORT_DIR = "/config/exports";
+                      TAUTULLI_NEWSLETTER_DIR = "/config/newsletters";
 
                       # The restored config still provides Plex auth and server identity.
                       TAUTULLI_PMS_IP = plexHost;

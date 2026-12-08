@@ -6,7 +6,7 @@ metadata:
   name: tautulli
   namespace: tautulli
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: tautulli
@@ -20,8 +20,14 @@ spec:
       automountServiceAccountToken: false
       containers:
         - env:
+            - name: TAUTULLI_BACKUP_DIR
+              value: /config/backups
+            - name: TAUTULLI_CACHE_DIR
+              value: /config/cache
             - name: TAUTULLI_ENABLE_HTTPS
               value: "0"
+            - name: TAUTULLI_EXPORT_DIR
+              value: /config/exports
             - name: TAUTULLI_HTTP_HOST
               value: 0.0.0.0
             - name: TAUTULLI_HTTP_PORT
@@ -30,6 +36,10 @@ spec:
               value: "1"
             - name: TAUTULLI_HTTP_ROOT
               value: /
+            - name: TAUTULLI_LOG_DIR
+              value: /config/logs
+            - name: TAUTULLI_NEWSLETTER_DIR
+              value: /config/newsletters
             - name: TAUTULLI_PMS_IP
               value: 192.168.1.105
             - name: TAUTULLI_PMS_PORT

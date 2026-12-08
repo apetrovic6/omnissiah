@@ -37,6 +37,8 @@ in
         # The persisted copy only exists to be reused. The cluster gets the value
         # from the SopsSecret, so it is never placed on the servers.
         kaneo-auth.files.auth-secret.deploy = false;
+        # Do not --regenerate kaneo-s3-key. GarageKey snapshots the imported
+        # credentials on creation; regenerating this Secret won't rotate the key.
         ${fileName} = {
           share = true;
           files.${fileName} = {

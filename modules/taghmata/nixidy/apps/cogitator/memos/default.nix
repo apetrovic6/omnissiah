@@ -1,13 +1,15 @@
 { ... }:
 {
   nixidy.envs.prod.apps.memos =
-    { config, ... }:
+    { config, lib, ... }:
     let
       namespace = "memos";
       domain = config.noosphere.domain;
       host = "memos.${domain}";
       origin = "https://${host}";
       port = 5230;
+      # Start only after the Cerberus database and files have been restored.
+      replicas = 0;
       labels.app = "memos";
       healthCheck.httpGet = {
         path = "/healthz";
@@ -117,7 +119,7 @@
         resources.deployments.memos = {
           metadata = { inherit namespace labels; };
           spec = {
-            replicas = 1;
+            inherit replicas;
             strategy.type = "Recreate";
             selector.matchLabels = labels;
             template = {
@@ -287,7 +289,8 @@
 
         # GarageBucket has no CORS field. The owner can replace the policy over
         # S3; only downloads are cross-origin, since uploads go through Memos.
-        resources.jobs.memos-s3-cors = {
+        # While Cerberus still serves Memos, a full sync must leave its CORS alone.
+        resources.jobs.memos-s3-cors = lib.mkIf (replicas > 0) {
           metadata = {
             inherit namespace;
             annotations = {

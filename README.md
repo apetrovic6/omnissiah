@@ -1326,13 +1326,23 @@ at `192.168.1.105:32400`.
 
 **Stage, don't start.** Keep the old Cerberus generation and pause host
 deploys/reboots. In ArgoCD (cluster context `default`), sync the parent and
-garage-operator. Tautulli and Memos are manual-sync apps for the migration:
-selectively sync only their storage and the Memos database prerequisites.
-Do not sync the Deployments or Ingresses yet. Check that the apps have no
-pods, the PVCs are available (mount via a temporary pod if they await a
-consumer), `pg-memos` has one ready instance, WAL is archiving to Garage,
-and `pg-memos-app` and the reflected Garage Secrets exist. Compare the
-Memos attachment key ID with the old one; do not rotate it.
+garage-operator. Both apps use manual sync and are fenced at zero replicas
+in Git, so even a full sync cannot start an empty writer. The Memos CORS
+Job is also absent while the fence is up. Selectively sync only the PVCs
+and Memos database prerequisites, not the Ingresses. Check for zero app
+pods, usable PVCs (mount via a temporary pod if they await a consumer),
+one ready `pg-memos` instance with WAL archiving, and the `pg-memos-app`
+and reflected Garage Secrets. Compare the Memos attachment key ID with
+the old one; do not rotate it.
+
+Pre-pull the four exact `image` references from the Tautulli and Memos
+Nix app definitions on every eligible RKE2 worker: Tautulli, Memos,
+Python (storage init) and AWS CLI (CORS). Use `crictl pull <image:tag@sha256:…>`
+with the node's RKE2 containerd socket and wait for every pull to succeed
+before fencing Cerberus. Checking upstream digests alone does not test the
+nodes' registry mirror or egress. Glance's Cerberus tiles go away at merge;
+the replacement tiles appear once their Ingresses sync. Use the old
+Cerberus URLs directly while the source is still running.
 
 **Tautulli.** Gate client traffic; confirm the source is compatible with
 v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
@@ -1340,12 +1350,10 @@ v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
 `config.ini`, `tautulli.db` and any SQLite sidecars; verify the archive.
 Record `PRAGMA integrity_check` and `SELECT count(*) FROM session_history`.
 Restore the contents directly in the `tautulli-config` Longhorn claim,
-mounted by the app at `/config`, owned by `1000:1000`. Adjust any saved
-absolute paths that point into `/var/lib/plexpy`; don't replace the Plex
-token or server identity. Remove the helper pod and sync Tautulli. Verify
-`/status`, history and count, pod-to-Plex `/identity`, and a live Plex
-playback appearing in the Tautulli UI. Recheck any notifier or callback
-configured with the old URL.
+mounted by the app at `/config`, owned by `1000:1000`. The Deployment
+overrides the standard log, backup, cache, export and newsletter paths
+under `/config`; leave `config.ini` and its Plex token and server identity
+intact. Remove the helper pod and keep the fence until go-live.
 
 **Memos.** Check the source version before moving data. The cluster runs
 0.31.0, matching the pinned NixOS package; never restore a newer schema
@@ -1362,21 +1370,34 @@ in the `postgres` container with
 `pg_restore -U postgres -d app --role=app --no-owner --no-acl --single-transaction --exit-on-error`;
 transfer a verified archive, or use a pipe with `set -o pipefail`. Restore
 local files to `memos-data` under the same `/var/lib/memos` paths, owned by
-`10001:10001`. Compare counts before starting Memos. Remove the helper
-pod and full-sync Memos (selective sync skips the Garage PostSync CORS
-Job). Sign in, open a pre-existing memo, download both an existing S3
-attachment and a local attachment if present, and test a new upload and
-download. Require a completed post-restore CNPG backup, not just a
-created Backup object.
+`10001:10001`. Compare counts, then remove the helper pod. Keep the fence
+until go-live.
+
+**Go live.** After both restores and checks pass, merge a follow-up PR
+that changes both app Deployments to one replica and re-renders prod. Keep
+manual sync. Full-sync the apps (selective sync skips the Memos PostSync
+CORS Job). Verify Tautulli `/status`, the history count, pod-to-Plex
+`/identity`, and a live Plex playback in the UI. Recheck notifiers and
+callbacks configured with the old URL. In Memos, sign in, open a
+pre-existing memo, download existing S3 and local attachments where
+present, and test a new upload and download. Require a completed
+post-restore CNPG backup, not just a created Backup object.
 
 **Finish.** Only after both migrations pass, deploy Cerberus. Check the
 old services and Memos backup timer are absent, all three legacy 307s
 preserve path/query, and both apps work over LAN and VPN but are not
 publicly reachable. After acceptance, restore normal app auto-sync in
 Git. Keep the Memos source DB, files and encrypted variables for rollback.
+After the rollback window, remove whole `memos-secrets` and
+`postgresql-memos` var directories on Cerberus, and whole `memos-s3.env`
+and `memos-instance-setting-storage.json` output directories under
+`vars/shared/memos-s3-key` (or use `clan vars fix` for the retired
+outputs). Keep the active `memos-s3-key/memos-s3-key` SopsSecret output:
+Garage still imports the attachment key from it.
 
-**Rollback.** Disable target writes and wait for zero app pods before
-restarting the old source. Keep the PVCs, CNPG cluster and Garage objects.
+**Rollback.** Revert to zero replicas in Git, re-render and sync. Wait
+for zero app pods before restarting the old source. Keep the PVCs, CNPG
+cluster and Garage objects.
 If there are no target writes to keep, restore the previous Cerberus
 generation's services and routes against the untouched source. Otherwise
 archive target Tautulli state offline, or dump the target Memos DB into
