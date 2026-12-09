@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/name: vmsingle
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-metrics-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 55Gi
+  claimRef:
+    name: vmsingle-victoria-metrics
+    namespace: observability
+  local:
+    path: /mnt/victoria-metrics/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - lucius
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: victoria-local
+  volumeMode: Filesystem

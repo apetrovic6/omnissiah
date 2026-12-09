@@ -1,0 +1,762 @@
+# Native VictoriaMetrics scrape resources matching the live kube-prometheus-stack
+# target/pool baseline (HOM-137 PR 2).
+#
+# All resources carry `app.kubernetes.io/part-of: victoria-metrics` so VMAgent
+# selects only this stack's native scrapes (never legacy Prometheus monitors).
+# Harbor app metrics are intentionally excluded; Harbor's CNPG database cluster
+# (`pg-harbor-rev2`) is retained by the cluster-wide `cnpg-clusters` VMPodScrape.
+# Forgejo authenticated scrapes are deferred to PR 9 per the plan.
+{
+  cartographa,
+  lib,
+  vars,
+  namespace,
+  partOfLabels,
+}:
+let
+  inherit ((import ../../../../../../inventory/machines.nix { }).inventory) machines;
+  overlay = import ../../../../../cartographa/_offsite-monitoring.nix {
+    inherit lib machines vars;
+    inherit (cartographa) hosts;
+    enableHosts = cartographa.offsiteHostsEnabled;
+  };
+  offsite = host: overlay.controllers ? ${host};
+  offsiteHosts =
+    if !cartographa.offsiteScrapes then
+      [ ]
+    else if !overlay.enableHosts then
+      throw "offsite monitoring: enable the hosts before enabling scrapes"
+    else if overlay.ready then
+      builtins.attrNames overlay.controllers
+    else
+      throw "offsite monitoring: provision Clan network and key vars for every participant before enabling scrapes";
+
+  lanHosts = builtins.filter (
+    name:
+    let
+      m = machines.${name};
+      tags = m.tags or [ ];
+    in
+    builtins.elem "base" tags
+    && !offsite name
+    && !(builtins.elem "taghmata" tags)
+    && (m.machineClass or "nixos") == "nixos"
+    && cartographa.hosts ? ${name}
+  ) (builtins.attrNames machines);
+
+  hostOf =
+    address:
+    let
+      names = builtins.filter (n: cartographa.hosts.${n} == address) (
+        builtins.attrNames cartographa.hosts
+      );
+    in
+    assert lib.assertMsg (names != [ ]) "lan.resolvers entry ${address} is not in cartographa.hosts";
+    builtins.head names;
+  resolvers = map hostOf cartographa.lan.resolvers;
+
+  nodeExporterPort = 9100;
+  blockyProxyPort = 4001;
+
+  meta = {
+    inherit namespace;
+    labels = partOfLabels;
+  };
+
+  keepMetrics = names: [
+    {
+      sourceLabels = [ "__name__" ];
+      regex = builtins.concatStringsSep "|" names;
+      action = "keep";
+    }
+  ];
+
+  # Common relabels for all three standalone VMNodeScrape kubelet endpoints so
+  # job="kubelet", metrics_path, node, and endpoint match kube-prometheus-stack.
+  kubeletBaseRelabels = [
+    {
+      action = "replace";
+      sourceLabels = [ "__metrics_path__" ];
+      targetLabel = "metrics_path";
+    }
+    {
+      action = "replace";
+      sourceLabels = [ "__meta_kubernetes_node_name" ];
+      targetLabel = "node";
+    }
+    {
+      action = "replace";
+      replacement = "kubelet";
+      targetLabel = "job";
+    }
+    {
+      action = "replace";
+      replacement = "https-metrics";
+      targetLabel = "endpoint";
+    }
+  ];
+
+  kubeletTls = {
+    caFile = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+    insecureSkipVerify = true;
+  };
+
+  garageAdminScrape = cluster: {
+    metadata = meta;
+    spec = {
+      namespaceSelector.matchNames = [ "garage-operator" ];
+      selector.matchLabels = {
+        "garage-monitoring/cluster" = cluster;
+        "garage-monitoring/role" = "admin-metrics";
+      };
+      endpoints = [
+        {
+          port = "admin";
+          path = "/metrics";
+          scheme = "http";
+          interval = "30s";
+          scrapeTimeout = "15s";
+          relabelConfigs = [
+            {
+              action = "replace";
+              sourceLabels = [ "__address__" ];
+              regex = ".*";
+              replacement = cluster;
+              targetLabel = "garage_cluster";
+            }
+            {
+              action = "replace";
+              sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+              targetLabel = "node";
+            }
+          ];
+        }
+      ];
+    };
+  };
+
+  garageCensusScrape = cluster: {
+    metadata = meta;
+    spec = {
+      namespaceSelector.matchNames = [ "garage-operator" ];
+      selector.matchLabels = {
+        "app.kubernetes.io/name" = "garage-block-census";
+        "garage-monitoring/cluster" = cluster;
+      };
+      podMetricsEndpoints = [
+        {
+          port = "metrics";
+          path = "/metrics.txt";
+          interval = "60s";
+          relabelConfigs = [
+            {
+              action = "replace";
+              sourceLabels = [ "__address__" ];
+              regex = ".*";
+              replacement = cluster;
+              targetLabel = "garage_cluster";
+            }
+            {
+              action = "replace";
+              sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+              targetLabel = "node";
+            }
+          ];
+        }
+      ];
+    };
+  };
+in
+{
+  # Standalone VMNodeScrapes for all three kubelet endpoints: does not rely on
+  # Prometheus Operator's synthetic kube-system/prometheus-kubelet Service, so
+  # scraping continues uninterrupted when PR 7 retires kube-prometheus-stack.
+  vmNodeScrapes = {
+    kubelet = {
+      metadata = meta;
+      spec = {
+        scheme = "https";
+        port = "10250";
+        path = "/metrics";
+        interval = "30s";
+        honorLabels = true;
+        honorTimestamps = true;
+        bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+        tlsConfig = kubeletTls;
+        relabelConfigs = kubeletBaseRelabels;
+        # Matches prometheus-stack/default.nix: replace instance with node name.
+        metricRelabelConfigs = [
+          {
+            action = "replace";
+            sourceLabels = [ "node" ];
+            targetLabel = "instance";
+          }
+        ];
+      };
+    };
+
+    kubelet-cadvisor = {
+      metadata = meta;
+      spec = {
+        scheme = "https";
+        port = "10250";
+        path = "/metrics/cadvisor";
+        interval = "10s";
+        honorLabels = true;
+        honorTimestamps = true;
+        bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+        tlsConfig = kubeletTls;
+        relabelConfigs = kubeletBaseRelabels;
+        # Exact cAdvisor drops ported from kube-prometheus-stack 94.6.0.
+        metricRelabelConfigs = [
+          {
+            action = "drop";
+            sourceLabels = [ "__name__" ];
+            regex = "container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)";
+          }
+          {
+            action = "drop";
+            sourceLabels = [ "__name__" ];
+            regex = "container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)";
+          }
+          {
+            action = "drop";
+            sourceLabels = [ "__name__" ];
+            regex = "container_memory_mapped_file";
+          }
+          {
+            action = "drop";
+            sourceLabels = [ "__name__" ];
+            regex = "container_(file_descriptors|tasks_state|threads_max)";
+          }
+          {
+            action = "drop";
+            sourceLabels = [
+              "__name__"
+              "scope"
+            ];
+            regex = "container_memory_failures_total;hierarchy";
+          }
+          {
+            action = "drop";
+            sourceLabels = [
+              "__name__"
+              "interface"
+            ];
+            regex = "container_network_.*;(cali|cilium|cni|lxc|nodelocaldns|tunl).*";
+          }
+          {
+            action = "drop";
+            sourceLabels = [ "__name__" ];
+            regex = "container_spec.*";
+          }
+          {
+            action = "drop";
+            sourceLabels = [
+              "id"
+              "pod"
+            ];
+            regex = ".+;";
+          }
+        ];
+      };
+    };
+
+    kubelet-probes = {
+      metadata = meta;
+      spec = {
+        scheme = "https";
+        port = "10250";
+        path = "/metrics/probes";
+        interval = "30s";
+        honorLabels = true;
+        honorTimestamps = true;
+        bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+        tlsConfig = kubeletTls;
+        relabelConfigs = kubeletBaseRelabels;
+      };
+    };
+  };
+
+  vmServiceScrapes = {
+    # Kubernetes API server with both le-thinning rules and the seven dropped
+    # histogram bucket families (SLI buckets kept for availability/burnrate rules).
+    kubernetes-apiserver = {
+      metadata = meta;
+      spec = {
+        jobLabel = "component";
+        namespaceSelector.matchNames = [ "default" ];
+        selector.matchLabels = {
+          component = "apiserver";
+          provider = "kubernetes";
+        };
+        endpoints = [
+          {
+            port = "https";
+            scheme = "https";
+            bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+            tlsConfig = {
+              caFile = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+              serverName = "kubernetes";
+              insecureSkipVerify = false;
+            };
+            metricRelabelConfigs = [
+              {
+                action = "drop";
+                sourceLabels = [
+                  "__name__"
+                  "le"
+                ];
+                regex = ''(etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?'';
+              }
+              {
+                action = "drop";
+                sourceLabels = [
+                  "__name__"
+                  "le"
+                ];
+                regex = ''apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)'';
+              }
+              {
+                action = "drop";
+                sourceLabels = [ "__name__" ];
+                regex = lib.concatStringsSep "|" [
+                  "apiserver_request_duration_seconds_bucket"
+                  "etcd_request_duration_seconds_bucket"
+                  "apiserver_request_body_size_bytes_bucket"
+                  "apiserver_watch_list_duration_seconds_bucket"
+                  "apiserver_watch_cache_read_wait_seconds_bucket"
+                  "apiserver_response_sizes_bucket"
+                  "apiserver_watch_events_sizes_bucket"
+                ];
+              }
+            ];
+          }
+        ];
+      };
+    };
+
+    # Cluster node-exporter DaemonSet (keeps job="node-exporter" via jobLabel).
+    node-exporter = {
+      metadata = meta;
+      spec = {
+        jobLabel = "jobLabel";
+        namespaceSelector.matchNames = [ namespace ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "kube-prometheus-stack";
+          "app.kubernetes.io/name" = "prometheus-node-exporter";
+        };
+        endpoints = [
+          {
+            port = "http-metrics";
+            scheme = "http";
+          }
+        ];
+      };
+    };
+
+    # kube-state-metrics (includes customResourceState BackupVolume metrics).
+    kube-state-metrics = {
+      metadata = meta;
+      spec = {
+        jobLabel = "app.kubernetes.io/name";
+        namespaceSelector.matchNames = [ namespace ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "kube-prometheus-stack";
+          "app.kubernetes.io/name" = "kube-state-metrics";
+        };
+        endpoints = [
+          {
+            port = "http";
+            honorLabels = true;
+          }
+        ];
+      };
+    };
+
+    grafana = {
+      metadata = meta;
+      spec = {
+        jobLabel = "app.kubernetes.io/name";
+        namespaceSelector.matchNames = [ namespace ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "kube-prometheus-stack";
+          "app.kubernetes.io/name" = "grafana";
+        };
+        endpoints = [
+          {
+            port = "http-web";
+            path = "/metrics";
+            scheme = "http";
+            honorLabels = true;
+          }
+        ];
+      };
+    };
+
+    cert-manager = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "cert-manager" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/component" = "controller";
+          "app.kubernetes.io/name" = "cert-manager";
+        };
+        endpoints = [
+          {
+            port = "http-metrics";
+            interval = "5m";
+            honorLabels = true;
+            metricRelabelConfigs = keepMetrics [
+              "certmanager_certificate_expiration_timestamp_seconds"
+              "certmanager_certificate_ready_status"
+            ];
+          }
+        ];
+      };
+    };
+
+    longhorn = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "longhorn-system" ];
+        selector.matchLabels.app = "longhorn-manager";
+        endpoints = [
+          {
+            port = "manager";
+            interval = "2m";
+            scrapeTimeout = "60s";
+            metricRelabelConfigs = keepMetrics [
+              "longhorn_volume_robustness"
+              "longhorn_node_storage_usage_bytes"
+              "longhorn_node_storage_capacity_bytes"
+            ];
+          }
+        ];
+      };
+    };
+
+    garage-main-admin = garageAdminScrape "garage-main";
+    garage-backup-admin = garageAdminScrape "garage-backup";
+
+    # Requires ClusterRoleBinding garage-operator-metrics-reader-vmagent.
+    garage-operator = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "garage-operator" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/component" = "metrics";
+          "app.kubernetes.io/instance" = "garage-operator";
+          "app.kubernetes.io/name" = "garage-operator";
+          control-plane = "controller-manager";
+        };
+        endpoints = [
+          {
+            port = "https";
+            path = "/metrics";
+            scheme = "https";
+            interval = "30s";
+            scrapeTimeout = "10s";
+            bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+            tlsConfig.insecureSkipVerify = true;
+          }
+        ];
+      };
+    };
+
+    ncps = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "ncps" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "ncps";
+          "app.kubernetes.io/name" = "ncps";
+        };
+        endpoints = [
+          {
+            port = "http";
+            path = "/metrics";
+            interval = "30s";
+            scrapeTimeout = "10s";
+          }
+        ];
+      };
+    };
+
+    ncps-redis-haproxy = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "ncps" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "ncps-redis-haproxy";
+          "app.kubernetes.io/name" = "haproxy";
+        };
+        endpoints = [
+          {
+            port = "prometheus";
+            path = "/metrics";
+            scheme = "http";
+            interval = "30s";
+          }
+        ];
+      };
+    };
+
+    # Self-monitoring for victoria-metrics-operator (PR 1 Helm chart) and prober.
+    victoria-metrics-operator = {
+      metadata = meta;
+      spec = {
+        jobLabel = "app.kubernetes.io/name";
+        namespaceSelector.matchNames = [ namespace ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "victoria-metrics-operator";
+          "app.kubernetes.io/name" = "victoria-metrics-operator";
+        };
+        endpoints = [
+          {
+            port = "http";
+            path = "/metrics";
+            interval = "30s";
+          }
+        ];
+      };
+    };
+
+    victoria-metrics-prober = {
+      metadata = meta;
+      spec = {
+        jobLabel = "app.kubernetes.io/name";
+        namespaceSelector.matchNames = [ namespace ];
+        selector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
+        endpoints = [
+          {
+            port = "metrics";
+            path = "/metrics";
+            interval = "30s";
+          }
+        ];
+      };
+    };
+  };
+
+  vmPodScrapes = {
+    # CoreDNS scraped directly by pod label (`k8s-app=kube-dns`, port `tcp-9153`)
+    # so it does not depend on kube-prometheus-stack's `kube-system/prometheus-coredns`
+    # headless Service (removed in PR 7).
+    coredns = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "kube-system" ];
+        selector.matchLabels."k8s-app" = "kube-dns";
+        podMetricsEndpoints = [
+          {
+            port = "tcp-9153";
+            path = "/metrics";
+            interval = "30s";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "coredns";
+                targetLabel = "job";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
+    argocd-application-controller = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "argocd" ];
+        selector.matchLabels."app.kubernetes.io/name" = "argocd-application-controller";
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+            interval = "1m";
+            metricRelabelConfigs = keepMetrics [ "argocd_app_info" ];
+          }
+        ];
+      };
+    };
+
+    cloudnative-pg = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "cnpg-system" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/instance" = "cloudnative-pg";
+          "app.kubernetes.io/name" = "cloudnative-pg";
+        };
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+          }
+        ];
+      };
+    };
+
+    # All CloudNativePG database instances across every namespace (including
+    # harbor/pg-harbor-rev2), mirroring CNPG's auto-generated PodMonitors.
+    cnpg-clusters = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.any = true;
+        selector.matchLabels."cnpg.io/podRole" = "instance";
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+            relabelConfigs = [
+              {
+                action = "replace";
+                sourceLabels = [ "__meta_kubernetes_pod_name" ];
+                targetLabel = "pod";
+              }
+              {
+                action = "replace";
+                sourceLabels = [ "__meta_kubernetes_pod_label_cnpg_io_cluster" ];
+                targetLabel = "job";
+              }
+            ];
+            metricRelabelConfigs = [
+              {
+                action = "replace";
+                sourceLabels = [ "cluster" ];
+                targetLabel = "cnpg_cluster";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
+    garage-main-block-census = garageCensusScrape "garage-main";
+    garage-backup-block-census = garageCensusScrape "garage-backup";
+
+    ncps-redis = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "ncps" ];
+        selector.matchLabels = {
+          app = "ncps-redis";
+          role = "replication";
+        };
+        podMetricsEndpoints = [
+          {
+            port = "redis-exporter";
+          }
+        ];
+      };
+    };
+
+    redis-operator = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "redis-operator" ];
+        selector.matchLabels.name = "redis-operator";
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+          }
+        ];
+      };
+    };
+  };
+
+  # Non-cluster LAN `<host>-node` targets, conditional #140 offsite ULA targets
+  # (via servitor GET-only :9310 proxy), and the three LAN Blocky metrics proxies.
+  vmStaticScrapes =
+    builtins.listToAttrs (
+      map (
+        host:
+        let
+          isOffsite = offsite host;
+          target =
+            if isOffsite then
+              overlay.target host
+            else
+              "${cartographa.hosts.${host}}:${toString nodeExporterPort}";
+          job = "${host}-node";
+        in
+        {
+          name = job;
+          value = {
+            metadata = meta;
+            spec = {
+              jobName = job;
+              targetEndpoints = [
+                (
+                  {
+                    targets = [ target ];
+                    labels = { inherit host; };
+                    interval = "30s";
+                    scrapeTimeout = "10s";
+                    scheme = "http";
+                    path = "/metrics";
+                    relabelConfigs = [
+                      {
+                        action = "replace";
+                        sourceLabels = [ "__address__" ];
+                        regex = ".*";
+                        replacement = host;
+                        targetLabel = "instance";
+                      }
+                    ];
+                  }
+                  // lib.optionalAttrs isOffsite {
+                    proxyURL = overlay.proxyUrl;
+                    honorTimestamps = false;
+                    max_scrape_size = "5MB";
+                    sampleLimit = 10000;
+                    metricRelabelConfigs = [
+                      {
+                        action = "keep";
+                        sourceLabels = [ "__name__" ];
+                        regex = "(node_|process_|go_|promhttp_).*";
+                      }
+                    ];
+                  }
+                )
+              ];
+            };
+          };
+        }
+      ) (lanHosts ++ offsiteHosts)
+    )
+    // builtins.listToAttrs (
+      map (
+        host:
+        let
+          job = "${host}-blocky";
+        in
+        {
+          name = job;
+          value = {
+            metadata = meta;
+            spec = {
+              jobName = job;
+              targetEndpoints = [
+                {
+                  targets = [ "${cartographa.hosts.${host}}:${toString blockyProxyPort}" ];
+                  labels = { inherit host; };
+                  interval = "30s";
+                  scrapeTimeout = "10s";
+                  scheme = "http";
+                  path = "/metrics";
+                  relabelConfigs = [
+                    {
+                      action = "replace";
+                      sourceLabels = [ "__address__" ];
+                      regex = ".*";
+                      replacement = host;
+                      targetLabel = "instance";
+                    }
+                  ];
+                }
+              ];
+            };
+          };
+        }
+      ) resolvers
+    );
+}

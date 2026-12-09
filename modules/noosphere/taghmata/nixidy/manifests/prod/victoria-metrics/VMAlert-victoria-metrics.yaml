@@ -1,0 +1,60 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-metrics
+  namespace: observability
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - luna
+  configReloaderResources:
+    limits:
+      cpu: 100m
+      memory: 64Mi
+    requests:
+      cpu: 10m
+      memory: 24Mi
+  datasource:
+    url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
+  evaluationInterval: 30s
+  externalLabels:
+    alert_source: vmalert
+  extraArgs:
+    loggerFormat: json
+    rule.resendDelay: 15m
+  managedMetadata:
+    labels:
+      app.kubernetes.io/part-of: victoria-metrics
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "true"
+  notifier:
+    url: http://vmalertmanager-victoria-metrics.observability.svc.cluster.local:9093
+  remoteRead:
+    url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
+  remoteWrite:
+    url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: 200m
+      memory: 160Mi
+    requests:
+      cpu: 20m
+      memory: 64Mi
+  ruleNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: observability
+  ruleSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
+  selectAllByDefault: false
+  useDefaultResources: false
+  useStrictSecurity: true

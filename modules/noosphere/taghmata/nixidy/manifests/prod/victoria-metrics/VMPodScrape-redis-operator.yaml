@@ -1,0 +1,16 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: redis-operator
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - redis-operator
+  podMetricsEndpoints:
+    - port: metrics
+  selector:
+    matchLabels:
+      name: redis-operator

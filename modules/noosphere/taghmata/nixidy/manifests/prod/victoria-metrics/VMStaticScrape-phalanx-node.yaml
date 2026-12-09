@@ -1,0 +1,25 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: phalanx-node
+  namespace: observability
+spec:
+  jobName: phalanx-node
+  targetEndpoints:
+    - interval: 30s
+      labels:
+        host: phalanx
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: phalanx
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 10s
+      targets:
+        - 192.168.1.46:9100

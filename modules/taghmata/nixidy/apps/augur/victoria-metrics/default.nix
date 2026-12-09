@@ -1,0 +1,641 @@
+# HOM-137 PR 2: VictoriaMetrics shadow metrics, alerting, watchdog prober, and
+# nightly Garage backup.
+#
+# Runs in parallel with kube-prometheus-stack without touching live receivers,
+# Grafana datasources, or Glance URLs (those switch in PR 6a after shadow
+# parity, outage drills, and restore verification pass).
+#
+# Prerequisites before syncing this app:
+#   1. PR 1 (`victoria-metrics-crds` + `victoria-metrics-operator`) synced and
+#      webhook admission verified live.
+#   2. Part A (`manjo/hom137-lucius-disks`) applied via tofunix + lucius deployed
+#      so `/mnt/victoria-metrics/data` exists on `scsi1`.
+#   3. Snapshot/admin auth var generated and manifests re-rendered:
+#        clan vars generate luna --generator victoria-metrics-snapshot-auth
+#        nix run .#render-prod
+{ ... }: {
+  nixidy.envs.prod.apps.victoria-metrics =
+    {
+      cartographa,
+      lib,
+      vars,
+      ...
+    }:
+    let
+      namespace = "observability";
+      vmVersion = "v1.157.0";
+      # Same pinned stock Python image used by apps/cogitator/memos (HOM-137 N5).
+      pythonImage = "python:3.14-alpine@sha256:9585527f17c3a40b81ccc6ddaedf7c50752e761dab54968009f7a4b634d4cc67";
+
+      partOfLabels = {
+        "app.kubernetes.io/part-of" = "victoria-metrics";
+      };
+
+      # Bounded ArgoCD sync retry policy (HOM-137 N12, matches PR 1).
+      retry = {
+        limit = 5;
+        backoff = {
+          duration = "30s";
+          factor = 2;
+          maxDuration = "5m";
+        };
+      };
+
+      # Guarded SopsSecret (same pattern as prometheus-stack ntfy/heartbeat):
+      # evaluates cleanly before `clan vars generate` runs, and wires file://
+      # auth keys onto VMSingle + vmbackup once generated.
+      snapshotAuthSecretName = "victoria-metrics-snapshot-auth";
+      snapshotAuthYaml = vars.shared snapshotAuthSecretName snapshotAuthSecretName;
+      snapshotAuthReady = builtins.pathExists snapshotAuthYaml;
+      snapshotAuthKeyFile = "file:///etc/vm/snapshot-auth/key";
+
+      pve2Pool = import ../../_pve2-pool.nix;
+      luciusTolerations = pve2Pool.tolerations;
+      luciusAffinity = {
+        nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
+          {
+            matchExpressions = [
+              {
+                key = "kubernetes.io/hostname";
+                operator = "In";
+                values = [ "lucius" ];
+              }
+              {
+                key = "taghmata.omnissiah.uk/node-pool";
+                operator = "In";
+                values = [ "pve2" ];
+              }
+            ];
+          }
+        ];
+      };
+
+      # Terra fails the memory headroom gate (PR 1); keep shadow singletons on
+      # luna rather than evicting workloads on pressured nodes (Pending > OOM).
+      lunaAffinity = {
+        nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
+          {
+            matchExpressions = [
+              {
+                key = "kubernetes.io/hostname";
+                operator = "In";
+                values = [ "luna" ];
+              }
+            ];
+          }
+        ];
+      };
+
+      reloaderResources = {
+        requests = {
+          cpu = "10m";
+          memory = "24Mi";
+        };
+        limits = {
+          cpu = "100m";
+          memory = "64Mi";
+        };
+      };
+
+      scrapes = import ./_scrapes.nix {
+        inherit
+          cartographa
+          lib
+          vars
+          namespace
+          partOfLabels
+          ;
+      };
+      prober = import ./_prober.nix {
+        inherit
+          cartographa
+          namespace
+          partOfLabels
+          pythonImage
+          lunaAffinity
+          ;
+      };
+      backup = import ./_backup.nix {
+        inherit
+          lib
+          namespace
+          partOfLabels
+          pythonImage
+          vmVersion
+          luciusAffinity
+          luciusTolerations
+          snapshotAuthSecretName
+          snapshotAuthReady
+          ;
+      };
+      customRules = import ./_custom-rules.nix {
+        inherit
+          cartographa
+          lib
+          vars
+          namespace
+          partOfLabels
+          ;
+      };
+      vmHealthRules = import ./_vm-health-rules.nix {
+        inherit namespace partOfLabels;
+      };
+      upstreamRules = import ./_upstream-rules.nix {
+        inherit lib namespace partOfLabels;
+      };
+
+      # Shadow Alertmanager configuration: mirrors the production routing tree
+      # and N1 inhibition rules, with ZERO live external receivers (all routes
+      # terminate in `null` until PR 6a promotion).
+      shadowAlertmanagerConfig = ''
+        global:
+          resolve_timeout: 5m
+
+        route:
+          receiver: "null"
+          group_by:
+            - namespace
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 12h
+          routes:
+            - receiver: "null"
+              matchers:
+                - alertname = "Watchdog"
+              group_by:
+                - alertname
+              group_wait: 0s
+              group_interval: 1m
+              repeat_interval: 1m
+            - receiver: "null"
+              matchers:
+                - severity = "critical"
+              group_wait: 10s
+              repeat_interval: 3h
+            - receiver: "null"
+              matchers:
+                - severity = "warning"
+                - garage_cluster != ""
+              group_wait: 30s
+              repeat_interval: 12h
+            - receiver: "null"
+              matchers:
+                - severity = "warning"
+                - notify = "phone"
+              group_by:
+                - alertname
+              group_wait: 30s
+              repeat_interval: 12h
+
+        inhibit_rules:
+          # HOM-137 N1: mute vmalert-origin alerts (including lease expirations)
+          # while the independent prober reports VMSingle or lucius unavailable.
+          - source_matchers:
+              - alert_source = "prober"
+              - alertname =~ "VictoriaMetricsUnavailable|LuciusNotReady"
+            target_matchers:
+              - alert_source = "vmalert"
+          - source_matchers:
+              - severity = "critical"
+            target_matchers:
+              - severity =~ "warning|info"
+            equal:
+              - namespace
+              - alertname
+          - source_matchers:
+              - severity = "warning"
+            target_matchers:
+              - severity = "info"
+            equal:
+              - namespace
+              - alertname
+          - source_matchers:
+              - alertname = "InfoInhibitor"
+            target_matchers:
+              - severity = "info"
+            equal:
+              - namespace
+
+        receivers:
+          - name: "null"
+      '';
+    in
+    {
+      # Dedicated non-owner read/write Garage key on `garage-backup`, reflected
+      # into `observability` as `victoria-metrics-backup-s3-secret-key`.
+      garage.keys.victoria-metrics-backup = {
+        cluster = "backup";
+        owner = false;
+        permissions = {
+          read = true;
+          write = true;
+        };
+        secret = {
+          inherit namespace;
+          accessKeyIdKey = "AWS_ACCESS_KEY_ID";
+          secretAccessKeyKey = "AWS_SECRET_ACCESS_KEY";
+        };
+      };
+
+      applications.victoria-metrics = {
+        inherit namespace;
+        syncPolicy.retry = retry;
+
+        yamls = lib.optionals snapshotAuthReady [ (builtins.readFile snapshotAuthYaml) ];
+
+        resources = {
+          # ---- Storage: static node-affined retained local PV on lucius -----
+          storageClasses.victoria-local = {
+            metadata.labels = partOfLabels;
+            provisioner = "kubernetes.io/no-provisioner";
+            volumeBindingMode = "WaitForFirstConsumer";
+            reclaimPolicy = "Retain";
+          };
+
+          # Points at `/mnt/victoria-metrics/data`, which lucius only creates
+          # while `scsi1` is mounted (`victoria-metrics-data-dir.service`). If
+          # the disk is missing, kubelet fails MountVolume rather than writing
+          # to lucius's root disk.
+          persistentVolumes.victoria-metrics-data = {
+            metadata = {
+              labels = partOfLabels // {
+                "app.kubernetes.io/name" = "vmsingle";
+              };
+              annotations."argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";
+            };
+            spec = {
+              capacity.storage = "55Gi";
+              volumeMode = "Filesystem";
+              accessModes = [ "ReadWriteOnce" ];
+              persistentVolumeReclaimPolicy = "Retain";
+              storageClassName = "victoria-local";
+              local.path = "/mnt/victoria-metrics/data";
+              nodeAffinity.required.nodeSelectorTerms = [
+                {
+                  matchExpressions = [
+                    {
+                      key = "kubernetes.io/hostname";
+                      operator = "In";
+                      values = [ "lucius" ];
+                    }
+                  ];
+                }
+              ];
+              claimRef = {
+                inherit namespace;
+                name = "vmsingle-victoria-metrics";
+              };
+            };
+          };
+
+          # ---- VMSingle (lucius) --------------------------------------------
+          vmSingles.victoria-metrics = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              retentionPeriod = "30d";
+              removePvcAfterDelete = false;
+              storageDataPath = "/victoria-metrics-data";
+              storage = {
+                accessModes = [ "ReadWriteOnce" ];
+                storageClassName = "victoria-local";
+                volumeName = "victoria-metrics-data";
+                resources.requests.storage = "55Gi";
+              };
+              managedMetadata.labels = partOfLabels;
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              securityContext = {
+                runAsNonRoot = true;
+                runAsUser = 1000;
+                runAsGroup = 1000;
+                fsGroup = 1000;
+                fsGroupChangePolicy = "OnRootMismatch";
+                seccompProfile.type = "RuntimeDefault";
+              };
+              nodeSelector = {
+                "kubernetes.io/hostname" = "lucius";
+                "taghmata.omnissiah.uk/node-pool" = "pve2";
+              };
+              affinity = luciusAffinity;
+              tolerations = luciusTolerations;
+              resources = {
+                requests = {
+                  cpu = "150m";
+                  memory = "768Mi";
+                };
+                limits = {
+                  cpu = "1000m";
+                  memory = "1536Mi";
+                };
+              };
+              extraArgs = {
+                "storage.minFreeDiskSpaceBytes" = "5GiB";
+                loggerFormat = "json";
+              }
+              // lib.optionalAttrs snapshotAuthReady {
+                snapshotAuthKey = snapshotAuthKeyFile;
+                deleteAuthKey = snapshotAuthKeyFile;
+                forceFlushAuthKey = snapshotAuthKeyFile;
+                forceMergeAuthKey = snapshotAuthKeyFile;
+                configAuthKey = snapshotAuthKeyFile;
+                flagsAuthKey = snapshotAuthKeyFile;
+                pprofAuthKey = snapshotAuthKeyFile;
+                "search.resetCacheAuthKey" = snapshotAuthKeyFile;
+              };
+            }
+            // lib.optionalAttrs snapshotAuthReady {
+              volumes = [
+                {
+                  name = "snapshot-auth";
+                  secret = {
+                    secretName = snapshotAuthSecretName;
+                    defaultMode = 256; # 0400
+                  };
+                }
+              ];
+              volumeMounts = [
+                {
+                  name = "snapshot-auth";
+                  mountPath = "/etc/vm/snapshot-auth";
+                  readOnly = true;
+                }
+              ];
+            };
+          };
+
+          # ---- VMAgent (luna control-plane) ---------------------------------
+          vmAgents.victoria-metrics = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              replicaCount = 1;
+              scrapeInterval = "30s";
+              scrapeTimeout = "10s";
+              selectAllByDefault = false;
+              managedMetadata.labels = partOfLabels;
+              serviceScrapeNamespaceSelector = { };
+              serviceScrapeSelector.matchLabels = partOfLabels;
+              podScrapeNamespaceSelector = { };
+              podScrapeSelector.matchLabels = partOfLabels;
+              nodeScrapeNamespaceSelector = { };
+              nodeScrapeSelector.matchLabels = partOfLabels;
+              staticScrapeNamespaceSelector = { };
+              staticScrapeSelector.matchLabels = partOfLabels;
+              remoteWrite = [
+                {
+                  url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428/api/v1/write";
+                }
+              ];
+              # Pod-local 2 GiB emptyDir queue capped at 1 GiB per HOM-137.
+              remoteWriteSettings = {
+                tmpDataPath = "/var/lib/vmagent-remotewrite-data";
+                maxDiskUsagePerURL = "1GiB";
+              };
+              volumes = [
+                {
+                  name = "remote-write-queue";
+                  emptyDir.sizeLimit = "2Gi";
+                }
+              ];
+              volumeMounts = [
+                {
+                  name = "remote-write-queue";
+                  mountPath = "/var/lib/vmagent-remotewrite-data";
+                }
+              ];
+              extraArgs = {
+                "promscrape.maxScrapeSize" = "16MiB";
+                loggerFormat = "json";
+              };
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
+              affinity = lunaAffinity;
+              resources = {
+                requests = {
+                  cpu = "60m";
+                  memory = "256Mi";
+                };
+                limits = {
+                  cpu = "500m";
+                  memory = "640Mi";
+                };
+              };
+              configReloaderResources = reloaderResources;
+            };
+          };
+
+          # ---- VMAlert (luna control-plane) ---------------------------------
+          vmAlerts.victoria-metrics = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              replicaCount = 1;
+              evaluationInterval = "30s";
+              selectAllByDefault = false;
+              managedMetadata.labels = partOfLabels;
+              ruleNamespaceSelector.matchLabels."kubernetes.io/metadata.name" = namespace;
+              ruleSelector.matchLabels = partOfLabels;
+              datasource.url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
+              remoteRead.url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
+              remoteWrite.url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
+              notifier.url = "http://vmalertmanager-victoria-metrics.${namespace}.svc.cluster.local:9093";
+              # HOM-137 N1: tag vmalert-origin alerts and set resendDelay=15m
+              # with no maxResolveDuration cap below 60m -> 4 x 15m = 60m lease,
+              # while true resolves still fire immediately.
+              externalLabels.alert_source = "vmalert";
+              extraArgs = {
+                "rule.resendDelay" = "15m";
+                loggerFormat = "json";
+              };
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
+              affinity = lunaAffinity;
+              resources = {
+                requests = {
+                  cpu = "20m";
+                  memory = "64Mi";
+                };
+                limits = {
+                  cpu = "200m";
+                  memory = "160Mi";
+                };
+              };
+              configReloaderResources = reloaderResources;
+            };
+          };
+
+          # ---- Shadow VMAlertmanager (luna control-plane, no live receivers) -
+          vmAlertmanagers.victoria-metrics = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              replicaCount = 1;
+              selectAllByDefault = false;
+              managedMetadata.labels = partOfLabels;
+              configRawYaml = shadowAlertmanagerConfig;
+              storage.emptyDir.sizeLimit = "256Mi";
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
+              affinity = lunaAffinity;
+              resources = {
+                requests = {
+                  cpu = "10m";
+                  memory = "64Mi";
+                };
+                limits = {
+                  cpu = "200m";
+                  memory = "160Mi";
+                };
+              };
+              configReloaderResources = reloaderResources;
+            };
+          };
+
+          # ---- NetworkPolicies (HOM-137 N11: direct clients under Calico) ---
+          networkPolicies = {
+            vmsingle-victoria-metrics = {
+              metadata = {
+                inherit namespace;
+                labels = partOfLabels;
+              };
+              spec = {
+                podSelector.matchLabels = {
+                  "app.kubernetes.io/name" = "vmsingle";
+                  "app.kubernetes.io/instance" = "victoria-metrics";
+                };
+                policyTypes = [ "Ingress" ];
+                ingress = [
+                  {
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = 8428;
+                      }
+                    ];
+                    from = [
+                      {
+                        podSelector.matchLabels = {
+                          "app.kubernetes.io/name" = "vmagent";
+                          "app.kubernetes.io/instance" = "victoria-metrics";
+                        };
+                      }
+                      {
+                        podSelector.matchLabels = {
+                          "app.kubernetes.io/name" = "vmalert";
+                          "app.kubernetes.io/instance" = "victoria-metrics";
+                        };
+                      }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
+                      }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-backup";
+                      }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "grafana";
+                      }
+                      {
+                        namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "glance";
+                        podSelector.matchLabels.app = "glance";
+                      }
+                    ];
+                  }
+                ];
+              };
+            };
+
+            vmalertmanager-victoria-metrics = {
+              metadata = {
+                inherit namespace;
+                labels = partOfLabels;
+              };
+              spec = {
+                podSelector.matchLabels = {
+                  "app.kubernetes.io/name" = "vmalertmanager";
+                  "app.kubernetes.io/instance" = "victoria-metrics";
+                };
+                policyTypes = [ "Ingress" ];
+                ingress = [
+                  {
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = 9093;
+                      }
+                    ];
+                    from = [
+                      {
+                        podSelector.matchLabels = {
+                          "app.kubernetes.io/name" = "vmalert";
+                          "app.kubernetes.io/instance" = "victoria-metrics";
+                        };
+                      }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
+                      }
+                      {
+                        podSelector.matchLabels = {
+                          "app.kubernetes.io/name" = "vmagent";
+                          "app.kubernetes.io/instance" = "victoria-metrics";
+                        };
+                      }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "grafana";
+                      }
+                    ];
+                  }
+                ];
+              };
+            };
+          };
+
+          # ---- RBAC for garage-operator HTTPS metrics scrape ----------------
+          clusterRoleBindings = prober.clusterRoleBindings // {
+            garage-operator-metrics-reader-vmagent = {
+              metadata.labels = partOfLabels;
+              roleRef = {
+                apiGroup = "rbac.authorization.k8s.io";
+                kind = "ClusterRole";
+                name = "garage-operator-metrics-reader";
+              };
+              subjects = [
+                {
+                  kind = "ServiceAccount";
+                  name = "vmagent-victoria-metrics";
+                  inherit namespace;
+                }
+              ];
+            };
+          };
+
+          inherit (prober)
+            serviceAccounts
+            clusterRoles
+            services
+            deployments
+            ;
+          configMaps = prober.configMaps // backup.configMaps;
+          inherit (backup) cronJobs;
+          inherit (scrapes)
+            vmNodeScrapes
+            vmServiceScrapes
+            vmPodScrapes
+            vmStaticScrapes
+            ;
+          vmRules = customRules // vmHealthRules // upstreamRules;
+        };
+      };
+    };
+}

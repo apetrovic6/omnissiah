@@ -1,0 +1,69 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMNodeScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: kubelet-cadvisor
+  namespace: observability
+spec:
+  bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+  honorLabels: true
+  honorTimestamps: true
+  interval: 10s
+  metricRelabelConfigs:
+    - action: drop
+      regex: container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)
+      sourceLabels:
+        - __name__
+    - action: drop
+      regex: container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)
+      sourceLabels:
+        - __name__
+    - action: drop
+      regex: container_memory_mapped_file
+      sourceLabels:
+        - __name__
+    - action: drop
+      regex: container_(file_descriptors|tasks_state|threads_max)
+      sourceLabels:
+        - __name__
+    - action: drop
+      regex: container_memory_failures_total;hierarchy
+      sourceLabels:
+        - __name__
+        - scope
+    - action: drop
+      regex: container_network_.*;(cali|cilium|cni|lxc|nodelocaldns|tunl).*
+      sourceLabels:
+        - __name__
+        - interface
+    - action: drop
+      regex: container_spec.*
+      sourceLabels:
+        - __name__
+    - action: drop
+      regex: .+;
+      sourceLabels:
+        - id
+        - pod
+  path: /metrics/cadvisor
+  port: "10250"
+  relabelConfigs:
+    - action: replace
+      sourceLabels:
+        - __metrics_path__
+      targetLabel: metrics_path
+    - action: replace
+      sourceLabels:
+        - __meta_kubernetes_node_name
+      targetLabel: node
+    - action: replace
+      replacement: kubelet
+      targetLabel: job
+    - action: replace
+      replacement: https-metrics
+      targetLabel: endpoint
+  scheme: https
+  tlsConfig:
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    insecureSkipVerify: true

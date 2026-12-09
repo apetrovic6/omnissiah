@@ -1,0 +1,22 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: coredns
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  podMetricsEndpoints:
+    - interval: 30s
+      path: /metrics
+      port: tcp-9153
+      relabelConfigs:
+        - action: replace
+          replacement: coredns
+          targetLabel: job
+  selector:
+    matchLabels:
+      k8s-app: kube-dns

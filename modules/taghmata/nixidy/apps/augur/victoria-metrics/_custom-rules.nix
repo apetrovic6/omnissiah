@@ -1,0 +1,722 @@
+# Native VMRules for all 8 custom rule sets ported 1:1 from prometheus-stack
+# (Blocky, Cerberus, Clan nodes incl. conditional #140 offsite hosts,
+# Forge write-access audit, Garage, Hermes, Obsidian, Renovate).
+#
+# Kept independent of prometheus-stack so PR 7 can delete prometheus-grafana's
+# PrometheusRules without breaking VictoriaMetrics alerting.
+{
+  cartographa,
+  lib,
+  vars,
+  namespace,
+  partOfLabels,
+}:
+let
+  meta = {
+    inherit namespace;
+    labels = partOfLabels;
+  };
+
+  # ---- Shared host/resolver discovery (same inputs as _scrapes.nix) ---------
+  inherit ((import ../../../../../../inventory/machines.nix { }).inventory) machines;
+  overlay = import ../../../../../cartographa/_offsite-monitoring.nix {
+    inherit lib machines vars;
+    inherit (cartographa) hosts;
+    enableHosts = cartographa.offsiteHostsEnabled;
+  };
+  offsite = host: overlay.controllers ? ${host};
+  offsiteHosts =
+    if !cartographa.offsiteScrapes then
+      [ ]
+    else if !overlay.enableHosts then
+      throw "offsite monitoring: enable the hosts before enabling scrapes"
+    else if overlay.ready then
+      builtins.attrNames overlay.controllers
+    else
+      throw "offsite monitoring: provision Clan network and key vars for every participant before enabling scrapes";
+
+  lanHosts = builtins.filter (
+    name:
+    let
+      m = machines.${name};
+      tags = m.tags or [ ];
+    in
+    builtins.elem "base" tags
+    && !offsite name
+    && !(builtins.elem "taghmata" tags)
+    && (m.machineClass or "nixos") == "nixos"
+    && cartographa.hosts ? ${name}
+  ) (builtins.attrNames machines);
+
+  servers = builtins.filter (
+    name:
+    let
+      tags = machines.${name}.tags or [ ];
+    in
+    name != "cerberus" && !(builtins.elem "workstation" tags) && !(builtins.elem "laptop" tags)
+  ) lanHosts;
+
+  hostOf =
+    address:
+    let
+      names = builtins.filter (n: cartographa.hosts.${n} == address) (
+        builtins.attrNames cartographa.hosts
+      );
+    in
+    assert lib.assertMsg (names != [ ]) "lan.resolvers entry ${address} is not in cartographa.hosts";
+    builtins.head names;
+  resolvers = map hostOf cartographa.lan.resolvers;
+
+  # ---- Blocky ---------------------------------------------------------------
+  blockyProxyPort = 4001;
+  blockyJob = host: "${host}-blocky";
+  blockyJobs = lib.concatMapStringsSep "|" blockyJob resolvers;
+  blockySel = ''job=~"${blockyJobs}"'';
+  blockyNodeJobs = lib.concatMapStringsSep "|" (h: "${h}-node") (
+    builtins.filter (h: h != "cerberus") resolvers
+  );
+  phoneWarn = {
+    severity = "warning";
+    notify = "phone";
+  };
+  denylistGroups = {
+    ads = 300000;
+    nrd = 2000000;
+  };
+  denylistRules = lib.concatLists (
+    lib.mapAttrsToList (group: min: [
+      {
+        alert = "BlockyDenylist${lib.toUpper (builtins.substring 0 1 group)}${
+          builtins.substring 1 (-1) group
+        }TooSmall";
+        expr = ''sum by (instance, host) (blocky_denylist_cache_entries{${blockySel},group="${group}"}) < ${toString min}'';
+        "for" = "30m";
+        labels = phoneWarn;
+        annotations = {
+          summary = "Blocky {{ $labels.host }} has a suspiciously small ${group} denylist";
+          description = "The ${group} denylist group has {{ $value }} entries on {{ $labels.host }} (alert below ${toString min}; 30 minutes, since servitor loads its lists for a while after every restart). Its lists failed to download or parse and no cached copy was used, so those names are being answered normally. Check `journalctl -u blocky` on {{ $labels.host }} for download errors, `blocky_failed_downloads_total` in the Blocky dashboard${
+            lib.optionalString (
+              group == "nrd"
+            ) ", and `blocky-nrd.service` (the list is converted into /var/lib/blocky-nrd)"
+          }.";
+        };
+      }
+      {
+        alert = "BlockyDenylist${lib.toUpper (builtins.substring 0 1 group)}${
+          builtins.substring 1 (-1) group
+        }Missing";
+        expr = ''up{${blockySel}} == 1 unless on (instance) blocky_denylist_cache_entries{group="${group}"}'';
+        "for" = "30m";
+        labels = phoneWarn;
+        annotations = {
+          summary = "Blocky {{ $labels.host }} reports no ${group} denylist";
+          description = "Blocky on {{ $labels.host }} is up but exports no blocky_denylist_cache_entries for the ${group} group: the group is not configured or its lists never loaded. Check `journalctl -u blocky` on the host and the denylists in modules/rites/blocky.nix.";
+        };
+      }
+    ]) denylistGroups
+  );
+
+  # ---- Cerberus -------------------------------------------------------------
+  cerberusTarget = "${cartographa.hosts.cerberus}:9100";
+  cerberusSel = ''job="cerberus-node"'';
+  cerberusFs = ''fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"'';
+
+  # ---- Clan nodes -----------------------------------------------------------
+  nodeJob = host: "${host}-node";
+  gatewayUp = ''up{job="${nodeJob overlay.gateway}"}'';
+  proxyActive = ''node_systemd_unit_state{job="${nodeJob overlay.gateway}",name="offsite-scrape-proxy.service",state="active"}'';
+  gatewayReady = "(max_over_time(${gatewayUp}[2m]) == 1 and on() max_over_time(${proxyActive}[2m]) == 1)";
+
+  # ---- Garage ---------------------------------------------------------------
+  garageSel = ''garage_cluster=~"garage-main|garage-backup"'';
+  garageBound = metric: ''
+    (
+      ${metric}{${garageSel}}
+      * on (persistentvolume) group_left ()
+      (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+    )
+  '';
+  censusBlocks = garageBound "garage_census_blocks";
+in
+{
+  vm-blocky = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "blocky.availability";
+        rules = [
+          {
+            alert = "BlockyInstanceDown";
+            expr = "up{${blockySel}} == 0";
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Blocky on {{ $labels.host }} is not answering its metrics scrape";
+              description = "The scrape of {{ $labels.host }}:${toString blockyProxyPort} has failed for over 5 minutes. Clients fail over to the other resolvers, so DNS still works but redundancy is gone. Check, in order: the host is up; `systemctl status blocky blocky-metrics-proxy` on it; its firewall admits the k8s node the VMAgent pod runs on (modules/rites/blocky.nix, metricsProxy.sources). If only this alert fires and `dig @{{ $labels.host }}` works, it is the proxy or the firewall, not DNS.";
+            };
+          }
+          {
+            alert = "BlockyAllInstancesDown";
+            expr = "(sum(up{${blockySel}} == 1) or vector(0)) == 0";
+            "for" = "2m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "No Blocky resolver is answering its metrics scrape";
+              description = "None of ${lib.concatStringsSep ", " resolvers} has been scraped successfully for 2 minutes. Either all three resolvers are down (the LAN has no DNS: check `dig @${builtins.head cartographa.lan.resolvers} example.org` from a LAN machine) or the scrape path is broken for all of them.";
+            };
+          }
+        ];
+      }
+      {
+        name = "blocky.health";
+        rules = [
+          {
+            alert = "BlockyBlockingDisabled";
+            expr = "blocky_blocking_enabled{${blockySel}} == 0";
+            "for" = "30m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Blocking is disabled on Blocky {{ $labels.host }}";
+              description = "blocky_blocking_enabled has been 0 for 30 minutes: ads and newly registered domains are being answered normally on {{ $labels.host }}. Re-enable on the host: `curl -X GET http://127.0.0.1:4000/api/blocking/enable`, or restart blocky.service.";
+            };
+          }
+        ]
+        ++ denylistRules;
+      }
+      {
+        name = "blocky.units";
+        rules = [
+          {
+            alert = "BlockyHelperUnitFailed";
+            expr = ''node_systemd_unit_state{job=~"${blockyNodeJobs}",name=~"blocky-(querylog-watchdog|nrd)[.]service",state="failed"} == 1'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "{{ $labels.name }} is failed on {{ $labels.instance }}";
+              description = "blocky-nrd.service failing means the newly-registered-domains list is stale (the previous file is kept); blocky-querylog-watchdog.service failing is deliberate when Postgres refused Blocky's login. Read `journalctl -u {{ $labels.name }}` on the host, fix the cause, then `systemctl reset-failed {{ $labels.name }}`.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-cerberus = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "cerberus.availability";
+        rules = [
+          {
+            alert = "CerberusTargetDown";
+            expr = "up{${cerberusSel}} == 0";
+            "for" = "3m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "cerberus is not answering its metrics scrape";
+              description = "The scrape of ${cerberusTarget} has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the node-IP firewall rules no longer match the node the scraper pod is on.";
+            };
+          }
+          {
+            alert = "CerberusTargetAbsent";
+            expr = "absent(up{${cerberusSel}})";
+            "for" = "3m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "cerberus is not being scraped at all";
+              description = "No target for job=cerberus-node exists in the VMAgent configuration for over 3 minutes. Check VMStaticScrape cerberus-node in observability.";
+            };
+          }
+        ];
+      }
+      {
+        name = "cerberus.storage";
+        rules = [
+          {
+            alert = "CerberusFilesystemHighUsage";
+            expr = ''
+              1 - (
+                node_filesystem_avail_bytes{${cerberusSel},${cerberusFs}}
+                /
+                node_filesystem_size_bytes{${cerberusSel},${cerberusFs}}
+              ) > 0.85
+            '';
+            "for" = "15m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "cerberus filesystem {{ $labels.mountpoint }} is over 85% full";
+              description = "Used has been above 85% for over 15 minutes ({{ $value | humanizePercentage }} used on {{ $labels.mountpoint }}, device {{ $labels.device }}). First suspects: nix store/gc margins, runner workspaces, /var/lib container volumes.";
+            };
+          }
+          {
+            alert = "CerberusFilesystemAlmostFull";
+            expr = ''
+              1 - (
+                node_filesystem_avail_bytes{${cerberusSel},${cerberusFs}}
+                /
+                node_filesystem_size_bytes{${cerberusSel},${cerberusFs}}
+              ) > 0.95
+            '';
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "cerberus filesystem {{ $labels.mountpoint }} is over 95% full";
+              description = "Used has been above 95% for over 10 minutes ({{ $value | humanizePercentage }}). At this level Postgres, Forgejo and the nix daemon start failing writes.";
+            };
+          }
+          {
+            alert = "CerberusFilesystemSpaceFillingUp";
+            expr = ''
+              (
+                node_filesystem_avail_bytes{${cerberusSel},${cerberusFs}}
+                /
+                node_filesystem_size_bytes{${cerberusSel},${cerberusFs}} < 0.20
+              )
+              and
+              (
+                predict_linear(node_filesystem_avail_bytes{${cerberusSel},${cerberusFs}}[6h], 24*60*60) < 0
+              )
+              and
+              (
+                node_filesystem_readonly{${cerberusSel},${cerberusFs}} == 0
+              )
+            '';
+            "for" = "30m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "cerberus filesystem {{ $labels.mountpoint }} is predicted to fill within 24 hours";
+              description = "predict_linear over 6h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} crossing zero within the next 24 hours while available is already under 20% (available now: {{ $value | humanizePercentage }} of the filesystem).";
+            };
+          }
+        ];
+      }
+      {
+        name = "cerberus.system";
+        rules = [
+          {
+            alert = "CerberusSystemdUnitFailed";
+            expr = ''node_systemd_unit_state{${cerberusSel},state="failed"} == 1'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "systemd unit {{ $labels.name }} is failed on cerberus";
+              description = "node_systemd_unit_state{name={{ $labels.name }},state=failed} has been 1 for over 5 minutes (unit type {{ $labels.type }}). Check the unit and run `systemctl reset-failed`.";
+            };
+          }
+          {
+            alert = "CerberusMemoryPressure";
+            expr = ''
+              node_memory_MemAvailable_bytes{${cerberusSel}}
+              /
+              node_memory_MemTotal_bytes{${cerberusSel}} < 0.10
+            '';
+            "for" = "15m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "cerberus has been low on available memory for 15 minutes";
+              description = "node_memory_MemAvailable_bytes has been under 10% of node_memory_MemTotal_bytes for over 15 minutes ({{ $value | humanizePercentage }} available).";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-clan-nodes = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "clan-nodes.availability";
+        rules =
+          builtins.concatMap (
+            host:
+            let
+              sel = ''job="${nodeJob host}"'';
+            in
+            [
+              {
+                alert = "ClanNodeTargetDown";
+                expr = "up{${sel}} == 0" + lib.optionalString (offsite host) " and on() ${gatewayReady}";
+                "for" = "5m";
+                labels = {
+                  severity = "critical";
+                  inherit host;
+                };
+                annotations = {
+                  summary = "${host} is not answering its metrics scrape";
+                  description =
+                    if offsite host then
+                      "The scrape of ${overlay.target host} via ${overlay.gateway} has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP ${toString overlay.controllerPort}."
+                    else
+                      "The scrape of ${cartographa.hosts.${host}}:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).";
+                };
+              }
+              {
+                alert = "ClanNodeTargetAbsent";
+                expr = "absent(up{${sel}})";
+                "for" = "5m";
+                labels = {
+                  severity = "critical";
+                  inherit host;
+                };
+                annotations = {
+                  summary = "${host} is not being scraped at all";
+                  description = "No target for job=${nodeJob host} exists in the VMAgent configuration: check VMStaticScrape ${nodeJob host} in observability.";
+                };
+              }
+            ]
+          ) (servers ++ offsiteHosts)
+          ++ lib.optional (offsiteHosts != [ ]) {
+            alert = "ClanOffsiteScrapeProxyDown";
+            expr = "${gatewayUp} == 1 unless on() (${proxyActive} == 1)";
+            "for" = "5m";
+            labels = {
+              severity = "critical";
+              host = overlay.gateway;
+            };
+            annotations = {
+              summary = "${overlay.gateway}'s off-site metrics proxy is not active";
+              description = "The gateway responds to its LAN scrape but offsite-scrape-proxy.service has not reported active for over 5 minutes. Check that unit on ${overlay.gateway}; it is shared by all off-site node scrapes.";
+            };
+          };
+      }
+    ];
+  };
+
+  vm-forge-collab-audit = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "forge-collab-audit.units";
+        rules = [
+          {
+            alert = "ForgeWriteAuditFailed";
+            expr = ''node_systemd_unit_state{job="cerberus-node",name="forge-collab-audit.service",state="failed"} == 1'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The forge write-access audit failed on cerberus";
+              description = "forge-collab-audit.service is failed on {{ $labels.instance }}. `journalctl -u forge-collab-audit` on cerberus says why; `sudo systemctl start forge-collab-audit` re-checks.";
+            };
+          }
+          {
+            alert = "ForgeWriteAuditStale";
+            expr = ''time() - node_systemd_timer_last_trigger_seconds{job="cerberus-node",name="forge-collab-audit.timer"} > 50 * 3600'';
+            "for" = "1h";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The forge write-access audit has not run for two days";
+              description = "forge-collab-audit.timer on {{ $labels.instance }} last fired {{ $value | humanizeDuration }} ago; it should fire daily. `systemctl list-timers forge-collab-audit` on cerberus.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-garage = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "garage.cluster";
+        rules = [
+          {
+            alert = "GarageClusterUnavailable";
+            expr = "min by (garage_cluster) (cluster_available{${garageSel}}) == 0";
+            "for" = "1m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} is unavailable";
+              description = "cluster_available has been 0 for over a minute: the cluster lost quorum and is refusing reads/writes.";
+            };
+          }
+          {
+            alert = "GarageClusterUnhealthy";
+            expr = "min by (garage_cluster) (cluster_healthy{${garageSel}}) == 0";
+            "for" = "3m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} reports unhealthy";
+              description = "cluster_healthy has been 0 for over 3 minutes. The cluster still serves requests but is degraded.";
+            };
+          }
+          {
+            alert = "GarageStorageNodesMissing";
+            expr = ''
+              (
+                min by (garage_cluster) (cluster_connected_nodes{${garageSel}})
+                <
+                min by (garage_cluster) (garage_replication_factor{${garageSel}})
+              )
+              or
+              (
+                min by (garage_cluster) (cluster_storage_nodes_ok{${garageSel}})
+                <
+                min by (garage_cluster) (garage_replication_factor{${garageSel}})
+              )
+            '';
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} has fewer than {{ $value }} storage nodes available";
+              description = "cluster_connected_nodes or cluster_storage_nodes_ok has been below garage_replication_factor for over 5 minutes.";
+            };
+          }
+          {
+            alert = "GaragePartitionsWithoutQuorum";
+            expr = ''
+              min by (garage_cluster) (cluster_partitions_quorum{${garageSel}})
+              <
+              min by (garage_cluster) (cluster_partitions{${garageSel}})
+            '';
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} has partitions without quorum";
+              description = "cluster_partitions_quorum < cluster_partitions for over 5 minutes ({{ $value }} partitions in quorum).";
+            };
+          }
+          {
+            alert = "GaragePartitionsUnderReplicated";
+            expr = ''
+              min by (garage_cluster) (cluster_partitions_all_ok{${garageSel}})
+              <
+              min by (garage_cluster) (cluster_partitions{${garageSel}})
+            '';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} has under-replicated partitions";
+              description = "cluster_partitions_all_ok < cluster_partitions for over 15 minutes: quorum is one node loss away.";
+            };
+          }
+        ];
+      }
+      {
+        name = "garage.scrape";
+        rules = [
+          {
+            alert = "GarageTargetDown";
+            expr = "up{${garageSel}} == 0";
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage admin endpoint {{ $labels.pod }} ({{ $labels.garage_cluster }}) is down";
+              description = "The scrape of /metrics on admin port 3903 has failed for over 5 minutes.";
+            };
+          }
+          {
+            alert = "GarageClusterNotScraped";
+            expr = "count by (garage_cluster) (up{${garageSel}}) < 3";
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} is not fully scraped";
+              description = "Fewer than 3 Garage admin targets are present for this cluster for over 15 minutes ({{ $value }} seen).";
+            };
+          }
+        ];
+      }
+      {
+        name = "garage.storage";
+        rules = [
+          {
+            alert = "GarageDiskCapacityHigh";
+            expr = ''
+              1 -
+              min by (garage_cluster, instance, pod, node) (
+                garage_local_disk_avail{${garageSel}}
+                /
+                garage_local_disk_total{${garageSel}}
+              ) > 0.85
+            '';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 85% full";
+              description = "The most-used filesystem on this storage node has been above 85% for over 15 minutes ({{ $value }} used).";
+            };
+          }
+          {
+            alert = "GarageDiskAlmostFull";
+            expr = ''
+              1 -
+              min by (garage_cluster, instance, pod, node) (
+                garage_local_disk_avail{${garageSel}}
+                /
+                garage_local_disk_total{${garageSel}}
+              ) > 0.95
+            '';
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 95% full";
+              description = "Above 95% used for over 10 minutes ({{ $value }}). Writes start failing and a full metadata volume takes the node out of the cluster.";
+            };
+          }
+          {
+            alert = "GarageBlockResyncErrors";
+            expr = "max by (garage_cluster) (block_resync_errored_blocks{${garageSel}}) > 0";
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} has block resync errors";
+              description = "block_resync_errored_blocks has been non-zero for over 10 minutes ({{ $value }} blocks).";
+            };
+          }
+          {
+            alert = "GarageResyncQueueStalled";
+            expr = ''
+              (block_resync_queue_length{${garageSel}} > 0)
+              and
+              (increase(block_resync_counter{${garageSel}}[1h]) < 1)
+            '';
+            "for" = "10m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) has a stalled resync queue";
+              description = "block_resync_queue_length has been non-empty with fewer than one completed resync in the last hour ({{ $value }} blocks queued).";
+            };
+          }
+        ];
+      }
+      {
+        name = "garage.bucket";
+        rules = [
+          {
+            alert = "GarageBucketQuotaNearing";
+            expr = ''
+              max by (namespace, bucket)
+                (garage_operator_bucket_quota_size_utilization_ratio{bucket=~"sccache|sccache-ci"})
+              > 0.85
+            '';
+            "for" = "15m";
+            labels = {
+              severity = "warning";
+              garage_cluster = "garage-main";
+            };
+            annotations = {
+              summary = "Garage bucket {{ $labels.bucket }} ({{ $labels.garage_cluster }}) is above 85% of its size quota";
+              description = "garage_operator_bucket_quota_size_utilization_ratio has been above 0.85 for over 15 minutes ({{ $value }} of quota used).";
+            };
+          }
+        ];
+      }
+      {
+        name = "garage.census";
+        rules = [
+          {
+            alert = "GarageDataMarkerMissing";
+            expr = "${garageBound "garage_census_marker_present"} == 0";
+            "for" = "1m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Garage data directory {{ $labels.persistentvolumeclaim }} ({{ $labels.garage_cluster }}) has lost its garage-marker";
+              description = "The garage-marker file is gone from a live data directory of {{ $labels.garage_cluster }}. Do not restart the node before restoring the marker and running `garage repair --yes blocks`.";
+            };
+          }
+          {
+            alert = "GarageBlockCountDivergence";
+            expr = ''
+              (
+                max by (garage_cluster) (${censusBlocks})
+                -
+                min by (garage_cluster) (${censusBlocks})
+              )
+              /
+              max by (garage_cluster) (${censusBlocks})
+              > 0.01
+            '';
+            "for" = "40m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Garage cluster {{ $labels.garage_cluster }} nodes hold different numbers of blocks";
+              description = "With replication factor 3 every node holds every block, but the nodes' block counts have differed by more than 1% for over 40 minutes ({{ $value | humanizePercentage }}).";
+            };
+          }
+          {
+            alert = "GarageBlockCensusIncomplete";
+            expr = ''
+              (time() - min by (garage_cluster) (garage_census_last_scan_timestamp_seconds{${garageSel}}) > 3600)
+              or
+              absent(garage_census_last_scan_timestamp_seconds{garage_cluster="garage-backup"})
+              or
+              absent(garage_census_last_scan_timestamp_seconds{garage_cluster="garage-main"})
+              or
+              (count by (garage_cluster) (${censusBlocks}) < 3)
+            '';
+            "for" = "40m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "The {{ $labels.garage_cluster }} block census is stale or missing a node";
+              description = "The census has not finished a scan in over an hour, or has fewer than 3 live data directories to report.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-hermes = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "hermes.units";
+        rules = [
+          {
+            alert = "HermesWorkTokenUnitFailed";
+            expr = ''node_systemd_unit_state{job="ryza-node",name="hermes-work-token.service",state="failed"} == 1'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The Hermes work profile's DevZero token check is failing";
+              description = "hermes-work-token.service has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u hermes-work-token` on ryza.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-obsidian = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "obsidian.vaults";
+        rules = [
+          {
+            alert = "ObsidianVaultUnhealthy";
+            expr = ''node_systemd_unit_state{job="stygies-node",name=~"(livesync-watchdog|obsidian-history|obsidian-perms)-.+[.]service",state="failed"} == 1'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "An Obsidian agent vault on stygies needs attention";
+              description = "{{ $labels.name }} has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u {{ $labels.name }}` on stygies.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
+  vm-renovate = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "renovate.units";
+        rules = [
+          {
+            alert = "RenovateRunFailed";
+            expr = ''node_systemd_unit_state{job="ryza-node",name="renovate.service",state="failed"} == 1'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The weekly Renovate run on ryza failed";
+              description = "renovate.service is failed on {{ $labels.instance }}. Check `journalctl -u renovate` on ryza; `sudo systemctl start renovate` retries.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+}

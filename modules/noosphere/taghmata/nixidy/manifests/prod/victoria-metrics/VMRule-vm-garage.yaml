@@ -1,0 +1,216 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-garage
+  namespace: observability
+spec:
+  groups:
+    - name: garage.cluster
+      rules:
+        - alert: GarageClusterUnavailable
+          annotations:
+            description: 'cluster_available has been 0 for over a minute: the cluster lost quorum and is refusing reads/writes.'
+            summary: Garage cluster {{ $labels.garage_cluster }} is unavailable
+          expr: min by (garage_cluster) (cluster_available{garage_cluster=~"garage-main|garage-backup"}) == 0
+          for: 1m
+          labels:
+            severity: critical
+        - alert: GarageClusterUnhealthy
+          annotations:
+            description: cluster_healthy has been 0 for over 3 minutes. The cluster still serves requests but is degraded.
+            summary: Garage cluster {{ $labels.garage_cluster }} reports unhealthy
+          expr: min by (garage_cluster) (cluster_healthy{garage_cluster=~"garage-main|garage-backup"}) == 0
+          for: 3m
+          labels:
+            severity: critical
+        - alert: GarageStorageNodesMissing
+          annotations:
+            description: cluster_connected_nodes or cluster_storage_nodes_ok has been below garage_replication_factor for over 5 minutes.
+            summary: Garage cluster {{ $labels.garage_cluster }} has fewer than {{ $value }} storage nodes available
+          expr: |
+            (
+              min by (garage_cluster) (cluster_connected_nodes{garage_cluster=~"garage-main|garage-backup"})
+              <
+              min by (garage_cluster) (garage_replication_factor{garage_cluster=~"garage-main|garage-backup"})
+            )
+            or
+            (
+              min by (garage_cluster) (cluster_storage_nodes_ok{garage_cluster=~"garage-main|garage-backup"})
+              <
+              min by (garage_cluster) (garage_replication_factor{garage_cluster=~"garage-main|garage-backup"})
+            )
+          for: 5m
+          labels:
+            severity: critical
+        - alert: GaragePartitionsWithoutQuorum
+          annotations:
+            description: cluster_partitions_quorum < cluster_partitions for over 5 minutes ({{ $value }} partitions in quorum).
+            summary: Garage cluster {{ $labels.garage_cluster }} has partitions without quorum
+          expr: |
+            min by (garage_cluster) (cluster_partitions_quorum{garage_cluster=~"garage-main|garage-backup"})
+            <
+            min by (garage_cluster) (cluster_partitions{garage_cluster=~"garage-main|garage-backup"})
+          for: 5m
+          labels:
+            severity: critical
+        - alert: GaragePartitionsUnderReplicated
+          annotations:
+            description: 'cluster_partitions_all_ok < cluster_partitions for over 15 minutes: quorum is one node loss away.'
+            summary: Garage cluster {{ $labels.garage_cluster }} has under-replicated partitions
+          expr: |
+            min by (garage_cluster) (cluster_partitions_all_ok{garage_cluster=~"garage-main|garage-backup"})
+            <
+            min by (garage_cluster) (cluster_partitions{garage_cluster=~"garage-main|garage-backup"})
+          for: 15m
+          labels:
+            severity: warning
+    - name: garage.scrape
+      rules:
+        - alert: GarageTargetDown
+          annotations:
+            description: The scrape of /metrics on admin port 3903 has failed for over 5 minutes.
+            summary: Garage admin endpoint {{ $labels.pod }} ({{ $labels.garage_cluster }}) is down
+          expr: up{garage_cluster=~"garage-main|garage-backup"} == 0
+          for: 5m
+          labels:
+            severity: critical
+        - alert: GarageClusterNotScraped
+          annotations:
+            description: Fewer than 3 Garage admin targets are present for this cluster for over 15 minutes ({{ $value }} seen).
+            summary: Garage cluster {{ $labels.garage_cluster }} is not fully scraped
+          expr: count by (garage_cluster) (up{garage_cluster=~"garage-main|garage-backup"}) < 3
+          for: 15m
+          labels:
+            severity: warning
+    - name: garage.storage
+      rules:
+        - alert: GarageDiskCapacityHigh
+          annotations:
+            description: The most-used filesystem on this storage node has been above 85% for over 15 minutes ({{ $value }} used).
+            summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 85% full
+          expr: |
+            1 -
+            min by (garage_cluster, instance, pod, node) (
+              garage_local_disk_avail{garage_cluster=~"garage-main|garage-backup"}
+              /
+              garage_local_disk_total{garage_cluster=~"garage-main|garage-backup"}
+            ) > 0.85
+          for: 15m
+          labels:
+            severity: warning
+        - alert: GarageDiskAlmostFull
+          annotations:
+            description: Above 95% used for over 10 minutes ({{ $value }}). Writes start failing and a full metadata volume takes the node out of the cluster.
+            summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 95% full
+          expr: |
+            1 -
+            min by (garage_cluster, instance, pod, node) (
+              garage_local_disk_avail{garage_cluster=~"garage-main|garage-backup"}
+              /
+              garage_local_disk_total{garage_cluster=~"garage-main|garage-backup"}
+            ) > 0.95
+          for: 10m
+          labels:
+            severity: critical
+        - alert: GarageBlockResyncErrors
+          annotations:
+            description: block_resync_errored_blocks has been non-zero for over 10 minutes ({{ $value }} blocks).
+            summary: Garage cluster {{ $labels.garage_cluster }} has block resync errors
+          expr: max by (garage_cluster) (block_resync_errored_blocks{garage_cluster=~"garage-main|garage-backup"}) > 0
+          for: 10m
+          labels:
+            severity: critical
+        - alert: GarageResyncQueueStalled
+          annotations:
+            description: block_resync_queue_length has been non-empty with fewer than one completed resync in the last hour ({{ $value }} blocks queued).
+            summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) has a stalled resync queue
+          expr: |
+            (block_resync_queue_length{garage_cluster=~"garage-main|garage-backup"} > 0)
+            and
+            (increase(block_resync_counter{garage_cluster=~"garage-main|garage-backup"}[1h]) < 1)
+          for: 10m
+          labels:
+            severity: warning
+    - name: garage.bucket
+      rules:
+        - alert: GarageBucketQuotaNearing
+          annotations:
+            description: garage_operator_bucket_quota_size_utilization_ratio has been above 0.85 for over 15 minutes ({{ $value }} of quota used).
+            summary: Garage bucket {{ $labels.bucket }} ({{ $labels.garage_cluster }}) is above 85% of its size quota
+          expr: |
+            max by (namespace, bucket)
+              (garage_operator_bucket_quota_size_utilization_ratio{bucket=~"sccache|sccache-ci"})
+            > 0.85
+          for: 15m
+          labels:
+            garage_cluster: garage-main
+            severity: warning
+    - name: garage.census
+      rules:
+        - alert: GarageDataMarkerMissing
+          annotations:
+            description: The garage-marker file is gone from a live data directory of {{ $labels.garage_cluster }}. Do not restart the node before restoring the marker and running `garage repair --yes blocks`.
+            summary: Garage data directory {{ $labels.persistentvolumeclaim }} ({{ $labels.garage_cluster }}) has lost its garage-marker
+          expr: |-
+            (
+              garage_census_marker_present{garage_cluster=~"garage-main|garage-backup"}
+              * on (persistentvolume) group_left ()
+              (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+            )
+             == 0
+          for: 1m
+          labels:
+            severity: critical
+        - alert: GarageBlockCountDivergence
+          annotations:
+            description: With replication factor 3 every node holds every block, but the nodes' block counts have differed by more than 1% for over 40 minutes ({{ $value | humanizePercentage }}).
+            summary: Garage cluster {{ $labels.garage_cluster }} nodes hold different numbers of blocks
+          expr: |
+            (
+              max by (garage_cluster) ((
+              garage_census_blocks{garage_cluster=~"garage-main|garage-backup"}
+              * on (persistentvolume) group_left ()
+              (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+            )
+            )
+              -
+              min by (garage_cluster) ((
+              garage_census_blocks{garage_cluster=~"garage-main|garage-backup"}
+              * on (persistentvolume) group_left ()
+              (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+            )
+            )
+            )
+            /
+            max by (garage_cluster) ((
+              garage_census_blocks{garage_cluster=~"garage-main|garage-backup"}
+              * on (persistentvolume) group_left ()
+              (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+            )
+            )
+            > 0.01
+          for: 40m
+          labels:
+            severity: warning
+        - alert: GarageBlockCensusIncomplete
+          annotations:
+            description: The census has not finished a scan in over an hour, or has fewer than 3 live data directories to report.
+            summary: The {{ $labels.garage_cluster }} block census is stale or missing a node
+          expr: |
+            (time() - min by (garage_cluster) (garage_census_last_scan_timestamp_seconds{garage_cluster=~"garage-main|garage-backup"}) > 3600)
+            or
+            absent(garage_census_last_scan_timestamp_seconds{garage_cluster="garage-backup"})
+            or
+            absent(garage_census_last_scan_timestamp_seconds{garage_cluster="garage-main"})
+            or
+            (count by (garage_cluster) ((
+              garage_census_blocks{garage_cluster=~"garage-main|garage-backup"}
+              * on (persistentvolume) group_left ()
+              (kube_persistentvolume_status_phase{phase="Bound"} == 1)
+            )
+            ) < 3)
+          for: 40m
+          labels:
+            severity: warning

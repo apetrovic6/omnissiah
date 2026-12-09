@@ -1,0 +1,2676 @@
+{
+  "source_chart": "kube-prometheus-stack-94.6.0",
+  "source_cr_count": 38,
+  "summary": {
+    "action:inapplicable": 13,
+    "action:preserve": 178,
+    "action:preserve_custom": 46,
+    "action:replace": 1,
+    "action:rewrite": 28,
+    "alert": 180,
+    "record": 86,
+    "total": 266
+  },
+  "entries": [
+    {
+      "cr": "blocky",
+      "group": "blocky.availability",
+      "name": "BlockyInstanceDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.availability",
+      "name": "BlockyAllInstancesDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.health",
+      "name": "BlockyBlockingDisabled",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.health",
+      "name": "BlockyDenylistAdsTooSmall",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.health",
+      "name": "BlockyDenylistAdsMissing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.health",
+      "name": "BlockyDenylistNrdTooSmall",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.health",
+      "name": "BlockyDenylistNrdMissing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "blocky",
+      "group": "blocky.units",
+      "name": "BlockyHelperUnitFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-blocky",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.availability",
+      "name": "CerberusTargetDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.availability",
+      "name": "CerberusTargetAbsent",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.storage",
+      "name": "CerberusFilesystemHighUsage",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.storage",
+      "name": "CerberusFilesystemAlmostFull",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.storage",
+      "name": "CerberusFilesystemSpaceFillingUp",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.system",
+      "name": "CerberusSystemdUnitFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cerberus",
+      "group": "cerberus.system",
+      "name": "CerberusMemoryPressure",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-cerberus",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetAbsent",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetDown",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetAbsent",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetDown",
+      "occurrence": 2,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetAbsent",
+      "occurrence": 2,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetDown",
+      "occurrence": 3,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetAbsent",
+      "occurrence": 3,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetDown",
+      "occurrence": 4,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanNodeTargetAbsent",
+      "occurrence": 4,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "clan-nodes",
+      "group": "clan-nodes.availability",
+      "name": "ClanOffsiteScrapeProxyDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-clan-nodes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "forge-collab-audit",
+      "group": "forge-collab-audit.units",
+      "name": "ForgeWriteAuditFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-forge-collab-audit",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "forge-collab-audit",
+      "group": "forge-collab-audit.units",
+      "name": "ForgeWriteAuditStale",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-forge-collab-audit",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.cluster",
+      "name": "GarageClusterUnavailable",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.cluster",
+      "name": "GarageClusterUnhealthy",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.cluster",
+      "name": "GarageStorageNodesMissing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.cluster",
+      "name": "GaragePartitionsWithoutQuorum",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.cluster",
+      "name": "GaragePartitionsUnderReplicated",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.scrape",
+      "name": "GarageTargetDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.scrape",
+      "name": "GarageClusterNotScraped",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.storage",
+      "name": "GarageDiskCapacityHigh",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.storage",
+      "name": "GarageDiskAlmostFull",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.storage",
+      "name": "GarageBlockResyncErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.storage",
+      "name": "GarageResyncQueueStalled",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.bucket",
+      "name": "GarageBucketQuotaNearing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.census",
+      "name": "GarageDataMarkerMissing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.census",
+      "name": "GarageBlockCountDivergence",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "garage",
+      "group": "garage.census",
+      "name": "GarageBlockCensusIncomplete",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-garage",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "hermes",
+      "group": "hermes.units",
+      "name": "HermesWorkTokenUnitFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-hermes",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "obsidian",
+      "group": "obsidian.vaults",
+      "name": "ObsidianVaultUnhealthy",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-obsidian",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerFailedReload",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerMembersInconsistent",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Single-replica VMAlertmanager has no gossip cluster peers."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerFailedToSendAlerts",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerClusterFailedToSendAlerts",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerClusterFailedToSendAlerts",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerConfigInconsistent",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Single-replica VMAlertmanager has no peer config hashes to diverge."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerClusterDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerClusterCrashlooping",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-alertmanager-rules",
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    {
+      "cr": "prometheus-alertmanager.rules",
+      "group": "alertmanager.rules",
+      "name": "AlertmanagerClusterFailedPeers",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Single-replica VMAlertmanager has no gossip cluster peers."
+    },
+    {
+      "cr": "prometheus-config-reloaders",
+      "group": "config-reloaders",
+      "name": "ConfigReloaderSidecarErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "VictoriaMetrics uses its own reloader and component reload-success gauges instead of prometheus-config-reloader."
+    },
+    {
+      "cr": "prometheus-general.rules",
+      "group": "general.rules",
+      "name": "TargetDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-general-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-general.rules",
+      "group": "general.rules",
+      "name": "Watchdog",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "replace",
+      "target_cr": "victoria-metrics-prober (30s finite-lease Watchdog posted directly to VMAlertmanager)",
+      "reason": "Dead-man heartbeat must not depend on VMSingle or Kubernetes API (HOM-137 N1/N15)."
+    },
+    {
+      "cr": "prometheus-general.rules",
+      "group": "general.rules",
+      "name": "InfoInhibitor",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-general-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-cpu-usage-seconds-total",
+      "group": "k8s.rules.container_cpu_usage_seconds_total",
+      "name": "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-cpu-usage-seconds-total",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-cpu-usage-seconds-total",
+      "group": "k8s.rules.container_cpu_usage_seconds_total",
+      "name": "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-cpu-usage-seconds-total",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-memory-cache",
+      "group": "k8s.rules.container_memory_cache",
+      "name": "node_namespace_pod_container:container_memory_cache",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-memory-cache",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-memory-rss",
+      "group": "k8s.rules.container_memory_rss",
+      "name": "node_namespace_pod_container:container_memory_rss",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-memory-rss",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-memory-swap",
+      "group": "k8s.rules.container_memory_swap",
+      "name": "node_namespace_pod_container:container_memory_swap",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-memory-swap",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-memory-working-set-bytes",
+      "group": "k8s.rules.container_memory_working_set_bytes",
+      "name": "node_namespace_pod_container:container_memory_working_set_bytes",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-memory-working-set-bytes",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "cluster:namespace:pod_memory:active:kube_pod_container_resource_requests",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "namespace_memory:kube_pod_container_resource_requests:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "cluster:namespace:pod_cpu:active:kube_pod_container_resource_requests",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "namespace_cpu:kube_pod_container_resource_requests:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "cluster:namespace:pod_memory:active:kube_pod_container_resource_limits",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "namespace_memory:kube_pod_container_resource_limits:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "cluster:namespace:pod_cpu:active:kube_pod_container_resource_limits",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.container-resource",
+      "group": "k8s.rules.container_resource",
+      "name": "namespace_cpu:kube_pod_container_resource_limits:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-container-resource",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 2,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 3,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 4,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 5,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 6,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-k8s.rules.pod-owner",
+      "group": "k8s.rules.pod_owner",
+      "name": "namespace_workload_pod:kube_pod_owner:relabel",
+      "occurrence": 7,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-k8s-rules-pod-owner",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_verb:apiserver_request_total:increase30d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code:apiserver_request_total:increase30d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code:apiserver_request_total:increase30d",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "cluster_verb_scope_le:apiserver_request_sli_duration_seconds_bucket:increase1h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "cluster_verb_scope_le:apiserver_request_sli_duration_seconds_bucket:increase30d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "cluster_verb_scope:apiserver_request_sli_duration_seconds_count:increase1h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "cluster_verb_scope:apiserver_request_sli_duration_seconds_count:increase30d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "apiserver_request:availability30d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "apiserver_request:availability30d",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "apiserver_request:availability30d",
+      "occurrence": 2,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_resource:apiserver_request_total:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_resource:apiserver_request_total:rate5m",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_verb:apiserver_request_total:increase1h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_verb:apiserver_request_total:increase1h",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_verb:apiserver_request_total:increase1h",
+      "occurrence": 2,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-availability.rules",
+      "group": "kube-apiserver-availability.rules",
+      "name": "code_verb:apiserver_request_total:increase1h",
+      "occurrence": 3,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-availability-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "cluster_verb:apiserver_request_sli_bad_events:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "cluster_verb:apiserver_request_sli_bad_events:rate5m",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "cluster_verb:apiserver_request_sli_events:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "cluster_verb:apiserver_request_sli_events:rate5m",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate1h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate1h",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate2h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate2h",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate30m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate30m",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate6h",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate6h",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate1d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-burnrate.rules",
+      "group": "kube-apiserver-burnrate.rules",
+      "name": "apiserver_request:burnrate3d",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-burnrate-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-histogram.rules",
+      "group": "kube-apiserver-histogram.rules",
+      "name": "cluster_quantile:apiserver_request_sli_duration_seconds:histogram_quantile",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-histogram-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-histogram.rules",
+      "group": "kube-apiserver-histogram.rules",
+      "name": "cluster_quantile:apiserver_request_sli_duration_seconds:histogram_quantile",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-histogram-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-slos",
+      "group": "kube-apiserver-slos",
+      "name": "KubeAPIErrorBudgetBurn",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-slos",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-slos",
+      "group": "kube-apiserver-slos",
+      "name": "KubeAPIErrorBudgetBurn",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-slos",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-slos",
+      "group": "kube-apiserver-slos",
+      "name": "KubeAPIErrorBudgetBurn",
+      "occurrence": 2,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-slos",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-apiserver-slos",
+      "group": "kube-apiserver-slos",
+      "name": "KubeAPIErrorBudgetBurn",
+      "occurrence": 3,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-apiserver-slos",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-general.rules",
+      "group": "kube-prometheus-general.rules",
+      "name": "count:up1",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-general-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-general.rules",
+      "group": "kube-prometheus-general.rules",
+      "name": "count:up0",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-general-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "instance:node_cpu:rate:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "instance:node_network_receive_bytes:rate:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "instance:node_network_transmit_bytes:rate:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "instance:node_cpu:ratio",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "cluster:node_cpu:sum_rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-prometheus-node-recording.rules",
+      "group": "kube-prometheus-node-recording.rules",
+      "name": "cluster:node_cpu:ratio",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kube-prometheus-node-recording-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-state-metrics",
+      "group": "kube-state-metrics",
+      "name": "KubeStateMetricsListErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-state-metrics",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-state-metrics",
+      "group": "kube-state-metrics",
+      "name": "KubeStateMetricsWatchErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-state-metrics",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-state-metrics",
+      "group": "kube-state-metrics",
+      "name": "KubeStateMetricsShardingMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-state-metrics",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kube-state-metrics",
+      "group": "kube-state-metrics",
+      "name": "KubeStateMetricsShardsMissing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kube-state-metrics",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubelet.rules",
+      "group": "kubelet.rules",
+      "name": "node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kubelet-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubelet.rules",
+      "group": "kubelet.rules",
+      "name": "node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile",
+      "occurrence": 1,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kubelet-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubelet.rules",
+      "group": "kubelet.rules",
+      "name": "node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile",
+      "occurrence": 2,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-kubelet-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubePodCrashLooping",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubePodNotReady",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDeploymentGenerationMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDeploymentReplicasMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDeploymentRolloutStuck",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeStatefulSetReplicasMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeStatefulSetGenerationMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeStatefulSetUpdateNotRolledOut",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDaemonSetRolloutStuck",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeContainerWaiting",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDaemonSetNotScheduled",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeDaemonSetMisScheduled",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeJobNotCompleted",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeJobFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeHpaReplicasMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubeHpaMaxedOut",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-apps",
+      "group": "kubernetes-apps",
+      "name": "KubePdbNotEnoughHealthyPods",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-apps",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeCPUOvercommit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeMemoryOvercommit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeCPUQuotaOvercommit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeMemoryQuotaOvercommit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeQuotaAlmostFull",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeQuotaFullyUsed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "KubeQuotaExceeded",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-resources",
+      "group": "kubernetes-resources",
+      "name": "CPUThrottlingHigh",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-resources",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-storage",
+      "group": "kubernetes-storage",
+      "name": "KubePersistentVolumeFillingUp",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-storage",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-storage",
+      "group": "kubernetes-storage",
+      "name": "KubePersistentVolumeFillingUp",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-storage",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-storage",
+      "group": "kubernetes-storage",
+      "name": "KubePersistentVolumeInodesFillingUp",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-storage",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-storage",
+      "group": "kubernetes-storage",
+      "name": "KubePersistentVolumeInodesFillingUp",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-storage",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-storage",
+      "group": "kubernetes-storage",
+      "name": "KubePersistentVolumeErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-storage",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeClientCertificateExpiration",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeClientCertificateExpiration",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeAggregatedAPIErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeAggregatedAPIDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeAPIDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeAPIInstanceUnreachable",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-apiserver",
+      "group": "kubernetes-system-apiserver",
+      "name": "KubeAPITerminatedRequests",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-apiserver",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeNodeNotReady",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeNodePressure",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeNodeUnreachable",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletTooManyPods",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeNodeReadinessFlapping",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeNodeEviction",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletPlegDurationHigh",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletPodStartUpLatencyHigh",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletClientCertificateExpiration",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletClientCertificateExpiration",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletServerCertificateExpiration",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletServerCertificateExpiration",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletClientCertificateRenewalErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletServerCertificateRenewalErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletInstanceUnreachable",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system-kubelet",
+      "group": "kubernetes-system-kubelet",
+      "name": "KubeletDown",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system-kubelet",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system",
+      "group": "kubernetes-system",
+      "name": "KubeVersionMismatch",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-kubernetes-system",
+      "group": "kubernetes-system",
+      "name": "KubeClientErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-kubernetes-system",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_num_cpu:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_cpu_utilisation:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_load1_per_cpu:ratio",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_memory_utilisation:ratio",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_vmstat_pgmajfault:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance_device:node_disk_io_time_seconds:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance_device:node_disk_io_time_weighted_seconds:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_receive_bytes_excluding_lo:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_transmit_bytes_excluding_lo:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_receive_drop_excluding_lo:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_transmit_drop_excluding_lo:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_receive_bytes_physical:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_transmit_bytes_physical:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_receive_drop_physical:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter.rules",
+      "group": "node-exporter.rules",
+      "name": "instance:node_network_transmit_drop_physical:rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemSpaceFillingUp",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemSpaceFillingUp",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemAlmostOutOfSpace",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemAlmostOutOfSpace",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemFilesFillingUp",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemFilesFillingUp",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemAlmostOutOfFiles",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFilesystemAlmostOutOfFiles",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeNetworkReceiveErrs",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeNetworkTransmitErrs",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeHighNumberConntrackEntriesUsed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeTextFileCollectorScrapeError",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeClockSkewDetected",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeClockNotSynchronising",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeRAIDDegraded",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeRAIDDiskFailure",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFileDescriptorLimit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeFileDescriptorLimit",
+      "occurrence": 1,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeCPUHighUsage",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeSystemSaturation",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeMemoryMajorPagesFaults",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeMemoryHighUtilization",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeDiskIOSaturation",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeSystemdServiceFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeSystemdServiceCrashlooping",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-exporter",
+      "group": "node-exporter",
+      "name": "NodeBondingDegraded",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-exporter",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node-network",
+      "group": "node-network",
+      "name": "NodeNetworkInterfaceFlapping",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "vm-node-network",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node.rules",
+      "group": "node.rules",
+      "name": "node_namespace_pod:kube_pod_info:",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node.rules",
+      "group": "node.rules",
+      "name": "node:node_num_cpu:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node.rules",
+      "group": "node.rules",
+      "name": ":node_memory_MemAvailable_bytes:sum",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node.rules",
+      "group": "node.rules",
+      "name": "node:node_cpu_utilization:ratio_rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-node.rules",
+      "group": "node.rules",
+      "name": "cluster:node_cpu:ratio_rate5m",
+      "occurrence": 0,
+      "kind": "record",
+      "action": "preserve",
+      "target_cr": "vm-node-rules",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorListErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorWatchErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorSyncFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorReconcileErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorStatusUpdateErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorNodeLookupErrors",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorNotReady",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus-operator",
+      "group": "prometheus-operator",
+      "name": "PrometheusOperatorRejectedResources",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusBadConfig",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusSDRefreshFailure",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusKubernetesListWatchFailures",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusNotificationQueueRunningFull",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusErrorSendingAlertsToSomeAlertmanagers",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusNotConnectedToAlertmanagers",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusTSDBReloadsFailing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusTSDBCompactionsFailing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusNotIngestingSamples",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusDuplicateTimestamps",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusOutOfOrderTimestamps",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusRemoteStorageFailures",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusRemoteWriteBehind",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusRemoteWriteDesiredShards",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusRuleFailures",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusMissingRuleEvaluations",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusTargetLimitHit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusLabelLimitHit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusScrapeBodySizeLimitHit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusScrapeSampleLimitHit",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusTargetSyncFailure",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusHighQueryLoad",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "inapplicable",
+      "target_cr": null,
+      "reason": "Prometheus-internal metric/concept without 1:1 VictoriaMetrics equivalent; covered by native VM health rules."
+    },
+    {
+      "cr": "prometheus-prometheus",
+      "group": "prometheus",
+      "name": "PrometheusErrorSendingAlertsToAnyAlertmanager",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "rewrite",
+      "target_cr": "vm-victoria-metrics-health",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    {
+      "cr": "renovate",
+      "group": "renovate.units",
+      "name": "RenovateRunFailed",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-renovate",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    }
+  ]
+}

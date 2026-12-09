@@ -1,0 +1,20 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-hermes
+  namespace: observability
+spec:
+  groups:
+    - name: hermes.units
+      rules:
+        - alert: HermesWorkTokenUnitFailed
+          annotations:
+            description: hermes-work-token.service has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u hermes-work-token` on ryza.
+            summary: The Hermes work profile's DevZero token check is failing
+          expr: node_systemd_unit_state{job="ryza-node",name="hermes-work-token.service",state="failed"} == 1
+          for: 10m
+          labels:
+            notify: phone
+            severity: warning

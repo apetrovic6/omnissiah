@@ -1,0 +1,20 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: ncps
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 30s
+      path: /metrics
+      port: http
+      scrapeTimeout: 10s
+  namespaceSelector:
+    matchNames:
+      - ncps
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: ncps
+      app.kubernetes.io/name: ncps

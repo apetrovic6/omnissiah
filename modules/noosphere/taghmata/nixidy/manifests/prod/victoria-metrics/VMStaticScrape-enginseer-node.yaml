@@ -1,0 +1,25 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: enginseer-node
+  namespace: observability
+spec:
+  jobName: enginseer-node
+  targetEndpoints:
+    - interval: 30s
+      labels:
+        host: enginseer
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: enginseer
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 10s
+      targets:
+        - 192.168.1.146:9100

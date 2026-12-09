@@ -1,0 +1,25 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: ryza-node
+  namespace: observability
+spec:
+  jobName: ryza-node
+  targetEndpoints:
+    - interval: 30s
+      labels:
+        host: ryza
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: ryza
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 10s
+      targets:
+        - 192.168.1.45:9100

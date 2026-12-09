@@ -1,0 +1,124 @@
+{
+  "source_chart": "kube-prometheus-stack-94.6.0",
+  "custom_crs": [
+    "blocky",
+    "cerberus",
+    "clan-nodes",
+    "forge-collab-audit",
+    "garage",
+    "hermes",
+    "obsidian",
+    "renovate"
+  ],
+  "drop_crs": {
+    "prometheus-config-reloaders": {
+      "action": "rewrite",
+      "replacement": "victoria-metrics-health (VMAgentConfigReloadFailed, VMAlertConfigReloadFailed, AlertmanagerFailedReload)",
+      "reason": "VictoriaMetrics uses its own reloader and component reload-success gauges instead of prometheus-config-reloader."
+    },
+    "prometheus-prometheus": {
+      "action": "rewrite",
+      "replacement": "victoria-metrics-health (VMSingle/VMAgent/VMAlert native health rules)",
+      "reason": "Prometheus-server TSDB/scrape/notifier alerts do not apply to VictoriaMetrics; applicable health signals are rewritten natively in _vm-health-rules.nix."
+    },
+    "prometheus-prometheus-operator": {
+      "action": "rewrite",
+      "replacement": "victoria-metrics-health (VictoriaMetricsOperatorDown, VictoriaMetricsOperatorReconcileErrors, VictoriaMetricsOperatorLogErrors, VictoriaMetricsOperatorHighQueueDepth)",
+      "reason": "Prometheus Operator is retired in PR 7; victoria-metrics-operator health rules are defined natively in _vm-health-rules.nix."
+    }
+  },
+  "rule_overrides": {
+    "prometheus-general.rules::general.rules::Watchdog::0": {
+      "action": "replace",
+      "replacement": "victoria-metrics-prober (30s finite-lease Watchdog posted directly to VMAlertmanager)",
+      "reason": "Dead-man heartbeat must not depend on VMSingle or Kubernetes API (HOM-137 N1/N15)."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerMembersInconsistent::0": {
+      "action": "inapplicable",
+      "replacement": null,
+      "reason": "Single-replica VMAlertmanager has no gossip cluster peers."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerConfigInconsistent::0": {
+      "action": "inapplicable",
+      "replacement": null,
+      "reason": "Single-replica VMAlertmanager has no peer config hashes to diverge."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerClusterFailedPeers::0": {
+      "action": "inapplicable",
+      "replacement": null,
+      "reason": "Single-replica VMAlertmanager has no gossip cluster peers."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerFailedReload::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerFailedToSendAlerts::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerClusterFailedToSendAlerts::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerClusterFailedToSendAlerts::1": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerClusterDown::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-alertmanager.rules::alertmanager.rules::AlertmanagerClusterCrashlooping::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "job=\"prometheus-alertmanager\"",
+          "job=\"vmalertmanager-victoria-metrics\""
+        ]
+      ],
+      "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    }
+  },
+  "dropped_prometheus_inapplicable": [
+    "PrometheusDuplicateTimestamps",
+    "PrometheusOutOfOrderTimestamps",
+    "PrometheusRemoteWriteDesiredShards",
+    "PrometheusTargetLimitHit",
+    "PrometheusLabelLimitHit",
+    "PrometheusTargetSyncFailure",
+    "PrometheusHighQueryLoad",
+    "PrometheusOperatorNodeLookupErrors",
+    "PrometheusOperatorStatusUpdateErrors",
+    "PrometheusOperatorRejectedResources"
+  ]
+}
