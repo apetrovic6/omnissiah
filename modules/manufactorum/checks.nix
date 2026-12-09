@@ -2560,6 +2560,19 @@
                     slotsEnabled = true;
                     trustedEgress = false;
                   };
+                  dNoTrustedOnly = dOn // {
+                    hosts = lib.recursiveUpdate dOn.hosts {
+                      phalanx.slots.${slot}.trustedOnly = false;
+                    };
+                  };
+                  dNoTrustedOnlyLarge = dOn // {
+                    hosts = lib.recursiveUpdate dOn.hosts {
+                      phalanx.slots.${slot} = {
+                        class = "large";
+                        trustedOnly = false;
+                      };
+                    };
+                  };
                   dNoTrust = dOn // {
                     dispatcher = dOn.dispatcher // {
                       trustedJobs = false;
@@ -2573,9 +2586,9 @@
                   };
                   enabled = phalanxEval "phalanx" dOn [ ];
                   dispatcher = phalanxEval "cerberus" dOn [ ];
-                  # Run refusal and non-networkd host checks on lightweight server
-                  # configs (ryza/cerberus) so this check does not evaluate
-                  # phalanx's desktop closure five times in one Nix process.
+                  # Run non-networkd and non-phalanx workstation checks on lightweight server
+                  # configs (ryza/cerberus), and run the workstation trustedOnly / trustedEgress
+                  # refusal checks directly on the enabled phalanx cutover config as well.
                   nonNetworkd = phalanxEval "ryza" dOn [ { networking.useNetworkd = lib.mkForce false; } ];
                   ryzaTrustedOnly =
                     d:
@@ -2593,12 +2606,16 @@
                   refusedNoEgressHost = ryzaTrustedOnly (
                     dOn // { hosts = lib.recursiveUpdate dOn.hosts { ryza.egress.trusted = null; }; }
                   );
+                  refusedNoEgressPhalanx = phalanxEval "phalanx" dNoEgress [ ];
                   refusedNoEgressDisp = phalanxEval "cerberus" dNoEgress [ ];
                   refusedNoTrustHost = ryzaTrustedOnly dNoTrust;
                   refusedNoTrustDisp = phalanxEval "cerberus" dNoTrust [ ];
                   refusedNoTakeover = ryzaTrustedOnly dNoTakeover;
                   refusedNoTakeoverDisp = phalanxEval "cerberus" dNoTakeover [ ];
                   # Dropping trustedOnly = true from a workstation / phalanx slot must fail eval on both sides.
+                  refusedNoTrustedOnlyPhalanx = phalanxEval "phalanx" dNoTrustedOnly [ ];
+                  refusedNoTrustedOnlyDisp = phalanxEval "cerberus" dNoTrustedOnly [ ];
+                  refusedNoTrustedOnlyPhalanxLarge = phalanxEval "cerberus" dNoTrustedOnlyLarge [ ];
                   refusedNoTrustedOnlyHost = phalanxEval "ryza" (
                     dOn
                     // {
@@ -2610,14 +2627,9 @@
                       };
                     }
                   ) [ ];
-                  refusedNoTrustedOnlyDisp = phalanxEval "cerberus" (
-                    dOn
-                    // {
-                      hosts = lib.recursiveUpdate dOn.hosts {
-                        phalanx.slots.${slot}.trustedOnly = false;
-                      };
-                    }
-                  ) [ ];
+                  workstationSlotMsg = "workstation slot ${slot} on phalanx must set trustedOnly = true and requires trustedJobs and egress.trusted";
+                  workstationHostMsg = "workstation slots on phalanx must set trustedOnly = true and require trustedJobs and egress.trusted";
+                  toplevelFails = cfg: !(builtins.tryEval cfg.system.build.toplevel.drvPath).success;
                   slice = sliceOf enabled "forgejo-ephemeral";
                   vmUnit = enabled.systemd.services."microvm@${slot}";
                   guardUnit = enabled.systemd.services.forgejo-ephemeral-firewall;
@@ -2668,10 +2680,35 @@
                   refusedNoTakeover;
                 assert refuses "workstation slot ${slot} on phalanx requires the remote takeover fleet"
                   refusedNoTakeoverDisp;
-                assert refuses "must set trustedOnly = true and requires trustedJobs and egress.trusted"
+                # Negative cases on the enabled phalanx cutover config itself:
+                # flipping trustedOnly = false or dropping trusted egress must fail
+                # evaluation with the workstation assertion on both phalanx and cerberus.
+                assert lib.all
+                  (cfg: refuses workstationSlotMsg cfg && refuses workstationHostMsg cfg && toplevelFails cfg)
+                  [
+                    refusedNoTrustedOnlyPhalanx
+                    refusedNoEgressPhalanx
+                  ];
+                assert lib.all
+                  (
+                    cfg:
+                    let
+                      matches = builtins.filter (lib.hasInfix workstationSlotMsg) (failures cfg);
+                    in
+                    builtins.length matches == 2 && toplevelFails cfg
+                  )
+                  [
+                    refusedNoTrustedOnlyDisp
+                    refusedNoEgressDisp
+                    refusedNoTrustedOnlyPhalanxLarge
+                  ];
+                assert refuses
+                  "workstation slot ryza-eph-1 on ryza must set trustedOnly = true and requires trustedJobs and egress.trusted"
                   refusedNoTrustedOnlyHost;
-                assert refuses "must set trustedOnly = true and requires trustedJobs and egress.trusted"
-                  refusedNoTrustedOnlyDisp;
+                assert refuses
+                  "workstation slots on ryza must set trustedOnly = true and require trustedJobs and egress.trusted"
+                  refusedNoTrustedOnlyHost;
+                assert toplevelFails refusedNoTrustedOnlyHost;
                 # Slice and OOM sizing: 16 vCPU, 32 GiB guest -> 33G Max, 33536M High, no io.max cap.
                 assert slice.CPUQuota == "1600%";
                 assert slice.MemoryMax == "33G";
