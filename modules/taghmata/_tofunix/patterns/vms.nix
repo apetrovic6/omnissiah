@@ -17,12 +17,14 @@
 # /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0, the id that clan's
 # `ext4-single-disk` disko template (machines/mars/disko.nix) expects.
 #
-# `diskSpeed` becomes the disk's `speed` block (PVE `mbps_wr`, `iops_wr`, ...).
-# The provider re-sends only the drive's options, never its volume, and PVE
-# applies throttle changes to a running VM live. The limit covers everything
-# the guest reads and writes, since the whole guest lives on this one disk;
-# discards and flushes pass unthrottled. Null leaves the keys out of `scsi0`,
-# and PVE drops the throttle.
+# `diskSpeed` becomes `scsi0`'s `speed` block (PVE `mbps_wr`, `iops_wr`, ...),
+# and `extraDisks` attaches additional virtio-scsi drives (`scsi1`, `scsi2`, …)
+# with their own `discard` and per-disk `speed` settings (QEMU throttles each
+# block backend independently, never combined across disks). The provider
+# re-sends only the drive's options, never its volume, and PVE applies throttle
+# changes to a running VM live; discards and flushes pass unthrottled when
+# `discard = "on"`. Null leaves `speed` out of the disk block, and PVE drops
+# the throttle.
 {
   config,
   lib,
@@ -46,14 +48,71 @@ let
     type = types.ints.unsigned;
     default = 0;
   };
+  speedType = types.nullOr (
+    types.submodule {
+      options = lib.genAttrs speedLimits (_: limit);
+    }
+  );
 
   # The provider drops an all-zero `speed` block on read, so one would diff
   # forever; null is the way to say "no limits".
-  checkSpeed =
-    name: vm:
+  checkZeroSpeed =
+    path: speed:
     lib.throwIf (
-      vm.diskSpeed != null && lib.all (v: v == 0) (lib.attrValues vm.diskSpeed)
-    ) "manufactorum.vms.${name}.diskSpeed: every limit is 0; use null for no limits" vm;
+      speed != null && lib.all (v: v == 0) (lib.attrValues speed)
+    ) "${path}: every limit is 0; use null for no limits" speed;
+
+  checkVm =
+    name: vm:
+    let
+      interfaces = map (d: d.interface) vm.extraDisks;
+      uniqueInterfaces = lib.unique interfaces;
+      checkedRoot = checkZeroSpeed "manufactorum.vms.${name}.diskSpeed" vm.diskSpeed;
+      checkedExtras = map (
+        d: checkZeroSpeed "manufactorum.vms.${name}.extraDisks (${d.interface}).speed" d.speed
+      ) vm.extraDisks;
+    in
+    builtins.seq checkedRoot (
+      builtins.deepSeq checkedExtras (
+        lib.throwIf (builtins.length interfaces != builtins.length uniqueInterfaces)
+          "manufactorum.vms.${name}.extraDisks: duplicate SCSI interface in [${lib.concatStringsSep ", " interfaces}]"
+          vm
+      )
+    );
+
+  mkDisk =
+    {
+      interface,
+      size,
+      discard,
+      speed,
+      iothread ? true,
+      ssd ? true,
+    }:
+    {
+      datastore_id = cfg.datastore;
+      inherit
+        interface
+        size
+        discard
+        iothread
+        ssd
+        ;
+      file_format = "raw";
+    }
+    // lib.optionalAttrs (speed != null) {
+      speed = [
+        {
+          inherit (speed) read write;
+          read_burstable = speed.readBurst;
+          write_burstable = speed.writeBurst;
+          iops_read = speed.iopsRead;
+          iops_read_burstable = speed.iopsReadBurst;
+          iops_write = speed.iopsWrite;
+          iops_write_burstable = speed.iopsWriteBurst;
+        }
+      ];
+    };
 in
 {
   options.manufactorum = {
@@ -109,9 +168,53 @@ in
                 2 s, then needs idle time to refill. Discards and flushes are
                 never throttled.
               '';
-              type = types.nullOr (
+              type = speedType;
+            };
+            extraDisks = mkOption {
+              default = [ ];
+              description = ''
+                Additional virtio-scsi data disks attached alongside the root
+                disk (`scsi0`). Each disk needs a distinct SCSI interface
+                (`scsi1`..`scsi30`) and its own optional QEMU I/O limits; QEMU
+                throttles per block backend, never combined across disks.
+              '';
+              type = types.listOf (
                 types.submodule {
-                  options = lib.genAttrs speedLimits (_: limit);
+                  options = {
+                    interface = mkOption {
+                      type = types.strMatching "^scsi([1-9]|[12][0-9]|30)$";
+                      description = "SCSI slot (`scsi1`..`scsi30`; `scsi0` is the root disk).";
+                    };
+                    size = mkOption {
+                      type = types.ints.positive;
+                      description = "GiB. Growing it is in place; shrinking it is refused.";
+                    };
+                    discard = mkOption {
+                      type = types.enum [
+                        "on"
+                        "ignore"
+                      ];
+                      default = "ignore";
+                      description = ''
+                        Whether to pass guest TRIM/discard commands to the thin
+                        pool (`"on"` or `"ignore"`). Defaults to `"ignore"` so
+                        data volumes do not send unthrottled discard bursts.
+                      '';
+                    };
+                    speed = mkOption {
+                      default = null;
+                      type = speedType;
+                      description = "Per-disk QEMU I/O limits, or null for none.";
+                    };
+                    iothread = mkOption {
+                      type = types.bool;
+                      default = true;
+                    };
+                    ssd = mkOption {
+                      type = types.bool;
+                      default = true;
+                    };
+                  };
                 }
               );
             };
@@ -151,31 +254,14 @@ in
 
     scsi_hardware = "virtio-scsi-single";
     disk = [
-      (
-        {
-          datastore_id = cfg.datastore;
-          interface = "scsi0";
-          size = vm.disk;
-          file_format = "raw";
-          discard = "on";
-          iothread = true;
-          ssd = true;
-        }
-        // lib.optionalAttrs (vm.diskSpeed != null) {
-          speed = [
-            {
-              inherit (vm.diskSpeed) read write;
-              read_burstable = vm.diskSpeed.readBurst;
-              write_burstable = vm.diskSpeed.writeBurst;
-              iops_read = vm.diskSpeed.iopsRead;
-              iops_read_burstable = vm.diskSpeed.iopsReadBurst;
-              iops_write = vm.diskSpeed.iopsWrite;
-              iops_write_burstable = vm.diskSpeed.iopsWriteBurst;
-            }
-          ];
-        }
-      )
-    ];
+      (mkDisk {
+        interface = "scsi0";
+        size = vm.disk;
+        discard = "on";
+        speed = vm.diskSpeed;
+      })
+    ]
+    ++ map mkDisk vm.extraDisks;
 
     cdrom = {
       file_id = cfg.installer;
@@ -219,5 +305,5 @@ in
     # changes, moving the cloud-init drive, converting to a template, and a
     # resize while restart-needing changes are pending.
     reboot_after_update = false;
-  }) (lib.mapAttrs checkSpeed cfg.vms);
+  }) (lib.mapAttrs checkVm cfg.vms);
 }
