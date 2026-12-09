@@ -16,7 +16,11 @@ let
   egressSocket = "/run/renovate-artifacts-egress.sock";
   ncpsHost = "ncps.noosphere.uk";
   forgeHost = "forge.ugalabugala.org";
-  python = lib.getExe pkgs.python3;
+  bins = pkgs.callPackage ../../modules/rites/renovate-artifacts/_package.nix { };
+  guestBin = pkgs.runCommand "renovate-artifact-guest-bin" { } ''
+    mkdir -p "$out/bin"
+    cp ${bins}/bin/renovate-artifact-guest "$out/bin/renovate-artifact-guest"
+  '';
   qemu = "${pkgs.qemu_kvm}/bin/qemu-system-x86_64";
   busybox = "${pkgs.pkgsStatic.busybox}/bin/busybox";
   kernel = pkgs.linuxPackages.kernel;
@@ -66,7 +70,11 @@ let
     else if kind == "sourcehut" then
       [ (locked.host or "git.sr.ht") ]
     else if kind == "tarball" || kind == "file" || kind == "git" || kind == "hg" then
-      [ (parseHttps locked.url).host ]
+      let
+        host = (parseHttps locked.url).host;
+      in
+      # FlakeHub pinned tarball URLs redirect (307) to flake-archives.flakehub.com.
+      [ host ] ++ lib.optional (host == "api.flakehub.com") "flake-archives.flakehub.com"
     else
       throw "renovate-artifacts: unsupported flake.lock input type '${kind}'";
   flakeHosts = lib.concatMap flakeHostsFor lockedNodes;
@@ -125,24 +133,15 @@ let
       "overlay"
     ];
   };
-  programs = pkgs.runCommand "renovate-artifact-programs" { } ''
-    mkdir -p "$out"
-    cp ${./_renovate-artifacts-common.py} "$out/common.py"
-    substitute ${./_renovate-artifacts-client.py} "$out/client.py" \
-      --replace-fail '@git@' '${lib.getExe pkgs.git}' \
-      --replace-fail '@clientSeconds@' '${toString timeouts.clientSeconds}' \
-      --replace-fail '@brokerSocket@' '${brokerSocket}'
-    cp ${./_renovate-artifacts-guest.py} "$out/guest.py"
-  '';
   guestPackages = [
+    guestBin
     pkgs.bash
     pkgs.coreutils
     pkgs.curl
     pkgs.git
     pkgs.nix
-    pkgs.python3
   ];
-  storeInfo = pkgs.closureInfo { rootPaths = [ programs ] ++ guestPackages; };
+  storeInfo = pkgs.closureInfo { rootPaths = guestPackages; };
   image =
     pkgs.runCommand "renovate-artifact-store.squashfs"
       {
@@ -185,11 +184,12 @@ let
     done
     mount -t squashfs -o ro /dev/artifact-base /base
     mount -t ext4 -o noatime /dev/artifact-work /work
-    mkdir -p /work/store /work/overlay /work/home /work/tmp /work/nix-state /dev/pts /etc/nix /etc/ssl/certs
+    mkdir -p /work/store /work/overlay /work/home /work/tmp /work/nix-state /dev/pts /etc/nix /etc/ssl/certs /usr/bin
     mount -t overlay -o lowerdir=/base,upperdir=/work/store,workdir=/work/overlay overlay /nix/store
     mount -t devpts devpts /dev/pts
     ln -s /work/nix-state /nix/var
     ln -sf ${pkgs.bash}/bin/sh /bin/sh
+    ln -sf ${pkgs.coreutils}/bin/env /usr/bin/env
     ln -s /work/tmp /tmp
     ln -s /work/worker-ca.pem /etc/ssl/certs/ca-certificates.crt
     printf 'root:x:0:0:root:/work/home:/bin/sh\n' > /etc/passwd
@@ -221,7 +221,7 @@ let
     export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy"
     export PATH=${lib.makeBinPath guestPackages}:/bin
     ${lib.getExe' pkgs.nix "nix-store"} --load-db < /base/.registration
-    ${python} -B ${programs}/guest.py || true
+    ${guestBin}/bin/renovate-artifact-guest || true
     sync
     /bin/busybox poweroff -f
   '';
@@ -256,43 +256,46 @@ let
         fi
         (cd root; find . -print0 | sort -z | cpio --null -o -H newc --reproducible) | gzip -n > "$out"
       '';
-  mkTool =
-    name: main:
-    pkgs.writeShellScriptBin name ''
-      exec ${python} -B ${main} "$@"
-    '';
-  broker = pkgs.runCommand "renovate-artifact-broker-program" { } ''
-    mkdir -p "$out"
-    ln -s ${programs}/common.py "$out/common.py"
-    substitute ${./_renovate-artifacts-broker.py} "$out/broker.py" \
-      --replace-fail '@vmSeconds@' '${toString timeouts.vmSeconds}' \
-      --replace-fail '@proxyCaSeconds@' '${toString timeouts.proxyCaSeconds}' \
-      --replace-fail '@requestSeconds@' '${toString timeouts.requestSeconds}' \
-      --replace-fail '@mkfsSeconds@' '${toString timeouts.mkfsSeconds}' \
-      --replace-fail '@replySeconds@' '${toString timeouts.replySeconds}' \
-      --replace-fail '@errorSeconds@' '${toString timeouts.errorSeconds}' \
-      --replace-fail '@egressSocket@' '${egressSocket}' \
-      --replace-fail '@qemu@' '${qemu}' \
-      --replace-fail '@mkfs@' '${lib.getExe' pkgs.e2fsprogs "mkfs.ext4"}' \
-      --replace-fail '@socat@' '${lib.getExe pkgs.socat}' \
-      --replace-fail '@accel@' '${accelerator}' \
-      --replace-fail '@cpu@' '${if accelerator == "kvm" then "host" else "max"}' \
-      --replace-fail '@kernel@' '${kernel}/bzImage' \
-      --replace-fail '@initrd@' '${initrd}' \
-      --replace-fail '@image@' '${image}' \
-      --replace-fail '@hostPath@' '${lib.makeBinPath [ pkgs.coreutils ]}'
-  '';
-  egress = pkgs.runCommand "renovate-artifact-egress-program" { } ''
-    mkdir -p "$out"
-    ln -s ${programs}/common.py "$out/common.py"
-    substitute ${./_renovate-artifacts-egress.py} "$out/egress.py" \
-      --replace-fail '@openssl@' '${lib.getExe pkgs.openssl}' \
-      --replace-fail '@egressConfig@' '${egressConfig}'
-  '';
+  clientConfig = pkgs.writeText "renovate-artifacts-client.json" (
+    builtins.toJSON {
+      git = lib.getExe pkgs.git;
+      broker_socket = brokerSocket;
+      client_seconds = timeouts.clientSeconds;
+    }
+  );
+  brokerConfig = pkgs.writeText "renovate-artifact-broker.json" (
+    builtins.toJSON {
+      vm_seconds = timeouts.vmSeconds;
+      proxy_ca_seconds = timeouts.proxyCaSeconds;
+      request_seconds = timeouts.requestSeconds;
+      mkfs_seconds = timeouts.mkfsSeconds;
+      reply_seconds = timeouts.replySeconds;
+      error_seconds = timeouts.errorSeconds;
+      egress_socket = egressSocket;
+      inherit qemu;
+      mkfs = lib.getExe' pkgs.e2fsprogs "mkfs.ext4";
+      socat = lib.getExe pkgs.socat;
+      accel = accelerator;
+      cpu = if accelerator == "kvm" then "host" else "max";
+      kernel = "${kernel}/bzImage";
+      initrd = "${initrd}";
+      image = "${image}";
+      host_path = lib.makeBinPath [ pkgs.coreutils ];
+    }
+  );
 in
 {
-  inherit brokerSocket egressSocket;
-  client = mkTool "renovate-artifacts" "${programs}/client.py";
-  broker = mkTool "renovate-artifact-broker" "${broker}/broker.py";
-  egress = mkTool "renovate-artifact-egress" "${egress}/egress.py";
+  inherit bins brokerSocket egressSocket;
+  client = pkgs.writeShellScriptBin "renovate-artifacts" ''
+    export GOMAXPROCS=2
+    exec ${bins}/bin/renovate-artifacts -config ${clientConfig} -- "$@"
+  '';
+  broker = pkgs.writeShellScriptBin "renovate-artifact-broker" ''
+    export GOMAXPROCS=2
+    exec ${bins}/bin/renovate-artifact-broker -config ${brokerConfig}
+  '';
+  egress = pkgs.writeShellScriptBin "renovate-artifact-egress" ''
+    export GOMAXPROCS=4 GOMEMLIMIT=192MiB
+    exec ${bins}/bin/renovate-artifact-egress -config ${egressConfig}
+  '';
 }

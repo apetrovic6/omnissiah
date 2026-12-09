@@ -160,14 +160,19 @@ let
       *:3\"*)
         # Bypass the guest collector; prove the trusted broker's parser (not
         # merely guest code) rejects a mixed response before anything imports.
-        python3 - <<'PY'
-    import struct
-    with open('/dev/artifact-response', 'wb') as out:
-        out.write(b'OUT1')
-        for path in (b'${root}/example/new.yaml', b'not-an-output.txt'):
-            out.write(struct.pack('!BHI', 1, len(path), 3) + path + b'bad')
-        out.write(bytes(7))
-    PY
+        write_rec() {
+          p=$1
+          len=''${#p}
+          hi=$((len / 256))
+          lo=$((len % 256))
+          printf "\\001\\$(printf '%03o' "$hi")\\$(printf '%03o' "$lo")\\000\\000\\000\\003%sbad" "$p"
+        }
+        {
+          printf 'OUT1'
+          write_rec "$root/example/new.yaml"
+          write_rec 'not-an-output.txt'
+          printf '\000\000\000\000\000\000\000'
+        } > /dev/artifact-response
         sync
         /bin/busybox poweroff -f
         ;;

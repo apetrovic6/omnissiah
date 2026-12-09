@@ -45,8 +45,8 @@ if (( drift )); then
 fi
 
 if (( ${#images[@]} )); then
-  nix shell --no-update-lock-file --inputs-from . nixpkgs#python3 nixpkgs#yq-go nixpkgs#skopeo \
-    -c python3 rituals/dependency-images.py "$base" "${images[@]}"
+  checker=$(nix build --no-update-lock-file --no-link --print-out-paths .#dependency-images)
+  "$checker/bin/dependency-images" "$base" "${images[@]}"
 fi
 
 if (( tofu )); then
