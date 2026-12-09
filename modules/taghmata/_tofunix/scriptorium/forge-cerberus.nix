@@ -163,7 +163,10 @@ let
   rigInstances = builtins.attrNames (import ../../../rites/_openrig-instances.nix);
   rigAccount = name: "rig-${name}";
   rigCredential = name: "tofunix-rig-${name}-forgejo-password";
-  rigRelic = name: "rig_${lib.replaceStrings [ "-" ] [ "_" ] name}_password";
+  # Also the account's provider alias (gitea.rig_<name>) and its token's
+  # output name (rig_<name>_forgejo_token).
+  rigProvider = name: "rig_${lib.replaceStrings [ "-" ] [ "_" ] name}";
+  rigRelic = name: "${rigProvider name}_password";
   rigPublicKey = name: vars.machine "stygies" "openrig-${name}-forgejo-ssh" "id_ed25519.pub";
   managedRigs = builtins.filter (
     name:
@@ -355,6 +358,46 @@ in
     {
       reliquary = forEachRig (name: [
         (lib.nameValuePair (rigRelic name) { generator = rigCredential name; })
+      ]);
+    }
+    # The instance's Forgejo token, for `fj` in the guest (README "OpenRig",
+    # Forgejo token). Minted logged in as the account (basic auth, its
+    # generated password), like ci-bot's: the provider logs in on every plan,
+    # so a new instance's account must exist first
+    #   nix run .#tofunix -- apply -target=gitea_user.rig-<name>
+    # and its password var must never be regenerated alone. write:repository
+    # is what an AGit push and a pull request's POST/PATCH need, read:user
+    # GET /api/v1/user; the account's read grants bound it (restricted, no
+    # forks, its runs wait for an Approve). tofunix doesn't deliver it: export
+    # it into the stygies var
+    #   nix run .#tofunix -- output -raw rig_<name>_forgejo_token \
+    #     | clan vars set stygies openrig-<name>-forgejo-token/token
+    # Rotate with `apply -replace=gitea_token.rig-<name>`, then the export
+    # again, deploy stygies and restart the VM.
+    {
+      provider.gitea = forEachRig (name: [
+        (lib.nameValuePair (rigProvider name) {
+          inherit (config.provider.gitea.cerberus) base_url;
+          username = rigAccount name;
+          password = relic (rigRelic name) "password";
+        })
+      ]);
+      resource.gitea_token = forEachRig (name: [
+        (lib.nameValuePair (rigAccount name) {
+          provider = "gitea.${rigProvider name}";
+          depends_on = [ "gitea_user.${rigAccount name}" ];
+          name = "openrig-${name}-seats";
+          scopes = [
+            "write:repository"
+            "read:user"
+          ];
+        })
+      ]);
+      output = forEachRig (name: [
+        (lib.nameValuePair "${rigProvider name}_forgejo_token" {
+          value = "\${gitea_token.${rigAccount name}.token}";
+          sensitive = true;
+        })
       ]);
     }
   ];
