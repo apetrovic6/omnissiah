@@ -88,6 +88,7 @@ let
       speed,
       iothread ? true,
       ssd ? true,
+      backup ? null,
     }:
     {
       datastore_id = cfg.datastore;
@@ -100,6 +101,7 @@ let
         ;
       file_format = "raw";
     }
+    // lib.optionalAttrs (backup != null) { inherit backup; }
     // lib.optionalAttrs (speed != null) {
       speed = [
         {
@@ -213,6 +215,11 @@ in
                     ssd = mkOption {
                       type = types.bool;
                       default = true;
+                    };
+                    backup = mkOption {
+                      type = types.nullOr types.bool;
+                      default = null;
+                      description = "Whether Proxmox vzdump includes this drive; null leaves the provider default (true).";
                     };
                   };
                 }
