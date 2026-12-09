@@ -47,6 +47,13 @@ in
   # public repo, so its tofunix cap is the bound (HOM-32 step 17).
   services.forgejo.settings.repository.ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false;
 
+  # No open sign-up form (HOM-54): accounts come only from Pocket ID's first sign-in
+  # (external registration), never from /user/sign_up.
+  services.forgejo.settings.service = {
+    ALLOW_ONLY_EXTERNAL_REGISTRATION = true;
+    SHOW_REGISTRATION_BUTTON = false;
+  };
+
   services.imperium.forgejo = {
     enable = true;
     package = pkgs.forgejo;
