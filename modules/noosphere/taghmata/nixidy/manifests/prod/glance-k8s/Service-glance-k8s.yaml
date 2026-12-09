@@ -5,8 +5,8 @@ metadata:
     app.kubernetes.io/instance: glance-k8s
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: glance-k8s
-    app.kubernetes.io/version: v0.0.0
-    helm.sh/chart: glance-k8s-v0.0.0
+    app.kubernetes.io/version: v0.5.9
+    helm.sh/chart: glance-k8s-v0.5.9
   name: glance-k8s
   namespace: glance
 spec:

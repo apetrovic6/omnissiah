@@ -95,6 +95,10 @@ in
           };
 
           auth = {
+            # Pocket ID only. Chart 0.15.0 turned its username/password login on
+            # by default, as admin/admin, and renders that password into a
+            # Secret: keep it off explicitly.
+            admin.enabled = false;
             jwt_private_key_secret = {
               name = "${name}-jwt-token-secret";
               key = "jwt-key.pem";
