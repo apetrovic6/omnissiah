@@ -24,3 +24,4 @@ spec:
       limit: 5
     syncOptions:
       - ServerSideApply=true
+      - Prune=false

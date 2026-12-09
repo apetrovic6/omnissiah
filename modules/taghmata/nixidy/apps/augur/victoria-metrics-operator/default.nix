@@ -22,10 +22,16 @@ in
       };
     in
     {
+      # Removing the Applications can orphan their resources. After sync is
+      # stopped, remove the fail-closed webhook first, then the operator,
+      # Service, RBAC and cert-manager resources. Delete CRDs last and only
+      # after confirming no VictoriaMetrics custom resources remain.
       applications.victoria-metrics-crds = {
         inherit namespace;
         syncPolicy = {
           inherit retry;
+          # Dropping a CRD from a render must not delete its instances.
+          finalSyncOpts = [ "Prune=false" ];
           # Full schemas can exceed the client-side apply annotation limit.
           syncOptions.serverSideApply = true;
         };
@@ -64,6 +70,7 @@ in
               # Ready. Publish the webhook after the Deployment is healthy.
               annotations."argocd.argoproj.io/sync-wave" = "1";
             };
+            probe.readiness.httpGet.path = "/ready";
             resources = {
               requests = {
                 cpu = "25m";
@@ -75,34 +82,19 @@ in
               };
             };
             nodeSelector."node-role.kubernetes.io/control-plane" = "true";
-            affinity.nodeAffinity = {
-              requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
-                {
-                  matchExpressions = [
-                    {
-                      key = "kubernetes.io/hostname";
-                      operator = "In";
-                      values = [
-                        "luna"
-                        "terra"
-                      ];
-                    }
-                  ];
-                }
-              ];
-              preferredDuringSchedulingIgnoredDuringExecution = [
-                {
-                  weight = 100;
-                  preference.matchExpressions = [
-                    {
-                      key = "kubernetes.io/hostname";
-                      operator = "In";
-                      values = [ "luna" ];
-                    }
-                  ];
-                }
-              ];
-            };
+            # Terra fails the memory headroom gate; wait for luna rather
+            # than moving the operator onto a node under pressure.
+            affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
+              {
+                matchExpressions = [
+                  {
+                    key = "kubernetes.io/hostname";
+                    operator = "In";
+                    values = [ "luna" ];
+                  }
+                ];
+              }
+            ];
           };
         };
       };

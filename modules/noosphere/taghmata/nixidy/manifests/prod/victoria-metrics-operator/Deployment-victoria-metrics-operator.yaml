@@ -29,14 +29,6 @@ spec:
     spec:
       affinity:
         nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - preference:
-                matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values:
-                      - luna
-              weight: 100
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
@@ -44,7 +36,6 @@ spec:
                     operator: In
                     values:
                       - luna
-                      - terra
       automountServiceAccountToken: true
       containers:
         - args:
@@ -100,7 +91,7 @@ spec:
           readinessProbe:
             failureThreshold: 3
             httpGet:
-              path: /health
+              path: /ready
               port: probe
               scheme: HTTP
             initialDelaySeconds: 5
