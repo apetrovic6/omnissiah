@@ -26,6 +26,10 @@ rec {
     sol-eph-trusted = "192.168.1.245";
     terra-eph = "192.168.1.246";
     terra-eph-trusted = "192.168.1.247";
+    # Workstation trusted-only CI slot on phalanx: untrusted/trusted pair, not
+    # DNS hosts. Keep them out of DHCP; phalanx probes before binding either /32.
+    phalanx-eph = "192.168.1.238";
+    phalanx-eph-trusted = "192.168.1.239";
     # The LAN's resolvers: Blocky on each, identical configs
     # (modules/rites/blocky.nix), the only resolvers that know the
     # split-horizon names. On three independent machines (cerberus and ryza

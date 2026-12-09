@@ -7,6 +7,18 @@
 }:
 let
   diskId = "/dev/disk/by-id/nvme-WD_BLACK_SN770_2TB_23462Z801872";
+  # Derive the slot name and pause path from _ci-slots.nix (single source of
+  # truth even while phalanx.slotsEnabled is gated off).
+  phalanxSlotDef =
+    (import ../../modules/rites/_ci-slots.nix {
+      phalanx = {
+        slotsEnabled = true;
+        trustedEgress = true;
+      };
+    }).hosts.phalanx;
+  ciSlotName = builtins.head (builtins.attrNames phalanxSlotDef.slots);
+  ciPauseFile = phalanxSlotDef.pauseFile;
+  ciPauseDir = builtins.dirOf ciPauseFile;
 in
 {
   imports = [
@@ -77,7 +89,87 @@ in
 
   virtualisation.waydroid.enable = true;
 
-  networking.nftables.enable = true;
+  # Use NixOS's iptables-nft firewall (firewall.service) rather than native
+  # nftables.service: nftables.service runs `flush ruleset` on reload, which
+  # wipes the ephemeral CI slot firewall chains (forgejo-runner-ephemeral.nix).
+  # networking.nftables.enable stays off.
+
+  # Copy-on-write fragments microVM images badly on btrfs, so mark
+  # /var/lib/microvms NOCOW (it sits directly on the persistent subvol=lib
+  # subvolume, no impermanence bind-mount needed). Also ensure the runtime pause
+  # directory exists for `ci-slot` even while the slot is gated off.
+  systemd.tmpfiles.rules = [
+    "h /var/lib/microvms - - - - +C"
+  ]
+  ++ lib.optional (
+    !config.services.imperium.forgejoEphemeral.enable
+  ) "d ${ciPauseDir} 0770 root wheel - -";
+
+  environment.systemPackages = [
+    (pkgs.writeShellApplication {
+      name = "ci-slot";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.systemd
+      ];
+      text = ''
+        pause_dir=${lib.escapeShellArg ciPauseDir}
+        pause_file=${lib.escapeShellArg ciPauseFile}
+        slot_name=${lib.escapeShellArg ciSlotName}
+        vm_unit="microvm@$slot_name.service"
+        inhibit_unit="forgejo-ephemeral-sleep-inhibit@$slot_name.service"
+
+        vm_state() {
+          local load active sub
+          load=$(systemctl show -P LoadState "$vm_unit" 2>/dev/null || echo not-found)
+          if [[ "$load" != loaded ]]; then
+            echo "not-configured"
+            return
+          fi
+          active=$(systemctl show -P ActiveState "$vm_unit" 2>/dev/null || echo unknown)
+          sub=$(systemctl show -P SubState "$vm_unit" 2>/dev/null || echo unknown)
+          echo "$active ($sub)"
+        }
+
+        case "''${1:-}" in
+          pause)
+            if [[ ! -d "$pause_dir" ]]; then
+              echo "ci-slot: $pause_dir is missing (run systemd-tmpfiles --create)" >&2
+              exit 1
+            fi
+            umask 007
+            : > "$pause_file"
+            state=$(vm_state)
+            if [[ "$state" == active* || "$state" == activating* ]]; then
+              echo "Paused new CI claims; active job in $slot_name ($state) will finish cleanly."
+            else
+              echo "Paused new CI claims for $slot_name (vm: $state)."
+            fi
+            ;;
+          resume)
+            rm -f "$pause_file"
+            echo "Resumed CI claims for $slot_name (vm: $(vm_state))."
+            ;;
+          status)
+            if [[ ! -d "$pause_dir" ]]; then
+              echo "claims:  paused ($pause_dir missing; slotctl fails closed)"
+            elif [[ -e "$pause_file" || -L "$pause_file" ]]; then
+              echo "claims:  paused ($pause_file present)"
+            else
+              echo "claims:  accepting"
+            fi
+            echo "vm:      $(vm_state)"
+            inhibit=$(systemctl show -P ActiveState "$inhibit_unit" 2>/dev/null || echo inactive)
+            echo "inhibit: $inhibit"
+            ;;
+          *)
+            echo "usage: ci-slot <pause|resume|status>" >&2
+            exit 2
+            ;;
+        esac
+      '';
+    })
+  ];
 
   boot = {
     kernelParams = [ "amd_iommu=on" ];

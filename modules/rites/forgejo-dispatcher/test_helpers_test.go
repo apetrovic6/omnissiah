@@ -323,6 +323,7 @@ type slotctlConfigOptions struct {
 	MinFreeBytes  uint64
 	TrustedEgress bool
 	SccacheRO     bool
+	PauseFile     string
 }
 
 func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credentialDir string, opts slotctlConfigOptions) string {
@@ -352,6 +353,9 @@ func writeSlotctlConfig(t *testing.T, path, slot, vmDir, credentialDir string, o
 	}
 	if opts.SccacheRO {
 		entry["sccache_ro"] = true
+	}
+	if opts.PauseFile != "" {
+		entry["pause_file"] = opts.PauseFile
 	}
 	raw, err := json.Marshal(map[string]any{
 		"slots": map[string]any{slot: entry},

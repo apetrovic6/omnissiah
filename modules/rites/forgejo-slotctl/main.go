@@ -267,6 +267,7 @@ func runMain(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer,
 				opts.Fstatvfs,
 				opts.Renameat,
 			),
+			pauseFile: entry.PauseFile,
 		}
 
 		switch args.verb {
