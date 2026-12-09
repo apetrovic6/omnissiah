@@ -1,6 +1,6 @@
 apiVersion: v1
 data:
-  config.json: '{"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":["/mnt/storage/garage"]}]}'
+  config.json: '{"nodePathMap":[],"storageClassConfigs":{"local-path":{"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":["/mnt/storage/garage"]}]},"local-path-cnpg":{"nodePathMap":[{"node":"terra","paths":["/mnt/storage/cnpg"]},{"node":"luna","paths":["/mnt/storage/cnpg"]},{"node":"sol","paths":["/mnt/storage/cnpg"]}]}}}'
   helperPod.yaml: |
     apiVersion: v1
     kind: Pod

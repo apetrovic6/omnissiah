@@ -423,6 +423,23 @@ in
         description = "Namespace for the DB deployment";
       };
 
+      # HOM-138 moves clusters one at a time from longhorn-cnpg-strict-local to
+      # local-path-cnpg. One option for both volumes, so a cluster cannot end up
+      # with its data on one class and its WAL on the other.
+      storageClass = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "local-path-cnpg";
+        description = ''
+          Storage class for both the data and the WAL volume. When set it
+          overrides cluster.spec.storage.storageClass and
+          cluster.spec.walStorage.storageClass; null keeps those (both default to
+          ${defaultStorageClass}). Changing it on a running cluster only affects
+          PVCs created afterwards: existing instances keep their volumes until
+          they are destroyed and re-cloned (README, "CNPG on local-path").
+        '';
+      };
+
       databases = mkOption {
         type = types.listOf (
           types.submodule (
@@ -591,6 +608,23 @@ in
               memoryRequestBytes = if memoryRequest == null then null else quantityBytes memoryRequest;
               memoryLimitBytes = if memoryLimit == null then null else quantityBytes memoryLimit;
 
+              dataStorageClass =
+                if cfg.storageClass != null then cfg.storageClass else baseSpec.storage.storageClass;
+              walStorageClass =
+                if cfg.storageClass != null then cfg.storageClass else baseSpec.walStorage.storageClass;
+              storageSpec =
+                if dataStorageClass != walStorageClass then
+                  throw "${where}: data (${dataStorageClass}) and WAL (${walStorageClass}) are on different storage classes; set the template's storageClass to move both."
+                else
+                  {
+                    storage = baseSpec.storage // {
+                      storageClass = dataStorageClass;
+                    };
+                    walStorage = baseSpec.walStorage // {
+                      storageClass = walStorageClass;
+                    };
+                  };
+
               # Without a memory request the webhook has nothing to compare, and
               # neither does this.
               checkedSpec =
@@ -615,6 +649,7 @@ in
                   lib.removeAttrs baseSpec attrsToRemove;
             in
             checkedSpec
+            // storageSpec
             // {
               plugins = basePlugins ++ extraPlugins;
 
