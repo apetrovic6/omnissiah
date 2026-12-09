@@ -1,7 +1,9 @@
 # The OpenRig part of a guest (README "OpenRig"): the rig user, its tools, the
 # store package, the daemon's user unit with what runs before it (version
 # gate, mode belt, `rig config` settings, git excludes) and after it (the
-# declared people), the secrets it gets from the VM's credentials, and tmux.
+# declared people), the secrets it gets from the VM's credentials, and tmux;
+# the Forgejo rules in the package's culture file (overlay.nix, rules.nix),
+# Claude Code's managed settings, the `fj` login and the seats' tools.
 # openrig.nix adds the microVM, the network and the credentials;
 # checks.openrig-guest boots this part alone.
 #
@@ -37,9 +39,276 @@ let
   # Settings openrig-apply-config could not apply at the last start.
   configFailed = "${stateDir}/config-failed";
 
-  inherit (cfg) package;
+  # The package with the Forgejo rules (and declared MCP servers) in its
+  # shipped files (overlay.nix); `cfg.package` itself when neither applies.
+  culture = lib.concatStringsSep "\n" (
+    lib.optional cfg.forgejo.rules (
+      import ./rules.nix { inherit lib; } {
+        host = cfg.identity.forgeHost;
+        inherit (cfg.identity) account;
+        inherit (cfg.forgejo) integrationRef;
+        fjLogin = cfg.forgejo.cli;
+      }
+    )
+    ++ lib.optional (cfg.culture.extra != "") cfg.culture.extra
+  );
+  package = import ./overlay.nix { inherit lib pkgs; } {
+    package = cfg.package;
+    name = cfg.identity.account;
+    inherit culture;
+    marker = if cfg.forgejo.rules then "## Forge: Forgejo, not GitHub" else null;
+    inherit (cfg) mcpServers;
+  };
   node = lib.getExe package.nodejs;
   rig = lib.getExe package;
+
+  # README "OpenRig", rules. What every Claude Code process in the guest
+  # reads as managed policy (2.1.334 reads /etc/claude-code on Linux; `claude
+  # doctor` lists its rules as "managed policy settings"): the allowances
+  # (the kernel's seats have no spec-level claude_permissions), the `gh`
+  # deny, and the MCP servers OpenRig ships that the instance left out.
+  # Absolute paths are `//…` in Claude Code's rules, and only Edit rules
+  # cover file writes (doctor flags a Write rule).
+  #
+  # Each rule matches one command run bare (no `cd … &&`, `git -C`, `VAR=`),
+  # and Claude Code checks every part of a chain or `$(…)` on its own. A
+  # trailing `*` takes any arguments, so only commands whose every option is
+  # harmless get one; the push and the multi-line PR text go through the
+  # rig-pr-* helpers below. No git read rules: Claude Code runs git
+  # status/diff/log/show by itself, and asks for their `--output=`. Fetch
+  # only in exact forms: git takes unique option prefixes, so no deny
+  # pattern keeps `--upload-pack` (a shell command) out of `git fetch *`.
+  rigHome = config.users.users.rig.home;
+  ref = cfg.forgejo.integrationRef;
+  allow =
+    lib.optionals cfg.allowances.rosters [ "Edit(/${rigHome}/.openrig/workspace/rosters/**)" ]
+    ++ lib.optionals cfg.allowances.forgejoGit [
+      "Bash(git switch *)"
+      "Bash(git add *)"
+      "Bash(git commit *)"
+      "Bash(git fetch)"
+      "Bash(git fetch origin)"
+      "Bash(git fetch origin ${ref})"
+      "Bash(rig-pr-open *)"
+      "Bash(rig-pr-update *)"
+      "Bash(rig-pr-edit *)"
+      "Bash(fj whoami)"
+      "Bash(fj pr view *)"
+      "Bash(fj pr status *)"
+      "Bash(fj pr search *)"
+      "Bash(fj pr comment *)"
+    ]
+    ++ cfg.allowances.extra;
+  deny = lib.optionals cfg.forgejo.denyGh [
+    "Bash(gh)"
+    "Bash(gh *)"
+  ];
+  # What OpenRig 0.7.30 ships (pinned with the fragments in pins.json).
+  upstreamMcpServers = [
+    "exa"
+    "context7"
+  ];
+  deniedMcp = lib.optionals (cfg.mcpServers != null) (
+    map (serverName: { inherit serverName; }) (
+      lib.subtractLists (lib.attrNames cfg.mcpServers) upstreamMcpServers
+    )
+  );
+  managedSettings =
+    lib.optionalAttrs (allow != [ ] || deny != [ ]) {
+      permissions =
+        lib.optionalAttrs (allow != [ ]) { inherit allow; }
+        // lib.optionalAttrs (deny != [ ]) { inherit deny; };
+    }
+    // lib.optionalAttrs (deniedMcp != [ ]) { deniedMcpServers = deniedMcp; };
+
+  # The pull request commands the rules teach (README "OpenRig", rules), so
+  # a seat runs one allowed command instead of a push whose `$(base64 …)`
+  # or quoted multi-line text Claude Code can't check (and asks about).
+  # Each takes named options only and refuses anything else, pushes exactly
+  # one refspec, HEAD:refs/for/<integrationRef>, to origin, and never
+  # forces; the AGit options are built here.
+  prArgs = ''
+    usage() {
+      echo "usage: $usage" >&2
+      exit 2
+    }
+    need() {
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "$name: $1 needs a value" >&2
+        usage
+      fi
+    }
+    checkTopic() {
+      if ! [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+        echo "$name: topic '$1': letters, digits, '.', '_' and '-' only (at most 100)" >&2
+        exit 2
+      fi
+    }
+    checkFile() {
+      if [ ! -f "$1" ] || [ ! -r "$1" ] || [ ! -s "$1" ]; then
+        echo "$name: $1 is not a readable, non-empty file" >&2
+        exit 2
+      fi
+      if [ "$(stat -c %s "$1")" -gt 65536 ]; then
+        echo "$name: $1 is over 64 KiB" >&2
+        exit 2
+      fi
+    }
+    checkTitle() {
+      if [ -z "$1" ] || [ "''${#1}" -gt 255 ] || [[ $1 == *$'\n'* || $1 == *$'\r'* ]]; then
+        echo "$name: the title is one line, 1-255 characters" >&2
+        exit 2
+      fi
+    }
+    inCheckout() {
+      git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null || {
+        echo "$name: run it in the checkout, with a commit to push" >&2
+        exit 2
+      }
+      git remote get-url origin > /dev/null || {
+        echo "$name: the checkout has no remote named origin" >&2
+        exit 2
+      }
+    }
+    # The one push: no configured follow-tags or submodule pushes either.
+    agitPush() {
+      git -c push.followTags=false -c push.recurseSubmodules=no \
+        push --no-follow-tags origin "HEAD:refs/for/${ref}" "$@"
+    }
+  '';
+  prOpen = pkgs.writeShellApplication {
+    name = "rig-pr-open";
+    runtimeInputs = [
+      pkgs.git
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-open
+      usage="rig-pr-open --topic <topic> --title <title> --description-file <file>"
+      ${prArgs}
+      topic="" title="" desc=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --topic) need "$@"; topic=$2; shift 2 ;;
+          --title) need "$@"; title=$2; shift 2 ;;
+          --description-file) need "$@"; desc=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if [ -z "$topic" ] || [ -z "$title" ] || [ -z "$desc" ]; then usage; fi
+      checkTopic "$topic"
+      checkTitle "$title"
+      checkFile "$desc"
+      inCheckout
+      # Forgejo reads title and description only on the push that creates
+      # the pull request; {base64} carries several lines.
+      agitPush -o "topic=$topic" -o "title=$title" -o "description={base64}$(base64 -w0 < "$desc")"
+    '';
+  };
+  prUpdate = pkgs.writeShellApplication {
+    name = "rig-pr-update";
+    runtimeInputs = [
+      pkgs.git
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-update
+      usage="rig-pr-update --topic <topic>"
+      ${prArgs}
+      topic=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --topic) need "$@"; topic=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if [ -z "$topic" ]; then usage; fi
+      checkTopic "$topic"
+      inCheckout
+      agitPush -o "topic=$topic"
+    '';
+  };
+  prEdit = pkgs.writeShellApplication {
+    name = "rig-pr-edit";
+    runtimeInputs = [
+      pkgs.forgejo-cli
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-edit
+      usage="rig-pr-edit --pr <number> [--title <title>] [--description-file <file>]"
+      ${prArgs}
+      pr="" title="" desc=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --pr) need "$@"; pr=$2; shift 2 ;;
+          --title) need "$@"; title=$2; shift 2 ;;
+          --description-file) need "$@"; desc=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if ! [[ $pr =~ ^[0-9]+$ ]]; then usage; fi
+      if [ -z "$title" ] && [ -z "$desc" ]; then usage; fi
+      if [ -n "$title" ]; then
+        checkTitle "$title"
+        fj pr edit "$pr" title "$title"
+      fi
+      if [ -n "$desc" ]; then
+        checkFile "$desc"
+        fj pr edit "$pr" body "$(cat "$desc")"
+      fi
+    '';
+  };
+
+  # Logs `fj` in as the instance's account (README "OpenRig", rules): the
+  # login fj 0.7.0 keeps in ~/.local/share/forgejo-cli/keys.json, written
+  # here with jq, with no network and no logout window (`fj auth add-token`
+  # keeps an existing login, and would fetch the alias below from the forge
+  # or silently skip it). The alias maps the SSH remotes' host:port
+  # (ssh://forgejo@<host>:<port>/…) to the forge's web host; without it fj
+  # sends a checkout's API calls to https://<host>:<port>/. The token is
+  # read from its file by jq (--rawfile), never from the command line, and
+  # never printed. Other hosts and aliases in the file are kept; the new
+  # file replaces the old one in one rename. No token (none yet, or
+  # rig-secrets refused it) leaves fj as it is.
+  forgeHost = cfg.identity.forgeHost;
+  sshAlias = lib.optionalString (
+    cfg.identity.forgeSshPort != null
+  ) "${forgeHost}:${toString cfg.identity.forgeSshPort}";
+  fjLogin = pkgs.writeShellApplication {
+    name = "rig-fj-login";
+    runtimeInputs = [
+      pkgs.jq
+      pkgs.coreutils
+    ];
+    text = ''
+      if [ ! -s ${forgejoToken} ]; then
+        echo "rig-fj-login: no Forgejo token in ${forgejoToken}; fj left as it is"
+        exit 0
+      fi
+      umask 077
+      dir="''${XDG_DATA_HOME:-$HOME/.local/share}/forgejo-cli"
+      keys=$dir/keys.json
+      mkdir -p "$dir"
+      old='{}'
+      if [ -s "$keys" ] && jq -e 'type == "object"' "$keys" > /dev/null 2>&1; then
+        old=$(cat "$keys")
+      fi
+      jq --rawfile token ${forgejoToken} \
+        --arg host ${lib.escapeShellArg forgeHost} --arg ssh ${lib.escapeShellArg sshAlias} '
+        .hosts = ((.hosts // {}) + {($host): {type: "Application", token: ($token | rtrimstr("\n"))}})
+        | .aliases = ((.aliases // {}) + (if $ssh == "" then {} else {($ssh): $host} end))
+        | .default_ssh = (.default_ssh // [])
+      ' <<< "$old" > "$keys.tmp"
+      mv "$keys.tmp" "$keys"
+      echo "rig-fj-login: fj logged in to ${forgeHost} as ${cfg.identity.account}${
+        lib.optionalString (sshAlias != "") " (${sshAlias} -> ${forgeHost})"
+      }"
+    '';
+  };
 
   # Every `rig config` key Nix owns, with its value as `rig config set` takes
   # it (it parses booleans and numbers itself).
@@ -405,8 +674,34 @@ in
         it is newer. Set it for one rollback, then drop it.
       '';
     };
+    # Set by openrig.nix from the instance: who the rules and `fj` say the
+    # agents are, and where the forge is.
+    identity = {
+      account = mkOption {
+        type = types.strMatching "[A-Za-z0-9._-]+";
+        example = "rig-personal";
+        description = "The instance's forge account (`rig-<name>`).";
+      };
+      forgeHost = mkOption {
+        type = types.strMatching "[A-Za-z0-9.-]+";
+        example = "forge.ugalabugala.org";
+        description = "The forge's web host, which `fj` logs in to (https).";
+      };
+      forgeSshPort = mkOption {
+        type = types.nullOr types.port;
+        default = null;
+        example = 2222;
+        description = "The port of the forge's SSH remotes (ssh://…@<forgeHost>:<port>/…), aliased to forgeHost for `fj`.";
+      };
+    };
+    finalPackage = mkOption {
+      type = types.package;
+      readOnly = true;
+      internal = true;
+      description = "What the guest runs: `package`, or its copy with the rules (overlay.nix).";
+    };
   }
-  // import ./options.nix { inherit lib; };
+  // import ./options.nix { inherit lib pkgs; };
 
   config = {
     assertions = [
@@ -424,7 +719,15 @@ in
         );
         message = "openrigGuest: a human's id is lowercase letters, digits, '.', '_' and '-' (OpenRig's ENTITY_ID_PATTERN).";
       }
+      {
+        assertion =
+          cfg.mcpServers == null
+          || lib.all (id: builtins.match "[A-Za-z0-9_-]+" id != null) (lib.attrNames cfg.mcpServers);
+        message = "openrigGuest: an MCP server's id is letters, digits, '_' and '-' (a bare TOML key in Codex's fragment).";
+      }
     ];
+
+    services.imperium.openrigGuest.finalPackage = package;
 
     # Not in wheel: the agents run as this user with full permissions.
     users.users.rig = {
@@ -442,7 +745,6 @@ in
         llm.codex
         pkgs.ripgrep
         pkgs.fd
-        pkgs.jq
         pkgs.curl
         pkgs.file
         pkgs.unzip
@@ -454,7 +756,47 @@ in
         pkgs.python3
         pkgs.gnumake
         pkgs.gcc
+      ]
+      # The repositories' own check tools (README "OpenRig", seat tools).
+      ++ cfg.seatTools
+      # The pull request commands the rules teach.
+      ++ [
+        prOpen
+        prUpdate
+        prEdit
+      ]
+      ++ lib.optional cfg.devenv pkgs.devenv;
+    };
+
+    # A real file (mode), not a link into the store: Claude Code reads a
+    # linked managed-settings.json too, but `claude doctor` then warns that
+    # it leads outside /etc/claude-code.
+    environment.etc."claude-code/managed-settings.json" = lib.mkIf (managedSettings != { }) {
+      text = builtins.toJSON managedSettings + "\n";
+      mode = "0444";
+    };
+
+    # A system unit as rig, so it can order after rig-secrets, and before
+    # rig's user manager, so seats starting at boot have the login.
+    systemd.services.rig-fj-login = lib.mkIf cfg.forgejo.cli {
+      description = "Log fj in to the forge as the OpenRig instance's account";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "rig-secrets.service" ];
+      after = [
+        "rig-secrets.service"
+        "local-fs.target"
       ];
+      before = [ "user@${toString config.users.users.rig.uid}.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = "rig";
+        Group = "users";
+        WorkingDirectory = "~";
+        ExecStart = lib.getExe fjLogin;
+        # Local file work only; never hold rig's user manager for long.
+        TimeoutStartSec = 30;
+      };
     };
     # npm-installed CLIs that ship their own binaries.
     programs.nix-ld.enable = true;
