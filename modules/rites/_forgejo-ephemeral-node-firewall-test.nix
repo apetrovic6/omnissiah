@@ -105,7 +105,10 @@ let
                   || ioLimit != (if node then "${cfg.microvm.stateDir} ${toString (write * 1000000)}" else null)
                 )
                 "${slot}: ${slice} must ${
-                  if node then "cap writes under ${cfg.microvm.stateDir} at ${toString write} MB/s" else "not cap writes"
+                  if node then
+                    "cap writes under ${cfg.microvm.stateDir} at ${toString write} MB/s"
+                  else
+                    "not cap writes"
                 }"
             ++ lib.optional (
               builtins.elem "+${data.ioPreflight}" preflights != node

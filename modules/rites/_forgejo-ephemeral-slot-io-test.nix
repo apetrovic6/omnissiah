@@ -25,10 +25,12 @@ let
   rate = data.writeMBps;
   stateDir = cfg.microvm.stateDir;
   forgejoSlice = "${cfg.systemd.units."forgejo.slice".unit}/forgejo.slice";
-  ioDropIn = host: limit: pkgs.writeText "${host}-io.conf" ''
-    [Slice]
-    IOWriteBandwidthMax=${limit}
-  '';
+  ioDropIn =
+    host: limit:
+    pkgs.writeText "${host}-io.conf" ''
+      [Slice]
+      IOWriteBandwidthMax=${limit}
+    '';
   lunaIoDropIn = ioDropIn "luna" sliceConfig.IOWriteBandwidthMax;
   terraIoDropIn = ioDropIn "terra" terra.systemd.slices.forgejo-ephemeral.sliceConfig.IOWriteBandwidthMax;
 in
