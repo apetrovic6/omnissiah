@@ -149,8 +149,8 @@
                 # is pinned above, for one concrete reason: Alertmanager publishes to
                 # https://ntfy.ugalabugala.org (machines/cerberus/ntfy.nix), and that name
                 # must answer 192.168.1.105 from inside a pod. Measured on 2026-11-06:
-                #   dig @192.168.1.105 ntfy.ugalabugala.org -> 192.168.1.105   (then
-                #     Technitium, now Blocky; CoreDNS' `forward . /etc/resolv.conf` lands
+                #   dig @192.168.1.105 ntfy.ugalabugala.org -> 192.168.1.105   (Blocky
+                #     answers; CoreDNS' `forward . /etc/resolv.conf` lands
                 #     on the same servers because rke2 gives the coredns pod the node's
                 #     resolvers)
                 #   dig @1.1.1.1 ha.ugalabugala.org          -> 152.53.34.16   (the VPS)

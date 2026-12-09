@@ -8,7 +8,7 @@
 # pings stop. Nothing on the way depends on ntfy or the cluster.
 #
 # A missing ping means any of: cerberus is down or hung, its uplink is gone, or
-# its own DNS (Technitium, which this host resolves through) can't answer for
+# its own DNS (Blocky, which this host resolves through) can't answer for
 # hc-ping.com. All three are worth an email, since the whole LAN resolves through
 # this box.
 #

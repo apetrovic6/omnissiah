@@ -34,7 +34,7 @@ with `_` are skipped and must be imported explicitly.
 
 | Name | Holds |
 |---|---|
-| `pharos` | Edge and access: Caddy, Pangolin, CrowdSec, Technitium DNS, Vaultwarden |
+| `pharos` | Edge and access: Caddy, Pangolin, CrowdSec, Vaultwarden |
 | `librarium` | Media libraries: Plex, Tautulli, Immich, Navidrome, Audiobookshelf |
 | `munitorum` | Acquisition: SABnzbd, NZBHydra |
 | `lexicanum` | Search: SearXNG |

@@ -106,9 +106,10 @@
                 # host is down, or something between the cluster and cerberus broke,
                 # `up` goes to 0 and stays there. 3 minutes rather than the 5-10m the
                 # chart uses for cluster targets because the blast radius is different:
-                # cerberus is the LAN's only DNS server (Technitium here, and every host
-                # in the lab points at 192.168.1.105), so while it is down nothing on
-                # the LAN resolves anything.
+                # cerberus is one of the LAN's three DNS resolvers (Blocky here,
+                # the others on ryza and servitor), and it hosts Forgejo, ntfy and
+                # more, so its downtime is felt across the lab even while DNS keeps
+                # answering from the other resolvers.
                 #
                 # Deliberately not `up{job="node-exporter"}`-style 10m and not a ratio:
                 # this is one target, and it is either reachable or it is not.
@@ -120,7 +121,7 @@
                 };
                 annotations = {
                   summary = "cerberus is not answering its metrics scrape";
-                  description = "The scrape of ${target} has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the four node-IP firewall rules no longer match the node the Prometheus pod is on. When cerberus is down the LAN has no DNS (Technitium runs here) and Forgejo, ntfy, immich, Plex and Postgres go with it.";
+                  description = "The scrape of ${target} has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the four node-IP firewall rules no longer match the node the Prometheus pod is on. When cerberus is down Forgejo, ntfy, immich, Plex and Postgres go with it, and the LAN loses one of its three DNS resolvers (Blocky runs here).";
                 };
               }
               {
@@ -240,7 +241,7 @@
                 #
                 # 5 minutes: long enough to skip a restart that clears itself (a unit
                 # failing once because a dependency was still mounting), short enough to
-                # beat the point where a dead Forgejo/Technitium/ntfy unit becomes an
+                # beat the point where a dead Forgejo/Blocky/ntfy unit becomes an
                 # outage someone else notices first.
                 alert = "CerberusSystemdUnitFailed";
                 expr = ''node_systemd_unit_state{${sel},state="failed"} == 1'';

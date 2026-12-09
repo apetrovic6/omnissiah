@@ -1,5 +1,4 @@
-# Blocky: the LAN's DNS resolver, which replaced Technitium (configured
-# imperatively in its web UI). Three identical, fully declarative instances,
+# Blocky: the LAN's DNS resolver. Three identical, fully declarative instances,
 # the hosts in cartographa's `lan.resolvers`, so that losing one host does not
 # take DNS down with it. Every query is logged to one Postgres database on
 # cerberus (`queryLog`), for the Grafana query dashboard.
@@ -56,8 +55,8 @@
         filter (n: hasSuffix ".${labPlaceholder}" (stripScheme n)) cerberusVhosts
       );
 
-      # Technitium had `*.ugalabugala.org -> cerberus` but the apex and
-      # matrix.ugalabugala.org -> the VPS. Blocky cannot say "wildcard but not
+      # ugalabugala.org must answer `*.ugalabugala.org -> cerberus` but the
+      # apex and matrix.ugalabugala.org -> the VPS. Blocky cannot say "wildcard but not
       # the apex" (a mapping always covers its apex; a `customDNS.zone` takes over
       # the whole domain and ignores `*`), so every real cerberus vhost gets its
       # own mapping and everything else under the domain is left unmapped and
@@ -215,7 +214,7 @@
                   http = "127.0.0.1:${toString cfg.metricsPort}";
                 };
 
-                # Quad9 over DNS-over-TLS, as Technitium had it. By IP, so the
+                # Quad9 over DNS-over-TLS. By IP, so the
                 # upstreams themselves need no resolution; Quad9's certificates carry
                 # the IPs as SANs (checked with openssl s_client -verify_ip).
                 upstreams.groups.default = [
@@ -236,7 +235,7 @@
                   { upstream = "tcp-tls:149.112.112.112:853"; }
                 ];
 
-                # Technitium: minimum TTL 10 s, maximum 7 days.
+                # Minimum TTL 10 s, maximum 7 days.
                 caching = {
                   minTime = "10s";
                   maxTime = "168h";
@@ -269,8 +268,8 @@
                   # Do not leak the public AAAA/MX/... of a name we answer locally.
                   filterUnmappedTypes = true;
                   mapping = {
-                    # A mapping covers the apex and every subdomain, which replaces
-                    # Technitium's `*.noosphere.uk` record.
+                    # A mapping covers the apex and every subdomain, i.e. the
+                    # wildcard `*.noosphere.uk` answer.
                     "noosphere.uk" = self.lib.vips.traefik;
                     "keksic.xyz" = self.lib.hosts.keksic;
                   }
@@ -281,13 +280,12 @@
                 blocking = {
                   # In Blocky a plain list entry blocks only that exact name;
                   # `*.example.org` blocks the apex and every subdomain (verified in
-                  # a VM test). Technitium blocked subdomains of plain entries, so
-                  # the hagezi lists below are the `*.`-prefixed wildcard variants
+                  # a VM test). So the hagezi lists below are the `*.`-prefixed wildcard variants
                   # (not `-onlydomains`, which would weaken blocking). hagezi `pro`
                   # was dropped because `pro.plus` is a superset.
                   #
-                  # StevenBlack is in hosts format, which Blocky matches EXACTLY
-                  # (weaker than in Technitium); hagezi pro.plus largely covers it,
+                  # StevenBlack is in hosts format, which Blocky matches EXACTLY;
+                  # hagezi pro.plus largely covers it,
                   # the list is kept for the names it adds.
                   denylists.ads = [
                     "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
@@ -395,7 +393,7 @@
               };
             };
 
-            # DNS is open to everyone, as Technitium's was. The HTTP API is not
+            # DNS is open to everyone. The HTTP API is not
             # opened (localhost only, see ports.http above); the metrics proxy has its own
             # rules.
             networking.firewall = mkIf config.networking.firewall.enable {

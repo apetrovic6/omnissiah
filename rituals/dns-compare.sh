@@ -5,22 +5,19 @@
 # By default: the three Blocky instances (cartographa lan.resolvers) against
 # each other, cerberus as the reference, all on port 53. They are built from
 # one config, so any difference means one is stale (deploy them as a set) or
-# broken. During the Technitium cutover it compared Technitium against Blocky
-# (`--reference` with Technitium, Blocky as the candidates); the notes about
-# Technitium below are from then. Each candidate is compared against the
+# broken. Each candidate is compared against the
 # reference for four name sets:
 #
 #   1. split-horizon  sorted A-record sets must be IDENTICAL
 #      (plus an informational set -- the apex names -- that is reported but
-#      never fails: Technitium has no apex record, Blocky maps it)
+#      never fails: Blocky maps them)
 #   2. blocked        must be blocked on the candidate AND the reference.
 #                     "Blocked" = NXDOMAIN, or only 0.0.0.0 / :: answers
 #   3. public         both must return at least one A record; the addresses
 #                     are NOT compared (CDN answers differ per server)
 #   4. per-machine    <host>.omnissiah.internal must return the machine's LAN
-#                     IP on every candidate. The reference is not asked
-#                     (Technitium does not serve these); a candidate that IS
-#                     the reference is skipped.
+#                     IP on every candidate. The reference is not asked, and
+#                     a candidate that IS the reference is skipped.
 #
 # A server that does not answer at all (timeout) is "unreachable": reported
 # once per server, counted separately, and never a mismatch -- but it does keep
@@ -64,7 +61,7 @@ done
 INFORMATIONAL=(noosphere.uk keksic.xyz)
 
 # Set 2: must be blocked on both. All on StevenBlack hosts and hagezi pro.plus;
-# each verified NXDOMAIN on Technitium (and resolvable on 1.1.1.1) on 2026-11-22.
+# each verified NXDOMAIN on the Blocky instances (and resolvable on 1.1.1.1) on 2026-11-22.
 BLOCKED=(doubleclick.net googleadservices.com adservice.google.com app-measurement.com)
 
 # Set 3: must resolve on both; only the presence of an A record is checked.
