@@ -72,6 +72,7 @@ assertLocations(literalDeps, [
   'datavault/garage-operator/_block-census.nix docker.io/library/busybox',
   'datavault/garage-operator/_cluster-backup/default.nix dxflrs/garage',
   'datavault/garage-operator/_cluster-main/default.nix dxflrs/garage',
+  'enginarium/cloudnative-pg/default.nix docker.io/bitnamilegacy/kubectl',
   'lexicanum/searxng/default.nix docker.io/searxng/searxng',
   'lexicanum/searxng/default.nix docker.io/valkey/valkey',
   'librarium/tautulli/default.nix docker.io/tautulli/tautulli',
