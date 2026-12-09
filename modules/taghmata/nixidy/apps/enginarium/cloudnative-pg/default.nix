@@ -151,7 +151,12 @@
               schedule = "23 4 * * *";
               concurrencyPolicy = "Forbid";
               successfulJobsHistoryLimit = 1;
+              # One retry: the script is idempotent (--ignore-not-found), and a
+              # failure shows up as a failed Job rather than a crash loop.
+              jobTemplate.spec.backoffLimit = 1;
               jobTemplate.spec.template.spec = {
+                # Required for Job pods (Always is rejected); the Job retries.
+                restartPolicy = "Never";
                 serviceAccountName = "cnpg-backup-pruner";
                 containers.pruner = {
                   image = "docker.io/bitnamilegacy/kubectl:1.33.4-debian-12-r0@sha256:ed0b31a0508da84ee655c5c6e01bd3897fc56ad6cf69debb27fa1893a06d2246";

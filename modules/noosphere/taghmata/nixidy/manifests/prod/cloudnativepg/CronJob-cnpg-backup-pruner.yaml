@@ -7,6 +7,7 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
+      backoffLimit: 1
       template:
         spec:
           containers:
@@ -81,6 +82,7 @@ spec:
                 requests:
                   cpu: 10m
                   memory: 32Mi
+          restartPolicy: Never
           serviceAccountName: cnpg-backup-pruner
   schedule: 23 4 * * *
   successfulJobsHistoryLimit: 1
