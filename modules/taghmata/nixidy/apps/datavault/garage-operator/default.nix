@@ -122,11 +122,9 @@
       };
     };
 
-  perSystem = { pkgs, ... }: {
-    nixidy.charts."rajsinghtech/garage-operator" =
-      "${self.inputs.garage-operator}/charts/garage-operator";
-    nixidy.crds.definitions.garage-operator.chart = pkgs.runCommand "garage-operator-chart" { } ''
-      cp -r ${self.inputs.garage-operator}/charts/garage-operator $out
-    '';
+  # The chart (and its CRDs) come from nixhelm, pinned to a release.
+  perSystem = { system, ... }: {
+    nixidy.crds.definitions.garage-operator.chart =
+      self.inputs.nixhelm.chartsDerivations.${system}.rajsinghtech.garage-operator;
   };
 }

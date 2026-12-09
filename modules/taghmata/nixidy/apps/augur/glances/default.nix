@@ -356,13 +356,6 @@
         helm.releases.glance-k8s = {
           chart = charts.lukasdietrich.glance-k8s;
           values = {
-            image = {
-              repository = "ghcr.io/lukasdietrich/glance-k8s/glance-k8s";
-              # The chart comes from the flake input (its Chart.yaml says
-              # v0.0.0), so the image tag is pinned here; keep it in step
-              # with the input's release.
-              tag = "v0.5.9";
-            };
             inherit (import ../../_pve2-pool.nix) tolerations affinity;
           };
         };
@@ -386,7 +379,4 @@
     )
   ];
 
-  perSystem = { ... }: {
-    nixidy.charts."lukasdietrich/glance-k8s" = "${self.inputs.glance-k8s}/charts/glance-k8s";
-  };
 }

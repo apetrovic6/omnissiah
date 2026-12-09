@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: harbor
     app.kubernetes.io/part-of: harbor
-    app.kubernetes.io/version: 2.15.4
+    app.kubernetes.io/version: 2.16.0
     chart: harbor
     component: registry
     heritage: Helm
@@ -28,10 +28,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/configmap: 85066ee165efd94c401909327d478084b7fce92aed10e8b8d74e435bbc9f5569
-        checksum/secret: 1d75a4d4c56aeb5f0464b55ae4ada9a09cae76cce22aa61bd56acc02ca2c1752
-        checksum/secret-core: 7c8a26615e5ea394c6ebb5d6b975553556dcd3224c5e76351f3c71db82ca1dbc
-        checksum/secret-jobservice: b458a24b4de57975a180b4e59cd775b5cba4528dfd251c7d911e385b6e7c330e
+        checksum/configmap: 7a58c7d01cf8fc976608ffe73960fb229c182344eaf4cb8bab4eef0e42729c5e
+        checksum/secret: c14c5727a377caa03a777a221d52833dc370b0717b00ad09a085ac6b88e4693e
+        checksum/secret-core: 1f7b3ab4e45b750ccd5faa9d19c710717bd584bfd3f8d5a90b23bae9de929a5c
+        checksum/secret-jobservice: bc9a2225ab26f74fcbe3d4023ce421e55a74514a246d19fca1b73cc2ae618fb3
       labels:
         app: harbor
         app.kubernetes.io/component: registry
@@ -39,7 +39,7 @@ spec:
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
         app.kubernetes.io/part-of: harbor
-        app.kubernetes.io/version: 2.15.4
+        app.kubernetes.io/version: 2.16.0
         chart: harbor
         component: registry
         heritage: Helm
@@ -58,7 +58,7 @@ spec:
                 name: harbor-registry
             - secretRef:
                 name: harbor-main-s3-secret-key
-          image: docker.io/goharbor/registry-photon:v2.15.4
+          image: docker.io/goharbor/registry-photon:v2.16.0
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3
@@ -127,7 +127,7 @@ spec:
                 name: harbor-registryctl
             - secretRef:
                 name: harbor-main-s3-secret-key
-          image: docker.io/goharbor/harbor-registryctl:v2.15.4
+          image: docker.io/goharbor/harbor-registryctl:v2.16.0
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3

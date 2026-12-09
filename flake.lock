@@ -930,22 +930,6 @@
         "type": "github"
       }
     },
-    "garage-operator": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796605706,
-        "narHash": "sha256-znj0iqFw4fa8Ao9i48IE6j18gEPx0+585xoMCbNAaCY=",
-        "owner": "rajsinghtech",
-        "repo": "garage-operator",
-        "rev": "4e151edd8f0a7629ba6c242d04fc42765ea32461",
-        "type": "github"
-      },
-      "original": {
-        "owner": "rajsinghtech",
-        "repo": "garage-operator",
-        "type": "github"
-      }
-    },
     "gitignore": {
       "inputs": {
         "nixpkgs": [
@@ -965,22 +949,6 @@
       "original": {
         "owner": "hercules-ci",
         "repo": "gitignore.nix",
-        "type": "github"
-      }
-    },
-    "glance-k8s": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796158085,
-        "narHash": "sha256-0YQPh66eOLooDUaZ/L8vmKeMdPoOVJVt74B+EScx374=",
-        "owner": "lukasdietrich",
-        "repo": "glance-k8s",
-        "rev": "1fe1ee58cec8ec5da7b966132bd594917ed5c9c1",
-        "type": "github"
-      },
-      "original": {
-        "owner": "lukasdietrich",
-        "repo": "glance-k8s",
         "type": "github"
       }
     },
@@ -3203,11 +3171,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796536061,
-        "narHash": "sha256-t/zVw6BzNloUOjRc6kUaMujEXbBEW5zSdYMeRR7ap6A=",
+        "lastModified": 1796823856,
+        "narHash": "sha256-kqYyoIcD9vnHhhRXIpsiySmrQ1fyrLWGZevjcfbl9rI=",
         "owner": "nix-community",
         "repo": "nixhelm",
-        "rev": "19d83df8a97d93e76e7f39e3be3749f0775caf69",
+        "rev": "4b0fd36f3db52aebf494e8f04ac86615ba92969a",
         "type": "github"
       },
       "original": {
@@ -4124,8 +4092,6 @@
         "cuda-packages": "cuda-packages",
         "darwin": "darwin",
         "flake-parts": "flake-parts_2",
-        "garage-operator": "garage-operator",
-        "glance-k8s": "glance-k8s",
         "home-manager": "home-manager",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",

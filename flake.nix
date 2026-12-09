@@ -14,11 +14,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    garage-operator = {
-      url = "github:rajsinghtech/garage-operator";
-      flake = false;
-    };
-
     nix-jetbrains-plugins.url = "github:nix-community/nix-jetbrains-plugins";
 
     clan-core = {
@@ -172,11 +167,6 @@
 
     homebrew-cask = {
       url = "github:homebrew/homebrew-cask";
-      flake = false;
-    };
-
-    glance-k8s = {
-      url = "github:lukasdietrich/glance-k8s";
       flake = false;
     };
 
