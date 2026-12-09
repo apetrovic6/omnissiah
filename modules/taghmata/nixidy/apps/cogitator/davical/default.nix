@@ -234,7 +234,6 @@
             };
           };
         };
-        resources.objectStores.${objectStore}.spec.retentionPolicy = "30d";
 
         resources.clusters.${dbCluster}.spec.affinity.podAntiAffinityType = "required";
         templates.cnpg-database-cluster.davical = {

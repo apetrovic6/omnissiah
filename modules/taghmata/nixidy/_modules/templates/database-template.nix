@@ -618,10 +618,13 @@ in
             // {
               plugins = basePlugins ++ extraPlugins;
 
-              # Enable backup functionality (required even when using plugins)
+              # Enable backup functionality (required even when using plugins).
+              # No retentionPolicy here: with the barman-cloud plugin the CNPG
+              # CRD ignores it ("only applicable when using the BarmanObjectStore
+              # method"), so retention lives on the ObjectStore instead
+              # (templates/garage-object-store.nix, 30d by default). HOM-136.
               backup = {
                 target = "prefer-standby";
-                retentionPolicy = "30d";
               };
 
               monitoring = {
