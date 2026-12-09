@@ -51,7 +51,6 @@ let
   helmRepositories =
     (dockerManager
       [
-        "${apps}/augur/glances/default.nix"
         obsidianFile
         "${apps}/munitorum/yarr/_seerr/default.nix"
       ]

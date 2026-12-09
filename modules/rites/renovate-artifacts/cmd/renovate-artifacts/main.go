@@ -55,7 +55,6 @@ var (
 	)
 
 	repositoryTagFiles = map[string]bool{
-		"augur/glances/default.nix":         true,
 		"cogitator/obsidian/default.nix":    true,
 		"munitorum/yarr/_seerr/default.nix": true,
 	}

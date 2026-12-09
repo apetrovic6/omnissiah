@@ -79,7 +79,6 @@ assertLocations(literalDeps, [
   'scriptorium/ncps/_redis.nix quay.io/opstree/redis-exporter',
 ]);
 assertLocations(repositoryDeps, [
-  'augur/glances/default.nix ghcr.io/lukasdietrich/glance-k8s/glance-k8s',
   'cogitator/obsidian/default.nix busybox',
   'cogitator/obsidian/default.nix couchdb',
   'munitorum/yarr/_seerr/default.nix seerr/seerr',
@@ -161,7 +160,7 @@ assert.ok(matchRegexOrGlob('3.5.99', couchdb.allowedVersions));
 assert.ok(!matchRegexOrGlob('3.6.0', couchdb.allowedVersions));
 assert.equal(couchdb.pinDigests, false);
 for (const depName of [
-  'ghcr.io/lukasdietrich/glance-k8s/glance-k8s', 'docker.io/tautulli/tautulli',
+  'docker.io/tautulli/tautulli',
   'dxflrs/garage', 'ghcr.io/usekaneo/kaneo', 'ghcr.io/usememos/memos', 'seerr/seerr',
   'ghcr.io/pocket-id/pocket-id', 'quay.io/opstree/redis-operator',
 ]) {
