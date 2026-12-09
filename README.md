@@ -1135,28 +1135,75 @@ in the guest.
 **First run** (in the guest, as `rig`):
 1. `codex login --device-auth` (it stays in `/home`). `claude` is already
    logged in from the token; check with `claude -p "say hi"`.
-2. `npm install -g @openrig/cli` (into `~/.npm-global`), then `rig setup --dry-run --providers claude,codex`. Read what it would change before `rig setup`.
-3. `systemctl --user start openrig-daemon`. The unit starts at boot once the
-   install exists. Don't also run `rig daemon start`; restart through systemd.
-4. `rig terminal open saved:kernel` (or `rig tui`) and talk to the operator.
+2. The daemon (`openrig-daemon`, a user unit) starts at boot from the store
+   package. Don't also run `rig daemon start`; restart through systemd
+   (`systemctl --user restart openrig-daemon`).
+3. `rig terminal open saved:kernel` (or `rig tui`) and talk to the operator.
 
 **Package.** `packages.x86_64-linux.openrig` builds `@openrig/cli` from its npm
 tarball (`modules/rites/_openrig/`, wired in `modules/rites/openrig-package.nix`)
-on node 22 with a generated `package-lock.json`. The guests don't use it yet.
-It carries one patch: OpenRig copies files out of its install dir with their
-modes, which from the read-only store leaves rig-owned copies without the
+on node 22 with a generated `package-lock.json`. The guests run it
+(`modules/rites/_openrig/guest.nix`): `rig` is the rig user's profile's, the
+daemon is `node <package>/…/daemon/dist/index.js`, and `OPENRIG_RIG_BIN`
+points seat hooks at `/etc/profiles/per-user/rig/bin/rig`. It carries one
+patch: OpenRig copies files out of its install dir with their modes, which from the read-only store leaves rig-owned copies without the
 write bit, so a later rewrite fails silently; six sites are patched, each
 count-checked before and after, so a release that moves one fails the build.
 The build runs `rig --version` and opens an in-memory SQLite database with the
 packaged better-sqlite3; `checks.x86_64-linux.openrig-doctor` runs
 `rig doctor --json` in a throwaway home and requires `daemon_dist` and
-`ui_dist` to pass (the other rows describe the machine).
+`ui_dist` to pass (the other rows describe the machine). Before the daemon
+starts, its unit makes sure the copies in `~/.openrig/{plugins,runtime,reference}`
+keep the owner's write bit (not `reference/policies/builtin/`, 0444 on purpose,
+nor `~/.claude/skills` and `~/.agents/skills`, whose digests include modes).
+`checks.x86_64-linux.openrig-guest` (a VM test, run it locally) boots the guest
+part without the microVM: two daemon starts, `rig doctor`, and the version gate.
 
 Bump it on purpose, after reading the release's `CHANGELOG.md`:
 `nix run .#openrig-bump -- <version>` rewrites `source.json` (version and
 hashes) and `package-lock.json`, then builds the package and the doctor check.
 If a patched site moved, re-read it and update `modePatch` in
 `_openrig/package.nix`.
+
+**Versions and backups.** Before each start the unit compares the package's
+version with `~/.openrig/nix-version`. On a change (or with no record yet) it
+backs up `openrig.sqlite` online with the package's better-sqlite3 to
+`~/.openrig/backups/nix/<from>-to-<to>-<time>.sqlite` (`unrecorded` when there
+was no record), keeping the newest backup of each of the last five
+from-versions, then records the new version. An older package than the
+recorded one is refused (OpenRig's migrations only go forward): the unit
+fails (after systemd's few retries, each refused without touching anything)
+and says why in `journalctl --user -u openrig-daemon`.
+
+Roll back on purpose:
+1. Revert the bump and set `openrig.allowDowngradeFrom = "<newer>";` on the
+   instance (`_openrig-instances.nix`); deploy stygies.
+2. In the guest: `systemctl --user stop openrig-daemon`, copy the newest
+   `~/.openrig/backups/nix/<older>-to-<newer>-*.sqlite` over
+   `~/.openrig/openrig.sqlite`, delete `openrig.sqlite-wal` and `-shm`.
+3. `systemctl restart microvm@rig-<name>` on stygies. Drop
+   `allowDowngradeFrom` in the next change.
+
+Upgrades: bump, deploy, then when the agents are idle `rig snapshot <team>`
+and restart the VM; the gate backs up the database first. The kernel comes
+back by itself; rigs that were up need `rig up <team> --existing`.
+
+**Migrating `rig-personal` off the npm install.** The trial installed OpenRig
+with `npm install -g` into `~/.npm-global`, and its `starter` rig
+(`~/.openrig/workspace/adapted/starter/rig.yaml`) names agent specs inside it,
+so that install stays on disk for now, behind the profile on `PATH`.
+1. Before the deploy, in the guest: `rig ps --nodes -A`; let `starter` finish
+   its task, then `rig snapshot starter`.
+2. Deploy stygies, then on stygies `systemctl restart microvm@rig-personal`.
+3. After the boot: the gate has made the first backup
+   (`ls ~/.openrig/backups/nix/unrecorded-to-*`) and recorded the version; the
+   kernel restores itself; `starter` stays down (its seats fell with the VM),
+   `rig up starter --existing` brings it back. Check that `command -v rig` is
+   `/etc/profiles/per-user/rig/bin/rig`, that
+   `jq .rigCommand ~/.openrig/activity-endpoint.json` names the store package,
+   and that `rig doctor --json` is green.
+`npm rm -g @openrig/cli` comes later, once nothing names `~/.npm-global`
+(`grep -r npm-global ~/.openrig/workspace/adapted ~/.openrig/specs`).
 
 ## Cluster applications
 
