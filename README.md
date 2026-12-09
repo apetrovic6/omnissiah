@@ -1889,6 +1889,281 @@ coordinate through the try-locks.
    interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
    numbers to know before Forgejo moves onto Redis.
 
+### CNPG on local-path (HOM-138)
+
+CNPG data and WAL volumes move, one cluster at a time, from Longhorn
+`longhorn-cnpg-strict-local` (one replica, strict-local) to `local-path-cnpg`:
+a plain directory under `/mnt/storage/cnpg` on the node's WD SN700. Instances
+were already pinned to their node, so no mobility is lost; what goes away is
+the Longhorn engine/replica processes (about 23 MiB each, 24 per node for CNPG)
+and Longhorn's NFS backups of these volumes. Barman to `garage-backup` becomes
+the only CNPG backup path.
+
+- `local-path-cnpg` (`apps/datavault/local-path-provisioner`) is Retain and
+  mapped to terra, luna and sol only. There is no default path, so a CNPG volume
+  on any other node fails to provision instead of landing on a root disk.
+  `local-path` (Garage, `/mnt/storage/garage`) is unchanged; nothing else goes
+  in that directory, because the Garage block census reads it.
+- A cluster moves with `storageClass = "local-path-cnpg";` in its
+  `templates.cnpg-database-cluster.<name>`, which sets data and WAL together.
+  CNPG accepts the class change on a live Cluster (server dry-run of `pg-pilot`
+  with the CNPG webhook, 2026-12-09) and applies it only to PVCs created
+  afterwards. Nothing restarts; existing instances move when they are replaced.
+  Leave `storage.size`/`walStorage.size` as they are: local-path ignores
+  them and CNPG refuses a shrink.
+- Order and pace are in `~/.herdr/notes/hom138-cnpg-local-path-plan.md`: pilot,
+  kaneo, yarr, harbor, davical, memos, ncps, pocket-id, forgejo, one per day at
+  most, 24 h bake with a nightly backup in between. The CNPG alerts
+  (`prometheus-cnpg-alerts`) must be live before memos.
+
+Assumed, pending the owner (plan §8): single-instance clusters surge 1→2→1
+inside the same Cluster (barman recovery into a new cluster is the fallback);
+the separate class at `/mnt/storage/cnpg`; Retain; Longhorn leftovers deleted by
+hand 7 days after each cluster (NFS backupvolumes after 30), not automated.
+
+`kubectl cnpg` takes `--context` only after the plugin name
+(`kubectl cnpg status ... --context default`); placed before it, kubectl
+refuses with "flags cannot be placed before plugin name".
+
+#### After PR 0 (once, before any cluster PR)
+
+Never merge PR 0 together with a cluster PR. The provisioner picks up the new
+`config.json` only after the kubelet refreshes the ConfigMap volume (about a
+minute) and its own 30 s reload tick. A config that fails to load is logged
+once and the old one is kept. `parameters.nodePath` on `local-path-cnpg` makes
+a claim fail and retry (instead of landing in `/mnt/storage/garage`) while the
+old config is in, but check that the new one actually loaded. The ConfigMap in
+the API proves nothing about what the process holds. Wait about two minutes
+after the sync, then:
+
+```bash
+kubectl --context default get sc local-path-cnpg -o jsonpath='{.parameters}{"\n"}'
+#   {"nodePath":"/mnt/storage/cnpg"}
+kubectl --context default -n local-path-storage logs deploy/local-path-provisioner --since=10m \
+  | grep -E 'failed to load|Applied config'
+#   no "failed to load"; the last "Applied config" line (the provisioner runs
+#   with --debug) contains "storageClassConfigs" with "local-path-cnpg" and
+#   "/mnt/storage/cnpg", and "local-path" still maps to "/mnt/storage/garage".
+kubectl --context default get pv | grep local-path   # the 9 Garage PVs: still Bound
+```
+
+#### Before each cluster
+
+```bash
+C=pg-pilot NS=pilot   # the cluster and its namespace
+
+# Healthy, streaming, archiving.
+kubectl cnpg status "$C" -n "$NS" --context default
+# A fresh backup that completes.
+kubectl cnpg backup "$C" -n "$NS" --method plugin \
+  --plugin-name barman-cloud.cloudnative-pg.io --context default
+kubectl --context default -n "$NS" get backups.postgresql.cnpg.io \
+  --sort-by=.metadata.creationTimestamp | tail -2      # phase completed
+# 3/3 longhorn-manager ready: its PVC webhook fails closed while one restarts.
+kubectl --context default -n longhorn-system get ds longhorn-manager
+```
+
+No Longhorn, RKE2, node-slot or HOM-137 work in flight. Record, per node,
+`sum by (node)(container_memory_working_set_bytes{namespace="longhorn-system",pod=~"instance-manager.*",container!=""})`,
+`node_memory_MemAvailable_bytes` and
+`kubectl --context default -n longhorn-system get engines.longhorn.io -o wide`.
+
+Memory gate: a new instance may only land on a node with
+`node_memory_MemAvailable_bytes` ≥ 1.5 GiB. Cordon every node below it
+(`kubectl --context default cordon <node>`) before merging the cluster PR or
+running `kubectl cnpg destroy`, and uncordon it as soon as the new pod is
+scheduled. Uncordon even if the step fails.
+
+#### Single instance: surge 1→2→1 (pilot, memos)
+
+1. Merge the cluster's PR a: `storageClass = "local-path-cnpg"` and
+   `instances = 2`. CNPG adds an instance on local-path and clones it from the
+   primary. CNPG 1.30 names it with the first free serial (`pg-pilot-2` when
+   `pg-pilot-1` is the only instance); take it from the status rather than
+   assuming.
+
+   **Cordon terra first; this is required for the pilot.** Terra had
+   1.42–1.45 GiB `MemAvailable` on 2026-12-09, below the 1.5 GiB gate.
+   pg-pilot has no resource requests (BestEffort) and only preferred
+   anti-affinity against pg-pilot-1 on sol, so the scheduler may pick terra.
+   There a BestEffort Postgres is the first OOM or eviction candidate, and a
+   canary killed for memory says nothing about local-path. Re-check the gate
+   for every node on the day.
+
+   ```bash
+   kubectl --context default cordon terra           # before merging PR a
+   # ... merge PR a, then as soon as the new pod has a node:
+   kubectl --context default -n "$NS" get pod -o wide   # NEW on luna (or sol)
+   kubectl --context default uncordon terra
+   ```
+
+   ```bash
+   kubectl --context default -n "$NS" get pvc -o wide -w   # NEW-1, NEW-1-wal: Bound, local-path-cnpg
+   kubectl cnpg status "$C" -n "$NS" --context default     # 2 instances, the new one streaming, lag 0
+   NEW=pg-pilot-2                                           # from the status output
+   kubectl --context default get pv \
+     "$(kubectl --context default -n "$NS" get pvc "$NEW" -o jsonpath='{.spec.volumeName}')" \
+     -o jsonpath='{.spec.hostPath.path}{.spec.local.path}{"  "}{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values}{"\n"}'
+   # -> /mnt/storage/cnpg/pvc-..._pilot_pg-pilot-2  ["luna"] (or terra/sol)
+   ```
+
+   A PVC stuck Pending with `config doesn't contain node` in
+   `kubectl --context default -n local-path-storage logs deploy/local-path-provisioner`
+   means the pod landed outside terra/luna/sol: it is safe (nothing was
+   written), and reverting PR a removes it.
+
+2. Switch the primary to the new instance. The app reconnects through
+   `<cluster>-rw` within seconds.
+
+   ```bash
+   kubectl cnpg promote "$C" "$NEW" -n "$NS" --context default
+   kubectl cnpg status "$C" -n "$NS" --context default   # primary = NEW; old instance streaming from it
+   kubectl --context default -n "$NS" get cluster "$C" \
+     -o jsonpath='{.status.currentPrimary}{" "}{.status.phase}{"\n"}'
+   ```
+
+   Check the app (pilot: `https://pilot.noosphere.uk` loads and logs in;
+   `kubectl --context default -n pilot logs deploy/pilot --since=5m` has no
+   connection errors).
+
+3. Merge PR b: `instances = 1`. The only replica is the old Longhorn instance,
+   so the scale-down removes exactly that pod and its two PVCs. Their Retain PVs
+   stay Released, and the Longhorn volumes detach.
+
+   Preconditions, all of them, right before the merge. The scale-down removes
+   an instance without a pod first, otherwise the highest-serial Ready
+   replica, and never the primary.
+   - Both pods are Ready: `kubectl --context default -n "$NS" get pod -l cnpg.io/cluster="$C"`.
+   - `currentPrimary` and `targetPrimary` both equal NEW:
+     `kubectl --context default -n "$NS" get cluster "$C" -o jsonpath='{.status.currentPrimary} {.status.targetPrimary}{"\n"}'`.
+   - No Backup is running:
+     `kubectl --context default -n "$NS" get backups.postgresql.cnpg.io`
+     shows no `started`/`running` phase. With `target: prefer-standby` the
+     backup runs on the instance about to be removed. Stay clear of the
+     nightly schedule (pilot 02:30, memos per its ScheduledBackup).
+   - No node drain, cordon or reboot is in flight.
+
+   Merging PR b before the promote is safe, but it undoes the surge: it
+   removes the new instance.
+
+   ```bash
+   kubectl --context default -n "$NS" get pvc            # only NEW and NEW-wal, local-path-cnpg
+   kubectl cnpg psql "$C" -n "$NS" --context default -- \
+     -c 'SELECT slot_name, active FROM pg_replication_slots'   # no inactive slot for the old instance
+   kubectl --context default get pv | grep "$NS/"         # the old Longhorn pair: Released
+   ```
+
+#### Disk gate after the pilot (before kaneo)
+
+The pilot proves provisioning, not disk behaviour. pg-pilot is idle, and the
+SN700 is shared with Garage-main, the slot images and swap. Its 6 h average
+write latency is 1.1–1.9 ms, against 0.2 ms on the Kingston, with 5-minute
+utilisation peaks of 47–71 %. Before kaneo, measure pg-pilot (no real data)
+with pgbench:
+
+- **A**: on Longhorn, before PR a (the pg-pilot-1 primary).
+- **B**: on local-path, after PR b, with no CI job on the primary's node.
+- **C**: like B, while a `nix-machines` slot job runs on that node.
+
+Three runs each; compare medians.
+
+```bash
+# Once per phase: a pgbench database, not the app's (owner: app).
+kubectl cnpg psql pg-pilot -n pilot --context default -- -c 'CREATE DATABASE pgbench OWNER app'
+kubectl cnpg pgbench pg-pilot -n pilot --context default --db-name pgbench \
+  --job-name pgbench-init --ttl 600 -- --initialize --scale 10
+# Each run (new --job-name each time):
+kubectl cnpg pgbench pg-pilot -n pilot --context default --db-name pgbench \
+  --job-name pgbench-a1 --ttl 3600 -- --time 60 --client 4 --jobs 2 --progress 10
+kubectl --context default -n pilot logs job/pgbench-a1 | grep -E 'tps|latency average'
+# Afterwards:
+kubectl cnpg psql pg-pilot -n pilot --context default -- -c 'DROP DATABASE pgbench'
+```
+
+Alongside each run, record the primary node's SN700 write latency
+(`rate(node_disk_write_time_seconds_total{instance="<node-ip>:9100",device="<dev>"}[1m]) / rate(node_disk_writes_completed_total{instance="<node-ip>:9100",device="<dev>"}[1m])`,
+where `<dev>` is the SN700: nvme0n1 on terra and luna, nvme1n1 on sol; the
+Kingston is the other one, so check against
+`node_filesystem_avail_bytes{mountpoint="/mnt/storage"}`). Also record etcd's WAL fsync
+p99 (the fsync sampler under "Disk limits on pve2"). A scale-10 run writes a few
+hundred MB of WAL, so keep it to 60 s on the 1 Gi Longhorn WAL volume in A.
+
+Go to kaneo when all of these hold:
+- B's median tps ≥ A's.
+- C's median latency average ≤ 2 × B's.
+- SN700 write latency during C stays under 10 ms.
+- etcd fsync p99 shows no change during B or C.
+
+Otherwise stop and take the numbers to the owner. These thresholds are a
+proposal: the owner sets the final ones.
+
+#### Multiple instances: roll (kaneo onward)
+
+1. Merge the cluster's PR (`storageClass` only). Confirm
+   `kubectl --context default -n "$NS" get cluster "$C" -o jsonpath='{.spec.storage.storageClass}'`.
+2. For each **replica**: `kubectl cnpg destroy "$C" <instance> -n "$NS" --context default`.
+   CNPG deletes the pod and its PVCs and creates an instance on local-path,
+   cloned from the primary. It takes the first free serial, which is usually
+   the name just destroyed: tell old from new by the PVC's storage class, not
+   by the name. Wait for it to be streaming with lag 0
+   and check the slots on the primary as in step 3 above. For davical
+   (required anti-affinity) and for the node count, cordon as in the surge.
+3. `kubectl cnpg promote "$C" <a local-path instance> -n "$NS" --context default`,
+   then destroy the old primary the same way. Done when
+   `kubectl --context default -n "$NS" get pvc` shows only `local-path-cnpg`.
+
+Pocket ID and Forgejo get a quiet hour; pause the CI slots before Forgejo.
+
+#### After each cluster
+
+- `kubectl cnpg status` shows `Working WAL archiving: OK`; a manual backup
+  completes (with `target: prefer-standby` it now runs from a local-path
+  standby when there is one).
+- The next nightly ScheduledBackup completes, and the ObjectStore's recovery
+  window advances:
+  `kubectl --context default -n "$NS" get objectstores.barmancloud.cnpg.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.serverRecoveryWindow}{"\n"}{end}'`.
+- Instance-manager working set on the affected nodes drops by about 23 MiB per
+  removed Longhorn process (pilot: 4 processes in all, on sol); no new OOM
+  kills or evictions; `MemAvailable` on the destination node stays ≥ 1.5 GiB.
+
+#### Rollback
+
+- Surge, after PR a and before the promote: revert PR a. The scale-down
+  removes the only replica, the new local-path instance; its PVs stay
+  Released (clean up as below). The scale-down only picks a Ready replica: if
+  the new instance never became Ready (a Pending PVC, a failed clone), remove
+  it with `kubectl cnpg destroy "$C" "$NEW" -n "$NS" --context default`.
+- Surge, after the promote and before PR b: promote the old Longhorn instance
+  back (`kubectl cnpg promote "$C" <old> -n "$NS" --context default`), then
+  revert PR a.
+- After PR b, or mid-roll: the same procedure in reverse, with
+  `storageClass = "longhorn-cnpg-strict-local"` (or the line removed).
+- Disaster: barman recovery into a new cluster (the externalCluster's
+  `serverName` is the old cluster name, and the new cluster archives under a
+  different prefix). The Released Longhorn volumes are a last resort for 7
+  days; re-binding one is manual (clear the PV's `claimRef`, create a PVC with
+  `volumeName`).
+
+#### Cleanup (manual)
+
+Seven days after a cluster has moved, delete its Released Longhorn PVs and
+then their Longhorn volumes (same name; their snapshots go with them):
+
+```bash
+kubectl --context default get pv -o json | jq -r --arg ns "$NS" '.items[]
+  | select(.status.phase=="Released" and .spec.claimRef.namespace==$ns
+           and .spec.storageClassName=="longhorn-cnpg-strict-local") | .metadata.name'
+kubectl --context default delete pv <pv>
+kubectl --context default -n longhorn-system delete volumes.longhorn.io <pv>
+```
+
+Their NFS backupvolumes stop getting new backups once detached; delete them
+30 days after the move. A Released `local-path-cnpg` PV (a re-clone, a
+rollback) also leaves its directory on the node, because the teardown script
+does not run under Retain. Delete the PV, then on that node
+`sudo rm -rf /mnt/storage/cnpg/<pv>_<namespace>_<pvc>`. Never touch
+`/mnt/storage/garage`.
+
 ### Tautulli and Memos cutover from Cerberus
 
 The new URLs are `https://tautulli.noosphere.uk` and `https://memos.noosphere.uk`.
