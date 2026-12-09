@@ -61,6 +61,16 @@ in
         default = "gzip";
         description = "Compression type.";
       };
+
+      # With the barman-cloud plugin, retention is enforced by the plugin from
+      # the ObjectStore; the Cluster's backup.retentionPolicy only applies to
+      # the inline barmanObjectStore method (CNPG CRD) and is ignored here
+      # (HOM-136: six stores sat without any retention, ~96 GiB unbounded).
+      retentionPolicy = mkOption {
+        type = types.str;
+        default = "30d";
+        description = "Retention policy for backups and WALs in this store (e.g. \"30d\"), enforced by the barman-cloud plugin.";
+      };
     };
 
     output =
@@ -76,6 +86,7 @@ in
         objectStores.${name} = {
           metadata.namespace = cfg.namespace;
           spec = {
+            retentionPolicy = cfg.retentionPolicy;
             instanceSidecarConfiguration = {
               env = [
                 # MUST match Garage's s3_region in garage.toml / chart values

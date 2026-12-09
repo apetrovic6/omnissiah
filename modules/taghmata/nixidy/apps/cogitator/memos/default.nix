@@ -348,7 +348,6 @@
             };
           };
         };
-        resources.objectStores.${objectStoreName}.spec.retentionPolicy = "30d";
 
         templates.cnpg-database-cluster.memos = {
           inherit namespace;

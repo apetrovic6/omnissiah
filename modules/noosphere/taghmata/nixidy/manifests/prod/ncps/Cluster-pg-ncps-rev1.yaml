@@ -10,7 +10,6 @@ metadata:
   namespace: ncps
 spec:
   backup:
-    retentionPolicy: 30d
     target: prefer-standby
   failoverDelay: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie

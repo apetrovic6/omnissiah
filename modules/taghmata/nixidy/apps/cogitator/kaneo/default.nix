@@ -284,10 +284,6 @@
           };
         };
 
-        # With the barman plugin, retention belongs on the ObjectStore. The template's
-        # Cluster-level `backup.retentionPolicy` is ignored, and no other store sets this yet.
-        resources.objectStores.${objectStoreName}.spec.retentionPolicy = "30d";
-
         templates.cnpg-database-cluster.${db-cluster-instance} = {
           inherit namespace;
           overrideObjectStore = objectStoreName;

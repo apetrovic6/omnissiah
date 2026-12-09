@@ -102,6 +102,78 @@
               };
             };
           };
+
+          # HOM-136: CNPG Backup CRs are records only — the data in Garage is
+          # pruned by the ObjectStore retentionPolicy — but nothing ever
+          # garbage-collected the CRs themselves. This daily job deletes the
+          # ones older than 35 days, keeping the newest 7 completed per
+          # cluster and never touching running/started/pending ones.
+          #
+          # Image: bitnamilegacy/kubectl is the continuation of the former
+          # docker.io/bitnami/kubectl (whose version tags are gone; :latest is
+          # a floating tag with kubectl 1.37). This is the last version-pinned
+          # tag, has bash+jq+kubectl, and docker.io goes through the Harbor
+          # mirror (stc/taghmata.nix). Digest verified with
+          # skopeo inspect --raw | sha256sum on 2026-12-08.
+          resources.serviceAccounts.cnpg-backup-pruner = { };
+
+          resources.clusterRoles.cnpg-backup-pruner = {
+            rules = [
+              {
+                apiGroups = [ "postgresql.cnpg.io" ];
+                resources = [ "backups" ];
+                verbs = [
+                  "get"
+                  "list"
+                  "delete"
+                ];
+              }
+            ];
+          };
+
+          resources.clusterRoleBindings.cnpg-backup-pruner = {
+            roleRef = {
+              apiGroup = "rbac.authorization.k8s.io";
+              kind = "ClusterRole";
+              name = "cnpg-backup-pruner";
+            };
+            subjects = [
+              {
+                kind = "ServiceAccount";
+                name = "cnpg-backup-pruner";
+                inherit namespace;
+              }
+            ];
+          };
+
+          resources.cronJobs.cnpg-backup-pruner = {
+            spec = {
+              schedule = "23 4 * * *";
+              concurrencyPolicy = "Forbid";
+              successfulJobsHistoryLimit = 1;
+              jobTemplate.spec.template.spec = {
+                serviceAccountName = "cnpg-backup-pruner";
+                containers.pruner = {
+                  image = "docker.io/bitnamilegacy/kubectl:1.33.4-debian-12-r0@sha256:ed0b31a0508da84ee655c5c6e01bd3897fc56ad6cf69debb27fa1893a06d2246";
+                  command = [
+                    "/bin/bash"
+                    "-c"
+                  ];
+                  args = [ (builtins.readFile ./prune-backups.sh) ];
+                  resources = {
+                    requests = {
+                      cpu = "10m";
+                      memory = "32Mi";
+                    };
+                    limits = {
+                      cpu = "100m";
+                      memory = "128Mi";
+                    };
+                  };
+                };
+              };
+            };
+          };
         };
     };
 
