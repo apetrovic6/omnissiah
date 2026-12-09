@@ -5,6 +5,7 @@
 
   imports = [
     ./inventory/machines.nix
+    (import ./stc/offsite-inventory.nix { })
   ];
 
   modules."@imperium/laptop" = import ./stc/laptop.nix;

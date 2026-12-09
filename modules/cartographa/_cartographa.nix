@@ -6,4 +6,6 @@
   lab = import ./_lab.nix;
   obsidian = import ./_obsidian.nix;
   vars = import ./_vars.nix;
+  offsiteHostsEnabled = import ../../inventory/offsite-hosts.nix;
+  offsiteScrapes = import ../../inventory/offsite-scrapes.nix;
 }

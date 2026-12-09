@@ -39,7 +39,7 @@ in
     };
 
     alfrost = {
-      tags = [ ];
+      tags = [ "offsite" ];
 
       deploy.targetHost = "root@${hosts.alfrost}";
       deploy.buildHost = "localhost";
@@ -66,7 +66,7 @@ in
     };
 
     cypramundi = {
-      tags = [ ];
+      tags = [ "offsite" ];
       deploy.targetHost = "root@${hosts.cypramundi}";
       deploy.buildHost = "localhost";
     };
