@@ -1,7 +1,9 @@
 # The OpenRig part of a guest (README "OpenRig"): the rig user, its tools, the
 # store package, the daemon's user unit with what runs before it (version
 # gate, mode belt, `rig config` settings, git excludes) and after it (the
-# declared people), the secrets it gets from the VM's credentials, and tmux.
+# declared people), the secrets it gets from the VM's credentials, and tmux;
+# the Forgejo rules in the package's culture file (overlay.nix, rules.nix),
+# Claude Code's managed settings, the `fj` login and the seats' tools.
 # openrig.nix adds the microVM, the network and the credentials;
 # checks.openrig-guest boots this part alone.
 #
@@ -37,9 +39,103 @@ let
   # Settings openrig-apply-config could not apply at the last start.
   configFailed = "${stateDir}/config-failed";
 
-  inherit (cfg) package;
+  # The package with the Forgejo rules (and declared MCP servers) in its
+  # shipped files (overlay.nix); `cfg.package` itself when neither applies.
+  culture = lib.concatStringsSep "\n" (
+    lib.optional cfg.forgejo.rules (
+      import ./rules.nix { inherit lib; } {
+        host = cfg.identity.forgeHost;
+        inherit (cfg.identity) account;
+        inherit (cfg.forgejo) integrationRef;
+        fjLogin = cfg.forgejo.cli;
+      }
+    )
+    ++ lib.optional (cfg.culture.extra != "") cfg.culture.extra
+  );
+  package = import ./overlay.nix { inherit lib pkgs; } {
+    package = cfg.package;
+    name = cfg.identity.account;
+    inherit culture;
+    inherit (cfg) mcpServers;
+  };
   node = lib.getExe package.nodejs;
   rig = lib.getExe package;
+
+  # README "OpenRig", rules. What every Claude Code process in the guest
+  # reads as managed policy (2.1.334 reads /etc/claude-code on Linux; `claude
+  # doctor` lists its rules as "managed policy settings"): the allowances
+  # (the kernel's seats have no spec-level claude_permissions), the `gh`
+  # deny, and the MCP servers OpenRig ships that the instance left out.
+  # Absolute paths are `//…` in Claude Code's rules, and only Edit rules
+  # cover file writes (doctor flags a Write rule).
+  rigHome = config.users.users.rig.home;
+  ref = cfg.forgejo.integrationRef;
+  allow =
+    lib.optionals cfg.allowances.rosters [ "Edit(/${rigHome}/.openrig/workspace/rosters/**)" ]
+    ++ lib.optionals cfg.allowances.forgejoGit [
+      "Bash(git status*)"
+      "Bash(git diff*)"
+      "Bash(git log*)"
+      "Bash(git show*)"
+      "Bash(git switch *)"
+      "Bash(git add *)"
+      "Bash(git commit *)"
+      "Bash(git fetch*)"
+      # AGit only: no other push.
+      "Bash(git push origin HEAD:refs/for/${ref}*)"
+      "Bash(fj whoami*)"
+      "Bash(fj pr view*)"
+      "Bash(fj pr status*)"
+      "Bash(fj pr search*)"
+      "Bash(fj pr comment *)"
+      "Bash(fj pr edit *)"
+    ]
+    ++ cfg.allowances.extra;
+  deny = lib.optionals cfg.forgejo.denyGh [
+    "Bash(gh)"
+    "Bash(gh *)"
+  ];
+  # What OpenRig 0.7.30 ships (pinned with the fragments in pins.json).
+  upstreamMcpServers = [
+    "exa"
+    "context7"
+  ];
+  deniedMcp = lib.optionals (cfg.mcpServers != null) (
+    map (serverName: { inherit serverName; }) (
+      lib.subtractLists (lib.attrNames cfg.mcpServers) upstreamMcpServers
+    )
+  );
+  managedSettings =
+    lib.optionalAttrs (allow != [ ] || deny != [ ]) {
+      permissions =
+        lib.optionalAttrs (allow != [ ]) { inherit allow; }
+        // lib.optionalAttrs (deny != [ ]) { inherit deny; };
+    }
+    // lib.optionalAttrs (deniedMcp != [ ]) { deniedMcpServers = deniedMcp; };
+
+  # Logs `fj` in as the instance's account (README "OpenRig", rules), as
+  # fj-login.nix does on the workstations: fj 0.7.0's add-token keeps an
+  # existing login for the host ("key … already exists", exit 0), so a
+  # rotated token needs the logout first. It reads the token from stdin,
+  # never from the command line; it prints only its prompt. fj keeps the
+  # login in ~/.local/share/forgejo-cli/keys.json (0600). No token (none
+  # yet, or rig-secrets refused it) leaves fj as it is.
+  forgeHost = cfg.identity.forgeHost;
+  # The key fj files a login under: the host, without a scheme.
+  forgeKey = lib.removePrefix "https://" (lib.removePrefix "http://" forgeHost);
+  fjLogin = pkgs.writeShellApplication {
+    name = "rig-fj-login";
+    runtimeInputs = [ pkgs.forgejo-cli ];
+    text = ''
+      if [ ! -s ${forgejoToken} ]; then
+        echo "rig-fj-login: no Forgejo token in ${forgejoToken}; fj left as it is"
+        exit 0
+      fi
+      fj auth logout ${lib.escapeShellArg forgeKey}
+      fj -H ${lib.escapeShellArg forgeHost} auth add-token < ${forgejoToken} > /dev/null
+      echo "rig-fj-login: fj logged in to ${forgeKey} as ${cfg.identity.account}"
+    '';
+  };
 
   # Every `rig config` key Nix owns, with its value as `rig config set` takes
   # it (it parses booleans and numbers itself).
@@ -405,8 +501,28 @@ in
         it is newer. Set it for one rollback, then drop it.
       '';
     };
+    # Set by openrig.nix from the instance: who the rules and `fj` say the
+    # agents are, and where the forge is.
+    identity = {
+      account = mkOption {
+        type = types.strMatching "[A-Za-z0-9._-]+";
+        example = "rig-personal";
+        description = "The instance's forge account (`rig-<name>`).";
+      };
+      forgeHost = mkOption {
+        type = types.str;
+        example = "forge.ugalabugala.org";
+        description = "The forge `fj` logs in to (`fj -H`); a URL with a scheme only for a test stub.";
+      };
+    };
+    finalPackage = mkOption {
+      type = types.package;
+      readOnly = true;
+      internal = true;
+      description = "What the guest runs: `package`, or its copy with the rules (overlay.nix).";
+    };
   }
-  // import ./options.nix { inherit lib; };
+  // import ./options.nix { inherit lib pkgs; };
 
   config = {
     assertions = [
@@ -424,7 +540,15 @@ in
         );
         message = "openrigGuest: a human's id is lowercase letters, digits, '.', '_' and '-' (OpenRig's ENTITY_ID_PATTERN).";
       }
+      {
+        assertion =
+          cfg.mcpServers == null
+          || lib.all (id: builtins.match "[A-Za-z0-9_-]+" id != null) (lib.attrNames cfg.mcpServers);
+        message = "openrigGuest: an MCP server's id is letters, digits, '_' and '-' (a bare TOML key in Codex's fragment).";
+      }
     ];
+
+    services.imperium.openrigGuest.finalPackage = package;
 
     # Not in wheel: the agents run as this user with full permissions.
     users.users.rig = {
@@ -442,7 +566,6 @@ in
         llm.codex
         pkgs.ripgrep
         pkgs.fd
-        pkgs.jq
         pkgs.curl
         pkgs.file
         pkgs.unzip
@@ -454,7 +577,39 @@ in
         pkgs.python3
         pkgs.gnumake
         pkgs.gcc
+      ]
+      # The repositories' own check tools (README "OpenRig", seat tools).
+      ++ cfg.seatTools
+      ++ lib.optional cfg.devenv pkgs.devenv;
+    };
+
+    # A real file (mode), not a link into the store: Claude Code reads a
+    # linked managed-settings.json too, but `claude doctor` then warns that
+    # it leads outside /etc/claude-code.
+    environment.etc."claude-code/managed-settings.json" = lib.mkIf (managedSettings != { }) {
+      text = builtins.toJSON managedSettings + "\n";
+      mode = "0444";
+    };
+
+    # A system unit as rig, so it can order after rig-secrets, and before
+    # rig's user manager, so seats starting at boot have the login.
+    systemd.services.rig-fj-login = lib.mkIf cfg.forgejo.cli {
+      description = "Log fj in to the forge as the OpenRig instance's account";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "rig-secrets.service" ];
+      after = [
+        "rig-secrets.service"
+        "local-fs.target"
       ];
+      before = [ "user@${toString config.users.users.rig.uid}.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = "rig";
+        Group = "users";
+        WorkingDirectory = "~";
+        ExecStart = lib.getExe fjLogin;
+      };
     };
     # npm-installed CLIs that ship their own binaries.
     programs.nix-ld.enable = true;

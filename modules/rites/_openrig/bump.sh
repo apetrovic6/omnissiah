@@ -36,9 +36,30 @@ jq -n --arg version "$version" --arg hash "$hash" --arg npmDepsHash "$npmDepsHas
   '{version: $version, hash: $hash, npmDepsHash: $npmDepsHash}' >"$dir/source.json"
 echo "source.json: $(jq -c . "$dir/source.json")" >&2
 
+# The shipped files the instance overlay changes (overlay.nix): each pinned
+# to its sha256 in pins.json. A file this release changed is re-pinned here
+# and named, so the bump PR says so; re-read it (the rules are appended to
+# the culture file; the MCP fragments are replaced) before merging.
+pins=$dir/pins.json
+moved=()
+for path in $(jq -r 'keys[]' "$pins"); do
+  tar -xzf "$work/cli.tgz" -C "$work/pkg" --strip-components=1 "package/$path"
+  sum=$(sha256sum "$work/pkg/$path" | cut -d' ' -f1)
+  if [ "$sum" != "$(jq -r --arg p "$path" '.[$p]' "$pins")" ]; then
+    moved+=("$path")
+    jq --arg p "$path" --arg s "$sum" '.[$p] = $s' "$pins" >"$pins.tmp"
+    mv "$pins.tmp" "$pins"
+  fi
+done
+if [ ${#moved[@]} -gt 0 ]; then
+  echo "CHANGED in $version, re-pinned in pins.json; re-read before merging:" >&2
+  printf '  %s\n' "${moved[@]}" >&2
+fi
+
 # The flake sees only tracked files' contents as they are in the tree; both
 # files are tracked, so their new contents are already visible.
 cd "$root"
 nix build --no-link -L .#packages.x86_64-linux.openrig .#checks.x86_64-linux.openrig-doctor
 echo "openrig $version builds, the mode patch applies, doctor's dist checks pass." >&2
+echo "The instances' rules overlay builds with checks.x86_64-linux.openrig-guest and .stygies." >&2
 echo "Review: git diff -- modules/rites/_openrig" >&2

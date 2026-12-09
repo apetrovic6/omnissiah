@@ -69,16 +69,13 @@
         in
         {
           imports = [ (import ./_openrig/guest.nix { inherit self claudeEnv; }) ];
-          services.imperium.openrigGuest = {
-            inherit (instance.openrig)
-              package
-              allowDowngradeFrom
-              settings
-              providers
-              routerLine
-              humans
-              gitExcludes
-              ;
+          # Every instance `openrig.*` option as it is, and who the agents
+          # are on the forge (the rules text and the `fj` login).
+          services.imperium.openrigGuest = instance.openrig // {
+            identity = {
+              account = account name;
+              forgeHost = forge.host;
+            };
           };
 
           networking.hostName = vmName name;
@@ -341,9 +338,10 @@
                   '';
                 };
               }
-              # settings, providers, routerLine, humans, gitExcludes: handed
-              # to the guest as they are.
-              // import ./_openrig/options.nix { inherit lib; };
+              # settings, providers, routerLine, humans, gitExcludes, forgejo,
+              # culture, mcpServers, allowances, seatTools, devenv: handed to
+              # the guest as they are.
+              // import ./_openrig/options.nix { inherit lib pkgs; };
               authorizedKeys = mkOption {
                 type = types.listOf types.str;
                 default = config.users.users.root.openssh.authorizedKeys.keys;

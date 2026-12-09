@@ -37,6 +37,18 @@
 #   - tmux: a server started as rig has OpenRig's mouse and history-limit,
 #     and neither a login shell nor the daemon has TMUX_TMPDIR, so both use
 #     /tmp/tmux-1000.
+#   - The rules (phase 4): the guest runs the overlay copy, whose culture
+#     file is the pristine text plus the rules once (a stale pin fails the
+#     overlay's build); just, typos, jq and fj are on rig's PATH; rig-fj-login
+#     skips without a token, logs fj in against a stub forge (`fj whoami`),
+#     replaces a rotated token, and never prints one; Claude Code's managed
+#     settings are a root-owned file that `claude doctor` reads (one rule
+#     made wrong on purpose is flagged, nothing else), and `claude -p` against
+#     a stub Messages API is refused `gh` and runs `git add`/`git commit`
+#     without asking, but not `touch`; the git excludes hide OpenRig's files
+#     in a checkout; a `stub`-runtime seat gets the rules inside its managed
+#     culture block, again after a relaunch; the `mcp` specialisation's copy
+#     carries only the declared MCP servers and denies exa.
 #
 # The older package is the same build with a lower version attribute: the
 # gate reads the version from Nix, so nothing needs rebuilding.
@@ -72,6 +84,126 @@ let
     ' ${package.betterSqlite3} "$tmp/db.sqlite"
     rm -rf "$tmp"
   '';
+
+  # Phase 4 (README "OpenRig", rules).
+  overlay = import ./_openrig/overlay.nix { inherit lib pkgs; };
+  # The forge the guest's `fj` logs in to: the stub below, over http.
+  forgePort = 18099;
+  forgeHost = "http://127.0.0.1:${toString forgePort}";
+  account = "rig-test";
+  # A pin that no longer matches the shipped culture file fails the build.
+  stalePin = pkgs.testers.testBuildFailure (overlay {
+    inherit package;
+    name = "stale-pin";
+    culture = "## Probe\n";
+    pins = lib.importJSON ./_openrig/pins.json // {
+      "daemon/assets/guidance/CULTURE-default.md" = lib.fixedWidthString 64 "0" "";
+    };
+  });
+  stalePinCheck = pkgs.runCommand "openrig-overlay-stale-pin" { } ''
+    grep -F "is not the file pinned in pins.json" ${stalePin}/testBuildFailure.log
+    touch $out
+  '';
+  # Forgejo's GET /api/v1/user for one token (what `fj whoami` asks), and
+  # the repository search fj makes first; 401 for any other token.
+  forgeStub = pkgs.writeText "forge-stub.py" ''
+    import http.server, json, sys
+
+    token, port = sys.argv[1], int(sys.argv[2])
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ok = self.headers.get("Authorization") == "token " + token
+            body = {"id": 7, "login": "${account}", "username": "${account}", "email": "", "full_name": ""}
+            if self.path.startswith("/api/v1/repos/search"):
+                body = {"ok": True, "data": []}
+            self.send_response(200 if ok else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(body if ok else {"message": "token is required"}).encode())
+
+    http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+  '';
+  # Just enough of the Anthropic Messages API for `claude -p "RUN: <cmd>"`:
+  # the first turn asks for one Bash call, the next ends. Each tool result
+  # Claude Code sends back (the command's output, or why it was refused) is
+  # appended to the log, one JSON line each.
+  apiPort = 18555;
+  fakeAnthropic = pkgs.writeText "fake-anthropic.py" ''
+    import http.server, json, sys
+
+    port, log = int(sys.argv[1]), sys.argv[2]
+
+    def text_of(c):
+        if isinstance(c, str):
+            return c
+        return " ".join(b.get("text", "") for b in c if isinstance(b, dict))
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def reply(self, ctype, data):
+            self.send_response(200)
+            self.send_header("content-type", ctype)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_HEAD(self):
+            self.send_response(200)
+            self.end_headers()
+
+        def do_GET(self):
+            self.reply("application/json", b"{}")
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+            if not self.path.startswith("/v1/messages") or "count_tokens" in self.path:
+                return self.reply("application/json", b'{"input_tokens": 1}')
+            msgs = body.get("messages", [])
+            results = [b for m in msgs if isinstance(m.get("content"), list) for b in m["content"]
+                       if isinstance(b, dict) and b.get("type") == "tool_result"]
+            prompt = " ".join(text_of(m.get("content")) for m in msgs if m.get("role") == "user")
+            if results:
+                with open(log, "a") as f:
+                    for r in results:
+                        f.write(json.dumps({"is_error": r.get("is_error", False),
+                                            "content": text_of(r.get("content"))}) + "\n")
+                block, delta, stop = {"type": "text", "text": ""}, {"type": "text_delta", "text": "done"}, "end_turn"
+            elif "RUN:" in prompt:
+                cmd = prompt.split("RUN:", 1)[1].strip().splitlines()[0]
+                block = {"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": {}}
+                delta = {"type": "input_json_delta", "partial_json": json.dumps({"command": cmd, "description": "probe"})}
+                stop = "tool_use"
+            elif "WRITE:" in prompt:
+                path = prompt.split("WRITE:", 1)[1].strip().splitlines()[0]
+                block = {"type": "tool_use", "id": "toolu_01", "name": "Write", "input": {}}
+                delta = {"type": "input_json_delta", "partial_json": json.dumps({"file_path": path, "content": "{}\n"})}
+                stop = "tool_use"
+            else:
+                block, delta, stop = {"type": "text", "text": ""}, {"type": "text_delta", "text": "ok"}, "end_turn"
+            usage = {"input_tokens": 1, "output_tokens": 1}
+            start = {"id": "msg_01", "type": "message", "role": "assistant", "model": body.get("model", "x"),
+                     "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage}
+            if not body.get("stream"):
+                content = dict(block)
+                if block["type"] == "tool_use":
+                    content["input"] = json.loads(delta["partial_json"])
+                else:
+                    content["text"] = delta["text"]
+                return self.reply("application/json", json.dumps(dict(start, content=[content], stop_reason=stop)).encode())
+            events = [
+                {"type": "message_start", "message": start},
+                {"type": "content_block_start", "index": 0, "content_block": block},
+                {"type": "content_block_delta", "index": 0, "delta": delta},
+                {"type": "content_block_stop", "index": 0},
+                {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 1}},
+                {"type": "message_stop"},
+            ]
+            self.reply("text/event-stream", "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode())
+
+        def log_message(self, *a):
+            pass
+
+    http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+  '';
 in
 assert lib.assertMsg (
   builtins.compareVersions older current < 0
@@ -90,9 +222,22 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
+      # The forge and Anthropic API stubs.
+      pkgs.python3
     ];
     services.imperium.openrigGuest = {
       inherit package;
+      identity = {
+        inherit account forgeHost;
+      };
+      # A rule `claude doctor` flags on purpose, so its report shows that it
+      # read the managed settings, and that it flags nothing else.
+      allowances.extra = [
+        "Bash(just --list)"
+        "Bash(typos)"
+        "Bash(typos *)"
+        "Write(//tmp/openrig-canary/**)"
+      ];
       settings."snapshots.periodic.retention_keep" = 20;
       # As rig-personal: the serialised order must read back "claude,codex".
       providers = [
@@ -133,6 +278,11 @@ pkgs.testers.runNixOSTest {
         package = lib.mkForce olderPackage;
         allowDowngradeFrom = current;
       };
+      # The MCP overlay: only its files are checked (never switched to).
+      mcp.configuration.services.imperium.openrigGuest.mcpServers = {
+        context7 = "https://mcp.context7.com/mcp";
+        local = "http://127.0.0.1:9/mcp";
+      };
     };
   };
 
@@ -140,6 +290,37 @@ pkgs.testers.runNixOSTest {
     { nodes, ... }:
     let
       toplevel = nodes.machine.system.build.toplevel;
+      guest = nodes.machine.services.imperium.openrigGuest;
+      # What the guest runs: the package with the rules (overlay.nix).
+      final = guest.finalPackage;
+      mcp = nodes.machine.specialisation.mcp.configuration;
+      # One seat on OpenRig's `stub` runtime (its deterministic test harness:
+      # the normal launch, projection and startup-file path, no model), so
+      # the culture block lands in the seat's AGENTS.md as it would in a
+      # Claude seat's CLAUDE.md. JSON is YAML.
+      probeSpec = pkgs.writeText "probe-rig.yaml" (
+        builtins.toJSON {
+          version = "0.2";
+          name = "probe";
+          pods = [
+            {
+              id = "dev";
+              label = "Probe";
+              members = [
+                {
+                  id = "seat";
+                  agent_ref = "path:${final.cliRoot}/daemon/specs/agents/development/implementer";
+                  runtime = "stub";
+                  profile = "default";
+                  cwd = "/home/rig/probe-seat";
+                }
+              ];
+              edges = [ ];
+            }
+          ];
+          edges = [ ];
+        }
+      );
     in
     ''
       import shlex
@@ -212,7 +393,7 @@ pkgs.testers.runNixOSTest {
           ready()
           machine.succeed(
               f"cmp {H}/${relay}/activity-relay.cjs"
-              + " ${package.cliRoot}/daemon/assets/plugins/openrig-core/hooks/scripts/activity-relay.cjs"
+              + " ${final.cliRoot}/daemon/assets/plugins/openrig-core/hooks/scripts/activity-relay.cjs"
           )
           modes_ok("second start")
           j = journal()
@@ -225,7 +406,7 @@ pkgs.testers.runNixOSTest {
           assert rig("command -v rig").strip() == "/etc/profiles/per-user/rig/bin/rig"
           assert rig("echo $OPENRIG_RIG_BIN").strip() == "/etc/profiles/per-user/rig/bin/rig"
           machine.succeed(
-              f"jq -e --arg c ${package.cliRoot} '.rigCommand | tostring | contains($c)' {H}/activity-endpoint.json"
+              f"jq -e --arg c ${final.cliRoot} '.rigCommand | tostring | contains($c)' {H}/activity-endpoint.json"
           )
           rig("rig doctor --json > /tmp/doctor.json || true")
           print(machine.succeed("jq -r '.checks[] | \"\\(.status)\\t\\(.name)\"' /tmp/doctor.json"))
@@ -517,5 +698,218 @@ pkgs.testers.runNixOSTest {
               "provider.selected", "snapshots.periodic.retention_keep"
           ]
           modes_ok("after phase 3")
+
+      # Phase 4 (README "OpenRig", rules): the rules in the package, fj,
+      # Claude Code's managed settings, the seats' tools.
+      FJKEYS = "/home/rig/.local/share/forgejo-cli/keys.json"
+      MS = "/etc/claude-code/managed-settings.json"
+      CULTURE = "daemon/assets/guidance/CULTURE-default.md"
+      RULES_HEAD = "## Forge: Forgejo, not GitHub"
+      FORGE_KEY = "127.0.0.1:${toString forgePort}"
+      REPO = "/home/rig/probe-repo"
+      SEAT = "/home/rig/probe-seat"
+      API_LOG = "/tmp/fake-anthropic.log"
+
+      def fj_login_log():
+          return machine.succeed("journalctl -u rig-fj-login --no-pager -o cat")
+
+      def fj_keys():
+          return json.loads(machine.succeed(f"cat {FJKEYS}"))["hosts"]
+
+      with subtest("the rules: appended once to the pinned culture file; rig runs the copy"):
+          # Built with the test: a stale pin fails the overlay's build.
+          machine.succeed("test -e ${stalePinCheck}")
+          culture = machine.succeed("cat ${final.cliRoot}/" + CULTURE)
+          pristine = machine.succeed("cat ${package.cliRoot}/" + CULTURE)
+          assert culture.startswith(pristine + "\n" + RULES_HEAD + "\n"), culture
+          assert culture.count(RULES_HEAD) == 1, culture
+          for part in [
+              "You are `${account}`",
+              "git push origin HEAD:refs/for/master -o topic=<topic> -o title=",
+              '-o description="{base64}',
+              "fj pr edit <n> title",
+              "Stage explicit paths only",
+              "never use `gh`",
+              "`claude auth status`",
+              "Never type `exit`",
+          ]:
+              assert part in culture, part
+          assert rig("readlink -f $(command -v rig)").strip() == "${final}/bin/rig"
+          pid = machine.succeed("systemctl --user -M rig@ show -P MainPID openrig-daemon").strip()
+          assert "${final.daemonEntry}" in machine.succeed(f"tr '\\0' ' ' < /proc/{pid}/cmdline")
+
+      with subtest("seat tools on PATH, fj's version"):
+          for tool in ["just", "typos", "jq", "fj"]:
+              assert rig(f"command -v {tool}").strip() == f"/etc/profiles/per-user/rig/bin/{tool}", tool
+          rig_fail("command -v devenv")
+          rig("just --version && typos --version")
+          assert rig("fj version").strip() == "fj v${pkgs.forgejo-cli.version}", rig("fj version")
+
+      with subtest("rig-fj-login without a token: skipped, nothing written"):
+          machine.succeed("systemctl is-active rig-fj-login")
+          assert "no Forgejo token" in fj_login_log(), fj_login_log()
+          machine.succeed(f"test ! -e {FJKEYS}")
+
+      with subtest("rig-fj-login: a token logs fj in, a new one replaces it, neither printed"):
+          token = "d" * 40
+          machine.succeed(
+              f"systemd-run --unit=forge-stub python3 ${forgeStub} {token} ${toString forgePort}"
+          )
+          machine.wait_for_open_port(${toString forgePort})
+          secret(token)
+          machine.succeed("systemctl restart rig-secrets")
+          machine.succeed("systemctl restart rig-fj-login")
+          assert machine.succeed(f"stat -c '%a %U' {FJKEYS}").strip() == "600 rig"
+          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token}}, fj_keys()
+          who = rig("fj -H ${forgeHost} whoami")
+          assert "${account}@" + FORGE_KEY in who, who
+          # Rotated: the stub knows only the first token, so whoami now fails.
+          token2 = "e" * 40
+          secret(token2)
+          machine.succeed("systemctl restart rig-secrets")
+          machine.succeed("systemctl restart rig-fj-login")
+          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
+          rig_fail("fj -H ${forgeHost} whoami")
+          # Again: still one login, the same.
+          machine.succeed("systemctl restart rig-fj-login")
+          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
+          log = fj_login_log()
+          assert token not in log and token2 not in log, log
+          assert "fj logged in to " + FORGE_KEY + " as ${account}" in log, log
+          # No token any more: the login is left as it is.
+          secret(None)
+          machine.succeed("systemctl restart rig-secrets")
+          machine.succeed("systemctl restart rig-fj-login")
+          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
+          assert fj_login_log().count("no Forgejo token") == 2, fj_login_log()
+
+      with subtest("managed settings: a root-owned file Claude Code reads, gh denied"):
+          assert machine.succeed(f"stat -c '%a %U %F' {MS}").strip() == "444 root regular file"
+          ms = json.loads(machine.succeed(f"cat {MS}"))
+          assert ms["permissions"]["deny"] == ["Bash(gh)", "Bash(gh *)"], ms
+          allow = ms["permissions"]["allow"]
+          for rule in [
+              "Edit(//home/rig/.openrig/workspace/rosters/**)",
+              "Bash(git switch *)",
+              "Bash(git add *)",
+              "Bash(git commit *)",
+              "Bash(git push origin HEAD:refs/for/master*)",
+              "Bash(just --list)",
+              "Bash(typos *)",
+          ]:
+              assert rule in allow, (rule, allow)
+          # AGit only.
+          assert [r for r in allow if r.startswith("Bash(git push")] == [
+              "Bash(git push origin HEAD:refs/for/master*)"
+          ], allow
+          assert "deniedMcpServers" not in ms, ms
+          doctor = rig("cd /tmp && timeout 120 claude doctor < /dev/null 2>&1 || true")
+          print(doctor)
+          # It read the file: the one rule the test made wrong on purpose is
+          # flagged, as managed policy, and nothing else is.
+          section = doctor.split("Permission rules that may not work as written", 1)[1].split("\n\n", 1)[0]
+          flagged = [l for l in section.splitlines() if l.startswith("- ")]
+          assert len(flagged) == 1, section
+          assert "(managed policy settings): Write(//tmp/openrig-canary/**)" in flagged[0], section
+          assert "leads outside /etc/claude-code" not in doctor, doctor
+
+      with subtest("managed rules take effect in claude -p: gh denied, the Forgejo set allowed"):
+          machine.succeed(
+              f"systemd-run --unit=fake-anthropic python3 ${fakeAnthropic} ${toString apiPort} {API_LOG}"
+          )
+          machine.wait_for_open_port(${toString apiPort})
+          rig(
+              f"mkdir -p {REPO} && cd {REPO} && git init -q -b master"
+              + " && git config user.name probe && git config user.email probe@localhost"
+              + " && echo hi > probe.txt"
+          )
+
+          def claude_run(cmd, verb="RUN"):
+              before = machine.succeed(f"cat {API_LOG} 2>/dev/null || true").splitlines()
+              out = rig(
+                  f"cd {REPO} && ANTHROPIC_BASE_URL=http://127.0.0.1:${toString apiPort}"
+                  + " ANTHROPIC_API_KEY=sk-ant-probe CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
+                  + f" timeout 180 claude -p {shlex.quote(verb + ': ' + cmd)} < /dev/null 2>&1"
+              )
+              lines = machine.succeed(f"cat {API_LOG}").splitlines()
+              assert len(lines) == len(before) + 1, (cmd, out, lines)
+              result = json.loads(lines[-1])
+              print(cmd, "->", result)
+              return result
+
+          r = claude_run("gh pr list")
+          assert r["is_error"] and "denied" in r["content"], r
+          r = claude_run("git add probe.txt")
+          assert not r["is_error"], r
+          assert rig(f"cd {REPO} && git diff --cached --name-only").strip() == "probe.txt"
+          r = claude_run("git commit -m probe")
+          assert not r["is_error"], r
+          assert rig(f"cd {REPO} && git log --format=%s").strip() == "probe"
+          # Not in the list: refused without a person to ask.
+          r = claude_run("touch unlisted.txt")
+          assert r["is_error"], r
+          machine.fail(f"test -e {REPO}/unlisted.txt")
+          # The rosters allowance (an absolute `//` Edit rule) covers a new
+          # file there, outside the session's directory; a sibling isn't.
+          rosters = "${home}/workspace/rosters"
+          rig(f"mkdir -p {rosters}")
+          r = claude_run(f"{rosters}/probe.json", verb="WRITE")
+          assert not r["is_error"], r
+          machine.succeed(f"test -s {rosters}/probe.json")
+          r = claude_run("${home}/workspace/probe.json", verb="WRITE")
+          assert r["is_error"], r
+          machine.fail("test -e ${home}/workspace/probe.json")
+
+      with subtest("git excludes hold in a checkout; the line that was there before stays"):
+          rig(
+              f"cd {REPO} && mkdir -p .openrig .claude/plugins .codex sub/.claude"
+              + " && echo '{}' > .mcp.json"
+              + " && touch .openrig/x .claude/settings.local.json .claude/plugins/x .codex/x"
+              + " sub/.claude/settings.local.json mine.log visible.txt"
+          )
+          status = rig(f"cd {REPO} && git status --porcelain --untracked-files=all")
+          assert [l[3:] for l in status.splitlines()] == ["visible.txt"], status
+          assert machine.succeed(f"cat {IGNORE}").splitlines()[0] == "mine.log"
+
+      with subtest("a seat's managed culture block carries the rules, again after a relaunch"):
+          begin = "<!-- BEGIN OpenRig MANAGED BLOCK: CULTURE-default.md -->"
+          end = "<!-- END OpenRig MANAGED BLOCK: CULTURE-default.md -->"
+
+          def seat_block():
+              machine.wait_until_succeeds(f"grep -qF '{RULES_HEAD}' {SEAT}/AGENTS.md", timeout=180)
+              text = machine.succeed(f"cat {SEAT}/AGENTS.md")
+              assert text.count(begin) == 1 and text.count(RULES_HEAD) == 1, text
+              inner = text.split(begin, 1)[1].split(end, 1)[0]
+              assert RULES_HEAD in inner and "You are `${account}`" in inner, inner
+
+          rig(f"mkdir -p {SEAT} /home/rig/probe-spec && cp ${probeSpec} /home/rig/probe-spec/rig.yaml")
+          print(rig("rig up /home/rig/probe-spec/rig.yaml 2>&1 || true"))
+          seat_block()
+          print(rig("rig ps --nodes -A 2>&1 || true"))
+          rig(f"printf 'stale\\n' > {SEAT}/AGENTS.md")
+          print(rig("rig seat launch dev-seat@probe --fresh --stop --reason phase4-test 2>&1 || true"))
+          seat_block()
+          print(rig("rig down probe --delete 2>&1 || true"))
+
+      with subtest("the MCP overlay (mcp specialisation): fragments and the managed deny"):
+          cli = "${mcp.services.imperium.openrigGuest.finalPackage.cliRoot}"
+          runtime = cli + "/daemon/specs/agents/shared/runtime"
+          frag = json.loads(machine.succeed(f"cat {runtime}/claude-mcp.fragment.json"))
+          assert frag == {"mcpServers": {
+              "context7": {"type": "http", "url": "https://mcp.context7.com/mcp"},
+              "local": {"type": "http", "url": "http://127.0.0.1:9/mcp"},
+          }}, frag
+          toml = machine.succeed(f"cat {runtime}/codex-config.fragment.toml")
+          assert "[mcp_servers.local]" in toml and "exa" not in toml, toml
+          ms = json.loads(machine.succeed(
+              "cat ${mcp.environment.etc."claude-code/managed-settings.json".source}"
+          ))
+          assert ms["deniedMcpServers"] == [{"serverName": "exa"}], ms
+          assert machine.succeed(f"cat {cli}/" + CULTURE).count(RULES_HEAD) == 1
+          # Without mcpServers the shipped fragments stay.
+          assert "[mcp_servers.exa]" in machine.succeed(
+              "cat ${final.cliRoot}/daemon/specs/agents/shared/runtime/codex-config.fragment.toml"
+          )
+          modes_ok("after phase 4")
     '';
 }

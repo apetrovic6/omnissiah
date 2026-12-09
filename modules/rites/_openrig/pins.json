@@ -1,0 +1,5 @@
+{
+  "daemon/assets/guidance/CULTURE-default.md": "8e6be70996ef4a9c4d407901f2ed56de0b92bc156a98665ff56b5f73d8ff30ab",
+  "daemon/specs/agents/shared/runtime/claude-mcp.fragment.json": "ff1f9ed2cf9b13172f1efa6f5153b389c1518f54efe520bc4a4396b3fc048677",
+  "daemon/specs/agents/shared/runtime/codex-config.fragment.toml": "9e28e9bd20de05c291a3ca91109421665fcf96ca702b69b1a971a06075c3a493"
+}
