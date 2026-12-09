@@ -266,6 +266,9 @@
               pkgs.file
               pkgs.unzip
               pkgs.htop
+              # The OpenRig daemon checks with it that no other daemon holds its
+              # database at startup ("ownership is unknown" without it).
+              pkgs.lsof
               # node-gyp, should an npm module have no prebuilt binary.
               pkgs.python3
               pkgs.gnumake
