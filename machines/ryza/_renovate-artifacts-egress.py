@@ -17,11 +17,11 @@ from common import exact, require
 # internal services. Wildcards are confined to public package/chart hosts.
 HOSTS = frozenset('''
     api.flakehub.com api.github.com api.opentofu.org auth.docker.io bitnami.com cache.nixos.org
-    charts.jetstack.io codeload.github.com codeberg.org dl.k8s.io docker.io download.docker.com
-    flakehub.com forge.ugalabugala.org ghcr.io git.clan.lol github.com gitlab.com gitlab.gnome.org
-    gitea.com gnu.org go.dev go.uber.org golang.org helm.goharbor.io helm.longhorn.io
-    helm.nginx.com kubernetes.github.io nixos.org objects.githubusercontent.com
-    pkg-containers.githubusercontent.com production.cloudflare.docker.com proxy.golang.org
+    charts.jetstack.io charts.longhorn.io cloudnative-pg.io codeload.github.com code.forgejo.org codeberg.org
+    dl.k8s.io docker.io download.docker.com flakehub.com forge.ugalabugala.org ghcr.io git.clan.lol
+    github.com gitlab.com gitlab.gnome.org gitea.com gnu.org go.dev go.uber.org golang.org
+    helm.goharbor.io helm.nginx.com helm.noste.dev kubernetes.github.io nixos.org
+    objects.githubusercontent.com pkg-containers.githubusercontent.com production.cloudflare.docker.com proxy.golang.org
     quay.io raw.githubusercontent.com registry-1.docker.io registry.npmjs.org
     registry.opentofu.org registry.terraform.io release-assets.githubusercontent.com
     releases.hashicorp.com releases.nixos.org s3.amazonaws.com spectrum-os.org
@@ -49,6 +49,12 @@ def approved(host):
         host.endswith('.' + suffix) and HOST_LABEL.fullmatch(host.removesuffix('.' + suffix))
         for suffix in SUFFIXES
     )
+
+
+def oci_bearer_allowed(host, path):
+    if host == 'code.forgejo.org':
+        return path.startswith('/v2/forgejo-helm/forgejo/')
+    return host in ('ghcr.io', 'quay.io', 'registry-1.docker.io') and path.startswith('/v2/')
 
 
 def certificates(directory):
@@ -140,7 +146,7 @@ def proxy(conn, host, upstream):
         else:
             require(method in ('GET', 'HEAD') and headers.get('content-length', '0') == '0', 'write request denied')
         auth = headers.get('authorization', '')
-        if host in ('ghcr.io', 'quay.io', 'registry-1.docker.io') and path.startswith('/v2/') and re.fullmatch(r'Bearer [A-Za-z0-9._~+/-]+=*', auth):
+        if oci_bearer_allowed(host, path) and re.fullmatch(r'Bearer [A-Za-z0-9._~+/-]+=*', auth):
             # Only for anonymous public OCI token exchanges; the proxy itself
             # has no credentials, client certs, cookies, or netrc.
             send['Authorization'] = auth

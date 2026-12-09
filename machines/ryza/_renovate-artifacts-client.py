@@ -14,6 +14,7 @@ from common import (
 )
 
 MODES = {b'100644': REGULAR, b'100755': EXECUTABLE, b'120000': SYMLINK}
+CLIENT_SECONDS = int('@clientSeconds@')
 TAG = rb'v?[0-9][A-Za-z0-9_.-]*'
 IMAGE = re.compile(
     rb'(?m)^([ \t]*image[ \t]*=[ \t]*"[a-z0-9][a-z0-9._/-]*(?::[0-9]+/[a-z0-9._/-]+)?:)'
@@ -182,7 +183,7 @@ def main():
     root = os.open('.', os.O_RDONLY | os.O_DIRECTORY)
     try:
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(990)
+            sock.settimeout(CLIENT_SECONDS)
             sock.connect('@brokerSocket@')
             with sock.makefile('wb') as out:
                 pending = snapshot(out, root, operation, tree, index)

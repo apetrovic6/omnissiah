@@ -2817,10 +2817,35 @@ are managed by tofunix. Start with `phase = "pilot"`; `"images"` adds the
 remaining allowed images and workflow pins, and `"tofu"` also offers provider
 updates. vLLM needs a tested numeric tag before it is eligible.
 
-**Omnissiah dry run (manjo).** After creating and syncing the fork, enable its
-pilot on ryza with `services.renovate.schedule = lib.mkForce null` for the
-test deployment. Stop `renovate.timer` and make sure no run is active before
-installing the temporary drop-in. The enabled unit sends `--dry-run=full` to
+The artifact VM has 15 minutes. The client waits up to 17 minutes, leaving
+time for the broker's disk setup and transfers; Renovate gives the command
+20 minutes, including the client-side snapshot and output import. These
+limits apply only to omnissiah.
+
+**Omnissiah fork setup (manjo).** The pinned `gitea_fork` resource has no
+Actions setting. Immediately after applying the fork, **before any sync,
+push, or dry run**, turn Actions off on `renovate-bot/omnissiah`. This API
+call prompts for the existing bot password; it does not put it in argv:
+
+```sh
+fork_api=https://forge.ugalabugala.org/api/v1/repos/renovate-bot/omnissiah
+curl -q --fail-with-body --silent --show-error --user renovate-bot \
+  --request PATCH --json '{"has_actions":false}' "$fork_api" |
+  jq -e '.full_name == "renovate-bot/omnissiah" and .has_actions == false'
+curl -q --fail-with-body --silent --show-error "$fork_api" |
+  jq -e '.full_name == "renovate-bot/omnissiah" and .has_actions == false'
+```
+
+Both checks must print `true`. If unsure, sign in as the fork owner and
+confirm **Enable Repository Actions** is off in repository settings.
+Cancel any already-queued fork runs before continuing. Only then sync
+the fork; subsequent live `renovate-mirror prepare` calls enforce this
+setting before their own syncs.
+
+**Omnissiah dry run (manjo).** With Actions verified off and the fork synced,
+enable the pilot on ryza with `services.renovate.schedule = lib.mkForce null`.
+Stop `renovate.timer` and make sure no run is active before installing the
+temporary drop-in. The enabled unit sends `--dry-run=full` to
 Renovate with only the omnissiah config: no template run, fork preparation,
 or PR mirroring. The real unit still mints and revokes its temporary PAT.
 

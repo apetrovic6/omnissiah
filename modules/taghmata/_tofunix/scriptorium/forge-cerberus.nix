@@ -139,9 +139,10 @@ let
   # The provider logs in on every plan, so never regenerate the var alone
   # (README "Renovate"). First apply: create the account alone, like ci-bot:
   #   nix run .#tofunix -- apply -target=gitea_user.renovate-bot
-  # The forks' units (Actions off, so their pushes queue no CI; wiki, projects,
-  # packages and releases off) are set by `renovate-mirror prepare` before every
-  # run: this provider can't change a fork's settings without importing it.
+  # gitea_fork has no Actions setting. For a newly applied omnissiah fork,
+  # disable Actions immediately, before the first sync (README "Omnissiah
+  # fork setup"); dry-run mode deliberately never calls prepare. Normal
+  # renovate-mirror prepare enforces the fork's units before each sync.
   renovateBot = "renovate-bot";
   renovateCredential = "renovate-bot";
   manageRenovateBot = builtins.pathExists (vars.shared renovateCredential renovateCredential);

@@ -7,12 +7,17 @@ import time
 from common import OPERATIONS, REPLY_LIMIT, REQUEST_LIMIT, exact, reply, reply_records, require
 
 WORKSPACE = 24 * 1024**3
-JOB_SECONDS = 900
+VM_SECONDS = int('@vmSeconds@')
+PROXY_CA_SECONDS = int('@proxyCaSeconds@')
+REQUEST_SECONDS = int('@requestSeconds@')
+MKFS_SECONDS = int('@mkfsSeconds@')
+REPLY_SECONDS = int('@replySeconds@')
+ERROR_SECONDS = int('@errorSeconds@')
 
 
 def proxy_ca():
     with socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(15)
+        sock.settimeout(PROXY_CA_SECONDS)
         sock.connect('@egressSocket@')
         sock.sendall(b'GET /ca.pem HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n')
         with sock.makefile('rb') as response:
@@ -29,7 +34,7 @@ def copy_input(conn, request):
     request.write(len(cert).to_bytes(2, 'big'))
     request.write(cert)
     with conn.makefile('rb') as source:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + REQUEST_SECONDS
         prefix = b''
         while len(prefix) < 5:
             conn.settimeout(max(0.001, deadline - time.monotonic()))
@@ -60,7 +65,7 @@ def vm(disk, request, response):
     fds = (disk.fileno(), request.fileno(), response.fileno())
     fd = lambda file: f'/proc/self/fd/{file.fileno()}'
     subprocess.run(['@mkfs@', '-q', '-F', '-m', '0', '-E', 'nodiscard', fd(disk)],
-                   pass_fds=(disk.fileno(),), check=True, timeout=30)
+                   pass_fds=(disk.fileno(),), check=True, timeout=MKFS_SECONDS)
     command = [
         '@qemu@', '-nodefaults', '-no-user-config', '-no-reboot', '-display', 'none',
         '-monitor', 'none', '-serial', 'none', '-parallel', 'none', '-sandbox',
@@ -84,11 +89,10 @@ def vm(disk, request, response):
             '-device', f'virtio-blk-pci,drive=d{i},serial=artifact-{serial},addr={5 + i:#x}',
         ])
     subprocess.run(command, env={'PATH': '@hostPath@'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   pass_fds=fds, check=True, timeout=JOB_SECONDS)
+                   pass_fds=fds, check=True, timeout=VM_SECONDS)
 
 
 def handle(conn):
-    conn.settimeout(30)
     with tempfile.TemporaryFile() as disk, tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
         operation = copy_input(conn, request)
         vm(disk, request, response)
@@ -96,7 +100,7 @@ def handle(conn):
         # Do not forward the guest disk verbatim. Validate every record before
         # returning any, then emit only the canonical bounded artifact message.
         records = reply_records(operation, response)
-        conn.settimeout(15)
+        conn.settimeout(REPLY_SECONDS)
         with conn.makefile('wb') as out:
             reply(out, records)
 
@@ -114,7 +118,7 @@ def main():
                 except (OSError, ValueError, subprocess.SubprocessError) as err:
                     detail = str(err).encode('utf-8', errors='replace')[-2048:]
                     try:
-                        conn.settimeout(5)
+                        conn.settimeout(ERROR_SECONDS)
                         conn.sendall(b'ERR1' + len(detail).to_bytes(2, 'big') + detail)
                     except OSError:
                         pass

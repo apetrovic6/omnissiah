@@ -4,6 +4,7 @@
   accelerator ? "kvm",
 }:
 let
+  timeouts = import ./_renovate-artifacts-timeouts.nix;
   brokerSocket = "/run/renovate-artifacts.sock";
   egressSocket = "/run/renovate-artifacts-egress.sock";
   python = lib.getExe pkgs.python3;
@@ -28,6 +29,7 @@ let
     cp ${./_renovate-artifacts-common.py} "$out/common.py"
     substitute ${./_renovate-artifacts-client.py} "$out/client.py" \
       --replace-fail '@git@' '${lib.getExe pkgs.git}' \
+      --replace-fail '@clientSeconds@' '${toString timeouts.clientSeconds}' \
       --replace-fail '@brokerSocket@' '${brokerSocket}'
     cp ${./_renovate-artifacts-guest.py} "$out/guest.py"
   '';
@@ -157,6 +159,12 @@ let
     mkdir -p "$out"
     ln -s ${programs}/common.py "$out/common.py"
     substitute ${./_renovate-artifacts-broker.py} "$out/broker.py" \
+      --replace-fail '@vmSeconds@' '${toString timeouts.vmSeconds}' \
+      --replace-fail '@proxyCaSeconds@' '${toString timeouts.proxyCaSeconds}' \
+      --replace-fail '@requestSeconds@' '${toString timeouts.requestSeconds}' \
+      --replace-fail '@mkfsSeconds@' '${toString timeouts.mkfsSeconds}' \
+      --replace-fail '@replySeconds@' '${toString timeouts.replySeconds}' \
+      --replace-fail '@errorSeconds@' '${toString timeouts.errorSeconds}' \
       --replace-fail '@egressSocket@' '${egressSocket}' \
       --replace-fail '@qemu@' '${qemu}' \
       --replace-fail '@mkfs@' '${lib.getExe' pkgs.e2fsprogs "mkfs.ext4"}' \

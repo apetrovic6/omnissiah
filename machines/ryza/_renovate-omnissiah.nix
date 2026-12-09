@@ -8,6 +8,7 @@
   config,
   lib,
   pkgs,
+  self,
   ...
 }:
 let
@@ -16,36 +17,39 @@ let
   fork = "${bot}/omnissiah";
   artifactCommand = lib.getExe omnissiah.artifactClient;
   omnissiahMirrorArgs = mirrorArgsFor "manjo/omnissiah" fork;
-  settings = {
-    inherit (cfg.settings)
-      platform
-      endpoint
-      gitAuthor
-      forkProcessing
-      onboarding
-      binarySource
-      exitCodeForErrors
-      timezone
-      schedule
-      baseDir
-      cacheDir
-      ;
-    repositories = [ fork ];
-    requireConfig = "ignored";
-    allowedCommands = [
-      "^${lib.escapeRegex artifactCommand} render$"
-      "^${lib.escapeRegex artifactCommand} tofu$"
-    ];
-    allowShellExecutorForPostUpgradeCommands = false;
-  }
-  // import ./_renovate-omnissiah-config.nix {
-    inherit artifactCommand;
-    inherit (omnissiah) phase;
-  };
+  timeouts = import ./_renovate-artifacts-timeouts.nix;
+  settingsFor =
+    phase:
+    {
+      inherit (cfg.settings)
+        platform
+        endpoint
+        gitAuthor
+        forkProcessing
+        onboarding
+        binarySource
+        exitCodeForErrors
+        timezone
+        schedule
+        baseDir
+        cacheDir
+        ;
+      repositories = [ fork ];
+      inherit (timeouts) executionTimeout;
+      requireConfig = "ignored";
+      allowedCommands = [
+        "^${lib.escapeRegex artifactCommand} render$"
+        "^${lib.escapeRegex artifactCommand} tofu$"
+      ];
+      allowShellExecutorForPostUpgradeCommands = false;
+    }
+    // import ./_renovate-omnissiah-config.nix {
+      inherit artifactCommand phase;
+    };
   configFile =
     pkgs.runCommand "renovate-omnissiah-config.json"
       {
-        text = builtins.toJSON settings;
+        text = builtins.toJSON (settingsFor omnissiah.phase);
         passAsFile = [ "text" ];
         nativeBuildInputs = [ pkgs.jq ];
       }
@@ -78,6 +82,18 @@ in
       internal = true;
       default = configFile;
       description = "The validated admin config for the omnissiah fork.";
+    };
+    managerTest = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      internal = true;
+      default = import ./_renovate-omnissiah-check.nix {
+        inherit pkgs lib;
+        source = self.outPath;
+        renovate = cfg.package;
+        phaseSettings = lib.genAttrs [ "pilot" "images" "tofu" ] settingsFor;
+      };
+      description = "The Renovate configuration validator and manager fixture check.";
     };
     boundaryTest = lib.mkOption {
       type = lib.types.package;

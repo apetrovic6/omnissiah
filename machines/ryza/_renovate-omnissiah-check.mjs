@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [configFile, renovateDir] = process.argv.slice(2);
+const [configFile, renovateDir, fileList] = process.argv.slice(2);
 const phases = JSON.parse(readFileSync(configFile, 'utf8'));
 const load = (name) => import(pathToFileURL(resolve(renovateDir, 'dist', `${name}.js`)));
 const [
@@ -37,7 +37,10 @@ const apps = 'modules/taghmata/nixidy/apps/';
 const host = 'machines/phalanx/vllm.nix';
 const providerFile = 'modules/taghmata/tofunix.nix';
 const manifests = 'modules/noosphere/taghmata/nixidy/manifests/prod/';
-const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+const paths = fileList
+  ? readFileSync(fileList, 'utf8')
+  : execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' });
+const files = paths.split('\0').filter(Boolean);
 const source = (path) => readFileSync(path, 'utf8');
 
 function extract(manager, phase, candidates = files, read = source) {

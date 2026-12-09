@@ -22,7 +22,8 @@
 #
 # Outputs:
 #   nixidyEnvs.<system>.<env>    the environments, where the nixidy CLI looks
-#                                (`nixidy switch .#prod`)
+#                                (`nixidy switch .#prod`); `.renderSources`
+#                                describes their chart/manifest fetch inputs
 #   nixidyCrds.<system>.<name>   the generated option modules for CRDs
 #   nixidyChecks.<system>.<env>  fails when the committed manifests are not what
 #                                the environment renders. Not in `checks`: it goes
@@ -125,6 +126,31 @@ let
       };
     }
   );
+
+  inputChart = types.submodule {
+    options = {
+      input = mkOption {
+        type = types.str;
+        description = "Name of the flake input containing this chart.";
+      };
+      path = mkOption {
+        type = types.str;
+        description = "Chart directory relative to the locked input.";
+      };
+    };
+  };
+
+  yamlSourcesModule =
+    { config, ... }:
+    {
+      # Eval-time reads lose their inputs from the final render derivation.
+      options.yamlSources = mkOption {
+        type = types.listOf types.package;
+        default = [ ];
+        description = "Fetched YAML files to include in this application. Use instead of reading a fetcher directly into yamls.";
+      };
+      config.yamls = lib.mkBefore (map builtins.readFile config.yamlSources);
+    };
 in
 {
   options.nixidy = {
@@ -171,15 +197,16 @@ in
     { ... }: {
       options.nixidy = {
         charts = mkOption {
-          type = types.attrsOf types.path;
+          type = types.attrsOf (types.either types.path inputChart);
           default = { };
           description = ''
             Helm charts beyond nixhelm's, keyed "vendor/chart" and available to
-            modules as `charts.<vendor>.<chart>`. A vendor given here replaces
+            modules as `charts.<vendor>.<chart>`. Use `{ input; path; }` for a
+            chart from a locked flake input. A vendor given here replaces
             nixhelm's entry for that vendor.
           '';
           example = lib.literalExpression ''
-            { "deuxfleurs/garage" = "''${inputs.garage}/script/helm/garage"; }
+            { "deuxfleurs/garage" = { input = "garage"; path = "script/helm/garage"; }; }
           '';
         };
 
@@ -306,7 +333,7 @@ in
                   inherit (env) rootPath;
                 };
 
-                nixidy.applicationImports = generatedCrds ++ top.applicationImports;
+                nixidy.applicationImports = [ yamlSourcesModule ] ++ generatedCrds ++ top.applicationImports;
               }
             ]
             ++ env.modules
@@ -360,12 +387,65 @@ in
             '').outPath;
         };
 
+        isInputChart = chart: !lib.isDerivation chart && chart ? input;
+        inputCharts = lib.filterAttrs (_: isInputChart) cfg.charts;
+        inputChartPath = chart: "${self.inputs.${chart.input}}/${chart.path}";
+        lock = builtins.fromJSON (builtins.readFile "${self}/flake.lock");
+
+        # Nixidy reads Helm/Kustomize output and YAML during evaluation. Walk
+        # just the configured application sources, not the nixhelm catalog or
+        # the environmentPackage's package/toolchain closure after those reads.
+        renderSources =
+          env:
+          let
+            describe =
+              origin: source:
+              {
+                inherit origin;
+              }
+              // (
+                if lib.isDerivation source then
+                  {
+                    inherit (source) name;
+                    urls = source.urls or (lib.optional (source ? url) source.url);
+                    installPhase = source.installPhase or "";
+                  }
+                else
+                  let
+                    path = toString source;
+                    input = lib.findFirst (chart: inputChartPath chart == path) null (lib.attrValues inputCharts);
+                  in
+                  if input != null then
+                    {
+                      inherit (input) input;
+                      locked = lock.nodes.${lock.nodes.${lock.root}.inputs.${input.input}}.locked;
+                    }
+                  else if builtins.isPath source || lib.hasPrefix "${self}/" path then
+                    { local = true; }
+                  else
+                    throw "${origin}: declare charts from flake inputs with { input; path; } to expose their fetch source"
+              );
+          in
+          lib.concatLists (
+            lib.mapAttrsToList (
+              app: cfg:
+              lib.mapAttrsToList (
+                release: r: describe "${app}.helm.releases.${release}" r.chart
+              ) cfg.helm.releases
+              ++ lib.mapAttrsToList (
+                name: k: describe "${app}.kustomize.applications.${name}" k.kustomization.src
+              ) cfg.kustomize.applications
+              ++ lib.imap0 (index: describe "${app}.yamlSources[${toString index}]") cfg.yamlSources
+            ) env.config.applications
+          );
+
         charts = lib.mapAttrs (_: lib.mapAttrs (_: withChartProxy)) (
           nixhelm.chartsDerivations.${system}
           // lib.mapAttrs' (
-            name: path:
+            name: chart:
             let
               parts = lib.splitString "/" name;
+              path = if isInputChart chart then inputChartPath chart else chart;
             in
             lib.nameValuePair (builtins.head parts) { ${lib.last parts} = path; }
           ) cfg.charts
@@ -382,11 +462,13 @@ in
         })
 
         {
-          nixidyEnvs = nixidy.lib.mkEnvs {
-            inherit pkgs charts;
-            inherit (top) extraSpecialArgs;
-            envs = lib.mapAttrs mkEnv enabledEnvs;
-          };
+          nixidyEnvs = lib.mapAttrs (_: env: env // { renderSources = renderSources env; }) (
+            nixidy.lib.mkEnvs {
+              inherit pkgs charts;
+              inherit (top) extraSpecialArgs;
+              envs = lib.mapAttrs mkEnv enabledEnvs;
+            }
+          );
 
           nixidyChecks = lib.mapAttrs mkDriftCheck enabledEnvs;
 
