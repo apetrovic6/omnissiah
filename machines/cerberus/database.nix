@@ -11,7 +11,9 @@
     enable = true;
     listenAddresses = "*";
     openFirewall = true;
-    package = pkgs.postgresql_18;
+    # The major version the data directory runs. Moving to 18 needs a planned
+    # pg_upgrade with a fresh backup first (HOM-13), never a routine deploy.
+    package = pkgs.postgresql_17;
 
     extensions = {
       vector = ps: ps.pgvector;
