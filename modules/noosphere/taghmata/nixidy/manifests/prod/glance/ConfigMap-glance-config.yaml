@@ -99,7 +99,6 @@ data:
           - grafana/grafana
           - prometheus/node_exporter
           - kiwigrid/k8s-sidecar
-          - grafana/alloy-operator
           - emberstack/kubernetes-reflector
           - metallb/metallb
           - cert-manager/cert-manager

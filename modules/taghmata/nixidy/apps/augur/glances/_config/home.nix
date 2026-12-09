@@ -120,7 +120,6 @@ let
     "grafana/grafana" # docker.io/grafana/grafana
     "prometheus/node_exporter" # quay.io/prometheus/node-exporter
     "kiwigrid/k8s-sidecar" # quay.io/kiwigrid/k8s-sidecar
-    "grafana/alloy-operator" # ghcr.io/grafana/alloy-operator
     "emberstack/kubernetes-reflector" # docker.io/emberstack/kubernetes-reflector
 
     # Networking & Security
