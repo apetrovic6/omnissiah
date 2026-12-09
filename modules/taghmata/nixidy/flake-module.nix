@@ -232,13 +232,31 @@ in
         nixidy = self.inputs.nixidy;
         nixhelm = self.inputs.nixhelm;
 
+        # Helm FODs in nixhelm and local chart overrides do not inherit
+        # the caller's proxy. Pass it through like fetchurl without changing
+        # their fixed output hashes. Go's Helm client uses SSL_CERT_FILE.
+        withChartProxy =
+          chart:
+          if lib.isDerivation chart && chart ? installPhase && chart ? outputHash then
+            chart.overrideAttrs (old: {
+              impureEnvVars = lib.unique ((old.impureEnvVars or [ ]) ++ lib.fetchers.proxyImpureEnvVars);
+              installPhase = ''
+                if [[ -n "''${NIX_SSL_CERT_FILE:-}" ]]; then
+                  export SSL_CERT_FILE="$NIX_SSL_CERT_FILE"
+                fi
+                ${old.installPhase}
+              '';
+            })
+          else
+            chart;
+
         mkCrdPackage =
           name: def:
           if def.chart != null then
             nixidy.packages.${system}.generators.fromChartCRD (
               {
                 inherit name;
-                chart = def.chart;
+                chart = withChartProxy def.chart;
               }
               // lib.optionalAttrs (def.namePrefix != null) {
                 namePrefix = def.namePrefix;
@@ -342,7 +360,7 @@ in
             '').outPath;
         };
 
-        charts =
+        charts = lib.mapAttrs (_: lib.mapAttrs (_: withChartProxy)) (
           nixhelm.chartsDerivations.${system}
           // lib.mapAttrs' (
             name: path:
@@ -350,7 +368,8 @@ in
               parts = lib.splitString "/" name;
             in
             lib.nameValuePair (builtins.head parts) { ${lib.last parts} = path; }
-          ) cfg.charts;
+          ) cfg.charts
+        );
       in
       lib.mkMerge [
         (lib.mkIf cfg.crds.enable {

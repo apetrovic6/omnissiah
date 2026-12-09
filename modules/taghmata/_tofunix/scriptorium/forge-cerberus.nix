@@ -122,30 +122,33 @@ let
     "nopresh"
   ];
 
-  # renovate-bot opens the template's weekly dependency pull requests from ryza
-  # (machines/ryza/renovate.nix). It works in its OWN fork (option D): Renovate
-  # pushes renovate/* branches and opens its pull requests and Dependency
-  # Dashboard there, and renovate-mirror mirrors each of those pull requests to
-  # the template as a cross-repository (fork) pull request. Upstream it only
-  # READS, like every other bot here: a writer outside trust.users would make
-  # every template run untrusted, and on Forgejo 15 a plain writer can even
-  # rename master through the API (README "Precondition for trust.repos").
+  # renovate-bot opens weekly dependency pull requests from ryza
+  # (machines/ryza/renovate.nix). It works in its OWN forks: Renovate pushes
+  # renovate/* branches and opens its pull requests and Dependency Dashboard
+  # there, and renovate-mirror mirrors those pull requests upstream as
+  # cross-repository (fork) pull requests. Upstream it only READS, like every
+  # other bot here: a writer outside trust.users would make upstream runs
+  # untrusted, and on Forgejo 15 a plain writer can even rename master
+  # through the API (README "Precondition for trust.repos").
   # Its pull request runs upstream are fork runs: untrusted, and they wait for
   # an Approve click (restricted users are never trusted with PR runs).
   #
   # Like advisory-bot, tofunix logs in as it (basic auth, the password from the
-  # shared `renovate-bot` var that ryza also deploys) to make the fork; the
+  # shared `renovate-bot` var that ryza also deploys) to make the forks; the
   # service on ryza mints a short-lived token per run with the same password.
   # The provider logs in on every plan, so never regenerate the var alone
   # (README "Renovate"). First apply: create the account alone, like ci-bot:
   #   nix run .#tofunix -- apply -target=gitea_user.renovate-bot
-  # The fork's units (Actions off, so its pushes queue no CI; wiki, projects,
+  # The forks' units (Actions off, so their pushes queue no CI; wiki, projects,
   # packages and releases off) are set by `renovate-mirror prepare` before every
   # run: this provider can't change a fork's settings without importing it.
   renovateBot = "renovate-bot";
   renovateCredential = "renovate-bot";
   manageRenovateBot = builtins.pathExists (vars.shared renovateCredential renovateCredential);
-  renovateRepo = repos.rust-app-template.name;
+  renovateRepos = [
+    repos.rust-app-template.name
+    "omnissiah"
+  ];
 
   # One account per OpenRig instance on stygies (rites/openrig.nix): the
   # identity its full-permission agents push with, so they never hold the
@@ -300,13 +303,13 @@ in
         email = "renovate-bot@forge.ugalabugala.org";
         password = relic "renovate_bot_password" "password";
         # Restricted: it sees only the repositories it is a collaborator of,
-        # and its own fork.
+        # and its own forks.
         restricted = true;
         admin = false;
         active = true;
-        # Its one fork. Caps forks only because cerberus sets
+        # One fork per upstream. Caps forks only because cerberus sets
         # ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false (machines/cerberus/forgejo.nix).
-        max_repo_creation = 1;
+        max_repo_creation = 2;
         allow_create_organization = false;
         allow_git_hook = false;
         allow_import_local = false;
@@ -559,19 +562,23 @@ in
     )
     # Read, like every bot here: Renovate's branches live in its own fork, and
     # read is all a cross-repository pull request needs.
-    // lib.optionalAttrs manageRenovateBot {
-      "${renovateRepo}-renovate-bot" = {
-        provider = "gitea.cerberus";
-        depends_on = [
-          "gitea_user.${renovateBot}"
-          "gitea_repository_branch_protection.${renovateRepo}"
-        ];
-        inherit owner;
-        repo = renovateRepo;
-        username = renovateBot;
-        permission = "read";
-      };
-    }
+    // lib.optionalAttrs manageRenovateBot (
+      lib.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-renovate-bot" {
+            provider = "gitea.cerberus";
+            depends_on = [
+              "gitea_user.${renovateBot}"
+              "gitea_repository_branch_protection.${repo}"
+            ];
+            inherit owner repo;
+            username = renovateBot;
+            permission = "read";
+          }
+        ) renovateRepos
+      )
+    )
     // lib.optionalAttrs manageCiBot {
       # Read is all AGit needs; anything more would make ci-bot a writer and
       # every omnissiah run untrusted.
@@ -627,17 +634,20 @@ in
         lifecycle.prevent_destroy = true;
       };
     }
-    # Renovate's working copy (README "Renovate"). Kept like the others: it
-    # holds Renovate's branches, pull requests and Dependency Dashboard.
-    // lib.optionalAttrs manageRenovateBot {
-      "${renovateRepo}-renovate-bot" = {
-        provider = "gitea.renovate";
-        depends_on = [ "gitea_repository_collaborator.${renovateRepo}-renovate-bot" ];
-        inherit owner;
-        repo = renovateRepo;
-        lifecycle.prevent_destroy = true;
-      };
-    };
+    # Renovate's working copies hold its branches, pull requests and Dashboards.
+    // lib.optionalAttrs manageRenovateBot (
+      lib.listToAttrs (
+        map (
+          repo:
+          lib.nameValuePair "${repo}-renovate-bot" {
+            provider = "gitea.renovate";
+            depends_on = [ "gitea_repository_collaborator.${repo}-renovate-bot" ];
+            inherit owner repo;
+            lifecycle.prevent_destroy = true;
+          }
+        ) renovateRepos
+      )
+    );
 
   resource.gitea_repository_branch_protection =
     lib.mapAttrs (_: repo: {

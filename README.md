@@ -2810,6 +2810,38 @@ window that run only refreshes the dashboard and makes what was ticked there.
    the schedule window, or for what you ticked), and `deleted token …` at the
    end. Approve the first mirrored pull request's run.
 
+**Omnissiah (off by default).** The existing timer only processes the
+template until `services.imperium.renovateOmnissiah.enable` is set on ryza.
+The same restricted bot owns `renovate-bot/omnissiah`; its read grant and fork
+are managed by tofunix. Start with `phase = "pilot"`; `"images"` adds the
+remaining allowed images and workflow pins, and `"tofu"` also offers provider
+updates. vLLM needs a tested numeric tag before it is eligible.
+
+**Omnissiah dry run (manjo).** After creating and syncing the fork, enable its
+pilot on ryza with `services.renovate.schedule = lib.mkForce null` for the
+test deployment. Stop `renovate.timer` and make sure no run is active before
+installing the temporary drop-in. The enabled unit sends `--dry-run=full` to
+Renovate with only the omnissiah config: no template run, fork preparation,
+or PR mirroring. The real unit still mints and revokes its temporary PAT.
+
+```sh
+sudo install -d /run/systemd/system/renovate.service.d
+sudo tee /run/systemd/system/renovate.service.d/90-omnissiah-dry-run.conf >/dev/null <<'EOF'
+[Service]
+Environment=LOG_LEVEL=debug RENOVATE_DRY_RUN=full 'RENOVATE_CONFIG={"schedule":["at any time"]}'
+EOF
+sudo systemctl daemon-reload
+sudo systemctl start renovate.service
+sudo journalctl -u renovate.service -n 200 --no-pager
+```
+
+`schedule` must go through the quoted JSON, not `RENOVATE_SCHEDULE`. Check
+planned updates, skips, and artifact errors. Remove just this drop-in, run
+`systemctl daemon-reload`, and `systemctl reset-failed renovate.service` if
+needed. Restore the normal timer only when ready for real PRs (or redeploy
+with the omnissiah option off). Approve each new mirrored PR run and check
+the secret scan and dependency checks before merging.
+
 **Rotation.** The `renovate` tofunix provider logs in with the password on
 every plan, so the account and the var must change together:
 
@@ -2824,10 +2856,13 @@ every plan, so the account and the var must change together:
    in the journal about any token it didn't make.
 4. Deploy ryza.
 
-**Removal.** Drop the import from `machines/ryza/configuration.nix` and
-deploy ryza. The fork has `prevent_destroy`: delete it in the UI and
-`nix run .#tofunix -- state rm gitea_fork.rust-app-template-renovate-bot`,
-then delete the var; tofunix removes the account and the read grant.
+**Removal.** To stop only omnissiah, disable `renovateOmnissiah` on ryza and
+leave its fork and Dashboard in place. To retire the bot, drop the import
+from `machines/ryza/configuration.nix` and deploy ryza. The forks have
+`prevent_destroy`: delete them in the UI and remove each enrolled address
+(`gitea_fork.rust-app-template-renovate-bot` and
+`gitea_fork.omnissiah-renovate-bot`) with `nix run .#tofunix -- state rm`
+before removing the shared var, account, and read grants.
 
 #### Secret scanning
 
