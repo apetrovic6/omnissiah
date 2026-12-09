@@ -16,6 +16,7 @@ spec:
           expr: up{job=~"cerberus-blocky|ryza-blocky|servitor-blocky"} == 0
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BlockyAllInstancesDown
@@ -25,6 +26,7 @@ spec:
           expr: (sum(up{job=~"cerberus-blocky|ryza-blocky|servitor-blocky"} == 1) or vector(0)) == 0
           for: 2m
           labels:
+            alert_source: vmalert
             severity: critical
     - name: blocky.health
       rules:
@@ -35,6 +37,7 @@ spec:
           expr: blocky_blocking_enabled{job=~"cerberus-blocky|ryza-blocky|servitor-blocky"} == 0
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BlockyDenylistAdsTooSmall
@@ -44,6 +47,7 @@ spec:
           expr: sum by (instance, host) (blocky_denylist_cache_entries{job=~"cerberus-blocky|ryza-blocky|servitor-blocky",group="ads"}) < 300000
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BlockyDenylistAdsMissing
@@ -53,6 +57,7 @@ spec:
           expr: up{job=~"cerberus-blocky|ryza-blocky|servitor-blocky"} == 1 unless on (instance) blocky_denylist_cache_entries{group="ads"}
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BlockyDenylistNrdTooSmall
@@ -62,6 +67,7 @@ spec:
           expr: sum by (instance, host) (blocky_denylist_cache_entries{job=~"cerberus-blocky|ryza-blocky|servitor-blocky",group="nrd"}) < 2000000
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BlockyDenylistNrdMissing
@@ -71,6 +77,7 @@ spec:
           expr: up{job=~"cerberus-blocky|ryza-blocky|servitor-blocky"} == 1 unless on (instance) blocky_denylist_cache_entries{group="nrd"}
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
     - name: blocky.units
@@ -82,5 +89,6 @@ spec:
           expr: node_systemd_unit_state{job=~"ryza-node|servitor-node",name=~"blocky-(querylog-watchdog|nrd)[.]service",state="failed"} == 1
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning

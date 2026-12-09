@@ -10,9 +10,8 @@
 #      webhook admission verified live.
 #   2. Part A (`manjo/hom137-lucius-disks`) applied via tofunix + lucius deployed
 #      so `/mnt/victoria-metrics/data` exists on `scsi1`.
-#   3. Snapshot/admin auth var generated and manifests re-rendered:
-#        clan vars generate luna --generator victoria-metrics-snapshot-auth
-#        nix run .#render-prod
+#   3. Snapshot/admin auth var (`victoria-metrics-snapshot-auth`) is generated
+#      and committed; rendering fails closed if it is missing.
 { ... }: {
   nixidy.envs.prod.apps.victoria-metrics =
     {
@@ -41,13 +40,15 @@
         };
       };
 
-      # Guarded SopsSecret (same pattern as prometheus-stack ntfy/heartbeat):
-      # evaluates cleanly before `clan vars generate` runs, and wires file://
-      # auth keys onto VMSingle + vmbackup once generated.
+      # Fail-closed SopsSecret: never render VMSingle without snapshot/admin
+      # endpoint authentication (`delete_series`, `/snapshot/*`, etc.).
       snapshotAuthSecretName = "victoria-metrics-snapshot-auth";
       snapshotAuthYaml = vars.shared snapshotAuthSecretName snapshotAuthSecretName;
-      snapshotAuthReady = builtins.pathExists snapshotAuthYaml;
       snapshotAuthKeyFile = "file:///etc/vm/snapshot-auth/key";
+      snapshotAuthManifest =
+        assert lib.assertMsg (builtins.pathExists snapshotAuthYaml)
+          "victoria-metrics: missing ${toString snapshotAuthYaml}; run `clan vars generate luna --generator ${snapshotAuthSecretName}` before rendering";
+        builtins.readFile snapshotAuthYaml;
 
       pve2Pool = import ../../_pve2-pool.nix;
       luciusTolerations = pve2Pool.tolerations;
@@ -117,15 +118,14 @@
       };
       backup = import ./_backup.nix {
         inherit
-          lib
           namespace
           partOfLabels
           pythonImage
           vmVersion
           luciusAffinity
           luciusTolerations
+          lunaAffinity
           snapshotAuthSecretName
-          snapshotAuthReady
           ;
       };
       customRules = import ./_custom-rules.nix {
@@ -143,6 +143,36 @@
       upstreamRules = import ./_upstream-rules.nix {
         inherit lib namespace partOfLabels;
       };
+
+      # HOM-137 N1 / B-M1: stamp `alert_source = "vmalert"` on alerting rules
+      # only. Never use VMAlert `externalLabels`, which vmalert also merges into
+      # every recording-rule series in the TSDB.
+      tagAlertRules = lib.mapAttrs (
+        _: vmRule:
+        vmRule
+        // {
+          spec = vmRule.spec // {
+            groups = map (
+              group:
+              group
+              // {
+                rules = map (
+                  rule:
+                  if rule ? alert then
+                    rule
+                    // {
+                      labels = (rule.labels or { }) // {
+                        alert_source = "vmalert";
+                      };
+                    }
+                  else
+                    rule
+                ) (group.rules or [ ]);
+              }
+            ) (vmRule.spec.groups or [ ]);
+          };
+        }
+      );
 
       # Shadow Alertmanager configuration: mirrors the production routing tree
       # and N1 inhibition rules, with ZERO live external receivers (all routes
@@ -241,7 +271,7 @@
         inherit namespace;
         syncPolicy.retry = retry;
 
-        yamls = lib.optionals snapshotAuthReady [ (builtins.readFile snapshotAuthYaml) ];
+        yamls = [ snapshotAuthManifest ];
 
         resources = {
           # ---- Storage: static node-affined retained local PV on lucius -----
@@ -297,7 +327,6 @@
             spec = {
               retentionPeriod = "30d";
               removePvcAfterDelete = false;
-              storageDataPath = "/victoria-metrics-data";
               storage = {
                 accessModes = [ "ReadWriteOnce" ];
                 storageClassName = "victoria-local";
@@ -334,8 +363,6 @@
               extraArgs = {
                 "storage.minFreeDiskSpaceBytes" = "5GiB";
                 loggerFormat = "json";
-              }
-              // lib.optionalAttrs snapshotAuthReady {
                 snapshotAuthKey = snapshotAuthKeyFile;
                 deleteAuthKey = snapshotAuthKeyFile;
                 forceFlushAuthKey = snapshotAuthKeyFile;
@@ -345,8 +372,6 @@
                 pprofAuthKey = snapshotAuthKeyFile;
                 "search.resetCacheAuthKey" = snapshotAuthKeyFile;
               };
-            }
-            // lib.optionalAttrs snapshotAuthReady {
               volumes = [
                 {
                   name = "snapshot-auth";
@@ -419,11 +444,11 @@
               resources = {
                 requests = {
                   cpu = "60m";
-                  memory = "256Mi";
+                  memory = "320Mi";
                 };
                 limits = {
                   cpu = "500m";
-                  memory = "640Mi";
+                  memory = "768Mi";
                 };
               };
               configReloaderResources = reloaderResources;
@@ -447,10 +472,11 @@
               remoteRead.url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
               remoteWrite.url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
               notifier.url = "http://vmalertmanager-victoria-metrics.${namespace}.svc.cluster.local:9093";
-              # HOM-137 N1: tag vmalert-origin alerts and set resendDelay=15m
-              # with no maxResolveDuration cap below 60m -> 4 x 15m = 60m lease,
-              # while true resolves still fire immediately.
-              externalLabels.alert_source = "vmalert";
+              # HOM-137 N1: set resendDelay=15m with no maxResolveDuration cap
+              # below 60m -> 4 x 15m = 60m lease while true resolves still fire
+              # immediately. `alert_source = "vmalert"` is stamped per-alert in
+              # `tagAlertRules` (never via externalLabels) so recording rules
+              # keep clean label sets.
               extraArgs = {
                 "rule.resendDelay" = "15m";
                 loggerFormat = "json";
@@ -634,7 +660,7 @@
             vmPodScrapes
             vmStaticScrapes
             ;
-          vmRules = customRules // vmHealthRules // upstreamRules;
+          vmRules = tagAlertRules (customRules // vmHealthRules // upstreamRules);
         };
       };
     };

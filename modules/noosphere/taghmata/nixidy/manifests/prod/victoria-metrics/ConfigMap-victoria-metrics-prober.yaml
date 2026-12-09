@@ -5,7 +5,8 @@ data:
     """Independent alerting watchdog and health prober for VictoriaMetrics.
 
     Runs on a stock Python 3.14 Alpine image (stdlib only) on the control plane,
-    independent of VMSingle and lucius.
+    independent of VMSingle and lucius. Note: resolving the VMAlertmanager Service
+    name still depends on cluster DNS (CoreDNS), the same dependency vmalert has.
 
     Responsibilities (HOM-137):
       1. Independent 30s heartbeat thread posting finite-lease `Watchdog` directly
@@ -27,7 +28,8 @@ data:
            - Optional VictoriaLogs health check when `VL_URL` is configured (PR 8) ->
              `VictoriaLogsUnavailable` (inactive while `VL_URL` is unset).
       3. HTTP server on METRICS_PORT (default 9102) exposing `/metrics` for VMAgent
-         (`up`/absent alerts) and `/healthz` for kubelet probes.
+         (`up`/absent alerts) and `/healthz` returning 503 if either worker loop
+         exits or has not completed a cycle within 3 intervals.
     """
 
     from __future__ import annotations
@@ -37,19 +39,17 @@ data:
     import re
     import signal
     import ssl
-    import sys
     import threading
     import time
     import urllib.error
     import urllib.parse
     import urllib.request
     from dataclasses import dataclass, field
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from pathlib import Path
     from typing import Any
 
-    # Standard Prometheus text metric parser for single-line node_filesystem_* series.
     _PROM_LINE_RE = re.compile(
         r'^(node_filesystem_(?:readonly|avail_bytes|size_bytes))\{([^}]*)\}\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)'
     )
@@ -197,8 +197,15 @@ data:
             self.metrics_port = int(cfg.get("METRICS_PORT", "9102"))
 
             self.start_time = time.time()
+            self.start_mono = time.monotonic()
             self.stop_event = threading.Event()
             self.lock = threading.Lock()
+
+            # Loop liveness timestamps (monotonic seconds) checked by /healthz.
+            self.last_heartbeat_cycle_mono: float | None = None
+            self.last_probe_cycle_mono: float | None = None
+            self._hb_thread: threading.Thread | None = None
+            self._probe_thread: threading.Thread | None = None
 
             self.heartbeat_last_success: float = 0.0
             self.heartbeat_failures: int = 0
@@ -297,6 +304,52 @@ data:
             record = {"ts": iso_utc(time.time()), "event": event, **fields}
             print(json.dumps(record, sort_keys=True), flush=True)
 
+        def check_health(self, now_mono: float | None = None) -> tuple[bool, dict[str, Any]]:
+            """Fail if either worker thread died or stalled past 3 loop intervals."""
+            now = now_mono if now_mono is not None else time.monotonic()
+            problems: list[str] = []
+
+            with self.lock:
+                hb_last = self.last_heartbeat_cycle_mono
+                probe_last = self.last_probe_cycle_mono
+                hb_thread = self._hb_thread
+                probe_thread = self._probe_thread
+
+            if hb_thread is not None and not hb_thread.is_alive():
+                problems.append("watchdog-heartbeat thread is not alive")
+            if probe_thread is not None and not probe_thread.is_alive():
+                problems.append("health-prober thread is not alive")
+
+            hb_limit = 3.0 * self.heartbeat_interval
+            if hb_last is None:
+                if (now - self.start_mono) > hb_limit:
+                    problems.append(
+                        f"watchdog-heartbeat has not completed a cycle in {now - self.start_mono:.1f}s"
+                    )
+            elif (now - hb_last) > hb_limit:
+                problems.append(
+                    f"watchdog-heartbeat stalled ({now - hb_last:.1f}s > {hb_limit:.1f}s)"
+                )
+
+            probe_limit = 3.0 * self.probe_interval
+            if probe_last is None:
+                if (now - self.start_mono) > probe_limit:
+                    problems.append(
+                        f"health-prober has not completed a cycle in {now - self.start_mono:.1f}s"
+                    )
+            elif (now - probe_last) > probe_limit:
+                problems.append(
+                    f"health-prober stalled ({now - probe_last:.1f}s > {probe_limit:.1f}s)"
+                )
+
+            detail: dict[str, Any] = {
+                "ok": len(problems) == 0,
+                "problems": problems,
+                "heartbeat_age_s": None if hb_last is None else round(now - hb_last, 2),
+                "probe_age_s": None if probe_last is None else round(now - probe_last, 2),
+            }
+            return len(problems) == 0, detail
+
         def send_watchdog(self, now: float | None = None) -> bool:
             ts = now if now is not None else time.time()
             payload = [
@@ -320,6 +373,7 @@ data:
             ]
             ok = self.post_alerts(payload)
             with self.lock:
+                self.last_heartbeat_cycle_mono = time.monotonic()
                 if ok:
                     self.heartbeat_last_success = ts
                 else:
@@ -449,8 +503,6 @@ data:
                         "LuciusDataDiskLowSpace": (None, f"node-exporter HTTP {status}"),
                     }
             except Exception as exc:
-                # If lucius itself is down, LuciusNotReady covers it; don't stack
-                # false missing-mount alerts when node-exporter is unreachable.
                 return {
                     "LuciusDataDiskMissing": (None, f"node-exporter unreachable: {exc}"),
                     "LuciusDataDiskReadOnly": (None, f"node-exporter unreachable: {exc}"),
@@ -510,8 +562,6 @@ data:
             def apply(alert_name: str, ok: bool | None, detail: str) -> None:
                 state = self.alerts[alert_name]
                 if ok is None:
-                    # Inconclusive (e.g. API down -> do not mutate LuciusNotReady,
-                    # keep re-posting if already active).
                     if state.active:
                         to_send.append(
                             state.to_alertmanager_payload(ts, self.alert_lease_seconds)
@@ -562,6 +612,7 @@ data:
                     apply(name, ok, detail)
                 if vl_result is not None:
                     apply("VictoriaLogsUnavailable", vl_result[0], vl_result[1])
+                self.last_probe_cycle_mono = time.monotonic()
 
             if to_send:
                 self.post_alerts(to_send)
@@ -624,7 +675,10 @@ data:
 
         def _heartbeat_loop(self) -> None:
             while not self.stop_event.is_set():
-                self.send_watchdog()
+                try:
+                    self.send_watchdog()
+                except Exception as exc:
+                    self._log("heartbeat_cycle_error", error=str(exc))
                 self.stop_event.wait(self.heartbeat_interval)
 
         def _probe_loop(self) -> None:
@@ -635,15 +689,18 @@ data:
                     self._log("probe_cycle_error", error=str(exc))
                 self.stop_event.wait(self.probe_interval)
 
-        def serve(self) -> None:
+        def make_http_server(
+            self, host: str = "0.0.0.0", port: int | None = None
+        ) -> ThreadingHTTPServer:
             prober = self
 
             class Handler(BaseHTTPRequestHandler):
                 def do_GET(self) -> None:  # noqa: N802
                     if self.path == "/healthz":
-                        body = b"ok\n"
-                        self.send_response(200)
-                        self.send_header("Content-Type", "text/plain; charset=utf-8")
+                        healthy, detail = prober.check_health()
+                        body = (json.dumps(detail, sort_keys=True) + "\n").encode("utf-8")
+                        self.send_response(200 if healthy else 503)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
                         self.send_header("Content-Length", str(len(body)))
                         self.end_headers()
                         self.wfile.write(body)
@@ -663,15 +720,19 @@ data:
                 def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                     return
 
-            server = ThreadingHTTPServer(("0.0.0.0", self.metrics_port), Handler)
-            hb_thread = threading.Thread(
+            bind_port = self.metrics_port if port is None else port
+            return ThreadingHTTPServer((host, bind_port), Handler)
+
+        def serve(self) -> None:
+            server = self.make_http_server()
+            self._hb_thread = threading.Thread(
                 target=self._heartbeat_loop, name="watchdog-heartbeat", daemon=True
             )
-            probe_thread = threading.Thread(
+            self._probe_thread = threading.Thread(
                 target=self._probe_loop, name="health-prober", daemon=True
             )
-            hb_thread.start()
-            probe_thread.start()
+            self._hb_thread.start()
+            self._probe_thread.start()
 
             def handle_signal(signum: int, _frame: Any) -> None:
                 self._log("shutdown_signal", signum=signum)

@@ -17,6 +17,7 @@ spec:
           expr: 100 * (count(up == 0) BY (cluster, job, namespace, service) / count(up) BY (cluster, job, namespace, service)) > 10
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: InfoInhibitor
           annotations:
@@ -31,4 +32,5 @@ spec:
             summary: Info-level alert inhibition.
           expr: group by (namespace) (ALERTS{severity = "info"} == 1) unless on (namespace) group by (namespace) (ALERTS{alertname != "InfoInhibitor", alertstate = "firing", severity =~ "warning|critical"} == 1)
           labels:
+            alert_source: vmalert
             severity: none

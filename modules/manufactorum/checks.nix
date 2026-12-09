@@ -3038,6 +3038,117 @@
                 grep -q -- '--- PASS: TestSharedConstantsAndCodes' go-test.log
                 touch "$out"
               '';
+          # HOM-137 PR 2: verify VictoriaMetrics rule ledger + custom-rule drift,
+          # alert_source invariants, prober & backup-helper unit tests (with real
+          # vmbackup), vmalert rule validation + latest-job alert unittest, shadow
+          # Alertmanager config, and manifest safety invariants.
+          victoria-metrics-shadow =
+            let
+              py = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+              appDir = "${self}/modules/taghmata/nixidy/apps/augur/victoria-metrics";
+              manifestsDir = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/victoria-metrics";
+              backupUnittest = pkgs.writeText "vm-backup-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-victoria-metrics-health.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'kube_job_status_failed{namespace="observability",job_name="victoria-metrics-backup-1000"}'
+                        values: '1+0x25'
+                      - series: 'kube_job_created{namespace="observability",job_name="victoria-metrics-backup-1000"}'
+                        values: '1000+0x25'
+                      - series: 'kube_job_status_failed{namespace="observability",job_name="victoria-metrics-backup-2000"}'
+                        values: '_ _ _ _ _ _ _ _ _ _ _ _ 0+0x15'
+                      - series: 'kube_job_created{namespace="observability",job_name="victoria-metrics-backup-2000"}'
+                        values: '_ _ _ _ _ _ _ _ _ _ _ _ 2000+0x15'
+                      - series: 'kube_job_status_failed{namespace="observability",job_name="victoria-metrics-backup-weekly-1000"}'
+                        values: '1+0x25'
+                      - series: 'kube_job_created{namespace="observability",job_name="victoria-metrics-backup-weekly-1000"}'
+                        values: '1000+0x25'
+                      - series: 'kube_job_status_failed{namespace="observability",job_name="victoria-metrics-backup-weekly-2000"}'
+                        values: '_ _ _ _ _ _ _ _ _ _ _ _ 0+0x15'
+                      - series: 'kube_job_created{namespace="observability",job_name="victoria-metrics-backup-weekly-2000"}'
+                        values: '_ _ _ _ _ _ _ _ _ _ _ _ 2000+0x15'
+                    alert_rule_test:
+                      - eval_time: 6m
+                        alertname: VictoriaMetricsBackupJobFailed
+                        exp_alerts:
+                          - exp_labels:
+                              namespace: observability
+                              job_name: victoria-metrics-backup-1000
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Latest nightly VictoriaMetrics backup job victoria-metrics-backup-1000 failed"
+                              description: "The most recent Job for CronJob observability/victoria-metrics-backup failed. Check logs for gc-stale-snapshots and vmbackup-latest."
+                      - eval_time: 15m
+                        alertname: VictoriaMetricsBackupJobFailed
+                        exp_alerts: []
+                      - eval_time: 6m
+                        alertname: VictoriaMetricsBackupWeeklyJobFailed
+                        exp_alerts:
+                          - exp_labels:
+                              namespace: observability
+                              job_name: victoria-metrics-backup-weekly-1000
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Latest weekly VictoriaMetrics backup rotation victoria-metrics-backup-weekly-1000 failed"
+                              description: "The most recent Job for CronJob observability/victoria-metrics-backup-weekly failed. Check logs for bootstrap-weekly, rotate-current-to-previous, and snapshot-latest-to-current."
+                      - eval_time: 15m
+                        alertname: VictoriaMetricsBackupWeeklyJobFailed
+                        exp_alerts: []
+              '';
+            in
+            pkgs.runCommand "victoria-metrics-shadow"
+              {
+                nativeBuildInputs = [
+                  py
+                  pkgs.jq
+                  pkgs.yq-go
+                  pkgs.victoriametrics
+                  pkgs.prometheus-alertmanager
+                ];
+              }
+              ''
+                set -euo pipefail
+
+                # 1. Rule ledger, 46 custom-rule drift check, and alert_source invariants.
+                python3 ${appDir}/_generate-rules.py --check --repo-root ${self}
+
+                # 2. Prober & backup-helper unit tests + real vmbackup auth/-origin contract.
+                VMBACKUP_BIN=${pkgs.victoriametrics}/bin/vmbackup \
+                  python3 ${appDir}/_tests.py
+
+                # 3. Validate all rendered VMRule specs with real vmalert and run unittest.
+                mkdir -p rules
+                for f in ${manifestsDir}/VMRule-*.yaml; do
+                  yq '.spec' "$f" > "rules/$(basename "$f")"
+                done
+                vmalert -dryRun -rule.validateTemplates=true -rule.validateExpressions=true -rule="rules/*.yaml"
+                cp ${backupUnittest} backup-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=backup-unittest.yaml
+
+                # 4. Validate shadow Alertmanager config and verify zero live receivers.
+                yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml
+                amtool check-config am.yaml
+                yq -o=json am.yaml | jq -e '.receivers == [{"name": "null"}]'
+
+                # 5. Manifest safety invariants (no plaintext Secrets, webhook/auth/scrape guards).
+                ! find ${manifestsDir} -name 'Secret-*.yaml' | grep -q .
+                ! grep -rn '^kind: Secret$' ${manifestsDir}
+                test -f ${manifestsDir}/SopsSecret-victoria-metrics-snapshot-auth.yaml
+                yq -e '.sops.age | length > 0' ${manifestsDir}/SopsSecret-victoria-metrics-snapshot-auth.yaml >/dev/null
+                yq -e '.spec | has("storageDataPath") | not' ${manifestsDir}/VMSingle-victoria-metrics.yaml >/dev/null
+                yq -e '.spec.extraArgs.snapshotAuthKey == "file:///etc/vm/snapshot-auth/key"' ${manifestsDir}/VMSingle-victoria-metrics.yaml >/dev/null
+                yq -e '.spec.extraArgs.deleteAuthKey == "file:///etc/vm/snapshot-auth/key"' ${manifestsDir}/VMSingle-victoria-metrics.yaml >/dev/null
+                yq -e '.spec.endpoints[0].max_scrape_size == "64MiB"' ${manifestsDir}/VMServiceScrape-kubernetes-apiserver.yaml >/dev/null
+
+                touch "$out"
+              '';
           # `vmChecks` names exactly the checks that are NixOS VM tests, so a
           # new VM test can't slip into the Machines matrix unlisted.
           ci-vm-checks =

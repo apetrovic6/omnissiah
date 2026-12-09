@@ -20,7 +20,15 @@ spec:
                 values:
                   - pve2
   extraArgs:
+    configAuthKey: file:///etc/vm/snapshot-auth/key
+    deleteAuthKey: file:///etc/vm/snapshot-auth/key
+    flagsAuthKey: file:///etc/vm/snapshot-auth/key
+    forceFlushAuthKey: file:///etc/vm/snapshot-auth/key
+    forceMergeAuthKey: file:///etc/vm/snapshot-auth/key
     loggerFormat: json
+    pprofAuthKey: file:///etc/vm/snapshot-auth/key
+    search.resetCacheAuthKey: file:///etc/vm/snapshot-auth/key
+    snapshotAuthKey: file:///etc/vm/snapshot-auth/key
     storage.minFreeDiskSpaceBytes: 5GiB
   managedMetadata:
     labels:
@@ -53,7 +61,6 @@ spec:
         storage: 55Gi
     storageClassName: victoria-local
     volumeName: victoria-metrics-data
-  storageDataPath: /victoria-metrics-data
   tolerations:
     - effect: NoSchedule
       key: taghmata.omnissiah.uk/node-pool
@@ -61,3 +68,12 @@ spec:
       value: pve2
   useDefaultResources: false
   useStrictSecurity: true
+  volumeMounts:
+    - mountPath: /etc/vm/snapshot-auth
+      name: snapshot-auth
+      readOnly: true
+  volumes:
+    - name: snapshot-auth
+      secret:
+        defaultMode: 256
+        secretName: victoria-metrics-snapshot-auth

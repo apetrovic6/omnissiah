@@ -24,6 +24,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFilesystemSpaceFillingUp
           annotations:
@@ -40,6 +41,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeFilesystemAlmostOutOfSpace
           annotations:
@@ -54,6 +56,7 @@ spec:
             )
           for: 30m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFilesystemAlmostOutOfSpace
           annotations:
@@ -68,6 +71,7 @@ spec:
             )
           for: 30m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeFilesystemFilesFillingUp
           annotations:
@@ -84,6 +88,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFilesystemFilesFillingUp
           annotations:
@@ -100,6 +105,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeFilesystemAlmostOutOfFiles
           annotations:
@@ -114,6 +120,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFilesystemAlmostOutOfFiles
           annotations:
@@ -128,6 +135,7 @@ spec:
             )
           for: 1h
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeNetworkReceiveErrs
           annotations:
@@ -137,6 +145,7 @@ spec:
           expr: rate(node_network_receive_errs_total{job="node-exporter"}[2m]) / rate(node_network_receive_packets_total{job="node-exporter"}[2m]) > 0.01
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeNetworkTransmitErrs
           annotations:
@@ -146,6 +155,7 @@ spec:
           expr: rate(node_network_transmit_errs_total{job="node-exporter"}[2m]) / rate(node_network_transmit_packets_total{job="node-exporter"}[2m]) > 0.01
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeHighNumberConntrackEntriesUsed
           annotations:
@@ -154,6 +164,7 @@ spec:
             summary: Number of conntrack are getting close to the limit.
           expr: (node_nf_conntrack_entries{job="node-exporter"} / node_nf_conntrack_entries_limit) > 0.75
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeTextFileCollectorScrapeError
           annotations:
@@ -162,6 +173,7 @@ spec:
             summary: Node Exporter text file collector failed to scrape.
           expr: node_textfile_scrape_error{job="node-exporter"} == 1
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeClockSkewDetected
           annotations:
@@ -182,6 +194,7 @@ spec:
             )
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeClockNotSynchronising
           annotations:
@@ -194,6 +207,7 @@ spec:
             node_timex_maxerror_seconds{job="node-exporter"} >= 16
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeRAIDDegraded
           annotations:
@@ -203,6 +217,7 @@ spec:
           expr: node_md_disks_required{job="node-exporter",device=~"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)"} - ignoring (state) (node_md_disks{state="active",job="node-exporter",device=~"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)"}) > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeRAIDDiskFailure
           annotations:
@@ -211,6 +226,7 @@ spec:
             summary: Failed device in RAID array.
           expr: node_md_disks{state="failed",job="node-exporter",device=~"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)"} > 0
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFileDescriptorLimit
           annotations:
@@ -223,6 +239,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeFileDescriptorLimit
           annotations:
@@ -235,6 +252,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: NodeCPUHighUsage
           annotations:
@@ -245,6 +263,7 @@ spec:
           expr: sum without(mode) (avg without (cpu) (rate(node_cpu_seconds_total{job="node-exporter", mode!~"idle|iowait"}[2m]))) * 100 > 90
           for: 15m
           labels:
+            alert_source: vmalert
             severity: info
         - alert: NodeSystemSaturation
           annotations:
@@ -258,6 +277,7 @@ spec:
             / count without (cpu, mode) (node_cpu_seconds_total{job="node-exporter", mode="idle"}) > 2
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeMemoryMajorPagesFaults
           annotations:
@@ -269,6 +289,7 @@ spec:
           expr: rate(node_vmstat_pgmajfault{job="node-exporter"}[5m]) > 500
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeMemoryHighUtilization
           annotations:
@@ -279,6 +300,7 @@ spec:
           expr: 100 - (node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"} * 100) > 90
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeDiskIOSaturation
           annotations:
@@ -290,6 +312,7 @@ spec:
           expr: rate(node_disk_io_time_weighted_seconds_total{job="node-exporter", device=~"(/dev/)?(mmcblk.p.+|nvme.+|rbd.+|sd.+|vd.+|xvd.+|dm-.+|md.+|dasd.+)"}[5m]) > 10
           for: 30m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeSystemdServiceFailed
           annotations:
@@ -299,6 +322,7 @@ spec:
           expr: node_systemd_unit_state{job="node-exporter", state="failed"} == 1
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeSystemdServiceCrashlooping
           annotations:
@@ -308,6 +332,7 @@ spec:
           expr: increase(node_systemd_service_restart_total{job="node-exporter"}[5m]) > 2
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: NodeBondingDegraded
           annotations:
@@ -317,4 +342,5 @@ spec:
           expr: (node_bonding_slaves{job="node-exporter"} - node_bonding_active{job="node-exporter"}) != 0
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning

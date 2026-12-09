@@ -20,6 +20,7 @@ spec:
             kube_node_spec_unschedulable{job="kube-state-metrics"} == 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeNodePressure
           annotations:
@@ -32,6 +33,7 @@ spec:
             kube_node_spec_unschedulable{job="kube-state-metrics"} == 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: info
         - alert: KubeNodeUnreachable
           annotations:
@@ -41,6 +43,7 @@ spec:
           expr: (kube_node_spec_taint{job="kube-state-metrics",key="node.kubernetes.io/unreachable",effect="NoSchedule"} unless ignoring(key,value) kube_node_spec_taint{job="kube-state-metrics",key=~"ToBeDeletedByClusterAutoscaler|cloud.google.com/impending-node-termination|aws-node-termination-handler/spot-itn"}) == 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletTooManyPods
           annotations:
@@ -63,6 +66,7 @@ spec:
             ) > 0.95
           for: 15m
           labels:
+            alert_source: vmalert
             severity: info
         - alert: KubeNodeReadinessFlapping
           annotations:
@@ -75,6 +79,7 @@ spec:
             kube_node_spec_unschedulable{job="kube-state-metrics"} == 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeNodeEviction
           annotations:
@@ -90,6 +95,7 @@ spec:
             > 0
           for: 0s
           labels:
+            alert_source: vmalert
             severity: info
         - alert: KubeletPlegDurationHigh
           annotations:
@@ -99,6 +105,7 @@ spec:
           expr: node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{quantile="0.99"} >= 10
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletPodStartUpLatencyHigh
           annotations:
@@ -120,6 +127,7 @@ spec:
             > 60
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletClientCertificateExpiration
           annotations:
@@ -128,6 +136,7 @@ spec:
             summary: Kubelet client certificate is about to expire.
           expr: kubelet_certificate_manager_client_ttl_seconds < 604800
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletClientCertificateExpiration
           annotations:
@@ -136,6 +145,7 @@ spec:
             summary: Kubelet client certificate is about to expire.
           expr: kubelet_certificate_manager_client_ttl_seconds < 86400
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubeletServerCertificateExpiration
           annotations:
@@ -144,6 +154,7 @@ spec:
             summary: Kubelet server certificate is about to expire.
           expr: kubelet_certificate_manager_server_ttl_seconds < 604800
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletServerCertificateExpiration
           annotations:
@@ -152,6 +163,7 @@ spec:
             summary: Kubelet server certificate is about to expire.
           expr: kubelet_certificate_manager_server_ttl_seconds < 86400
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubeletClientCertificateRenewalErrors
           annotations:
@@ -161,6 +173,7 @@ spec:
           expr: increase(kubelet_certificate_manager_client_expiration_renew_errors[5m]) > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletServerCertificateRenewalErrors
           annotations:
@@ -170,6 +183,7 @@ spec:
           expr: increase(kubelet_server_expiration_renew_errors[5m]) > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletInstanceUnreachable
           annotations:
@@ -179,6 +193,7 @@ spec:
           expr: up{job="kubelet", metrics_path="/metrics"} == 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeletDown
           annotations:
@@ -191,4 +206,5 @@ spec:
             count by (cluster) (up{job="kubelet", metrics_path="/metrics"} == 1)
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical

@@ -47,10 +47,10 @@ spec:
   resources:
     limits:
       cpu: 500m
-      memory: 640Mi
+      memory: 768Mi
     requests:
       cpu: 60m
-      memory: 256Mi
+      memory: 320Mi
   scrapeInterval: 30s
   scrapeTimeout: 10s
   selectAllByDefault: false

@@ -15,6 +15,9 @@ spec:
       port: metrics
       relabelConfigs:
         - action: replace
+          replacement: garage-operator/garage-backup-block-census
+          targetLabel: job
+        - action: replace
           regex: .*
           replacement: garage-backup
           sourceLabels:

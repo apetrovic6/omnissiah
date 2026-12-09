@@ -178,10 +178,10 @@ in
               increase(vm_promscrape_scrapes_skipped_by_sample_limit_total{job="vmagent-victoria-metrics",namespace="${namespace}"}[15m]) > 0
             '';
             "for" = "15m";
-            labels.severity = "warning";
+            labels = phoneWarn;
             annotations = {
               summary = "VMAgent dropped scrapes due to size or sample limits";
-              description = "One or more targets exceeded VMAgent's 16 MiB max scrape size or sampleLimit in the last 15 minutes.";
+              description = "One or more targets exceeded VMAgent's max scrape size (16 MiB global, 64 MiB apiserver) or sampleLimit in the last 15 minutes.";
             };
           }
         ];
@@ -281,12 +281,31 @@ in
         rules = [
           {
             alert = "VictoriaMetricsBackupJobFailed";
-            expr = ''kube_job_status_failed{namespace="${namespace}",job_name=~"victoria-metrics-backup-.*"} > 0'';
+            # Key strictly on the latest CronJob-spawned Job so failed Jobs
+            # retained by failedJobsHistoryLimit=3 clear automatically once a
+            # newer run starts/succeeds.
+            expr = ''
+              (
+                max by (namespace, job_name) (
+                  kube_job_status_failed{namespace="${namespace}",job_name=~"victoria-metrics-backup-[0-9]+"}
+                ) > 0
+              )
+              and on(namespace, job_name)
+              (
+                max by (namespace, job_name) (
+                  kube_job_created{namespace="${namespace}",job_name=~"victoria-metrics-backup-[0-9]+"}
+                )
+                == on(namespace) group_left()
+                max by (namespace) (
+                  kube_job_created{namespace="${namespace}",job_name=~"victoria-metrics-backup-[0-9]+"}
+                )
+              )
+            '';
             "for" = "5m";
-            labels.severity = "critical";
+            labels = phoneWarn;
             annotations = {
-              summary = "Nightly VictoriaMetrics backup job {{ $labels.job_name }} failed";
-              description = "CronJob ${namespace}/victoria-metrics-backup recorded a failed Job. Check logs for gc-stale-snapshots, vmbackup-latest, and weekly-sync-and-prune.";
+              summary = "Latest nightly VictoriaMetrics backup job {{ $labels.job_name }} failed";
+              description = "The most recent Job for CronJob ${namespace}/victoria-metrics-backup failed. Check logs for gc-stale-snapshots and vmbackup-latest.";
             };
           }
           {
@@ -301,6 +320,49 @@ in
             annotations = {
               summary = "VictoriaMetrics backup has not succeeded in over 26 hours";
               description = "kube_cronjob_status_last_successful_time for ${namespace}/victoria-metrics-backup is missing or older than 26 hours (nightly schedule is 03:30 UTC; RPO target <= 24h).";
+            };
+          }
+          {
+            alert = "VictoriaMetricsBackupWeeklyJobFailed";
+            expr = ''
+              (
+                max by (namespace, job_name) (
+                  kube_job_status_failed{namespace="${namespace}",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+                ) > 0
+              )
+              and on(namespace, job_name)
+              (
+                max by (namespace, job_name) (
+                  kube_job_created{namespace="${namespace}",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+                )
+                == on(namespace) group_left()
+                max by (namespace) (
+                  kube_job_created{namespace="${namespace}",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+                )
+              )
+            '';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Latest weekly VictoriaMetrics backup rotation {{ $labels.job_name }} failed";
+              description = "The most recent Job for CronJob ${namespace}/victoria-metrics-backup-weekly failed. Check logs for bootstrap-weekly, rotate-current-to-previous, and snapshot-latest-to-current.";
+            };
+          }
+          {
+            alert = "VictoriaMetricsBackupWeeklyOverdue";
+            expr = ''
+              (time() - kube_cronjob_status_last_successful_time{namespace="${namespace}",cronjob="victoria-metrics-backup-weekly"}) > 8 * 86400
+              or
+              (
+                absent(kube_cronjob_status_last_successful_time{namespace="${namespace}",cronjob="victoria-metrics-backup-weekly"})
+                and on() (time() - max(kube_cronjob_created{namespace="${namespace}",cronjob="victoria-metrics-backup-weekly"})) > 8 * 86400
+              )
+            '';
+            "for" = "1h";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Weekly VictoriaMetrics backup rotation has not succeeded in over 8 days";
+              description = "CronJob ${namespace}/victoria-metrics-backup-weekly (Sun 04:30 UTC, vmbackup -origin rotation) has no successful run in the last 8 days.";
             };
           }
         ];

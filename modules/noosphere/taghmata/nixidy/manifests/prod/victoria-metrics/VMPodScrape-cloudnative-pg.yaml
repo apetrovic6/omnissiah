@@ -11,6 +11,10 @@ spec:
       - cnpg-system
   podMetricsEndpoints:
     - port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: cnpg-system/cloudnative-pg
+          targetLabel: job
   selector:
     matchLabels:
       app.kubernetes.io/instance: cloudnative-pg

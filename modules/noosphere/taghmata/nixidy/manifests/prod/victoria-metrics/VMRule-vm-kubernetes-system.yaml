@@ -17,6 +17,7 @@ spec:
           expr: count by (cluster) (count by (git_version, cluster) (label_replace(kubernetes_build_info{job!~"kube-dns|coredns"},"git_version","$1","git_version","(v[0-9]*.[0-9]*).*"))) > 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeClientErrors
           annotations:
@@ -30,4 +31,5 @@ spec:
             > 0.01
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning

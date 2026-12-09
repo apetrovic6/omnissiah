@@ -21,6 +21,7 @@ spec:
             > 0.01
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubeStateMetricsWatchErrors
           annotations:
@@ -34,6 +35,7 @@ spec:
             > 0.01
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubeStateMetricsShardingMismatch
           annotations:
@@ -43,6 +45,7 @@ spec:
           expr: stdvar (kube_state_metrics_total_shards{job="kube-state-metrics"}) by (cluster) != 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubeStateMetricsShardsMissing
           annotations:
@@ -56,4 +59,5 @@ spec:
             != 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical

@@ -16,6 +16,7 @@ spec:
           expr: node_systemd_unit_state{job="cerberus-node",name="forge-collab-audit.service",state="failed"} == 1
           for: 10m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: ForgeWriteAuditStale
@@ -25,5 +26,6 @@ spec:
           expr: time() - node_systemd_timer_last_trigger_seconds{job="cerberus-node",name="forge-collab-audit.timer"} > 50 * 3600
           for: 1h
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning

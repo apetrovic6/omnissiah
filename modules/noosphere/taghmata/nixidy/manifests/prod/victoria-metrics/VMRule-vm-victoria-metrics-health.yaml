@@ -16,6 +16,7 @@ spec:
           expr: up{job="victoria-metrics-prober",namespace="observability"} == 0
           for: 3m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VictoriaMetricsProberAbsent
           annotations:
@@ -24,6 +25,7 @@ spec:
           expr: absent(up{job="victoria-metrics-prober",namespace="observability"})
           for: 3m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VictoriaMetricsProberHeartbeatFailing
           annotations:
@@ -32,6 +34,7 @@ spec:
           expr: increase(victoria_metrics_prober_heartbeat_failures_total{job="victoria-metrics-prober"}[5m]) > 0
           for: 2m
           labels:
+            alert_source: vmalert
             severity: critical
     - name: victoria-metrics.storage
       rules:
@@ -42,6 +45,7 @@ spec:
           expr: vm_storage_is_read_only{job="vmsingle-victoria-metrics",namespace="observability"} == 1
           for: 1m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMSingleNotIngestingSamples
           annotations:
@@ -50,6 +54,7 @@ spec:
           expr: rate(vm_rows_inserted_total{job="vmsingle-victoria-metrics",namespace="observability"}[5m]) == 0
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMSingleLowFreeDiskSpace
           annotations:
@@ -58,6 +63,7 @@ spec:
           expr: vm_free_disk_space_bytes{job="vmsingle-victoria-metrics",namespace="observability"} < 8 * 1024 * 1024 * 1024
           for: 15m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: LuciusDataDiskHighUsage
@@ -72,6 +78,7 @@ spec:
             ) > 0.80
           for: 15m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: LuciusDataDiskAlmostFull
@@ -86,6 +93,7 @@ spec:
             ) > 0.90
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: LuciusDataDiskReadOnly
           annotations:
@@ -94,6 +102,7 @@ spec:
           expr: node_filesystem_readonly{job="node-exporter",mountpoint=~"/mnt/victoria-(metrics|logs)"} == 1
           for: 1m
           labels:
+            alert_source: vmalert
             severity: critical
     - name: victoria-metrics.agent
       rules:
@@ -104,6 +113,7 @@ spec:
           expr: max_over_time(vm_promscrape_config_reload_successful{job="vmagent-victoria-metrics",namespace="observability"}[5m]) == 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMAgentRemoteWriteErrors
           annotations:
@@ -112,6 +122,7 @@ spec:
           expr: rate(vmagent_remotewrite_retries_count_total{job="vmagent-victoria-metrics",namespace="observability"}[5m]) > 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMAgentRemoteWriteQueueHigh
           annotations:
@@ -125,10 +136,11 @@ spec:
             ) > 0.70
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMAgentScrapeLimitHit
           annotations:
-            description: One or more targets exceeded VMAgent's 16 MiB max scrape size or sampleLimit in the last 15 minutes.
+            description: One or more targets exceeded VMAgent's max scrape size (16 MiB global, 64 MiB apiserver) or sampleLimit in the last 15 minutes.
             summary: VMAgent dropped scrapes due to size or sample limits
           expr: |
             increase(vm_promscrape_max_scrape_size_exceeded_errors_total{job="vmagent-victoria-metrics",namespace="observability"}[15m]) > 0
@@ -136,6 +148,8 @@ spec:
             increase(vm_promscrape_scrapes_skipped_by_sample_limit_total{job="vmagent-victoria-metrics",namespace="observability"}[15m]) > 0
           for: 15m
           labels:
+            alert_source: vmalert
+            notify: phone
             severity: warning
     - name: victoria-metrics.vmalert
       rules:
@@ -146,6 +160,7 @@ spec:
           expr: max_over_time(vmalert_config_last_reload_successful{job="vmalert-victoria-metrics",namespace="observability"}[5m]) == 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMAlertRuleEvaluationErrors
           annotations:
@@ -154,6 +169,7 @@ spec:
           expr: increase(vmalert_execution_errors_total{job="vmalert-victoria-metrics",namespace="observability"}[5m]) > 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VMAlertRuleGroupIterationMissed
           annotations:
@@ -162,6 +178,7 @@ spec:
           expr: increase(vmalert_iteration_missed_total{job="vmalert-victoria-metrics",namespace="observability"}[10m]) > 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: VMAlertNotifiersSendingErrors
           annotations:
@@ -170,6 +187,7 @@ spec:
           expr: increase(vmalert_alerts_send_errors_total{job="vmalert-victoria-metrics",namespace="observability"}[5m]) > 0
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
     - name: victoria-metrics.operator
       rules:
@@ -180,6 +198,7 @@ spec:
           expr: up{job="victoria-metrics-operator",namespace="observability"} == 0 or absent(up{job="victoria-metrics-operator",namespace="observability"})
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: VictoriaMetricsOperatorReconcileErrors
           annotations:
@@ -188,6 +207,7 @@ spec:
           expr: sum by (controller) (rate(controller_runtime_reconcile_errors_total{job="victoria-metrics-operator",namespace="observability"}[5m])) > 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: VictoriaMetricsOperatorLogErrors
           annotations:
@@ -196,6 +216,7 @@ spec:
           expr: sum(rate(operator_log_messages_total{level="error",job="victoria-metrics-operator",namespace="observability"}[5m])) > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: VictoriaMetricsOperatorHighQueueDepth
           annotations:
@@ -204,17 +225,35 @@ spec:
           expr: sum by (name) (workqueue_depth{job="victoria-metrics-operator",namespace="observability"}) > 10
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
     - name: victoria-metrics.backup
       rules:
         - alert: VictoriaMetricsBackupJobFailed
           annotations:
-            description: CronJob observability/victoria-metrics-backup recorded a failed Job. Check logs for gc-stale-snapshots, vmbackup-latest, and weekly-sync-and-prune.
-            summary: Nightly VictoriaMetrics backup job {{ $labels.job_name }} failed
-          expr: kube_job_status_failed{namespace="observability",job_name=~"victoria-metrics-backup-.*"} > 0
+            description: The most recent Job for CronJob observability/victoria-metrics-backup failed. Check logs for gc-stale-snapshots and vmbackup-latest.
+            summary: Latest nightly VictoriaMetrics backup job {{ $labels.job_name }} failed
+          expr: |
+            (
+              max by (namespace, job_name) (
+                kube_job_status_failed{namespace="observability",job_name=~"victoria-metrics-backup-[0-9]+"}
+              ) > 0
+            )
+            and on(namespace, job_name)
+            (
+              max by (namespace, job_name) (
+                kube_job_created{namespace="observability",job_name=~"victoria-metrics-backup-[0-9]+"}
+              )
+              == on(namespace) group_left()
+              max by (namespace) (
+                kube_job_created{namespace="observability",job_name=~"victoria-metrics-backup-[0-9]+"}
+              )
+            )
           for: 5m
           labels:
-            severity: critical
+            alert_source: vmalert
+            notify: phone
+            severity: warning
         - alert: VictoriaMetricsBackupOverdue
           annotations:
             description: kube_cronjob_status_last_successful_time for observability/victoria-metrics-backup is missing or older than 26 hours (nightly schedule is 03:30 UTC; RPO target <= 24h).
@@ -225,4 +264,46 @@ spec:
             absent(kube_cronjob_status_last_successful_time{namespace="observability",cronjob="victoria-metrics-backup"})
           for: 15m
           labels:
+            alert_source: vmalert
             severity: critical
+        - alert: VictoriaMetricsBackupWeeklyJobFailed
+          annotations:
+            description: The most recent Job for CronJob observability/victoria-metrics-backup-weekly failed. Check logs for bootstrap-weekly, rotate-current-to-previous, and snapshot-latest-to-current.
+            summary: Latest weekly VictoriaMetrics backup rotation {{ $labels.job_name }} failed
+          expr: |
+            (
+              max by (namespace, job_name) (
+                kube_job_status_failed{namespace="observability",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+              ) > 0
+            )
+            and on(namespace, job_name)
+            (
+              max by (namespace, job_name) (
+                kube_job_created{namespace="observability",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+              )
+              == on(namespace) group_left()
+              max by (namespace) (
+                kube_job_created{namespace="observability",job_name=~"victoria-metrics-backup-weekly-[0-9]+"}
+              )
+            )
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: VictoriaMetricsBackupWeeklyOverdue
+          annotations:
+            description: CronJob observability/victoria-metrics-backup-weekly (Sun 04:30 UTC, vmbackup -origin rotation) has no successful run in the last 8 days.
+            summary: Weekly VictoriaMetrics backup rotation has not succeeded in over 8 days
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="observability",cronjob="victoria-metrics-backup-weekly"}) > 8 * 86400
+            or
+            (
+              absent(kube_cronjob_status_last_successful_time{namespace="observability",cronjob="victoria-metrics-backup-weekly"})
+              and on() (time() - max(kube_cronjob_created{namespace="observability",cronjob="victoria-metrics-backup-weekly"})) > 8 * 86400
+            )
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

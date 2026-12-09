@@ -28,6 +28,7 @@ spec:
             kube_persistentvolumeclaim_labels{label_excluded_from_alerts="true"} == 1
           for: 1m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubePersistentVolumeFillingUp
           annotations:
@@ -50,6 +51,7 @@ spec:
             kube_persistentvolumeclaim_labels{label_excluded_from_alerts="true"} == 1
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubePersistentVolumeInodesFillingUp
           annotations:
@@ -70,6 +72,7 @@ spec:
             kube_persistentvolumeclaim_labels{label_excluded_from_alerts="true"} == 1
           for: 1m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: KubePersistentVolumeInodesFillingUp
           annotations:
@@ -92,6 +95,7 @@ spec:
             kube_persistentvolumeclaim_labels{label_excluded_from_alerts="true"} == 1
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubePersistentVolumeErrors
           annotations:
@@ -101,4 +105,5 @@ spec:
           expr: kube_persistentvolume_status_phase{phase=~"Failed|Pending",job="kube-state-metrics"} > 0
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical

@@ -41,6 +41,7 @@ spec:
             )
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeMemoryOvercommit
           annotations:
@@ -74,6 +75,7 @@ spec:
             )
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeCPUQuotaOvercommit
           annotations:
@@ -90,6 +92,7 @@ spec:
             ) > 1.5
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeMemoryQuotaOvercommit
           annotations:
@@ -106,6 +109,7 @@ spec:
             ) > 1.5
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeQuotaAlmostFull
           annotations:
@@ -127,6 +131,7 @@ spec:
             > 0.9 < 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: info
         - alert: KubeQuotaFullyUsed
           annotations:
@@ -148,6 +153,7 @@ spec:
             == 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: info
         - alert: KubeQuotaExceeded
           annotations:
@@ -168,6 +174,7 @@ spec:
             ) > 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: CPUThrottlingHigh
           annotations:
@@ -193,4 +200,5 @@ spec:
             > ( 25 / 100 )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: info

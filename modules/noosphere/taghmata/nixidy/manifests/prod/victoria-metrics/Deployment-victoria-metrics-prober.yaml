@@ -16,6 +16,8 @@ spec:
     type: Recreate
   template:
     metadata:
+      annotations:
+        checksum/script: bdcc31b1409ef65873fc0cb9ac09f6f9ee99193f5432d3fbc6db2df15161d17a
       labels:
         app.kubernetes.io/component: prober
         app.kubernetes.io/name: victoria-metrics-prober

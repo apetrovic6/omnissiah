@@ -16,6 +16,7 @@ spec:
           expr: up{job="cerberus-node"} == 0
           for: 3m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: CerberusTargetAbsent
           annotations:
@@ -24,6 +25,7 @@ spec:
           expr: absent(up{job="cerberus-node"})
           for: 3m
           labels:
+            alert_source: vmalert
             severity: critical
     - name: cerberus.storage
       rules:
@@ -39,6 +41,7 @@ spec:
             ) > 0.85
           for: 15m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: CerberusFilesystemAlmostFull
@@ -53,6 +56,7 @@ spec:
             ) > 0.95
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: CerberusFilesystemSpaceFillingUp
           annotations:
@@ -74,6 +78,7 @@ spec:
             )
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
     - name: cerberus.system
@@ -85,6 +90,7 @@ spec:
           expr: node_systemd_unit_state{job="cerberus-node",state="failed"} == 1
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: CerberusMemoryPressure
@@ -97,5 +103,6 @@ spec:
             node_memory_MemTotal_bytes{job="cerberus-node"} < 0.10
           for: 15m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning

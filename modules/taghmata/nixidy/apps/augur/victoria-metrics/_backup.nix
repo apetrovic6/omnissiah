@@ -1,40 +1,50 @@
-# Nightly VictoriaMetrics backup CronJob to Garage (`garage-backup`).
+# VictoriaMetrics backup CronJobs to Garage (`garage-backup`).
 #
-# Runs at 03:30 UTC on lucius (`concurrencyPolicy: Forbid`) with three sequential
-# steps in one pod:
-#   1. initContainer `gc-stale-snapshots` (stock Python): removes leftover
-#      VMSingle snapshots older than 2h from previously aborted jobs while
-#      `Forbid` guarantees no other backup is active.
-#   2. initContainer `vmbackup-latest` (`victoriametrics/vmbackup:v1.157.0`, same
-#      pinned version as VMSingle): mounts the metrics PVC read-only and performs
-#      an incremental backup to `s3://victoria-metrics-backup/latest` with
-#      bounded concurrency (2) and bandwidth (20 MiB/s).
-#   3. container `weekly-sync-and-prune` (stock Python, stdlib SigV4): verifies
-#      `latest/backup_complete.ignore`, creates/verifies a server-side S3
-#      CopyObject weekly snapshot under `weekly/<YYYY-Www>/` on Sundays (or on
-#      initial shadow run), and prunes older weekly prefixes beyond 2 verified
-#      copies (never expiring `latest/`).
+# 1. Nightly `victoria-metrics-backup` (03:30 UTC on lucius, `Forbid`):
+#    - initContainer `gc-stale-snapshots` (stock Python): removes stale VMSingle
+#      snapshots older than 2h left behind by aborted runs (authenticated via
+#      mounted `victoria-metrics-snapshot-auth` key).
+#    - container `vmbackup-latest` (`victoriametrics/vmbackup:v1.157.0`):
+#      mounts VMSingle's PVC read-only and uploads incrementally to
+#      `s3://victoria-metrics-backup/latest` (bounded concurrency 2, 20 MiB/s).
+#
+# 2. Weekly `victoria-metrics-backup-weekly` (Sun 04:30 UTC on luna, `Forbid`):
+#    Uses native `vmbackup -origin` server-side copy across two fixed weekly
+#    slots (`weekly/current` and `weekly/previous`), requiring zero custom S3
+#    CopyObject or pruning code:
+#    - initContainer `bootstrap-weekly`: Week-1 only seed of empty metadata if
+#      `weekly/current/backup_metadata.ignore` returns 404 (no-op once present).
+#    - initContainer `rotate-current-to-previous`: `vmbackup -origin=weekly/current
+#      -dst=weekly/previous -s3SkipTaggingDirective=true`.
+#    - container `snapshot-latest-to-current`: `vmbackup -origin=latest
+#      -dst=weekly/current -s3SkipTaggingDirective=true`.
 {
-  lib,
   namespace,
   partOfLabels,
   pythonImage,
   vmVersion,
   luciusAffinity,
   luciusTolerations,
+  lunaAffinity,
   snapshotAuthSecretName,
-  snapshotAuthReady,
 }:
 let
   name = "victoria-metrics-backup";
+  weeklyName = "${name}-weekly";
   helperConfigMap = "${name}-helper";
   s3SecretName = "${name}-s3-secret-key";
   bucket = name;
   s3Endpoint = "http://garage-backup.garage-operator.svc.cluster.local:3900";
   vmUrl = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
+  scriptChecksum = builtins.hashString "sha256" (builtins.readFile ./_backup-helper.py);
 
   labels = partOfLabels // {
     "app.kubernetes.io/name" = name;
+    "app.kubernetes.io/component" = "backup";
+  };
+
+  weeklyLabels = partOfLabels // {
+    "app.kubernetes.io/name" = weeklyName;
     "app.kubernetes.io/component" = "backup";
   };
 
@@ -76,7 +86,29 @@ let
     };
   };
 
-  authQuerySuffix = lib.optionalString snapshotAuthReady "?authKey=$(SNAPSHOT_AUTH_KEY)";
+  vmbackupCopyContainer =
+    {
+      containerName,
+      origin,
+      dst,
+    }:
+    {
+      name = containerName;
+      image = "victoriametrics/vmbackup:${vmVersion}";
+      imagePullPolicy = "IfNotPresent";
+      args = [
+        "-origin=s3://${bucket}/${origin}"
+        "-dst=s3://${bucket}/${dst}"
+        "-customS3Endpoint=${s3Endpoint}"
+        "-s3ForcePathStyle=true"
+        "-s3SkipTaggingDirective=true"
+        "-concurrency=2"
+        "-loggerFormat=json"
+      ];
+      env = s3Env;
+      securityContext = containerSecCtx;
+      inherit resources;
+    };
 in
 {
   configMaps.${helperConfigMap} = {
@@ -99,7 +131,10 @@ in
           backoffLimit = 1;
           activeDeadlineSeconds = 7200;
           template = {
-            metadata.labels = labels;
+            metadata = {
+              inherit labels;
+              annotations."checksum/script" = scriptChecksum;
+            };
             spec = {
               restartPolicy = "Never";
               automountServiceAccountToken = false;
@@ -137,8 +172,6 @@ in
                       name = "STALE_SNAPSHOT_MAX_AGE_SECONDS";
                       value = "7200";
                     }
-                  ]
-                  ++ lib.optionals snapshotAuthReady [
                     {
                       name = "SNAPSHOT_AUTH_KEY_FILE";
                       value = "/etc/vm/snapshot-auth/key";
@@ -152,8 +185,6 @@ in
                       mountPath = "/scripts";
                       readOnly = true;
                     }
-                  ]
-                  ++ lib.optionals snapshotAuthReady [
                     {
                       name = "snapshot-auth";
                       mountPath = "/etc/vm/snapshot-auth";
@@ -161,14 +192,16 @@ in
                     }
                   ];
                 }
+              ];
+              containers = [
                 {
                   name = "vmbackup-latest";
                   image = "victoriametrics/vmbackup:${vmVersion}";
                   imagePullPolicy = "IfNotPresent";
                   args = [
                     "-storageDataPath=/victoria-metrics-data"
-                    "-snapshot.createURL=${vmUrl}/snapshot/create${authQuerySuffix}"
-                    "-snapshot.deleteURL=${vmUrl}/snapshot/delete${authQuerySuffix}"
+                    "-snapshot.createURL=${vmUrl}/snapshot/create?authKey=$(SNAPSHOT_AUTH_KEY)"
+                    "-snapshot.deleteURL=${vmUrl}/snapshot/delete?authKey=$(SNAPSHOT_AUTH_KEY)"
                     "-dst=s3://${bucket}/latest"
                     "-customS3Endpoint=${s3Endpoint}"
                     "-s3ForcePathStyle=true"
@@ -176,59 +209,21 @@ in
                     "-maxBytesPerSecond=20MiB"
                     "-loggerFormat=json"
                   ];
-                  env =
-                    s3Env
-                    ++ lib.optionals snapshotAuthReady [
-                      {
-                        name = "SNAPSHOT_AUTH_KEY";
-                        valueFrom.secretKeyRef = {
-                          name = snapshotAuthSecretName;
-                          key = "key";
-                        };
-                      }
-                    ];
+                  env = s3Env ++ [
+                    {
+                      name = "SNAPSHOT_AUTH_KEY";
+                      valueFrom.secretKeyRef = {
+                        name = snapshotAuthSecretName;
+                        key = "key";
+                      };
+                    }
+                  ];
                   securityContext = containerSecCtx;
                   inherit resources;
                   volumeMounts = [
                     {
                       name = "vm-data";
                       mountPath = "/victoria-metrics-data";
-                      readOnly = true;
-                    }
-                  ];
-                }
-              ];
-              containers = [
-                {
-                  name = "weekly-sync-and-prune";
-                  image = pythonImage;
-                  imagePullPolicy = "IfNotPresent";
-                  command = [
-                    "python3"
-                    "-u"
-                    "/scripts/backup-helper.py"
-                    "post-backup"
-                  ];
-                  env = s3Env ++ [
-                    {
-                      name = "S3_ENDPOINT";
-                      value = s3Endpoint;
-                    }
-                    {
-                      name = "S3_BUCKET";
-                      value = bucket;
-                    }
-                    {
-                      name = "WEEKLY_KEEP_COUNT";
-                      value = "2";
-                    }
-                  ];
-                  securityContext = containerSecCtx;
-                  inherit resources;
-                  volumeMounts = [
-                    {
-                      name = "scripts";
-                      mountPath = "/scripts";
                       readOnly = true;
                     }
                   ];
@@ -246,14 +241,103 @@ in
                   name = "scripts";
                   configMap.name = helperConfigMap;
                 }
-              ]
-              ++ lib.optionals snapshotAuthReady [
                 {
                   name = "snapshot-auth";
                   secret = {
                     secretName = snapshotAuthSecretName;
                     defaultMode = 256; # 0400
                   };
+                }
+              ];
+            };
+          };
+        };
+      };
+    };
+  };
+
+  cronJobs.${weeklyName} = {
+    metadata = {
+      inherit namespace;
+      labels = weeklyLabels;
+    };
+    spec = {
+      schedule = "30 4 * * 0";
+      timeZone = "UTC";
+      concurrencyPolicy = "Forbid";
+      startingDeadlineSeconds = 86400;
+      successfulJobsHistoryLimit = 3;
+      failedJobsHistoryLimit = 3;
+      jobTemplate = {
+        metadata.labels = weeklyLabels;
+        spec = {
+          backoffLimit = 6;
+          activeDeadlineSeconds = 3600;
+          template = {
+            metadata = {
+              labels = weeklyLabels;
+              annotations."checksum/script" = scriptChecksum;
+            };
+            spec = {
+              restartPolicy = "Never";
+              automountServiceAccountToken = false;
+              # Pure S3 server-side copy; does not need lucius or the TSDB PVC.
+              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
+              affinity = lunaAffinity;
+              securityContext = {
+                runAsNonRoot = true;
+                runAsUser = 65534;
+                runAsGroup = 65534;
+                seccompProfile.type = "RuntimeDefault";
+              };
+              initContainers = [
+                {
+                  name = "bootstrap-weekly";
+                  image = pythonImage;
+                  imagePullPolicy = "IfNotPresent";
+                  command = [
+                    "python3"
+                    "-u"
+                    "/scripts/backup-helper.py"
+                    "bootstrap-weekly"
+                  ];
+                  env = s3Env ++ [
+                    {
+                      name = "S3_ENDPOINT";
+                      value = s3Endpoint;
+                    }
+                    {
+                      name = "S3_BUCKET";
+                      value = bucket;
+                    }
+                  ];
+                  securityContext = containerSecCtx;
+                  inherit resources;
+                  volumeMounts = [
+                    {
+                      name = "scripts";
+                      mountPath = "/scripts";
+                      readOnly = true;
+                    }
+                  ];
+                }
+                (vmbackupCopyContainer {
+                  containerName = "rotate-current-to-previous";
+                  origin = "weekly/current";
+                  dst = "weekly/previous";
+                })
+              ];
+              containers = [
+                (vmbackupCopyContainer {
+                  containerName = "snapshot-latest-to-current";
+                  origin = "latest";
+                  dst = "weekly/current";
+                })
+              ];
+              volumes = [
+                {
+                  name = "scripts";
+                  configMap.name = helperConfigMap;
                 }
               ];
             };

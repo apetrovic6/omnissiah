@@ -16,5 +16,6 @@ spec:
           expr: node_systemd_unit_state{job="ryza-node",name="hermes-work-token.service",state="failed"} == 1
           for: 10m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning

@@ -11,6 +11,10 @@ spec:
       - ncps
   podMetricsEndpoints:
     - port: redis-exporter
+      relabelConfigs:
+        - action: replace
+          replacement: ncps/ncps-redis
+          targetLabel: job
   selector:
     matchLabels:
       app: ncps-redis

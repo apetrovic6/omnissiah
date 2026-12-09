@@ -11,6 +11,10 @@ spec:
       - redis-operator
   podMetricsEndpoints:
     - port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: redis-operator/redis-operator
+          targetLabel: job
   selector:
     matchLabels:
       name: redis-operator

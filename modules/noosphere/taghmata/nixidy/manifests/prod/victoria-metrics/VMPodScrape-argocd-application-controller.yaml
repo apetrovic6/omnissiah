@@ -17,6 +17,10 @@ spec:
           sourceLabels:
             - __name__
       port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: observability/argocd-application-controller
+          targetLabel: job
   selector:
     matchLabels:
       app.kubernetes.io/name: argocd-application-controller

@@ -25,8 +25,6 @@ spec:
   datasource:
     url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
   evaluationInterval: 30s
-  externalLabels:
-    alert_source: vmalert
   extraArgs:
     loggerFormat: json
     rule.resendDelay: 15m

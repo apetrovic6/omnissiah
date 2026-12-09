@@ -78,7 +78,11 @@ in
       strategy.type = "Recreate";
       selector.matchLabels."app.kubernetes.io/name" = name;
       template = {
-        metadata.labels = labels;
+        metadata = {
+          inherit labels;
+          # Restart the prober automatically whenever `_prober.py` changes.
+          annotations."checksum/script" = builtins.hashString "sha256" (builtins.readFile ./_prober.py);
+        };
         spec = {
           serviceAccountName = name;
           automountServiceAccountToken = true;

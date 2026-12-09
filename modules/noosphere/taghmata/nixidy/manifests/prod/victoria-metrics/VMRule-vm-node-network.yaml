@@ -17,4 +17,5 @@ spec:
           expr: changes(node_network_up{job="node-exporter",device!~"veth.+"}[2m]) > 2
           for: 2m
           labels:
+            alert_source: vmalert
             severity: warning

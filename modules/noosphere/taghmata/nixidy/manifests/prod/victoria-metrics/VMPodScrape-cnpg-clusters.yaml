@@ -21,7 +21,9 @@ spec:
             - __meta_kubernetes_pod_name
           targetLabel: pod
         - action: replace
+          separator: /
           sourceLabels:
+            - __meta_kubernetes_namespace
             - __meta_kubernetes_pod_label_cnpg_io_cluster
           targetLabel: job
   selector:

@@ -151,6 +151,11 @@ let
           relabelConfigs = [
             {
               action = "replace";
+              replacement = "garage-operator/${cluster}-block-census";
+              targetLabel = "job";
+            }
+            {
+              action = "replace";
               sourceLabels = [ "__address__" ];
               regex = ".*";
               replacement = cluster;
@@ -294,6 +299,10 @@ in
           {
             port = "https";
             scheme = "https";
+            # Live apiserver /metrics is ~17.8 MB (> 16 MiB global default);
+            # raise the cap for this endpoint only while keeping VMAgent global
+            # promscrape.maxScrapeSize at 16 MiB.
+            max_scrape_size = "64MiB";
             bearerTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
             tlsConfig = {
               caFile = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
@@ -574,6 +583,13 @@ in
           {
             port = "metrics";
             interval = "1m";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "observability/argocd-application-controller";
+                targetLabel = "job";
+              }
+            ];
             metricRelabelConfigs = keepMetrics [ "argocd_app_info" ];
           }
         ];
@@ -591,13 +607,21 @@ in
         podMetricsEndpoints = [
           {
             port = "metrics";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "cnpg-system/cloudnative-pg";
+                targetLabel = "job";
+              }
+            ];
           }
         ];
       };
     };
 
     # All CloudNativePG database instances across every namespace (including
-    # harbor/pg-harbor-rev2), mirroring CNPG's auto-generated PodMonitors.
+    # harbor/pg-harbor-rev2), mirroring CNPG's auto-generated PodMonitors
+    # (`job = "<namespace>/<cluster>"`).
     cnpg-clusters = {
       metadata = meta;
       spec = {
@@ -614,7 +638,11 @@ in
               }
               {
                 action = "replace";
-                sourceLabels = [ "__meta_kubernetes_pod_label_cnpg_io_cluster" ];
+                sourceLabels = [
+                  "__meta_kubernetes_namespace"
+                  "__meta_kubernetes_pod_label_cnpg_io_cluster"
+                ];
+                separator = "/";
                 targetLabel = "job";
               }
             ];
@@ -644,6 +672,13 @@ in
         podMetricsEndpoints = [
           {
             port = "redis-exporter";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "ncps/ncps-redis";
+                targetLabel = "job";
+              }
+            ];
           }
         ];
       };
@@ -657,6 +692,13 @@ in
         podMetricsEndpoints = [
           {
             port = "metrics";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "redis-operator/redis-operator";
+                targetLabel = "job";
+              }
+            ];
           }
         ];
       };

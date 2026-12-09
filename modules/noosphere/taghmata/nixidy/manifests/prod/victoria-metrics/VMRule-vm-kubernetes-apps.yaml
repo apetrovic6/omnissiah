@@ -17,6 +17,7 @@ spec:
           expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff", job="kube-state-metrics", namespace=~".*"}[5m]) >= 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubePodNotReady
           annotations:
@@ -41,6 +42,7 @@ spec:
             kube_pod_status_reason{job="kube-state-metrics", namespace=~".*", reason="SchedulingGated"} == 1
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDeploymentGenerationMismatch
           annotations:
@@ -53,6 +55,7 @@ spec:
             kube_deployment_metadata_generation{job="kube-state-metrics", namespace=~".*"}
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDeploymentReplicasMismatch
           annotations:
@@ -71,6 +74,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDeploymentRolloutStuck
           annotations:
@@ -82,6 +86,7 @@ spec:
             != 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeStatefulSetReplicasMismatch
           annotations:
@@ -100,6 +105,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeStatefulSetGenerationMismatch
           annotations:
@@ -112,6 +118,7 @@ spec:
             kube_statefulset_metadata_generation{job="kube-state-metrics", namespace=~".*"}
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeStatefulSetUpdateNotRolledOut
           annotations:
@@ -138,6 +145,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDaemonSetRolloutStuck
           annotations:
@@ -170,6 +178,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeContainerWaiting
           annotations:
@@ -179,6 +188,7 @@ spec:
           expr: kube_pod_container_status_waiting_reason{reason!="CrashLoopBackOff", job="kube-state-metrics", namespace=~".*"} > 0
           for: 1h
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDaemonSetNotScheduled
           annotations:
@@ -191,6 +201,7 @@ spec:
             kube_daemonset_status_current_number_scheduled{job="kube-state-metrics", namespace=~".*"} > 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeDaemonSetMisScheduled
           annotations:
@@ -200,6 +211,7 @@ spec:
           expr: kube_daemonset_status_number_misscheduled{job="kube-state-metrics", namespace=~".*"} > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeJobNotCompleted
           annotations:
@@ -213,6 +225,7 @@ spec:
               unless on (namespace, job_name, cluster)
             max by (namespace, job_name, cluster) (kube_job_labels{job="kube-state-metrics", namespace=~".*",label_excluded_from_alerts="true"} == 1)
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeJobFailed
           annotations:
@@ -222,6 +235,7 @@ spec:
           expr: kube_job_failed{job="kube-state-metrics", namespace=~".*"}  > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeHpaReplicasMismatch
           annotations:
@@ -244,6 +258,7 @@ spec:
             changes(kube_horizontalpodautoscaler_status_current_replicas{job="kube-state-metrics", namespace=~".*"}[15m]) == 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubeHpaMaxedOut
           annotations:
@@ -263,6 +278,7 @@ spec:
             )
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: KubePdbNotEnoughHealthyPods
           annotations:
@@ -281,4 +297,5 @@ spec:
             > 0
           for: 15m
           labels:
+            alert_source: vmalert
             severity: warning

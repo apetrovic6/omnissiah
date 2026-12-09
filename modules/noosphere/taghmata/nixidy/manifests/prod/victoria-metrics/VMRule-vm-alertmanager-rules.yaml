@@ -20,6 +20,7 @@ spec:
             max_over_time(alertmanager_config_last_reload_successful{job="vmalertmanager-victoria-metrics",container="alertmanager",namespace="observability"}[5m]) == 0
           for: 10m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: AlertmanagerFailedToSendAlerts
           annotations:
@@ -35,6 +36,7 @@ spec:
             > 0.01
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: AlertmanagerClusterFailedToSendAlerts
           annotations:
@@ -50,6 +52,7 @@ spec:
             > 0.01
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: AlertmanagerClusterFailedToSendAlerts
           annotations:
@@ -65,6 +68,7 @@ spec:
             > 0.01
           for: 5m
           labels:
+            alert_source: vmalert
             severity: warning
         - alert: AlertmanagerClusterDown
           annotations:
@@ -84,6 +88,7 @@ spec:
             >= 0.5
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical
         - alert: AlertmanagerClusterCrashlooping
           annotations:
@@ -103,4 +108,5 @@ spec:
             >= 0.5
           for: 5m
           labels:
+            alert_source: vmalert
             severity: critical

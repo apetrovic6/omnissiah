@@ -16,6 +16,7 @@ spec:
           expr: up{job="ryza-node"} == 0
           for: 5m
           labels:
+            alert_source: vmalert
             host: ryza
             severity: critical
         - alert: ClanNodeTargetAbsent
@@ -25,6 +26,7 @@ spec:
           expr: absent(up{job="ryza-node"})
           for: 5m
           labels:
+            alert_source: vmalert
             host: ryza
             severity: critical
         - alert: ClanNodeTargetDown
@@ -34,6 +36,7 @@ spec:
           expr: up{job="servitor-node"} == 0
           for: 5m
           labels:
+            alert_source: vmalert
             host: servitor
             severity: critical
         - alert: ClanNodeTargetAbsent
@@ -43,6 +46,7 @@ spec:
           expr: absent(up{job="servitor-node"})
           for: 5m
           labels:
+            alert_source: vmalert
             host: servitor
             severity: critical
         - alert: ClanNodeTargetDown
@@ -52,6 +56,7 @@ spec:
           expr: up{job="stygies-node"} == 0
           for: 5m
           labels:
+            alert_source: vmalert
             host: stygies
             severity: critical
         - alert: ClanNodeTargetAbsent
@@ -61,6 +66,7 @@ spec:
           expr: absent(up{job="stygies-node"})
           for: 5m
           labels:
+            alert_source: vmalert
             host: stygies
             severity: critical
         - alert: ClanNodeTargetDown
@@ -70,6 +76,7 @@ spec:
           expr: up{job="alfrost-node"} == 0 and on() (max_over_time(up{job="servitor-node"}[2m]) == 1 and on() max_over_time(node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"}[2m]) == 1)
           for: 5m
           labels:
+            alert_source: vmalert
             host: alfrost
             severity: critical
         - alert: ClanNodeTargetAbsent
@@ -79,6 +86,7 @@ spec:
           expr: absent(up{job="alfrost-node"})
           for: 5m
           labels:
+            alert_source: vmalert
             host: alfrost
             severity: critical
         - alert: ClanNodeTargetDown
@@ -88,6 +96,7 @@ spec:
           expr: up{job="cypramundi-node"} == 0 and on() (max_over_time(up{job="servitor-node"}[2m]) == 1 and on() max_over_time(node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"}[2m]) == 1)
           for: 5m
           labels:
+            alert_source: vmalert
             host: cypramundi
             severity: critical
         - alert: ClanNodeTargetAbsent
@@ -97,6 +106,7 @@ spec:
           expr: absent(up{job="cypramundi-node"})
           for: 5m
           labels:
+            alert_source: vmalert
             host: cypramundi
             severity: critical
         - alert: ClanOffsiteScrapeProxyDown
@@ -106,5 +116,6 @@ spec:
           expr: up{job="servitor-node"} == 1 unless on() (node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"} == 1)
           for: 5m
           labels:
+            alert_source: vmalert
             host: servitor
             severity: critical
