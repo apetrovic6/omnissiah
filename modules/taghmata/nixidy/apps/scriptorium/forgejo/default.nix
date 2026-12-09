@@ -68,6 +68,7 @@
         helm.releases.${name} = {
           chart = charts.forgejo-helm.forgejo;
           values = {
+            image.tag = "17.0.2";
             replicaCount = 1; # TODO: Implement Redis / Valkey for high availability
             containerSecurityContext = {
               allowPrivilegeEscalation = false;
