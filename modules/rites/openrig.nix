@@ -161,11 +161,13 @@
               ImportCredential = "claude-token";
             };
             script = ''
-              token=$(tr -d '\r\n' < "$CREDENTIALS_DIRECTORY/claude-token")
-              case "$token" in
-                sk-ant-oat01-*) ;;
-                *) echo "the claude-token credential is not a setup-token (sk-ant-oat01-...)" >&2; exit 1 ;;
-              esac
+              # All whitespace: a token copied from a wrapped terminal line
+              # carries a space where it wrapped.
+              token=$(tr -d '[:space:]' < "$CREDENTIALS_DIRECTORY/claude-token")
+              if ! printf '%s' "$token" | grep -qE '^sk-ant-oat01-[A-Za-z0-9_-]+$'; then
+                echo "the claude-token credential is not a setup-token (sk-ant-oat01-...)" >&2
+                exit 1
+              fi
               install -d -m 0700 -o rig -g users ${dirOf claudeEnv}
               umask 077
               printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > ${claudeEnv}.tmp
@@ -275,11 +277,11 @@
           environment.extraInit = ''
             export NPM_CONFIG_PREFIX="${npmPrefix}"
             export PATH="${npmPrefix}/bin:$PATH"
-            # Only rig can read it; everyone else skips it.
+            # Only rig can read it; everyone else skips it. Parsed, never
+            # sourced: the value must not run as shell, whatever it holds.
             if [ -r ${claudeEnv} ]; then
-              set -a
-              . ${claudeEnv}
-              set +a
+              CLAUDE_CODE_OAUTH_TOKEN=$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' ${claudeEnv})
+              export CLAUDE_CODE_OAUTH_TOKEN
             fi
           '';
 
@@ -409,13 +411,16 @@
                   group = "kvm";
                   mode = "0400";
                 };
-                runtimeInputs = [ pkgs.coreutils ];
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.gnugrep
+                ];
                 script = ''
-                  token=$(tr -d '\r\n' < "$prompts/token")
-                  case "$token" in
-                    sk-ant-oat01-*) ;;
-                    *) echo "not a claude setup-token (expected sk-ant-oat01-...)" >&2; exit 1 ;;
-                  esac
+                  token=$(tr -d '[:space:]' < "$prompts/token")
+                  if ! printf '%s' "$token" | grep -qE '^sk-ant-oat01-[A-Za-z0-9_-]+$'; then
+                    echo "not a claude setup-token (expected sk-ant-oat01-...)" >&2
+                    exit 1
+                  fi
                   printf '%s' "$token" > "$out/token"
                 '';
               };
