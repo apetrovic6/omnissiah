@@ -75,6 +75,7 @@
             identity = {
               account = account name;
               forgeHost = forge.host;
+              forgeSshPort = forge.sshPort;
             };
           };
 

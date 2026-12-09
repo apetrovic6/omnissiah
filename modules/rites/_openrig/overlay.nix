@@ -28,6 +28,9 @@
   name,
   # Appended to CULTURE-default.md; "" leaves it as shipped.
   culture ? "",
+  # A line of `culture` that must appear exactly once in the result (the
+  # rules' heading); null checks only that the shipped text is kept.
+  marker ? null,
   # null leaves the MCP fragments as shipped; else { <id> = url; }.
   mcpServers ? null,
   # Replaced only by the VM test, to see a stale pin fail the build.
@@ -104,14 +107,15 @@ let
           pristine=$TMPDIR/culture-pristine.md
           cp "$cli/${culturePath}" "$pristine"
           { cat "$pristine"; printf '\n'; cat ${cultureFile}; } > "$cli/${culturePath}"
-          # The shipped text is kept byte for byte, and the addition is there once.
+          # The shipped text is kept byte for byte.
           cmp -n "$(stat -c %s "$pristine")" "$pristine" "$cli/${culturePath}"
-          first=$(head -n1 ${cultureFile})
-          n=$(grep -cxF -- "$first" "$cli/${culturePath}" || true)
-          if [ "$n" != 1 ]; then
-            echo "openrig overlay: '$first' appears $n times in CULTURE-default.md, not once" >&2
-            exit 1
-          fi
+          ${lib.optionalString (marker != null) ''
+            n=$(grep -cxF -- ${lib.escapeShellArg marker} "$cli/${culturePath}" || true)
+            if [ "$n" != 1 ]; then
+              echo "openrig overlay: '${marker}' appears $n times in CULTURE-default.md, not once" >&2
+              exit 1
+            fi
+          ''}
         ''}
 
         ${lib.optionalString (mcpServers != null) ''

@@ -39,14 +39,22 @@
 #     /tmp/tmux-1000.
 #   - The rules (phase 4): the guest runs the overlay copy, whose culture
 #     file is the pristine text plus the rules once (a stale pin fails the
-#     overlay's build); just, typos, jq and fj are on rig's PATH; rig-fj-login
-#     skips without a token, logs fj in against a stub forge (`fj whoami`),
-#     replaces a rotated token, and never prints one; Claude Code's managed
-#     settings are a root-owned file that `claude doctor` reads (one rule
-#     made wrong on purpose is flagged, nothing else), and `claude -p` against
-#     a stub Messages API is refused `gh` and runs `git add`/`git commit`
-#     without asking, but not `touch`; the git excludes hide OpenRig's files
-#     in a checkout; a `stub`-runtime seat gets the rules inside its managed
+#     overlay's build); just, typos, jq, fj and the rig-pr-* helpers are on
+#     rig's PATH; rig-fj-login skips without a token, writes the login and
+#     the SSH-port alias offline, keeps other logins, replaces a rotated token
+#     and never prints one; from a checkout whose origin is
+#     ssh://forgejo@forge.test:2222/o/r.git, `fj pr view 1 comments`, `fj pr
+#     comment` and rig-pr-edit reach a stub Forgejo (https, test CA) with the
+#     token, and fail without the alias; Claude Code's managed settings are a
+#     root-owned file that `claude doctor` reads (one rule made wrong on
+#     purpose is flagged, nothing else); `claude -p --permission-mode
+#     acceptEdits` (the seats' mode) against a stub Messages API: `gh` denied,
+#     git add/commit/fetch origin and rig-pr-open/update run (one AGit push,
+#     its options checked at a bare origin), a bad topic or extra refspec is
+#     refused by the helper, any raw push, `--force`, `git fetch
+#     --upload-pack` (also abbreviated), `--output=` and curl are refused, a
+#     roster write is allowed; the git excludes hide OpenRig's files in a
+#     checkout; a `stub`-runtime seat gets the rules inside its managed
 #     culture block, again after a relaunch; the `mcp` specialisation's copy
 #     carries only the declared MCP servers and denies exa.
 #
@@ -87,10 +95,26 @@ let
 
   # Phase 4 (README "OpenRig", rules).
   overlay = import ./_openrig/overlay.nix { inherit lib pkgs; };
-  # The forge the guest's `fj` logs in to: the stub below, over http.
-  forgePort = 18099;
-  forgeHost = "http://127.0.0.1:${toString forgePort}";
+  # The forge the guest's `fj` logs in to: the stub below, over https on
+  # 443 as forge.test (fj trusts the system's CAs, here with the test's),
+  # with SSH remotes on port 2222 as on cerberus.
+  forgeHost = "forge.test";
+  forgeSshPort = 2222;
   account = "rig-test";
+  # A CA and forge.test's certificate, for the stub. Test-only.
+  forgeTls = pkgs.runCommand "forge-test-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    cd $out
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
+      -subj /CN=openrig-test-ca -keyout ca.key -out ca.pem \
+      -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+      -subj /CN=${forgeHost} -keyout key.pem -out req.csr
+    printf '%s\n' "subjectAltName=DNS:${forgeHost}" "basicConstraints=critical,CA:FALSE" \
+      "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" > ext
+    openssl x509 -req -in req.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 36500 \
+      -extfile ext -out cert.pem
+  '';
   # A pin that no longer matches the shipped culture file fails the build.
   stalePin = pkgs.testers.testBuildFailure (overlay {
     inherit package;
@@ -104,25 +128,61 @@ let
     grep -F "is not the file pinned in pins.json" ${stalePin}/testBuildFailure.log
     touch $out
   '';
-  # Forgejo's GET /api/v1/user for one token (what `fj whoami` asks), and
-  # the repository search fj makes first; 401 for any other token.
+  # The parts of Forgejo's API fj uses here, for one token (401 for any
+  # other): GET /user (`fj whoami`), the comments of pull request 1 of o/r
+  # (`fj pr view 1 comments`), a new comment on it (`fj pr comment`), and
+  # its title/body (`fj pr edit`, via rig-pr-edit). Anything else is a 404.
+  # Each request goes to the log (method, path, token ok, body), so a call
+  # that went elsewhere, or without the token, fails the test.
   forgeStub = pkgs.writeText "forge-stub.py" ''
-    import http.server, json, sys
+    import http.server, json, ssl, sys
 
-    token, port = sys.argv[1], int(sys.argv[2])
+    token, log = sys.argv[1], sys.argv[2]
+    user = {"id": 7, "login": "${account}", "username": "${account}", "email": "", "full_name": ""}
+    comment = {"id": 1, "body": "stub comment on o/r#1", "user": {"id": 1, "login": "owner"},
+               "assets": [], "created_at": "2026-12-09T00:00:00Z", "updated_at": "2026-12-09T00:00:00Z",
+               "html_url": "https://${forgeHost}/o/r/pulls/1#issuecomment-1"}
+    issue = {"id": 1, "number": 1, "title": "Probe PR", "body": "", "state": "open",
+             "user": {"id": 7, "login": "${account}"}, "html_url": "https://${forgeHost}/o/r/pulls/1"}
 
     class H(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
+        def handle_one(self, method):
+            n = int(self.headers.get("content-length") or 0)
+            body = self.rfile.read(n).decode() if n else ""
             ok = self.headers.get("Authorization") == "token " + token
-            body = {"id": 7, "login": "${account}", "username": "${account}", "email": "", "full_name": ""}
-            if self.path.startswith("/api/v1/repos/search"):
-                body = {"ok": True, "data": []}
-            self.send_response(200 if ok else 401)
+            path = self.path.split("?")[0]
+            with open(log, "a") as f:
+                f.write(json.dumps({"method": method, "path": path, "ok": ok, "body": body}) + "\n")
+            routes = {
+                ("GET", "/api/v1/user"): (200, user),
+                ("GET", "/api/v1/repos/o/r/issues/1/comments"): (200, [comment]),
+                ("POST", "/api/v1/repos/o/r/issues/1/comments"): (201, comment),
+                ("PATCH", "/api/v1/repos/o/r/issues/1"): (201, issue),
+            }
+            status, out = routes.get((method, path), (404, {"message": "not found"}))
+            if not ok:
+                status, out = 401, {"message": "token is required"}
+            data = json.dumps(out).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(json.dumps(body if ok else {"message": "token is required"}).encode())
+            self.wfile.write(data)
 
-    http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+        def do_GET(self):
+            self.handle_one("GET")
+
+        def do_POST(self):
+            self.handle_one("POST")
+
+        def do_PATCH(self):
+            self.handle_one("PATCH")
+
+    srv = http.server.HTTPServer(("127.0.0.1", 443), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain("${forgeTls}/cert.pem", "${forgeTls}/key.pem")
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    srv.serve_forever()
   '';
   # Just enough of the Anthropic Messages API for `claude -p "RUN: <cmd>"`:
   # the first turn asks for one Bash call, the next ends. Each tool result
@@ -225,17 +285,20 @@ pkgs.testers.runNixOSTest {
       # The forge and Anthropic API stubs.
       pkgs.python3
     ];
+    # The stub forge answers as forge.test, with the test CA's certificate.
+    networking.hosts."127.0.0.1" = [ forgeHost ];
+    security.pki.certificateFiles = [ "${forgeTls}/ca.pem" ];
     services.imperium.openrigGuest = {
       inherit package;
       identity = {
-        inherit account forgeHost;
+        inherit account forgeHost forgeSshPort;
       };
       # A rule `claude doctor` flags on purpose, so its report shows that it
       # read the managed settings, and that it flags nothing else.
       allowances.extra = [
         "Bash(just --list)"
         "Bash(typos)"
-        "Bash(typos *)"
+        "Bash(typos -w)"
         "Write(//tmp/openrig-canary/**)"
       ];
       settings."snapshots.periodic.retention_keep" = 20;
@@ -294,6 +357,21 @@ pkgs.testers.runNixOSTest {
       # What the guest runs: the package with the rules (overlay.nix).
       final = guest.finalPackage;
       mcp = nodes.machine.specialisation.mcp.configuration;
+      # The bare origin's pre-receive hook: each push's refs and push
+      # options (what Forgejo's AGit reads), then "--".
+      agitHook = pkgs.writeShellScript "agit-pre-receive" ''
+        {
+          while read -r _old _new ref; do
+            echo "ref=$ref"
+          done
+          i=0
+          while [ "$i" -lt "''${GIT_PUSH_OPTION_COUNT:-0}" ]; do
+            eval "echo \"opt=\''${GIT_PUSH_OPTION_$i}\""
+            i=$((i + 1))
+          done
+          echo --
+        } >> /tmp/agit.log
+      '';
       # One seat on OpenRig's `stub` runtime (its deterministic test harness:
       # the normal launch, projection and startup-file path, no model), so
       # the culture block lands in the seat's AGENTS.md as it would in a
@@ -705,8 +783,13 @@ pkgs.testers.runNixOSTest {
       MS = "/etc/claude-code/managed-settings.json"
       CULTURE = "daemon/assets/guidance/CULTURE-default.md"
       RULES_HEAD = "## Forge: Forgejo, not GitHub"
-      FORGE_KEY = "127.0.0.1:${toString forgePort}"
+      FORGE = "${forgeHost}"
+      ALIAS = "${forgeHost}:${toString forgeSshPort}"
+      FORGE_LOG = "/tmp/forge-stub.log"
       REPO = "/home/rig/probe-repo"
+      ORIGIN = "/home/rig/probe-origin.git"
+      AGIT_LOG = "/tmp/agit.log"
+      FJREPO = "/home/rig/fj-repo"
       SEAT = "/home/rig/probe-seat"
       API_LOG = "/tmp/fake-anthropic.log"
 
@@ -714,7 +797,14 @@ pkgs.testers.runNixOSTest {
           return machine.succeed("journalctl -u rig-fj-login --no-pager -o cat")
 
       def fj_keys():
-          return json.loads(machine.succeed(f"cat {FJKEYS}"))["hosts"]
+          return json.loads(machine.succeed(f"cat {FJKEYS}"))
+
+      def login(token):
+          return {"type": "Application", "token": token}
+
+      def forge_calls():
+          out = machine.succeed(f"cat {FORGE_LOG} 2>/dev/null || true")
+          return [json.loads(l) for l in out.splitlines()]
 
       with subtest("the rules: appended once to the pinned culture file; rig runs the copy"):
           # Built with the test: a stale pin fails the overlay's build.
@@ -725,21 +815,27 @@ pkgs.testers.runNixOSTest {
           assert culture.count(RULES_HEAD) == 1, culture
           for part in [
               "You are `${account}`",
-              "git push origin HEAD:refs/for/master -o topic=<topic> -o title=",
-              '-o description="{base64}',
-              "fj pr edit <n> title",
+              "rig-pr-open --topic <topic> --title \"<title>\" --description-file <file>",
+              "rig-pr-update --topic <topic>",
+              "rig-pr-edit --pr <n> --description-file <file>",
+              "fj pr comment <n> --body-file <file>",
+              "bare commands from the checkout's root",
+              "check with `fj whoami`",
+              "Always give `fj` the text or a file",
               "Stage explicit paths only",
               "never use `gh`",
               "`claude auth status`",
               "Never type `exit`",
           ]:
               assert part in culture, part
+          # No raw push taught any more.
+          assert "git push" not in culture, culture
           assert rig("readlink -f $(command -v rig)").strip() == "${final}/bin/rig"
           pid = machine.succeed("systemctl --user -M rig@ show -P MainPID openrig-daemon").strip()
           assert "${final.daemonEntry}" in machine.succeed(f"tr '\\0' ' ' < /proc/{pid}/cmdline")
 
       with subtest("seat tools on PATH, fj's version"):
-          for tool in ["just", "typos", "jq", "fj"]:
+          for tool in ["just", "typos", "jq", "fj", "rig-pr-open", "rig-pr-update", "rig-pr-edit"]:
               assert rig(f"command -v {tool}").strip() == f"/etc/profiles/per-user/rig/bin/{tool}", tool
           rig_fail("command -v devenv")
           rig("just --version && typos --version")
@@ -750,38 +846,88 @@ pkgs.testers.runNixOSTest {
           assert "no Forgejo token" in fj_login_log(), fj_login_log()
           machine.succeed(f"test ! -e {FJKEYS}")
 
-      with subtest("rig-fj-login: a token logs fj in, a new one replaces it, neither printed"):
-          token = "d" * 40
-          machine.succeed(
-              f"systemd-run --unit=forge-stub python3 ${forgeStub} {token} ${toString forgePort}"
+      with subtest("rig-fj-login: offline, keeps other logins, writes the SSH alias, never prints a token"):
+          # A login for another forge, made by hand: kept.
+          rig(
+              "mkdir -p ~/.local/share/forgejo-cli && printf '%s' "
+              + shlex.quote(json.dumps({
+                  "hosts": {"other.example": login("o" * 40)},
+                  "aliases": {"other.example:22": "other.example"},
+                  "default_ssh": [],
+              }))
+              + f" > {FJKEYS}"
           )
-          machine.wait_for_open_port(${toString forgePort})
+          token = "d" * 40
           secret(token)
           machine.succeed("systemctl restart rig-secrets")
+          # The forge isn't up yet: the login needs no network.
           machine.succeed("systemctl restart rig-fj-login")
           assert machine.succeed(f"stat -c '%a %U' {FJKEYS}").strip() == "600 rig"
-          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token}}, fj_keys()
-          who = rig("fj -H ${forgeHost} whoami")
-          assert "${account}@" + FORGE_KEY in who, who
-          # Rotated: the stub knows only the first token, so whoami now fails.
+          keys = fj_keys()
+          assert keys == {
+              "hosts": {"other.example": login("o" * 40), FORGE: login(token)},
+              "aliases": {"other.example:22": "other.example", ALIAS: FORGE},
+              "default_ssh": [],
+          }, keys
+          machine.succeed(f"test ! -e {FJKEYS}.tmp")
+          log = fj_login_log()
+          assert f"fj logged in to {FORGE} as ${account} ({ALIAS} -> {FORGE})" in log, log
+          assert token not in log, log
+
+      with subtest("fj from a checkout with an ssh://…:2222 remote reaches the forge, with the token"):
+          machine.succeed(
+              f"systemd-run --unit=forge-stub python3 ${forgeStub} {token} {FORGE_LOG}"
+          )
+          machine.wait_for_open_port(443)
+          who = rig(f"fj -H {FORGE} whoami")
+          assert f"${account}@{FORGE}" in who, who
+          rig(
+              f"mkdir -p {FJREPO} && cd {FJREPO} && git init -q -b master"
+              + f" && git remote add origin ssh://forgejo@{ALIAS}/o/r.git"
+              + " && printf 'looks good\\n' > /home/rig/comment.md"
+          )
+          before = len(forge_calls())
+          out = rig(f"cd {FJREPO} && fj pr view 1 comments")
+          assert "stub comment on o/r#1" in out, out
+          rig(f"cd {FJREPO} && fj pr comment 1 --body-file /home/rig/comment.md")
+          rig(f"cd {FJREPO} && printf 'New\\ndescription\\n' > /home/rig/desc.md")
+          rig(f"cd {FJREPO} && rig-pr-edit --pr 1 --title 'Better title' --description-file /home/rig/desc.md")
+          calls = forge_calls()[before:]
+          print(calls)
+          assert [(c["method"], c["path"], c["ok"]) for c in calls] == [
+              ("GET", "/api/v1/repos/o/r/issues/1/comments", True),
+              ("POST", "/api/v1/repos/o/r/issues/1/comments", True),
+              ("PATCH", "/api/v1/repos/o/r/issues/1", True),
+              ("PATCH", "/api/v1/repos/o/r/issues/1", True),
+          ], calls
+          assert json.loads(calls[1]["body"])["body"] == "looks good\n", calls[1]
+          assert json.loads(calls[2]["body"])["title"] == "Better title", calls[2]
+          assert json.loads(calls[3]["body"])["body"] == "New\ndescription", calls[3]
+          # Without the alias fj goes to the SSH port, and gets nowhere.
+          rig(f"jq 'del(.aliases[\"{ALIAS}\"])' {FJKEYS} > /tmp/keys && cp /tmp/keys {FJKEYS}")
+          rig_fail(f"cd {FJREPO} && fj pr view 1 comments")
+          machine.succeed("systemctl restart rig-fj-login")
+          assert fj_keys()["aliases"][ALIAS] == FORGE
+
+      with subtest("rig-fj-login: a rotated token replaces the old one; no token keeps it"):
           token2 = "e" * 40
           secret(token2)
           machine.succeed("systemctl restart rig-secrets")
           machine.succeed("systemctl restart rig-fj-login")
-          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
-          rig_fail("fj -H ${forgeHost} whoami")
-          # Again: still one login, the same.
+          assert fj_keys()["hosts"][FORGE] == login(token2), fj_keys()
+          # The stub knows only the first token.
+          rig_fail(f"fj -H {FORGE} whoami")
           machine.succeed("systemctl restart rig-fj-login")
-          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
+          assert fj_keys()["hosts"][FORGE] == login(token2), fj_keys()
+          assert len(fj_keys()["hosts"]) == 2
           log = fj_login_log()
           assert token not in log and token2 not in log, log
-          assert "fj logged in to " + FORGE_KEY + " as ${account}" in log, log
-          # No token any more: the login is left as it is.
           secret(None)
           machine.succeed("systemctl restart rig-secrets")
           machine.succeed("systemctl restart rig-fj-login")
-          assert fj_keys() == {FORGE_KEY: {"type": "Application", "token": token2}}, fj_keys()
+          assert fj_keys()["hosts"][FORGE] == login(token2), fj_keys()
           assert fj_login_log().count("no Forgejo token") == 2, fj_login_log()
+          assert machine.succeed("systemctl show -P TimeoutStartUSec rig-fj-login").strip() == "30s"
 
       with subtest("managed settings: a root-owned file Claude Code reads, gh denied"):
           assert machine.succeed(f"stat -c '%a %U %F' {MS}").strip() == "444 root regular file"
@@ -793,15 +939,21 @@ pkgs.testers.runNixOSTest {
               "Bash(git switch *)",
               "Bash(git add *)",
               "Bash(git commit *)",
-              "Bash(git push origin HEAD:refs/for/master*)",
+              "Bash(git fetch)",
+              "Bash(git fetch origin)",
+              "Bash(git fetch origin master)",
+              "Bash(rig-pr-open *)",
+              "Bash(rig-pr-update *)",
+              "Bash(rig-pr-edit *)",
               "Bash(just --list)",
-              "Bash(typos *)",
+              "Bash(typos -w)",
           ]:
               assert rule in allow, (rule, allow)
-          # AGit only.
-          assert [r for r in allow if r.startswith("Bash(git push")] == [
-              "Bash(git push origin HEAD:refs/for/master*)"
-          ], allow
+          # No push rule at all, no fetch with free arguments, no git read rules.
+          assert not [r for r in allow if r.startswith("Bash(git push")], allow
+          assert not [r for r in allow if r.startswith("Bash(git fetch") and "*" in r], allow
+          for verb in ["status", "diff", "log", "show"]:
+              assert not [r for r in allow if r.startswith(f"Bash(git {verb}")], allow
           assert "deniedMcpServers" not in ms, ms
           doctor = rig("cd /tmp && timeout 120 claude doctor < /dev/null 2>&1 || true")
           print(doctor)
@@ -813,15 +965,21 @@ pkgs.testers.runNixOSTest {
           assert "(managed policy settings): Write(//tmp/openrig-canary/**)" in flagged[0], section
           assert "leads outside /etc/claude-code" not in doctor, doctor
 
-      with subtest("managed rules take effect in claude -p: gh denied, the Forgejo set allowed"):
+      with subtest("managed rules in claude -p, in the seats' mode (acceptEdits)"):
           machine.succeed(
               f"systemd-run --unit=fake-anthropic python3 ${fakeAnthropic} ${toString apiPort} {API_LOG}"
           )
           machine.wait_for_open_port(${toString apiPort})
+          # origin: a bare repository that takes push options and logs each
+          # push's refs and options (what Forgejo's AGit would read).
           rig(
-              f"mkdir -p {REPO} && cd {REPO} && git init -q -b master"
+              f"git init -q --bare {ORIGIN} && git -C {ORIGIN} config receive.advertisePushOptions true"
+              + f" && ln -s ${agitHook} {ORIGIN}/hooks/pre-receive"
+              + f" && mkdir -p {REPO} && cd {REPO} && git init -q -b master"
+              + f" && git remote add origin {ORIGIN}"
               + " && git config user.name probe && git config user.email probe@localhost"
               + " && echo hi > probe.txt"
+              + " && printf 'What changed\\n\\nVerified: nothing\\n' > /home/rig/probe-pr.md"
           )
 
           def claude_run(cmd, verb="RUN"):
@@ -829,7 +987,8 @@ pkgs.testers.runNixOSTest {
               out = rig(
                   f"cd {REPO} && ANTHROPIC_BASE_URL=http://127.0.0.1:${toString apiPort}"
                   + " ANTHROPIC_API_KEY=sk-ant-probe CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
-                  + f" timeout 180 claude -p {shlex.quote(verb + ': ' + cmd)} < /dev/null 2>&1"
+                  + " timeout 180 claude -p --permission-mode acceptEdits"
+                  + f" {shlex.quote(verb + ': ' + cmd)} < /dev/null 2>&1"
               )
               lines = machine.succeed(f"cat {API_LOG}").splitlines()
               assert len(lines) == len(before) + 1, (cmd, out, lines)
@@ -837,27 +996,72 @@ pkgs.testers.runNixOSTest {
               print(cmd, "->", result)
               return result
 
-          r = claude_run("gh pr list")
-          assert r["is_error"] and "denied" in r["content"], r
-          r = claude_run("git add probe.txt")
-          assert not r["is_error"], r
+          def allowed(cmd, verb="RUN"):
+              r = claude_run(cmd, verb)
+              assert not r["is_error"], (cmd, r)
+              return r
+
+          def refused(cmd, verb="RUN"):
+              r = claude_run(cmd, verb)
+              assert r["is_error"], (cmd, r)
+              return r
+
+          def refs():
+              return rig(f"git -C {ORIGIN} for-each-ref --format='%(refname)'").split()
+
+          r = refused("gh pr list")
+          assert "denied" in r["content"], r
+          allowed("git add probe.txt")
           assert rig(f"cd {REPO} && git diff --cached --name-only").strip() == "probe.txt"
-          r = claude_run("git commit -m probe")
-          assert not r["is_error"], r
+          r = allowed("git commit -m probe")
           assert rig(f"cd {REPO} && git log --format=%s").strip() == "probe"
-          # Not in the list: refused without a person to ask.
-          r = claude_run("touch unlisted.txt")
-          assert r["is_error"], r
-          machine.fail(f"test -e {REPO}/unlisted.txt")
+          allowed("git fetch origin")
+
+          # The pull request, through the helper only.
+          allowed("rig-pr-open --topic t1 --title 'Probe PR' --description-file /home/rig/probe-pr.md")
+          assert refs() == ["refs/for/master"], refs()
+          push = machine.succeed(f"cat {AGIT_LOG}").split("--\n")[0].splitlines()
+          assert push == [
+              "ref=refs/for/master",
+              "opt=topic=t1",
+              "opt=title=Probe PR",
+              "opt=description={base64}"
+              + machine.succeed("base64 -w0 < /home/rig/probe-pr.md").strip(),
+          ], push
+          rig(f"cd {REPO} && echo more > second.txt && git add second.txt && git commit -qm second")
+          allowed("rig-pr-update --topic t1")
+          push = machine.succeed(f"cat {AGIT_LOG}").split("--\n")[1].splitlines()
+          assert push == ["ref=refs/for/master", "opt=topic=t1"], push
+          r = refused("rig-pr-open --topic 'bad topic' --title x --description-file /home/rig/probe-pr.md")
+          assert "topic 'bad topic'" in r["content"], r
+          r = refused(
+              "rig-pr-open --topic t2 --title x --description-file /home/rig/probe-pr.md HEAD:refs/heads/evil"
+          )
+          assert "unknown argument" in r["content"], r
+
+          # Every other push, and the old holes, ask (so -p refuses).
+          refused("git push origin HEAD:refs/for/master -o topic=raw")
+          refused("git push origin HEAD:refs/for/master HEAD:refs/heads/evil")
+          refused("git push --force origin HEAD:refs/heads/master")
+          assert refs() == ["refs/for/master"], refs()
+          refused("git fetch --upload-pack='touch /tmp/pwn-upload-pack; git-upload-pack' .")
+          refused("git fetch --upload-pa='touch /tmp/pwn-upload-pa; git-upload-pack' .")
+          machine.fail("test -e /tmp/pwn-upload-pack || test -e /tmp/pwn-upload-pa")
+          refused("git diff --output=/tmp/pwn-diff HEAD")
+          refused("git log -1 --output=/tmp/pwn-log")
+          machine.fail("test -e /tmp/pwn-diff || test -e /tmp/pwn-log")
+          refused("curl -s http://127.0.0.1:${toString apiPort}/")
+          # Read-only git still runs without a rule.
+          allowed("git status --short")
+          allowed("git log -1 --oneline")
+
           # The rosters allowance (an absolute `//` Edit rule) covers a new
           # file there, outside the session's directory; a sibling isn't.
           rosters = "${home}/workspace/rosters"
           rig(f"mkdir -p {rosters}")
-          r = claude_run(f"{rosters}/probe.json", verb="WRITE")
-          assert not r["is_error"], r
+          allowed(f"{rosters}/probe.json", verb="WRITE")
           machine.succeed(f"test -s {rosters}/probe.json")
-          r = claude_run("${home}/workspace/probe.json", verb="WRITE")
-          assert r["is_error"], r
+          refused("${home}/workspace/probe.json", verb="WRITE")
           machine.fail("test -e ${home}/workspace/probe.json")
 
       with subtest("git excludes hold in a checkout; the line that was there before stays"):

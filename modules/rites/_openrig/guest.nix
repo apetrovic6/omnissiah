@@ -56,6 +56,7 @@ let
     package = cfg.package;
     name = cfg.identity.account;
     inherit culture;
+    marker = if cfg.forgejo.rules then "## Forge: Forgejo, not GitHub" else null;
     inherit (cfg) mcpServers;
   };
   node = lib.getExe package.nodejs;
@@ -68,27 +69,34 @@ let
   # deny, and the MCP servers OpenRig ships that the instance left out.
   # Absolute paths are `//…` in Claude Code's rules, and only Edit rules
   # cover file writes (doctor flags a Write rule).
+  #
+  # Each rule matches one command run bare (no `cd … &&`, `git -C`, `VAR=`),
+  # and Claude Code checks every part of a chain or `$(…)` on its own. A
+  # trailing `*` takes any arguments, so only commands whose every option is
+  # harmless get one; the push and the multi-line PR text go through the
+  # rig-pr-* helpers below. No git read rules: Claude Code runs git
+  # status/diff/log/show by itself, and asks for their `--output=`. Fetch
+  # only in exact forms: git takes unique option prefixes, so no deny
+  # pattern keeps `--upload-pack` (a shell command) out of `git fetch *`.
   rigHome = config.users.users.rig.home;
   ref = cfg.forgejo.integrationRef;
   allow =
     lib.optionals cfg.allowances.rosters [ "Edit(/${rigHome}/.openrig/workspace/rosters/**)" ]
     ++ lib.optionals cfg.allowances.forgejoGit [
-      "Bash(git status*)"
-      "Bash(git diff*)"
-      "Bash(git log*)"
-      "Bash(git show*)"
       "Bash(git switch *)"
       "Bash(git add *)"
       "Bash(git commit *)"
-      "Bash(git fetch*)"
-      # AGit only: no other push.
-      "Bash(git push origin HEAD:refs/for/${ref}*)"
-      "Bash(fj whoami*)"
-      "Bash(fj pr view*)"
-      "Bash(fj pr status*)"
-      "Bash(fj pr search*)"
+      "Bash(git fetch)"
+      "Bash(git fetch origin)"
+      "Bash(git fetch origin ${ref})"
+      "Bash(rig-pr-open *)"
+      "Bash(rig-pr-update *)"
+      "Bash(rig-pr-edit *)"
+      "Bash(fj whoami)"
+      "Bash(fj pr view *)"
+      "Bash(fj pr status *)"
+      "Bash(fj pr search *)"
       "Bash(fj pr comment *)"
-      "Bash(fj pr edit *)"
     ]
     ++ cfg.allowances.extra;
   deny = lib.optionals cfg.forgejo.denyGh [
@@ -113,27 +121,192 @@ let
     }
     // lib.optionalAttrs (deniedMcp != [ ]) { deniedMcpServers = deniedMcp; };
 
-  # Logs `fj` in as the instance's account (README "OpenRig", rules), as
-  # fj-login.nix does on the workstations: fj 0.7.0's add-token keeps an
-  # existing login for the host ("key … already exists", exit 0), so a
-  # rotated token needs the logout first. It reads the token from stdin,
-  # never from the command line; it prints only its prompt. fj keeps the
-  # login in ~/.local/share/forgejo-cli/keys.json (0600). No token (none
-  # yet, or rig-secrets refused it) leaves fj as it is.
+  # The pull request commands the rules teach (README "OpenRig", rules), so
+  # a seat runs one allowed command instead of a push whose `$(base64 …)`
+  # or quoted multi-line text Claude Code can't check (and asks about).
+  # Each takes named options only and refuses anything else, pushes exactly
+  # one refspec, HEAD:refs/for/<integrationRef>, to origin, and never
+  # forces; the AGit options are built here.
+  prArgs = ''
+    usage() {
+      echo "usage: $usage" >&2
+      exit 2
+    }
+    need() {
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "$name: $1 needs a value" >&2
+        usage
+      fi
+    }
+    checkTopic() {
+      if ! [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+        echo "$name: topic '$1': letters, digits, '.', '_' and '-' only (at most 100)" >&2
+        exit 2
+      fi
+    }
+    checkFile() {
+      if [ ! -f "$1" ] || [ ! -r "$1" ] || [ ! -s "$1" ]; then
+        echo "$name: $1 is not a readable, non-empty file" >&2
+        exit 2
+      fi
+      if [ "$(stat -c %s "$1")" -gt 65536 ]; then
+        echo "$name: $1 is over 64 KiB" >&2
+        exit 2
+      fi
+    }
+    checkTitle() {
+      if [ -z "$1" ] || [ "''${#1}" -gt 255 ] || [[ $1 == *$'\n'* || $1 == *$'\r'* ]]; then
+        echo "$name: the title is one line, 1-255 characters" >&2
+        exit 2
+      fi
+    }
+    inCheckout() {
+      git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null || {
+        echo "$name: run it in the checkout, with a commit to push" >&2
+        exit 2
+      }
+      git remote get-url origin > /dev/null || {
+        echo "$name: the checkout has no remote named origin" >&2
+        exit 2
+      }
+    }
+    # The one push: no configured follow-tags or submodule pushes either.
+    agitPush() {
+      git -c push.followTags=false -c push.recurseSubmodules=no \
+        push --no-follow-tags origin "HEAD:refs/for/${ref}" "$@"
+    }
+  '';
+  prOpen = pkgs.writeShellApplication {
+    name = "rig-pr-open";
+    runtimeInputs = [
+      pkgs.git
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-open
+      usage="rig-pr-open --topic <topic> --title <title> --description-file <file>"
+      ${prArgs}
+      topic="" title="" desc=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --topic) need "$@"; topic=$2; shift 2 ;;
+          --title) need "$@"; title=$2; shift 2 ;;
+          --description-file) need "$@"; desc=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if [ -z "$topic" ] || [ -z "$title" ] || [ -z "$desc" ]; then usage; fi
+      checkTopic "$topic"
+      checkTitle "$title"
+      checkFile "$desc"
+      inCheckout
+      # Forgejo reads title and description only on the push that creates
+      # the pull request; {base64} carries several lines.
+      agitPush -o "topic=$topic" -o "title=$title" -o "description={base64}$(base64 -w0 < "$desc")"
+    '';
+  };
+  prUpdate = pkgs.writeShellApplication {
+    name = "rig-pr-update";
+    runtimeInputs = [
+      pkgs.git
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-update
+      usage="rig-pr-update --topic <topic>"
+      ${prArgs}
+      topic=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --topic) need "$@"; topic=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if [ -z "$topic" ]; then usage; fi
+      checkTopic "$topic"
+      inCheckout
+      agitPush -o "topic=$topic"
+    '';
+  };
+  prEdit = pkgs.writeShellApplication {
+    name = "rig-pr-edit";
+    runtimeInputs = [
+      pkgs.forgejo-cli
+      pkgs.coreutils
+    ];
+    text = ''
+      name=rig-pr-edit
+      usage="rig-pr-edit --pr <number> [--title <title>] [--description-file <file>]"
+      ${prArgs}
+      pr="" title="" desc=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --pr) need "$@"; pr=$2; shift 2 ;;
+          --title) need "$@"; title=$2; shift 2 ;;
+          --description-file) need "$@"; desc=$2; shift 2 ;;
+          -h | --help) echo "usage: $usage"; exit 0 ;;
+          *) echo "$name: unknown argument '$1'" >&2; usage ;;
+        esac
+      done
+      if ! [[ $pr =~ ^[0-9]+$ ]]; then usage; fi
+      if [ -z "$title" ] && [ -z "$desc" ]; then usage; fi
+      if [ -n "$title" ]; then
+        checkTitle "$title"
+        fj pr edit "$pr" title "$title"
+      fi
+      if [ -n "$desc" ]; then
+        checkFile "$desc"
+        fj pr edit "$pr" body "$(cat "$desc")"
+      fi
+    '';
+  };
+
+  # Logs `fj` in as the instance's account (README "OpenRig", rules): the
+  # login fj 0.7.0 keeps in ~/.local/share/forgejo-cli/keys.json, written
+  # here with jq, with no network and no logout window (`fj auth add-token`
+  # keeps an existing login, and would fetch the alias below from the forge
+  # or silently skip it). The alias maps the SSH remotes' host:port
+  # (ssh://forgejo@<host>:<port>/…) to the forge's web host; without it fj
+  # sends a checkout's API calls to https://<host>:<port>/. The token is
+  # read from its file by jq (--rawfile), never from the command line, and
+  # never printed. Other hosts and aliases in the file are kept; the new
+  # file replaces the old one in one rename. No token (none yet, or
+  # rig-secrets refused it) leaves fj as it is.
   forgeHost = cfg.identity.forgeHost;
-  # The key fj files a login under: the host, without a scheme.
-  forgeKey = lib.removePrefix "https://" (lib.removePrefix "http://" forgeHost);
+  sshAlias = lib.optionalString (
+    cfg.identity.forgeSshPort != null
+  ) "${forgeHost}:${toString cfg.identity.forgeSshPort}";
   fjLogin = pkgs.writeShellApplication {
     name = "rig-fj-login";
-    runtimeInputs = [ pkgs.forgejo-cli ];
+    runtimeInputs = [
+      pkgs.jq
+      pkgs.coreutils
+    ];
     text = ''
       if [ ! -s ${forgejoToken} ]; then
         echo "rig-fj-login: no Forgejo token in ${forgejoToken}; fj left as it is"
         exit 0
       fi
-      fj auth logout ${lib.escapeShellArg forgeKey}
-      fj -H ${lib.escapeShellArg forgeHost} auth add-token < ${forgejoToken} > /dev/null
-      echo "rig-fj-login: fj logged in to ${forgeKey} as ${cfg.identity.account}"
+      umask 077
+      dir="''${XDG_DATA_HOME:-$HOME/.local/share}/forgejo-cli"
+      keys=$dir/keys.json
+      mkdir -p "$dir"
+      old='{}'
+      if [ -s "$keys" ] && jq -e 'type == "object"' "$keys" > /dev/null 2>&1; then
+        old=$(cat "$keys")
+      fi
+      jq --rawfile token ${forgejoToken} \
+        --arg host ${lib.escapeShellArg forgeHost} --arg ssh ${lib.escapeShellArg sshAlias} '
+        .hosts = ((.hosts // {}) + {($host): {type: "Application", token: ($token | rtrimstr("\n"))}})
+        | .aliases = ((.aliases // {}) + (if $ssh == "" then {} else {($ssh): $host} end))
+        | .default_ssh = (.default_ssh // [])
+      ' <<< "$old" > "$keys.tmp"
+      mv "$keys.tmp" "$keys"
+      echo "rig-fj-login: fj logged in to ${forgeHost} as ${cfg.identity.account}${
+        lib.optionalString (sshAlias != "") " (${sshAlias} -> ${forgeHost})"
+      }"
     '';
   };
 
@@ -510,9 +683,15 @@ in
         description = "The instance's forge account (`rig-<name>`).";
       };
       forgeHost = mkOption {
-        type = types.str;
+        type = types.strMatching "[A-Za-z0-9.-]+";
         example = "forge.ugalabugala.org";
-        description = "The forge `fj` logs in to (`fj -H`); a URL with a scheme only for a test stub.";
+        description = "The forge's web host, which `fj` logs in to (https).";
+      };
+      forgeSshPort = mkOption {
+        type = types.nullOr types.port;
+        default = null;
+        example = 2222;
+        description = "The port of the forge's SSH remotes (ssh://…@<forgeHost>:<port>/…), aliased to forgeHost for `fj`.";
       };
     };
     finalPackage = mkOption {
@@ -580,6 +759,12 @@ in
       ]
       # The repositories' own check tools (README "OpenRig", seat tools).
       ++ cfg.seatTools
+      # The pull request commands the rules teach.
+      ++ [
+        prOpen
+        prUpdate
+        prEdit
+      ]
       ++ lib.optional cfg.devenv pkgs.devenv;
     };
 
@@ -609,6 +794,8 @@ in
         Group = "users";
         WorkingDirectory = "~";
         ExecStart = lib.getExe fjLogin;
+        # Local file work only; never hold rig's user manager for long.
+        TimeoutStartSec = 30;
       };
     };
     # npm-installed CLIs that ship their own binaries.

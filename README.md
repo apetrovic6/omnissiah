@@ -1303,50 +1303,84 @@ deleted on the forge at once), then steps 2-3.
 under `openrig.` (`modules/rites/_openrig/options.nix`):
 - `forgejo.rules` (default on): the guest runs a copy of the package
   (`_openrig/overlay.nix`) whose `CULTURE-default.md` ends with the Forgejo
-  rules (`_openrig/rules.nix`): AGit pull requests to
-  `refs/for/<forgejo.integrationRef>` (default `master`) with `-o title=` and
-  `-o description=` (the `{base64}` form for several lines) on the FIRST push,
-  since Forgejo ignores them on later ones; later edits and comments with
-  `fj pr edit` / `fj pr comment`; explicit staging, no OpenRig projection
-  files in commits; never `gh`; `claude auth status` lying inside a seat;
-  never `exit` a seat's pane. OpenRig merges that file into every seat's
+  rules (`_openrig/rules.nix`). OpenRig merges that file into every seat's
   CLAUDE.md (AGENTS.md for Codex) as a managed block, the kernel's seats
   included, at the seat's next launch (a VM restart relaunches them all).
-  `culture.extra` appends more text after the rules. The shipped file must
-  match its sha256 in `_openrig/pins.json`, so a release that changes it
-  fails the build; `nix run .#openrig-bump` re-pins and names what moved.
+  The rules teach: pull requests only through `rig-pr-open --topic <t>
+  --title <t> --description-file <f>` (the one push that sets title and
+  description, since Forgejo ignores them on later pushes),
+  `rig-pr-update --topic <t>` and `rig-pr-edit --pr <n> …`; comments and
+  reads with `fj pr comment <n> --body-file <f>` / `fj pr view` (always with
+  the text, or fj opens an editor); explicit staging, no OpenRig projection
+  files in commits; git and fj as bare commands from the checkout's root
+  (`cd … &&`, `git -C` and `VAR=` prefixes don't match the allowances);
+  never `gh`; `claude auth status` lying inside a seat; never `exit` a
+  seat's pane. `culture.extra` appends more text after the rules. The
+  shipped file must match its sha256 in `_openrig/pins.json`, so a release
+  that changes it fails the build; `nix run .#openrig-bump` re-pins and
+  prints what moved, and that list belongs in the bump PR's description.
+- The `rig-pr-*` helpers (always on the seats' PATH) take named options
+  only and refuse anything else (unknown arguments, a topic other than
+  letters, digits, `.`, `_`, `-`, a multi-line title, a missing or
+  over-64-KiB description file). They push exactly one refspec,
+  `HEAD:refs/for/<forgejo.integrationRef>` (default `master`), to origin,
+  never forced, with `-o topic=`, `-o title=` and
+  `-o description={base64}…` built inside; `rig-pr-edit` runs
+  `fj pr edit <n> title|body` with the file's text. No other push is
+  allowed without asking; the forge account's read-only grants are the
+  real bound either way.
 - `mcpServers` (default null: OpenRig's own, exa and context7): set to
   `{ <id> = "<url>"; }`, the same copy carries these in the MCP fragments
   OpenRig projects into every Claude and Codex seat (also pinned), and
   Claude Code's managed settings deny the shipped servers left out.
 - Claude Code managed settings, `/etc/claude-code/managed-settings.json` (a
   root-owned file; Claude Code 2.1.334 reads it on Linux, and
-  `claude doctor` names its rules "managed policy settings"): `permissions.allow`
-  from `allowances.rosters` (edits under `~/.openrig/workspace/rosters/`, so a
-  new team's first start doesn't stall on a prompt), `allowances.forgejoGit`
-  (git status/diff/log/show/switch/add/commit/fetch, the AGit push and no
-  other, `fj` pull request reads, edits and comments, not merge or close) and
-  `allowances.extra` (`just --list`, `typos`); `permissions.deny` `gh`
-  (`forgejo.denyGh`). They apply to every Claude process in the guest, the
-  kernel's seats too (those have no spec-level rules).
+  `claude doctor` names its rules "managed policy settings"). They apply to
+  every Claude process in the guest, the kernel's seats too (those have no
+  spec-level rules); Codex seats get the rules text but no policy (no `gh`
+  deny, no allowances). `permissions.allow`:
+  `allowances.rosters` (edits under `~/.openrig/workspace/rosters/`, so a new
+  team's first start doesn't stall on a prompt); `allowances.forgejoGit`
+  (`git switch/add/commit *`, `git fetch`, `git fetch origin`,
+  `git fetch origin <ref>` exactly (git takes abbreviated options, so
+  `git fetch *` would admit `--upload-pack`, a shell command), the three
+  helpers, `fj whoami` and `fj pr view/status/search/comment *`, not merge or
+  close); `allowances.extra` (`just --list`, `typos`, `typos -w`: the
+  current directory only). Git's read commands (status, diff, log, show) need
+  no rule: Claude Code runs them by itself and asks for `--output=`.
+  `permissions.deny`: `gh` (`forgejo.denyGh`); it holds across scopes and
+  in bypass mode.
 - `forgejo.cli` (default on): `rig-fj-login.service` (as rig, after
-  `rig-secrets`, before the seats start) logs `fj` in to the forge from
-  `/run/rig/forgejo-token`: `fj auth logout`, then `fj auth add-token` from
-  stdin (fj 0.7.0 keeps an existing login otherwise), so a rotated token
-  lands at the next boot. No token: it logs that and leaves fj as it is.
-  The login is in `~/.local/share/forgejo-cli/keys.json` (0600).
+  `rig-secrets`, before the seats start, at most 30 s) writes fj's login,
+  `~/.local/share/forgejo-cli/keys.json` (0600), with jq from
+  `/run/rig/forgejo-token`: the forge's host, and the alias
+  `<host>:2222 → <host>` that sends a checkout's `ssh://…:2222/…` remote to
+  the forge's API (fj 0.7.0 would otherwise call `https://<host>:2222/`, and
+  `fj auth add-token` only writes that alias if the forge answers at that
+  moment). No network, no logout: other logins in the file stay, the new
+  file replaces the old in one rename, a rotated token lands at the next
+  boot. No token: it logs that and leaves fj as it is.
 - `seatTools` (default `just`, `typos`, `jq`, `forgejo-cli`) are on the
   seats' PATH; `devenv = true` adds devenv (off by default: about 290 MiB
   more closure, its own Nix libraries; `nix develop` works without it).
 
 `checks.x86_64-linux.openrig-guest` covers these too: the rules once after
-the pristine text (and a stale pin failing the overlay's build), `fj` logging
-in against a stub forge and replacing a rotated token without printing it,
-`claude doctor` reading the managed file, `claude -p` against a stub Messages
-API refusing `gh` and running `git add`/`git commit` without asking, the git
-excludes in a checkout, a seat (OpenRig's `stub` runtime) getting the rules
-in its managed culture block again after a relaunch, and the MCP overlay's
-files.
+the pristine text (a stale pin fails the overlay's build); fj's login
+written offline with the alias, other logins kept, a rotated token replacing
+the old, none printed; `fj pr view 1 comments`, `fj pr comment` and
+`rig-pr-edit` from a checkout whose origin is `ssh://forgejo@forge.test:2222/o/r.git`
+reaching a stub Forgejo over https with the token (and failing without the
+alias); `claude doctor` reading the managed file; and `claude -p` in the
+seats' mode (`--permission-mode acceptEdits`) against a stub Messages API:
+`gh` denied; `git add`, `git commit`, `git fetch origin`, `rig-pr-open`
+(one `refs/for/master` push with topic, title and base64 description) and
+`rig-pr-update` run without asking; a bad topic or an extra refspec refused
+by the helper; a raw AGit push, a second refspec, `--force`,
+`git fetch --upload-pack=…` (also abbreviated), `git diff/log --output=` and
+`curl` refused; a roster write allowed and one beside it refused. Also the
+git excludes in a checkout, a seat (OpenRig's `stub` runtime) getting the
+rules in its managed culture block again after a relaunch, and the MCP
+overlay's files.
 
 **First run** (in the guest, as `rig`):
 1. `codex login --device-auth` (it stays in `/home`). `claude` is already
@@ -1449,17 +1483,22 @@ deploy stygies; when the agents are idle (`rig ps --nodes -A`, then
 `systemctl restart microvm@rig-<name>`. The kernel restores itself; its seats
 relaunch with the rules in their CLAUDE.md. Then, as `rig`:
 1. `fj -H forge.ugalabugala.org whoami` names `rig-personal`;
+   `jq .aliases ~/.local/share/forgejo-cli/keys.json` has
+   `"forge.ugalabugala.org:2222": "forge.ugalabugala.org"`;
    `systemctl status rig-fj-login` is active and its log names no token.
+   In a checkout of a repository with an open pull request,
+   `fj pr view <n>` shows it.
 2. `find ~ -name CLAUDE.md -not -path '*/node_modules/*' -exec grep -cH 'Forge: Forgejo, not GitHub' {} +`
    shows 1 for each relaunched seat's CLAUDE.md (the kernel's included).
 3. `claude doctor` lists no "Permission rules that may not work as written"
    and `jq .permissions.deny /etc/claude-code/managed-settings.json` shows
-   `gh`.
-4. `command -v just typos jq fj` all resolve under
-   `/etc/profiles/per-user/rig/bin`.
+   `gh`. Look at the operator's pane once for an unexpected prompt.
+4. `command -v just typos jq fj rig-pr-open rig-pr-update rig-pr-edit` all
+   resolve under `/etc/profiles/per-user/rig/bin`.
 5. Phase 3's checks above still hold (`systemctl --user --failed` empty,
    `rig config --with-source`, the people, `~/.config/git/ignore` kept its
    own lines).
+6. The first pull request a seat opens has its title and description.
 
 ## Cluster applications
 

@@ -71,10 +71,11 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Let Claude Code run the Forgejo workflow without asking: git status,
-        diff, log, show, switch, add, commit, fetch, the AGit push to
-        `refs/for/<integrationRef>` (no other push), and `fj` reads, edits
-        and comments on pull requests (not merge or close).
+        Let Claude Code run the Forgejo workflow without asking: git switch,
+        add and commit, `git fetch [origin [<integrationRef>]]` exactly, the
+        rig-pr-open/update/edit helpers (the only way to push: one AGit
+        refspec to origin, never forced), and `fj` pull request reads and
+        comments (not merge or close). Git's read commands need no rule.
       '';
     };
     extra = mkOption {
@@ -82,7 +83,7 @@ in
       default = [
         "Bash(just --list)"
         "Bash(typos)"
-        "Bash(typos *)"
+        "Bash(typos -w)"
       ];
       description = "More Claude Code `permissions.allow` rules for every Claude seat in the guest.";
     };
