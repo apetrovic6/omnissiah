@@ -146,6 +146,27 @@ let
   renovateCredential = "renovate-bot";
   manageRenovateBot = builtins.pathExists (vars.shared renovateCredential renovateCredential);
   renovateRepo = repos.rust-app-template.name;
+
+  # One account per OpenRig instance on stygies (rites/openrig.nix): the
+  # identity its full-permission agents push with, so they never hold the
+  # owner's key (on Forgejo 15 the owner can push past required checks and
+  # force-merge). Restricted, read on the repos in `repos` like Hermes, no
+  # forks: read is all AGit needs, as for ci-bot, and its pull request runs are
+  # untrusted and wait for an Approve click. Its SSH key is the stygies Clan
+  # var the guest receives; the password is generated and only lets tofunix
+  # make the account. An instance is managed once both exist (README
+  # "OpenRig"); the names come from the same list stygies applies.
+  rigInstances = builtins.attrNames (import ../../../rites/_openrig-instances.nix);
+  rigAccount = name: "rig-${name}";
+  rigCredential = name: "tofunix-rig-${name}-forgejo-password";
+  rigRelic = name: "rig_${lib.replaceStrings [ "-" ] [ "_" ] name}_password";
+  rigPublicKey = name: vars.machine "stygies" "openrig-${name}-forgejo-ssh" "id_ed25519.pub";
+  managedRigs = builtins.filter (
+    name:
+    builtins.pathExists (vars.shared (rigCredential name) (rigCredential name))
+    && builtins.pathExists (rigPublicKey name)
+  ) rigInstances;
+  forEachRig = f: lib.listToAttrs (lib.concatMap f managedRigs);
 in
 {
   reliquary.ntfy_access = {
@@ -293,7 +314,28 @@ in
         must_change_password = false;
         lifecycle.ignore_changes = [ "password" ];
       };
-    };
+    }
+    // forEachRig (name: [
+      (lib.nameValuePair (rigAccount name) {
+        provider = "gitea.cerberus";
+        username = rigAccount name;
+        login_name = rigAccount name;
+        # The guest's commit author too (rites/openrig.nix).
+        email = "${rigAccount name}@forge.ugalabugala.org";
+        password = relic (rigRelic name) "password";
+        # Restricted: it sees only the repositories it is a collaborator of.
+        restricted = true;
+        admin = false;
+        active = true;
+        max_repo_creation = 0;
+        allow_create_organization = false;
+        allow_git_hook = false;
+        allow_import_local = false;
+        send_notification = false;
+        must_change_password = false;
+        lifecycle.ignore_changes = [ "password" ];
+      })
+    ]);
 
   reliquary.review_bot_password = lib.mkIf manageReviewBot {
     generator = reviewCredential;
@@ -302,6 +344,16 @@ in
   reliquary.renovate_bot_password = lib.mkIf manageRenovateBot {
     generator = renovateCredential;
   };
+
+  # Generated per instance, so in a module of its own: this file already sets
+  # `reliquary.<name>` one attribute at a time.
+  imports = [
+    {
+      reliquary = forEachRig (name: [
+        (lib.nameValuePair (rigRelic name) { generator = rigCredential name; })
+      ]);
+    }
+  ];
 
   reliquary.ci_bot_password = lib.mkIf manageCiBot {
     generator = ciCredential;
@@ -435,15 +487,27 @@ in
     };
   };
 
-  resource.gitea_public_key = lib.optionalAttrs manageKey {
-    hermes = {
-      provider = "gitea.cerberus";
-      inherit (ref.gitea_user.hermes) username;
-      title = "hermes@stygies";
-      key = ref.var.hermes_forgejo_public_key;
-      read_only = false;
-    };
-  };
+  resource.gitea_public_key =
+    lib.optionalAttrs manageKey {
+      hermes = {
+        provider = "gitea.cerberus";
+        inherit (ref.gitea_user.hermes) username;
+        title = "hermes@stygies";
+        key = ref.var.hermes_forgejo_public_key;
+        read_only = false;
+      };
+    }
+    # Write, so AGit pushes work; the account's read grants bound what it can do.
+    // forEachRig (name: [
+      (lib.nameValuePair (rigAccount name) {
+        provider = "gitea.cerberus";
+        depends_on = [ "gitea_user.${rigAccount name}" ];
+        username = rigAccount name;
+        title = "${rigAccount name}@stygies";
+        key = lib.trim (builtins.readFile (rigPublicKey name));
+        read_only = false;
+      })
+    ]);
 
   resource.gitea_repository_collaborator =
     assert reposMatchData;
@@ -522,7 +586,25 @@ in
         username = ciBot;
         permission = "read";
       };
-    };
+    }
+    # Read, like Hermes: a writer would make the repo's master runs untrusted.
+    // forEachRig (
+      name:
+      lib.mapAttrsToList (
+        key: repo:
+        lib.nameValuePair "${key}-${rigAccount name}" {
+          provider = "gitea.cerberus";
+          depends_on = [
+            "gitea_user.${rigAccount name}"
+          ]
+          ++ lib.optional (repo.protect or true) "gitea_repository_branch_protection.${key}";
+          inherit owner;
+          repo = repo.name;
+          username = rigAccount name;
+          permission = "read";
+        }
+      ) repos
+    );
 
   # Omit the alias and resources together before enrollment. If the credential
   # is later removed, OpenTofu cannot delete stateful forks via another alias.

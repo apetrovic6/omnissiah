@@ -7,7 +7,15 @@
 # (machines/stygies/network.nix): DNS to the LAN resolvers, Cerberus 443/2222
 # (the forges, ncps, Harbor), and the internet. The rest of RFC 1918 (the other
 # instances included) and IPv6 are dropped, and a guest can open nothing on the
-# host. Branch protection on the forges is the backstop for what it pushes.
+# host.
+#
+# On the forge each instance is its own restricted account, `rig-<name>`
+# (tofunix, taghmata/_tofunix/scriptorium/forge-cerberus.nix): read on the
+# repos Hermes works on, pull requests by AGit push, and its runs wait for an
+# Approve click. Never give a guest the owner's key or token: on Forgejo 15 the
+# owner can push past required checks and force-merge, so branch protection
+# only bounds a non-owner. The account's SSH key is a Clan var here on the
+# host, handed to the guest as a systemd credential.
 #
 # OpenRig itself is an `npm install -g` into ~/.npm-global for the trial; the
 # daemon's user unit starts once that install exists.
@@ -28,6 +36,13 @@
       system = pkgs.stdenv.hostPlatform.system;
       llm = self.inputs.magos.inputs.llm-agents.packages.${system};
       magos = self.inputs.magos.packages.${system};
+      # The cerberus forge: SSH on 2222 (Forgejo's built-in server).
+      forge = (import ../../machines/ryza/_coder-projects.nix).forges.cerberus;
+      # Forgejo's RSA host key, pinned for Hermes on this host
+      # (hermes-forgejo-bot.nix); the guests pin the same one.
+      forgeHostKey = hostConfig.programs.ssh.knownHosts.forgejo-cerberus.publicKey or null;
+      keyGenerator = name: "openrig-${name}-forgejo-ssh";
+      account = name: "rig-${name}";
 
       vmName = name: "rig-${name}";
       # The index keeps the name under IFNAMSIZ whatever the instance is called.
@@ -99,6 +114,55 @@
                 mac = mac instance;
               }
             ];
+            # The forge account's key, read by QEMU (as microvm) on the host and
+            # passed in over fw_cfg; it never sits on a shared directory.
+            credentialFiles.forgejo-ssh =
+              hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
+          };
+
+          # PID 1 imports VM credentials from fw_cfg before udev would load the
+          # driver (=m in this kernel), so load it in the initrd.
+          boot.initrd.kernelModules = [ "qemu_fw_cfg" ];
+          # Copied into ~rig at every boot, so a rotated key lands on restart.
+          # The agents run as rig and can read it: the account is the bound.
+          systemd.services.rig-forgejo-key = {
+            description = "Install the forge account's SSH key for rig";
+            wantedBy = [ "multi-user.target" ];
+            after = [ "local-fs.target" ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              ImportCredential = "forgejo-ssh";
+            };
+            script = ''
+              install -d -m 0700 -o rig -g users /home/rig/.ssh
+              install -m 0600 -o rig -g users "$CREDENTIALS_DIRECTORY/forgejo-ssh" /home/rig/.ssh/forgejo_ed25519
+            '';
+          };
+          programs.ssh = {
+            knownHosts.forgejo-cerberus = {
+              hostNames = [ "[${forge.host}]:${toString forge.sshPort}" ];
+              publicKey = forgeHostKey;
+            };
+            extraConfig = ''
+              Host ${forge.host}
+                Port ${toString forge.sshPort}
+                User forgejo
+                IdentityFile ~/.ssh/forgejo_ed25519
+                IdentitiesOnly yes
+                StrictHostKeyChecking yes
+            '';
+          };
+          # Commits carry the account, and https remotes go over SSH with its key.
+          programs.git = {
+            enable = true;
+            config = {
+              user = {
+                name = account name;
+                email = "${account name}@${forge.host}";
+              };
+              url."${forge.gitBase}/".insteadOf = "https://${forge.host}/";
+            };
           };
           # virtiofsd --readonly enforces this on the host; make the guest mount
           # flag truthful too. Last, so it overrides "defaults" (rw).
@@ -233,9 +297,12 @@
                 type = types.ints.positive;
                 default = 4;
               };
+              # Stygies has 15 GiB for Hermes, its builds and every guest, and
+              # QEMU keeps what a guest has touched (no balloon); the guest has
+              # zram on top. Raise it only with the host's headroom in mind.
               memory = mkOption {
                 type = types.ints.positive;
-                default = 8;
+                default = 6;
                 description = "Guest memory in GiB.";
               };
               homeGiB = mkOption {
@@ -279,7 +346,39 @@
                 lib.length indexes == lib.length (lib.unique indexes);
               message = "services.imperium.openrig: instance indexes must be unique.";
             }
+            {
+              assertion = forgeHostKey != null;
+              message = "services.imperium.openrig pins the forge's host key from programs.ssh.knownHosts.forgejo-cerberus (hermes-forgejo-bot).";
+            }
           ];
+
+          clan.core.vars.generators = lib.mapAttrs' (
+            name: _:
+            lib.nameValuePair (keyGenerator name) {
+              # QEMU reads it to pass it in (credentialFiles); nothing else on
+              # the host needs it.
+              files."id_ed25519" = {
+                owner = "microvm";
+                group = "kvm";
+                mode = "0400";
+              };
+              files."id_ed25519.pub".secret = false;
+              runtimeInputs = [ pkgs.openssh ];
+              script = ''
+                ssh-keygen -q -t ed25519 -N "" -C ${account name}@stygies -f "$out/id_ed25519"
+              '';
+            }
+          ) cfg.instances;
+
+          # If the host runs out of memory, a Hermes build is cheaper to lose
+          # than a guest with a night of agent work in it.
+          systemd.services = lib.mapAttrs' (
+            name: _:
+            lib.nameValuePair "microvm@${vmName name}" {
+              overrideStrategy = "asDropin";
+              serviceConfig.OOMScoreAdjust = -500;
+            }
+          ) cfg.instances;
 
           microvm.vms = lib.mapAttrs' (
             name: instance:
@@ -316,11 +415,15 @@
                 iifname { ${taps} } counter drop
               }
 
-              # Forwarding is on for the guests only.
+              # Decides the guests' traffic only; anything else stygies may
+              # forward later (a container, another VM) is left to its own rules.
               chain forward {
-                type filter hook forward priority filter; policy drop;
-                ct state { established, related } accept
+                type filter hook forward priority filter; policy accept;
+                iifname { ${taps} } ct state { established, related } accept
+                oifname { ${taps} } ct state { established, related } accept
                 iifname { ${taps} } jump guest_egress
+                # Nothing opens a connection into a guest.
+                oifname { ${taps} } counter drop
               }
 
               # As Hermes's restricted_egress (machines/stygies/network.nix).
