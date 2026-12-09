@@ -10,7 +10,31 @@
     {
       packages.tofunix =
         let
-          tofu = inputs.tofunix.lib { inherit pkgs lib; };
+          # Mirror fetchurl's proxy passthrough for upstream provider
+          # metadata. The FOD's output hash and address stay unchanged.
+          tofu = inputs.tofunix.lib {
+            inherit lib;
+            pkgs = pkgs // {
+              runCommand =
+                name: args: script:
+                if lib.hasPrefix "opentofu-fetch-provider-spec-" name then
+                  pkgs.runCommand name
+                    (
+                      args
+                      // {
+                        impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+                      }
+                    )
+                    ''
+                      if [[ -n "''${NIX_SSL_CERT_FILE:-}" ]]; then
+                        export CURL_CA_BUNDLE="$NIX_SSL_CERT_FILE"
+                      fi
+                      ${script}
+                    ''
+                else
+                  pkgs.runCommand name args script;
+            };
+          };
 
           # owner/repo = { version; hash; }. To bump one: change the version, empty
           # the hash, and take the new one from the build error.
@@ -52,19 +76,22 @@
               hash = "sha256-U9ZcNapbdiR0xzb/1j8Q2bPO4U2kh+VWse9OaSdehKs=";
             };
           };
-          cli = tofu.mkCliAio {
-            plugins = lib.mapAttrsToList (
-              source: pin:
-              let
-                parts = lib.splitString "/" source;
-              in
-              tofu.mkOpentofuProvider {
-                owner = lib.head parts;
-                repo = lib.last parts;
-                inherit (pin) version hash;
-              }
-            ) providers;
+          providerArgs = lib.mapAttrs (
+            source: pin:
+            let
+              parts = lib.splitString "/" source;
+            in
+            {
+              owner = lib.head parts;
+              repo = lib.last parts;
+              registry = "registry.opentofu.org";
+              inherit (pin) version hash;
+            }
+          ) providers;
+          plugins = lib.mapAttrsToList (_: tofu.mkOpentofuProvider) providerArgs;
 
+          cli = tofu.mkCliAio {
+            inherit plugins;
             moduleConfig = {
               imports = [ ./_tofunix ];
               # Plain data the configuration reads, so no file in it has to count
@@ -74,6 +101,47 @@
                 products = import ./_products.nix;
               };
             };
+          };
+
+          # This is the same invocation used inside mkCliAio, without its
+          # wrapper's state and lock-file symlinks or our S3 credential lookup.
+          pinnedTofu = pkgs.opentofu.withPlugins (_: plugins);
+          offlineCli = pkgs.writeShellApplication {
+            name = "tofunix-offline";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.diffutils
+              pkgs.jq
+            ];
+            text = ''
+              if [[ $# != 2 || ( $1 != lock && $1 != verify ) ]]; then
+                echo "usage: tofunix-offline {lock|verify} LOCK_FILE" >&2
+                exit 2
+              fi
+
+              scratch=$(mktemp -d)
+              trap 'rm -rf -- "$scratch"' EXIT
+              jq 'del(.terraform.backend)' ${cli.tfjson} > "$scratch/main.tf.json"
+              generated="$scratch/.terraform.lock.hcl"
+
+              run_tofu() {
+                env -i HOME="$scratch" TMPDIR="$scratch" PATH=${lib.makeBinPath [ pkgs.coreutils ]} \
+                  ${lib.getExe pinnedTofu} -chdir="$scratch" "$@"
+              }
+
+              # Start without a lock so init records only hashes from the
+              # packaged plugins, even for an unchanged version.
+              run_tofu init -backend=false -get=false -input=false -no-color
+              if [[ $1 == verify ]]; then
+                diff -u -- "$2" "$generated"
+              fi
+              run_tofu init -backend=false -get=false -input=false -no-color -lockfile=readonly
+              run_tofu validate -no-color
+
+              if [[ $1 == lock ]] && ! cmp -s -- "$generated" "$2"; then
+                install -m 0644 -T -- "$generated" "$2"
+              fi
+            '';
           };
         in
         # The state bucket's S3 keys are decrypted here, per run, into this
@@ -98,6 +166,11 @@
         # mkCliAio attaches these with `//`; keeps `nix build .#tofunix.tfjson`.
         // {
           inherit (cli) module tfjson gitlab;
+          offline = offlineCli // {
+            # The exact fixed-output input used by mkOpentofuProvider; expose it
+            # so a fake-hash build can target just the provider being updated.
+            sources = lib.mapAttrs (_: tofu.fetchProviderSpec) providerArgs;
+          };
         };
     };
 }

@@ -180,18 +180,32 @@ let
     '';
   };
 
-  mirrorArgs = lib.escapeShellArgs [
-    "-forge"
-    forge
-    "-fork"
-    fork
-    "-upstream"
-    upstream
-    "-base"
-    "master"
-  ];
+  mirrorArgsFor =
+    upstream: fork:
+    lib.escapeShellArgs [
+      "-forge"
+      forge
+      "-fork"
+      fork
+      "-upstream"
+      upstream
+      "-base"
+      "master"
+    ];
+  mirrorArgs = mirrorArgsFor upstream fork;
 in
 {
+  imports = [
+    (import ./_renovate-omnissiah.nix {
+      inherit
+        bot
+        mirror
+        mirrorArgs
+        mirrorArgsFor
+        ;
+    })
+  ];
+
   clan.core.vars.generators.renovate-bot = botBase // {
     files = botBase.files // {
       password = {

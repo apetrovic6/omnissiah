@@ -76,6 +76,7 @@
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
         "obsidian-vaults"
+        "renovate-artifact-worker-boundary"
       ];
     in
     {
@@ -94,6 +95,13 @@
           ) self.nixosConfigurations
         )
         // lib.optionalAttrs (system == "x86_64-linux" && self.nixosConfigurations ? ryza) {
+          renovate-omnissiah-managers =
+            self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.managerTest;
+          renovate-artifact-worker-boundary =
+            self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.boundaryTest;
+          renovate-artifacts-tests = pkgs.callPackage ../rites/renovate-artifacts/_package.nix { };
+          dependency-images-tests = self'.packages.dependency-images;
+
           # Fails at eval if a Forgejo one-job slot unit names a mandatory
           # path the installer doesn't create first (HOM-30), or class deadlines,
           # pool packaging and per-forge credentials regress. Discard context so the check
