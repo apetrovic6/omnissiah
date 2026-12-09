@@ -1,6 +1,6 @@
 # The OpenRig package (README "OpenRig"), built from the @openrig/cli npm
-# tarball (_openrig/package.nix). The microVM guests don't use it yet: they
-# still `npm install -g` (openrig.nix).
+# tarball (_openrig/package.nix). The microVM guests run it (_openrig/guest.nix;
+# checks.openrig-guest, in manufactorum/checks.nix, boots that part).
 #
 #   packages.openrig        `rig`, `openrig-tui`, and the daemon under
 #                           lib/node_modules/@openrig/cli

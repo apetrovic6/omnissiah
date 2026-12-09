@@ -76,6 +76,7 @@
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
         "obsidian-vaults"
+        "openrig-guest"
         "renovate-artifact-worker-boundary"
       ];
     in
@@ -646,6 +647,12 @@
           # The Obsidian agent vault daemons (HOM-53), against a CouchDB set up
           # like the cluster's, with a second livesync-cli as the devices.
           obsidian-vaults = import ../rites/obsidian-vaults/_test.nix {
+            inherit self pkgs lib;
+          };
+          # The OpenRig guest on the store package: two daemon starts over
+          # read-only sources, `rig doctor`, and the version gate's refusal,
+          # override and backups (README "OpenRig").
+          openrig-guest = import ../rites/_openrig-test.nix {
             inherit self pkgs lib;
           };
           # The shared duplicate-address probe against scripted arping output

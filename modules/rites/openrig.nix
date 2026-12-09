@@ -17,8 +17,10 @@
 # only bounds a non-owner. The account's SSH key is a Clan var here on the
 # host, handed to the guest as a systemd credential.
 #
-# OpenRig itself is an `npm install -g` into ~/.npm-global for the trial; the
-# daemon's user unit starts once that install exists.
+# OpenRig runs from the store package (_openrig/package.nix); the rig user, its
+# tools and the daemon's unit are in _openrig/guest.nix. The trial's npm
+# install in ~/.npm-global stays on disk, behind it on PATH, until the live
+# `starter` rig no longer names it (README "OpenRig", migration).
 { self, ... }:
 {
   flake.nixosModules.openrig =
@@ -34,8 +36,6 @@
       cfg = config.services.imperium.openrig;
       hostConfig = config;
       system = pkgs.stdenv.hostPlatform.system;
-      llm = self.inputs.magos.inputs.llm-agents.packages.${system};
-      magos = self.inputs.magos.packages.${system};
       # The cerberus forge: SSH on 2222 (Forgejo's built-in server).
       forge = (import ../../machines/ryza/_coder-projects.nix).forges.cerberus;
       # Forgejo's RSA host key, pinned for Hermes on this host
@@ -63,10 +63,11 @@
         let
           stateDir = "${hostConfig.microvm.stateDir}/${vmName name}";
           storeImage = "${stateDir}/nix-store.img";
-          npmPrefix = "$HOME/.npm-global";
-          daemonEntry = "%h/.npm-global/lib/node_modules/@openrig/cli/daemon/dist/index.js";
         in
         {
+          imports = [ (import ./_openrig/guest.nix { inherit self claudeEnv; }) ];
+          services.imperium.openrigGuest = { inherit (instance.openrig) package allowDowngradeFrom; };
+
           networking.hostName = vmName name;
           system.stateVersion = hostConfig.system.stateVersion;
           time.timeZone = hostConfig.time.timeZone;
@@ -245,70 +246,7 @@
 
           users.mutableUsers = false;
           users.users.root.openssh.authorizedKeys.keys = instance.authorizedKeys;
-          # Not in wheel: the agents run as this user with full permissions.
-          users.users.rig = {
-            isNormalUser = true;
-            uid = 1000;
-            linger = true;
-            openssh.authorizedKeys.keys = instance.authorizedKeys;
-            packages = [
-              pkgs.nodejs_22
-              pkgs.tmux
-              pkgs.git
-              pkgs.openssh
-              magos.herdr
-              llm.claude-code
-              llm.codex
-              pkgs.ripgrep
-              pkgs.fd
-              pkgs.jq
-              pkgs.curl
-              pkgs.file
-              pkgs.unzip
-              pkgs.htop
-              # The OpenRig daemon checks with it that no other daemon holds its
-              # database at startup ("ownership is unknown" without it).
-              pkgs.lsof
-              # node-gyp, should an npm module have no prebuilt binary.
-              pkgs.python3
-              pkgs.gnumake
-              pkgs.gcc
-            ];
-          };
-          # npm-installed CLIs that ship their own binaries.
-          programs.nix-ld.enable = true;
-          environment.extraInit = ''
-            export NPM_CONFIG_PREFIX="${npmPrefix}"
-            export PATH="${npmPrefix}/bin:$PATH"
-            # Only rig can read it; everyone else skips it. Parsed, never
-            # sourced: the value must not run as shell, whatever it holds.
-            if [ -r ${claudeEnv} ]; then
-              CLAUDE_CODE_OAUTH_TOKEN=$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' ${claudeEnv})
-              export CLAUDE_CODE_OAUTH_TOKEN
-            fi
-          '';
-
-          # README "Run the daemon under a supervisor" in OpenRig's docs: the
-          # entry in the foreground, KillMode=process so a daemon restart keeps
-          # the tmux seats, and no restart on 69 (a held port).
-          systemd.user.services.openrig-daemon = {
-            description = "OpenRig daemon";
-            wantedBy = [ "default.target" ];
-            unitConfig.ConditionPathExists = daemonEntry;
-            environment = {
-              NPM_CONFIG_PREFIX = "%h/.npm-global";
-              PATH = lib.mkForce "%h/.npm-global/bin:/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin";
-            };
-            serviceConfig = {
-              Type = "exec";
-              # The agents it starts inherit the token ("-": start without it).
-              EnvironmentFile = "-${claudeEnv}";
-              ExecStart = "${lib.getExe pkgs.nodejs_22} ${daemonEntry}";
-              Restart = "on-failure";
-              RestartPreventExitStatus = 69;
-              KillMode = "process";
-            };
-          };
+          users.users.rig.openssh.authorizedKeys.keys = instance.authorizedKeys;
 
           nix.settings = {
             experimental-features = [
@@ -364,6 +302,24 @@
                 type = types.ints.positive;
                 default = 30;
                 description = "The writable store overlay, emptied at every start.";
+              };
+              openrig = {
+                package = mkOption {
+                  type = types.package;
+                  default = self.packages.${system}.openrig;
+                  defaultText = lib.literalExpression "self.packages.\${system}.openrig";
+                  description = "The OpenRig package the guest runs (README \"OpenRig\", upgrades).";
+                };
+                allowDowngradeFrom = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  example = "0.7.31";
+                  description = ''
+                    The newer version the guest last ran that `package` may
+                    replace: one rollback (README "OpenRig"), then drop it.
+                    Without it the daemon refuses to start on an older package.
+                  '';
+                };
               };
               authorizedKeys = mkOption {
                 type = types.listOf types.str;
