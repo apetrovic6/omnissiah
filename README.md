@@ -1083,15 +1083,37 @@ share no kernel with Hermes or with the other instance. Trial since 2026-12-09.
 at every start; images live in `/var/lib/microvms/rig-<name>/`. Stygies
 forwards the guest with Hermes's egress policy: DNS to the LAN resolvers,
 Cerberus 443/2222 and the internet. The rest of the LAN, the other instance,
-IPv6 and stygies itself are closed. Branch protection on the forges is the
-backstop for anything pushed.
+IPv6 and stygies itself are closed. Guests default to 6 GiB: stygies has
+15 GiB for Hermes, its builds and every guest, and QEMU keeps what a guest has
+touched. If the host still runs out, the OOM killer prefers a build to a guest
+(`OOMScoreAdjust=-500` on `microvm@rig-<name>`).
+
+**Forge identity.** Each instance pushes as its own restricted account,
+`rig-<name>` on the cerberus forge, never with the owner's key or token. On
+Forgejo 15 the owner can push past required checks and force-merge, so branch
+protection bounds only a non-owner. The account reads the repos Hermes works on
+(`repos` in `forge-cerberus.nix`), opens pull requests by AGit push
+(`git push origin HEAD:refs/for/master -o topic=<topic>`), and its pull request
+runs wait for an Approve click. Its SSH key is the stygies Clan var
+`openrig-<name>-forgejo-ssh`; QEMU passes it to the guest as a systemd
+credential, which lands in `~rig/.ssh/forgejo_ed25519` at every boot, and the
+guest pins the forge's host key. Git in the guest commits as `rig-<name>` and
+sends `https://forge.<domain>/` remotes over SSH. Instances are listed once, in
+`modules/rites/_openrig-instances.nix`.
+
+Enrol a new instance (before or after its first deploy):
+1. `clan vars generate terra --generator tofunix-rig-<name>-forgejo-password`
+   and `clan vars generate stygies --generator openrig-<name>-forgejo-ssh`.
+2. Commit the vars, then `nix run .#tofunix -- apply` (it creates the account,
+   adds the key and the read grants).
+3. Deploy stygies and restart the VM if it was already running.
 
 **Deploys don't restart the VM** (overnight agents would die). Apply guest
 changes with `systemctl restart microvm@rig-personal` on stygies when the
 agents are idle (`rig down` first).
 
 **Access.** `ssh -J root@stygies rig@10.98.1.2` (the same keys as stygies's
-root). From the phone, use an SSH client with stygies as the jump host.
+root). Those are your login keys; the agents never get them. From the phone, use an SSH client with stygies as the jump host.
 
 **First run** (in the guest, as `rig`):
 1. `claude auth login` and `codex login --device-auth`. The logins stay in `/home`.

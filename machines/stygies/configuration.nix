@@ -48,8 +48,9 @@ in
     self.nixosModules.openrig
   ];
 
-  # OpenRig's agent teams, one microVM each (README "OpenRig").
-  services.imperium.openrig.instances.personal.index = 1;
+  # OpenRig's agent teams, one microVM each (README "OpenRig"). The list is
+  # shared with tofunix, which makes each instance its forge account.
+  services.imperium.openrig.instances = import ../../modules/rites/_openrig-instances.nix;
 
   # The agent vaults as folders under /srv/obsidian (HOM-53, README "Obsidian
   # sync"). A vault is enabled only once a device has initialised its remote
