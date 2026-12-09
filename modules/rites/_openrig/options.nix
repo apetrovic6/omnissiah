@@ -255,7 +255,14 @@ in
                     claudeAllow = mkOption {
                       type = types.listOf types.str;
                       default = [ ];
-                      description = "More Claude Code allow rules for this seat alone (claude-code seats only).";
+                      description = ''
+                        More Claude Code allow rules for this seat alone
+                        (claude-code seats only). The seat then records rules
+                        of its own, so OpenRig no longer gives it the team
+                        default; its rules start with that default's allow
+                        and ask lists, but its PreToolUse lifecycle hook is
+                        lost. Without it the seat records none.
+                      '';
                     };
                   };
                 }
@@ -273,8 +280,10 @@ in
             example = "/home/rig/pilot";
             description = ''
               The folder the members whose cwd is "." (or unset) work in.
-              null leaves them as written; "." is then the team's spec
-              folder (~/.openrig/specs/<team>), seldom what you want.
+              Every member must end up with an absolute cwd (the build
+              fails otherwise): "." would be the team's spec folder,
+              ~/.openrig/specs/<team>, which is replaced at every daemon
+              start.
             '';
           };
           files = mkOption {
@@ -292,9 +301,30 @@ in
             '';
           };
           permissionPolicy = mkOption {
-            type = types.nullOr types.str;
+            type = types.nullOr (
+              types.enum [
+                "builtin:locked"
+                "builtin:standard"
+                "builtin:open"
+                "builtin:auto"
+                "builtin:yolo"
+                "none"
+              ]
+            );
             default = "builtin:standard";
-            description = "The rig's `permission_policy`; null leaves the spec's.";
+            description = ''
+              The rig's `permission_policy`, one of OpenRig's built-ins (or
+              `none`, the floor). `builtin:standard` and `builtin:open` keep
+              OpenRig's team default for Claude seats without rules of their
+              own. null leaves the spec's (the escape hatch for a custom
+              policy file: `spec.permission_policy = "policies/x.md"`).
+              `builtin:yolo`, here or in `spec`, needs `allowYolo`.
+            '';
+          };
+          allowYolo = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Let this team (or one of its members) use `builtin:yolo`: no permission prompts at all.";
           };
           keepAlive = mkOption {
             type = types.bool;
@@ -323,11 +353,13 @@ in
       rendered at build time into ~/.openrig/specs/<team>/ (a real copy,
       replaced before every daemon start where it carries Nix's
       `.nix-owned` marker), with its agents referenced through
-      /etc/openrig/package (the running package). Claude Code seats get
-      the instance's allowances as `claude_permissions`; after each daemon
-      start openrig-reconcile reports drift of a running team and records
-      changed rules on its seats (`rig seat set-permissions`). Applying a
-      changed spec to a running team stays a manual step.
+      /etc/openrig/package (the running package). Claude Code seats keep
+      OpenRig's team default permissions (the instance's allowances reach
+      them through managed settings); only `claudeAllow` or rules in
+      `spec` give a seat `claude_permissions`. After each daemon start
+      openrig-reconcile reports drift of an existing team and records
+      changed rules on those seats (`rig seat set-permissions`). Applying
+      a changed spec to a running team stays a manual step.
     '';
   };
   legacyNpmGlobal = mkOption {

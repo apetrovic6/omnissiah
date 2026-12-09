@@ -1390,16 +1390,26 @@ shipped one whole) or is the whole spec without `from`. Every agent seat
 runs `runtime` (default `claude-code`; the shipped starter's Codex reviewer
 too, and it loses the Codex model) unless `seats.<pod>.<member>.runtime`
 says otherwise; `seats.…` also takes `model`, `keepAlive` and
-`claudeAllow`. `cwd` is the folder members with cwd `.` work in (else
-OpenRig takes the spec's folder). Generated specs get `keep_alive: true`
-(`keepAlive`), `permission_policy: builtin:standard` (`permissionPolicy`),
-and on each Claude Code member the instance's allowances (rosters, Forgejo,
-extra; the same list as the managed settings) as `claude_permissions`;
+`claudeAllow`. `cwd` is the folder members with cwd `.` work in; every
+member must end up with an absolute cwd (the build fails otherwise: `.`
+would be the team's spec folder, which is replaced at every start).
+Generated specs get `keep_alive: true` (`keepAlive`) and
+`permission_policy: builtin:standard` (`permissionPolicy`: one of OpenRig's
+built-ins or `none`; null keeps the spec's, the way to a custom policy
+file; `builtin:yolo` anywhere in the team needs `allowYolo = true`).
+Claude Code seats record no rules of their own, so they keep OpenRig's
+team default for `builtin:standard`/`open` (an allow list with
+`Bash(rig:*)`, `ls`/`cat`/`grep`, test runners; asks for rig lifecycle
+verbs; a PreToolUse hook); the instance's allowances reach them through the
+managed settings. A seat with `claudeAllow` (or `claude_permissions` in
+`spec`, whose `ask`/`deny` are kept) records rules, which switches the team
+default off for it: its rules then start with the default's allow and ask
+lists (read from the package at build time), and only the hook is lost.
 Codex and terminal members get none. Agents are named
 `path:/etc/openrig/package/daemon/specs/agents/…`, a link to the running
 package, so a bump changes no spec; the build fails if one doesn't exist in
-the package, if `seats` names no member, or if the spec would name a store
-or npm path, and runs OpenRig's `rig spec validate` on it.
+the package, if `seats` names no member, or if an agent ref or cwd names a
+store or npm path, and runs OpenRig's `rig spec validate` on it.
 - Before every daemon start, `~/.openrig/specs/<team>/` (OpenRig's user spec
   library) is replaced by the rendered folder when it carries Nix's
   `.nix-owned` marker or doesn't exist. A folder made in the guest under a
@@ -1407,7 +1417,8 @@ or npm path, and runs OpenRig's `rig spec validate` on it.
   `openrig-reconcile` fails. A Nix folder for a team no longer declared is
   left in place (logged); remove it once no rig uses it.
 - After every start, `openrig-reconcile` (`journalctl --user -u
-  openrig-reconcile`), per team: with `autoUp = true` and no rig of that
+  openrig-reconcile`; `PartOf` the daemon, so a daemon restart stops a run
+  and starts a fresh one; its time budget grows with the teams), per team: with `autoUp = true` and no rig of that
   name, `rig up ~/.openrig/specs/<team>/rig.yaml`. A rig that exists is never
   started or stopped, also when it is down (`rig down` is deliberate; bring
   it back with `rig up <team> --existing`). Default `autoUp = false`: the
@@ -1422,12 +1433,18 @@ or npm path, and runs OpenRig's `rig spec validate` on it.
   `rig down <team> --delete` and restart the daemon. For a team
   that exists: if any seat names another agent than the Nix spec (a rig
   made from an older or hand-adapted spec), `DRIFT, the rig doesn't run the
-  Nix spec's agents` with the seats, and nothing else is touched. Otherwise
-  `rig doctor --spec` compares pods and seats (`Spec matches…` or
-  `DRIFT (warn): …`), runtimes are compared seat by seat, and a Claude Code
-  seat whose recorded rules (`rig export <team>`) differ from the declared
-  ones gets them with `rig seat set-permissions <seat> --rules … --reason
-  nix`, for its next launch (nothing restarts). A changed spec reaches a
+  Nix spec's agents` with the seats, and nothing else is touched (the
+  folder must also be this build's: `.nix-owned` names it). Otherwise
+  `rig doctor --spec` compares pod and seat ids (`pods and seats: Spec
+  matches…` or `DRIFT (warn): …`), runtimes are compared seat by seat, and
+  from `rig export <team>`: the rig's `permission_policy` and each seat's
+  `cwd`, `model`, `keep_alive`, `profile`, `permission_policy` and startup
+  files (`DRIFT: <seat> <key> is …, Nix says …`). A Claude Code seat with
+  declared rules whose recorded ones differ gets them with `rig seat
+  set-permissions <seat> --rules … --reason nix --operator
+  openrig-reconcile@nix`, for its next launch (nothing restarts); one that
+  records rules Nix doesn't declare is only reported (no command takes them
+  back; rebuild the seat). A changed spec reaches a
   running team only by hand: `rig snapshot <team>`, `rig down <team>
   --delete`, `rig up ~/.openrig/specs/<team>/rig.yaml` (a new team in its
   place; conversations start over). It also warns about specs in
@@ -1446,15 +1463,20 @@ or npm path, and runs OpenRig's `rig spec validate` on it.
   an hour (`openrig-tmux-send-*.txt` only) are removed.
 
 `checks.x86_64-linux.openrig-guest` covers teams too: the rendered `starter`
-(all Claude Code, keep_alive, builtin:standard, the allowances, agents that
-exist, no store or npm path) and a mixed team (a Codex seat without rules,
-its model kept); folders put back, a guest-made one left; a terminal team
-with `autoUp` up at boot, a `tmux kill-session` of its seat relaunched by
+(all Claude Code, keep_alive, builtin:standard, agents that exist, no store
+or npm path, no rules on the reviewer, the team default's lists plus its own
+rule on the builder) and a mixed team (a Codex seat without rules, its model
+kept); folders put back, a guest-made one left; a terminal team with
+`autoUp` up at boot, a `tmux kill-session` of its seat relaunched by
 keep_alive, a stopped rig left down and a deleted one brought back; a send
 that leaves no staging script and no `/bin/rm` error, old scripts cleaned at
 a start; drift reported for a `starter` made from another spec (left alone)
-and for one with a seat missing; on the Nix spec's own rig, a seat's changed
-rules put back once.
+and for one with a seat missing and a builder in another cwd; on the Nix
+spec's own rig, OpenRig's own launch code (run over the daemon's database)
+gives the reviewer the team default with `Bash(rig:*)` and the hook, a real
+Claude Code launch of it carries them in its argv and leaves no staging
+script (the second patched site), the fields match, and changed rules are
+put back once (declared) or reported (undeclared).
 
 **First run** (in the guest, as `rig`):
 1. `codex login --device-auth` (it stays in `/home`). `claude` is already
@@ -1528,8 +1550,13 @@ so that install stays on disk for now, behind the profile on `PATH`.
    and that `rig doctor --json` is green.
 4. Move `starter` to its Nix spec (`openrig.teams.starter` in
    `_openrig-instances.nix`: both seats on Claude Code in `/home/rig/pilot`,
-   as the hand-adapted spec, plus keep_alive, builtin:standard and the
-   allowances; autoUp off). After the deploy and VM restart that bring it,
+   as the hand-adapted spec, plus keep_alive and builtin:standard, which
+   keeps OpenRig's team default permissions as the adapted spec has them;
+   autoUp off). `starter` is running on rig-personal (both seats, read
+   2026-12-09 ~20:00), so the VM restart of the rollout ends its two
+   sessions with the kernel's: `rig snapshot starter` first; afterwards
+   `rig up starter --existing` brings it back on the adapted spec. After the
+   deploy and VM restart that bring it,
    `~/.openrig/specs/starter/` exists and `openrig-reconcile` reports
    `team starter: DRIFT, the rig doesn't run the Nix spec's agents`, listing
    the `~/.npm-global` agent refs, plus the `adapted/starter/rig.yaml`
@@ -1545,9 +1572,11 @@ so that install stays on disk for now, behind the profile on `PATH`.
       {canonicalSessionName, runtime, agentRef}'` names
       `path:/etc/openrig/package/…` and `claude-code` for both seats;
       `systemctl --user restart openrig-daemon` (seats keep running), then
-      `journalctl --user -u openrig-reconcile -n 20` shows `team starter: Spec
+      `journalctl --user -u openrig-reconcile -n 20` shows `team starter: pods and seats: Spec
       matches the running rig 'starter'` and no DRIFT or `recording` line;
-      `rig doctor --spec ~/.openrig/specs/starter/rig.yaml`.
+      `rig doctor --spec ~/.openrig/specs/starter/rig.yaml`. In a seat's
+      pane, its first Bash `rig …` read (say `rig whoami`) runs without a
+      prompt (the team default reached it).
    5. Once it has done real work: `rm -r ~/.openrig/workspace/adapted/starter`
       (or keep it aside; reconcile warns while it names `npm-global`).
 5. Remove the npm install, once nothing names it:

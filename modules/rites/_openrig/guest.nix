@@ -323,7 +323,6 @@ let
         name
         team
         package
-        allow
         ;
       refRoot = packageLink;
     }
@@ -400,6 +399,7 @@ let
           name
           "${drv}/seats.json"
           (lib.boolToString cfg.teams.${name}.autoUp)
+          "${drv}/spec"
         ]
       }\n"
     ) teams
@@ -645,12 +645,18 @@ let
         jq -r --arg n "$1" 'first(.[] | select(.name == $n) | .status) // empty' <<< "$rigs"
       }
       team() {
-        local name=$1 seats=$2 autoUp=$3
+        local name=$1 seats=$2 autoUp=$3 source=$4
         local dir="${specsDir}/$1" say="openrig-reconcile: team $1"
         local spec="$dir/rig.yaml" status
         if [ ! -e "$dir/.nix-owned" ] || [ ! -f "$spec" ]; then
           echo "$say: $dir isn't Nix's (see openrig-teams in the daemon's log); skipped" >&2
           errors+=("team $name: $dir isn't Nix's")
+          return
+        fi
+        # The folder this build rendered, not one an earlier start left.
+        if [ "$(cat "$dir/.nix-owned")" != "$source" ]; then
+          echo "$say: $dir is from another build than this one (see openrig-teams in the daemon's log); skipped" >&2
+          errors+=("team $name: $dir is stale")
           return
         fi
         status=$(rig_status "$name")
@@ -710,12 +716,12 @@ let
           fi
         fi
 
-        # Topology (pods and seats), OpenRig's own comparison.
+        # Topology (pod and seat ids only), OpenRig's own comparison.
         local doctor
         doctor=$(rig doctor --spec "$spec" --json 2> /dev/null || true)
         if ! jq -er --arg say "$say" '
             first(.checks[] | select(.name == "spec_live_conformance"))
-            | if .status == "pass" then "\($say): \(.message)"
+            | if .status == "pass" then "\($say): pods and seats: \(.message)"
               else "\($say): DRIFT (\(.status)): \(.message)" end' <<< "$doctor" 2> /dev/null; then
           errors+=("team $name: rig doctor --spec gave no conformance check")
         fi
@@ -728,23 +734,46 @@ let
           echo "$say: DRIFT: $seat is declared but not in the rig"
         done
 
-        # Claude Code tool rules: recorded per seat when the spec is first
-        # applied, so a changed allowance reaches an existing seat only this
-        # way (its next launch; nothing restarts).
-        if ! rig export "$name" -o "$tmp/export.yaml" > /dev/null; then
+        # What the rig records now (it warns about portability on stderr).
+        if ! rig export "$name" -o "$tmp/export.yaml" > /dev/null 2>&1; then
           errors+=("team $name: rig export failed")
           return
         fi
         yq -o=json '.' "$tmp/export.yaml" > "$tmp/export.json"
+        yq -o=json '.' "$spec" > "$tmp/spec.json"
+        # The rest of each seat, as recorded against the Nix spec.
+        jq -r --arg say "$say" --slurpfile live "$tmp/export.json" '
+          def member($s; $p; $m): first($s.pods[]? | select(.id == $p) | .members[]? | select(.id == $m));
+          def view: {cwd, model, keep_alive, profile, permission_policy,
+                     startup: [.startup.files[]?.path]};
+          (if (.permission_policy // null) != ($live[0].permission_policy // null) then
+             "\($say): DRIFT: permission_policy is \($live[0].permission_policy // "unset"), Nix says \(.permission_policy // "unset")"
+           else empty end),
+          (. as $nix | .pods[] as $pod | $pod.members[] as $m
+           | member($live[0]; $pod.id; $m.id) as $l | select($l != null)
+           | ($m | view) as $want | ($l | view) as $got
+           | $want | keys[] as $k | select($want[$k] != $got[$k])
+           | "\($say): DRIFT: \($pod.id)-\($m.id)@\($nix.name) \($k) is \($got[$k] | tojson), Nix says \($want[$k] | tojson)")
+        ' "$tmp/spec.json"
+
+        # Claude Code tool rules: recorded per seat when the spec is first
+        # applied, so a changed rule reaches an existing seat only this way
+        # (its next launch; nothing restarts). A seat Nix gives no rules
+        # keeps OpenRig's team default; rules recorded on it anyway can't be
+        # taken back by a command, so that is only reported.
         local seat pod member want got
         while IFS=$'\t' read -r seat pod member; do
           [ "$(jq -r --arg s "$seat" '.[$s].runtime // ""' "$tmp/live.json")" = claude-code ] || continue
-          norm='{allow: (.allow // []), ask: (.ask // []), deny: (.deny // [])}'
+          norm='if . == null then null else {allow: (.allow // []), ask: (.ask // []), deny: (.deny // [])} end'
           want=$(jq -c --arg s "$seat" "first(.[] | select(.seat == \$s)) | .rules | $norm" "$seats")
           got=$(jq -c --arg p "$pod" --arg m "$member" \
-            "first(.pods[]? | select(.id == \$p) | .members[]? | select(.id == \$m)) | (.claude_permissions // {}) | $norm" \
+            "first(.pods[]? | select(.id == \$p) | .members[]? | select(.id == \$m)) | .claude_permissions | $norm" \
             "$tmp/export.json")
           if [ "$want" = "$got" ]; then
+            continue
+          fi
+          if [ "$want" = null ]; then
+            echo "$say: DRIFT: $seat records Claude Code rules of its own, so it lacks OpenRig's team default; Nix declares none (rebuild the seat to drop them)"
             continue
           fi
           echo "$say: $seat: recording the declared Claude Code rules for its next launch"
@@ -752,7 +781,7 @@ let
           if ! rig seat set-permissions "$seat" --rules "$tmp/rules.json" --reason nix --operator openrig-reconcile@nix < /dev/null; then
             errors+=("team $name: rig seat set-permissions $seat failed")
           fi
-        done < <(jq -r '.[] | select(.rules != null) | [.seat, .pod, .member] | @tsv' "$seats")
+        done < <(jq -r '.[] | select(.runtime == "claude-code") | [.seat, .pod, .member] | @tsv' "$seats")
       }
       ${reconcileTeams}
       # Specs made in the guest that name an install path: they break when
@@ -1122,6 +1151,9 @@ in
       # Started by hand it fails on a stopped daemon instead of starting it.
       requisite = [ "openrig-daemon.service" ];
       after = [ "openrig-daemon.service" ];
+      # A daemon restart stops a run in progress and starts a fresh one, so
+      # the new daemon is always reconciled.
+      partOf = [ "openrig-daemon.service" ];
       environment = {
         OPENRIG_RIG_BIN = rigBin;
         PATH = lib.mkForce "/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin";
@@ -1129,8 +1161,15 @@ in
       serviceConfig = {
         Type = "oneshot";
         ExecStart = lib.getExe reconcile;
-        # Bounds the daemon wait (3 min) and an autoUp `rig up` (10 min).
-        TimeoutStartSec = "20min";
+        # The daemon wait (3 min), 11 min per autoUp team (`rig up` waits
+        # 10), 2 per team (doctor, export).
+        TimeoutStartSec = "${
+          toString (
+            5
+            + 11 * lib.length (lib.filter (t: t.autoUp) (lib.attrValues cfg.teams))
+            + 2 * lib.length (lib.attrNames cfg.teams)
+          )
+        }min";
       };
     };
 
