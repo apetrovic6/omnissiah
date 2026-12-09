@@ -15,7 +15,8 @@
 # Approve click. Never give a guest the owner's key or token: on Forgejo 15 the
 # owner can push past required checks and force-merge, so branch protection
 # only bounds a non-owner. The account's SSH key is a Clan var here on the
-# host, handed to the guest as a systemd credential.
+# host, handed to the guest as a systemd credential; so is its Forgejo token,
+# which tofunix mints and the owner copies into a var (README "OpenRig").
 #
 # OpenRig runs from the store package (_openrig/package.nix); the rig user, its
 # tools and the daemon's unit are in _openrig/guest.nix. The trial's npm
@@ -43,6 +44,8 @@
       forgeHostKey = hostConfig.programs.ssh.knownHosts.forgejo-cerberus.publicKey or null;
       keyGenerator = name: "openrig-${name}-forgejo-ssh";
       claudeGenerator = name: "openrig-${name}-claude-token";
+      tokenGenerator = name: "openrig-${name}-forgejo-token";
+      tokenFile = name: hostConfig.clan.core.vars.generators.${tokenGenerator name}.files.token.path;
       # Where the guest keeps the Claude token: tmpfs, so never on /home's disk.
       claudeEnv = "/run/rig/claude.env";
       account = name: "rig-${name}";
@@ -66,7 +69,17 @@
         in
         {
           imports = [ (import ./_openrig/guest.nix { inherit self claudeEnv; }) ];
-          services.imperium.openrigGuest = { inherit (instance.openrig) package allowDowngradeFrom; };
+          services.imperium.openrigGuest = {
+            inherit (instance.openrig)
+              package
+              allowDowngradeFrom
+              settings
+              providers
+              routerLine
+              humans
+              gitExcludes
+              ;
+          };
 
           networking.hostName = vmName name;
           system.stateVersion = hostConfig.system.stateVersion;
@@ -124,6 +137,13 @@
               forgejo-ssh = hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
               # The instance's `claude setup-token` token (README "OpenRig").
               claude-token = hostConfig.clan.core.vars.generators.${claudeGenerator name}.files.token.path;
+            }
+            // lib.optionalAttrs (tokenFile name != "/no-such-path") {
+              # The account's Forgejo token (README "OpenRig", Forgejo token).
+              # Only once the var exists: clan points a missing one at
+              # /no-such-path, which QEMU can't open, so the VM wouldn't
+              # start. Without it the guest has no Forgejo login.
+              forgejo-token = tokenFile name;
             };
           };
 
@@ -320,7 +340,10 @@
                     Without it the daemon refuses to start on an older package.
                   '';
                 };
-              };
+              }
+              # settings, providers, routerLine, humans, gitExcludes: handed
+              # to the guest as they are.
+              // import ./_openrig/options.nix { inherit lib; };
               authorizedKeys = mkOption {
                 type = types.listOf types.str;
                 default = config.users.users.root.openssh.authorizedKeys.keys;
@@ -381,6 +404,40 @@
                     exit 1
                   fi
                   printf '%s' "$token" > "$out/token"
+                '';
+              };
+              # The instance account's Forgejo token. tofunix mints it
+              # (forge-cerberus.nix, gitea_token.rig-<name>); set it from there:
+              #   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
+              #     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token
+              # (`clan vars set` stores what it reads; this script runs only
+              # for `clan vars generate`). Until then an empty answer is fine:
+              # the guest then has no Forgejo login, and a deploy doesn't
+              # stop to ask again. The guest checks it either way.
+              ${tokenGenerator name} = {
+                prompts.token = {
+                  description = "Forgejo token of rig-${name} (`tofunix output -raw rig_${name}_forgejo_token`); empty = none yet";
+                  type = "hidden";
+                };
+                files.token = {
+                  owner = "microvm";
+                  group = "kvm";
+                  mode = "0400";
+                };
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.gnugrep
+                ];
+                script = ''
+                  token=$(tr -d '[:space:]' < "$prompts/token")
+                  # Forgejo access tokens are 40 hex characters.
+                  if [ -n "$token" ] && ! printf '%s' "$token" | grep -Eqx '[0-9a-f]{40}'; then
+                    echo "expected rig-${name}'s 40-character hex Forgejo token (or nothing)" >&2
+                    exit 1
+                  fi
+                  # Never an empty file: QEMU passes it in over fw_cfg, and
+                  # the guest strips the newline.
+                  printf '%s\n' "$token" > "$out/token"
                 '';
               };
             }) cfg.instances

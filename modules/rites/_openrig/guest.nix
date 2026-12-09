@@ -1,6 +1,9 @@
 # The OpenRig part of a guest (README "OpenRig"): the rig user, its tools, the
-# store package and the daemon's user unit. openrig.nix adds the microVM, the
-# network and the credentials; checks.openrig-guest boots this part alone.
+# store package, the daemon's user unit with what runs before it (version
+# gate, mode belt, `rig config` settings, git excludes) and after it (the
+# declared people), the secrets it gets from the VM's credentials, and tmux.
+# openrig.nix adds the microVM, the network and the credentials;
+# checks.openrig-guest boots this part alone.
 #
 #   import ./_openrig/guest.nix { inherit self; claudeEnv = "/run/rig/claude.env"; }
 { self, claudeEnv }:
@@ -26,8 +29,254 @@ let
   # node + bin-wrapper.js path the daemon records.
   rigBin = "/etc/profiles/per-user/rig/bin/rig";
 
+  # rig-secrets writes it (README "OpenRig", Forgejo token): the instance
+  # account's token, empty while it has none.
+  forgejoToken = "${dirOf claudeEnv}/forgejo-token";
+  # Where the units below keep what they need between starts.
+  stateDir = "$HOME/.local/state/openrig-nix";
+  # Settings openrig-apply-config could not apply at the last start.
+  configFailed = "${stateDir}/config-failed";
+
   inherit (cfg) package;
   node = lib.getExe package.nodejs;
+  rig = lib.getExe package;
+
+  # Every `rig config` key Nix owns, with its value as `rig config set` takes
+  # it (it parses booleans and numbers itself).
+  declaredConfig =
+    cfg.settings
+    // {
+      "provider.selected" = lib.concatStringsSep "," cfg.providers;
+    }
+    // lib.optionalAttrs (cfg.routerLine != null) {
+      "skills.router_line.enabled" = cfg.routerLine;
+    };
+  configValue = v: if lib.isBool v then lib.boolToString v else toString v;
+  setConfig = lib.concatStrings (
+    lib.mapAttrsToList (
+      key: value: "rig config set ${lib.escapeShellArg key} ${lib.escapeShellArg (configValue value)}\n"
+    ) declaredConfig
+  );
+  setKeys = lib.concatStrings (
+    lib.mapAttrsToList (
+      key: value: "set_key ${lib.escapeShellArg key} ${lib.escapeShellArg (configValue value)}\n"
+    ) declaredConfig
+  );
+  # Each declared key set in a throwaway home: an unknown key or a value
+  # `rig config set` refuses fails the build, not the daemon's start.
+  configCheck = pkgs.runCommand "openrig-config-check" { nativeBuildInputs = [ package ]; } ''
+    export HOME=$TMPDIR/home
+    mkdir -p "$HOME"
+    ${setConfig}
+    touch $out
+  '';
+
+  # ExecStartPre (README "OpenRig", settings): `rig config set` for each key
+  # declared now, `rig config reset` for each one applied before and no
+  # longer declared. The state file lists what Nix has set; it is written
+  # before anything is touched with both lists, so a start that stops
+  # half-way still resets the leftovers next time. Settings never keep the
+  # daemon down (only the version gate does): a set or reset that fails
+  # (config.json edited into a state OpenRig refuses, a pair rule) is logged,
+  # written to config-failed, and openrig-reconcile then fails so it shows
+  # in `systemctl --user --failed`; the next start tries again.
+  applyConfig = pkgs.writeShellApplication {
+    name = "openrig-apply-config";
+    runtimeInputs = [
+      package
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
+    text = ''
+      # Build-time check: ${configCheck}
+      state="${stateDir}/config-keys"
+      failed="${configFailed}"
+      mkdir -p "${stateDir}"
+      declared=${lib.escapeShellArg (lib.concatLines (lib.attrNames declaredConfig))}
+      old=""
+      if [ -f "$state" ]; then
+        old=$(cat "$state")
+      fi
+      record() {
+        printf '%s\n' "$1" | grep -v '^$' | sort -u > "$state.tmp" || true
+        mv "$state.tmp" "$state"
+      }
+      record "$old"$'\n'"$declared"
+
+      errors=()
+      # Resets that failed for a reason other than an unknown key: kept in
+      # the state file, so the next start tries again.
+      keep=()
+      while IFS= read -r key; do
+        if [ -z "$key" ] || printf '%s\n' "$declared" | grep -qxF -- "$key"; then
+          continue
+        fi
+        # Never an empty or option-like key: a bare `rig config reset`
+        # deletes the whole file.
+        if ! printf '%s' "$key" | grep -Eqx '[a-z][A-Za-z0-9_.-]*'; then
+          echo "openrig-apply-config: skipping '$key' in $state: not a config key" >&2
+          continue
+        fi
+        if out=$(rig config reset "$key" 2>&1); then
+          echo "$out"
+        elif [[ $out == *"Unknown config key"* ]]; then
+          # A key a newer OpenRig dropped: nothing reads it any more.
+          echo "openrig-apply-config: $key is no longer an OpenRig setting; forgetting it" >&2
+        else
+          echo "$out" >&2
+          errors+=("reset $key: $out")
+          keep+=("$key")
+        fi
+      done <<< "$old"
+
+      set_key() {
+        local out
+        if out=$(rig config set "$1" "$2" 2>&1); then
+          echo "$out"
+        else
+          echo "$out" >&2
+          errors+=("set $1: $out")
+        fi
+      }
+      ${setKeys}
+
+      if [ ''${#errors[@]} -gt 0 ]; then
+        record "$declared"$'\n'"$(printf '%s\n' "''${keep[@]}")"
+        {
+          echo "$(date -Is) openrig-apply-config: the daemon started without these settings:"
+          printf '  %s\n' "''${errors[@]}"
+        } > "$failed.tmp"
+        mv "$failed.tmp" "$failed"
+        echo "openrig-apply-config: ''${#errors[@]} setting(s) not applied; see $failed" >&2
+      else
+        record "$declared"
+        rm -f "$failed"
+      fi
+    '';
+  };
+
+  # ExecStartPre: the declared lines into git's global excludes, appended
+  # where missing; nothing is removed or reordered.
+  excludes = pkgs.writeText "openrig-git-excludes" (lib.concatLines cfg.gitExcludes);
+  mergeGitExcludes = pkgs.writeShellApplication {
+    name = "openrig-git-excludes";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
+    text = ''
+      file="''${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore"
+      mkdir -p "$(dirname "$file")"
+      tmp="$file.openrig-nix.tmp"
+      if [ -f "$file" ]; then
+        cp "$file" "$tmp"
+      else
+        : > "$tmp"
+      fi
+      # A last line without its newline would run into the first appended.
+      if [ -s "$tmp" ] && [ "$(tail -c1 "$tmp" | wc -l)" = 0 ]; then
+        echo >> "$tmp"
+      fi
+      added=()
+      while IFS= read -r line; do
+        if [ -n "$line" ] && ! grep -qxF -- "$line" "$tmp"; then
+          printf '%s\n' "$line" >> "$tmp"
+          added+=("$line")
+        fi
+      done < ${excludes}
+      if [ ''${#added[@]} -gt 0 ]; then
+        mv "$tmp" "$file"
+        echo "openrig-git-excludes: added ''${added[*]} to $file"
+      else
+        rm "$tmp"
+      fi
+    '';
+  };
+
+  # After each daemon start (README "OpenRig", people): a declared person who
+  # is missing is added; one who exists gets only display name and delivery
+  # class set, so bindings, subscriptions and availability stay as made in
+  # the guest. Never `human add --replace`, and nobody undeclared is touched.
+  reconcile = pkgs.writeShellApplication {
+    name = "openrig-reconcile";
+    runtimeInputs = [
+      package
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      # The unit starts when the daemon's process has; wait (3 minutes at
+      # most) until it answers its health check. `rig daemon status` exits 0
+      # either way, so read what it says.
+      ready() {
+        local status
+        status=$(rig daemon status 2> /dev/null) || return 1
+        [[ $status == "Daemon running"* && $status != *UNHEALTHY* ]]
+      }
+      for _ in $(seq 90); do
+        if ready; then
+          break
+        fi
+        sleep 2
+      done
+      if ! ready; then
+        echo "openrig-reconcile: the daemon isn't healthy after 3 minutes:" >&2
+        rig daemon status >&2 || true
+        exit 1
+      fi
+
+      people=$(rig gateway human list --json)
+      human() {
+        local id=$1 name=$2 class=$3 found
+        found=$(jq -c --arg id "$id" '.humans[] | select(.entityId == $id)' <<< "$people")
+        if [ -z "$found" ]; then
+          echo "openrig-reconcile: adding $id"
+          rig gateway human add "$id" --display-name "$name" --delivery-class "$class"
+          return
+        fi
+        local was
+        was=$(jq -r .displayName <<< "$found")
+        if [ "$was" != "$name" ]; then
+          echo "openrig-reconcile: $id display-name '$was' -> '$name'"
+          rig gateway human set "$id" display-name "$name"
+        fi
+        was=$(jq -r .deliveryClass <<< "$found")
+        if [ "$was" != "$class" ]; then
+          echo "openrig-reconcile: $id delivery-class $was -> $class"
+          rig gateway human set "$id" delivery-class "$class"
+        fi
+      }
+      ${lib.concatStrings (
+        lib.mapAttrsToList (
+          id: h:
+          "human ${
+            lib.escapeShellArgs [
+              id
+              h.displayName
+              h.deliveryClass
+            ]
+          }\n"
+        ) cfg.humans
+      )}
+      ${lib.concatStrings (
+        lib.mapAttrsToList (id: _: ''
+          # Only when someone else is (or nobody is): with one person, they
+          # are the default without a recorded choice.
+          if [ "$(rig gateway default | jq -r '.default // ""')" != ${lib.escapeShellArg id} ]; then
+            echo "openrig-reconcile: default person -> ${id}"
+            rig gateway default ${lib.escapeShellArg id}
+          fi
+        '') (lib.filterAttrs (_: h: h.default) cfg.humans)
+      )}
+
+      # Fails, after the people, when the daemon started without some
+      # declared settings (openrig-apply-config).
+      if [ -e "${configFailed}" ]; then
+        cat "${configFailed}" >&2
+        exit 1
+      fi
+    '';
+  };
 
   # An online copy of the database with the package's own better-sqlite3: it
   # includes uncheckpointed WAL content, and the guest has no sqlite3 CLI. A
@@ -156,9 +405,27 @@ in
         it is newer. Set it for one rollback, then drop it.
       '';
     };
-  };
+  }
+  // import ./options.nix { inherit lib; };
 
   config = {
+    assertions = [
+      {
+        assertion = !(cfg.settings ? "provider.selected") && !(cfg.settings ? "skills.router_line.enabled");
+        message = "openrigGuest: set provider.selected and skills.router_line.enabled with `providers` and `routerLine`, not `settings`.";
+      }
+      {
+        assertion = lib.length (lib.attrNames (lib.filterAttrs (_: h: h.default) cfg.humans)) <= 1;
+        message = "openrigGuest: at most one of `humans` can be the default.";
+      }
+      {
+        assertion = lib.all (id: builtins.match "[a-z0-9]([a-z0-9._-]*[a-z0-9])?" id != null) (
+          lib.attrNames cfg.humans
+        );
+        message = "openrigGuest: a human's id is lowercase letters, digits, '.', '_' and '-' (OpenRig's ENTITY_ID_PATTERN).";
+      }
+    ];
+
     # Not in wheel: the agents run as this user with full permissions.
     users.users.rig = {
       isNormalUser = true;
@@ -226,12 +493,98 @@ in
         ExecStartPre = [
           (lib.getExe versionGate)
           (lib.getExe modeBelt)
+          # Neither may keep the daemon down ("-"): openrig-reconcile fails
+          # instead when the settings did not apply.
+          "-${lib.getExe applyConfig}"
+          "-${lib.getExe mergeGitExcludes}"
         ];
         ExecStart = "${node} ${package.daemonEntry}";
         Restart = "on-failure";
         RestartPreventExitStatus = 69;
         KillMode = "process";
       };
+    };
+
+    # Pulled in by every start of the daemon, so a restart reconciles too.
+    systemd.user.services.openrig-reconcile = {
+      description = "Apply the declared OpenRig people";
+      wantedBy = [ "openrig-daemon.service" ];
+      # Started by hand it fails on a stopped daemon instead of starting it.
+      requisite = [ "openrig-daemon.service" ];
+      after = [ "openrig-daemon.service" ];
+      environment = {
+        OPENRIG_RIG_BIN = rigBin;
+        PATH = lib.mkForce "/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = lib.getExe reconcile;
+      };
+    };
+
+    # The secrets the agents' tools read, rewritten from the VM's credentials
+    # at every boot (README "OpenRig"), on tmpfs, rig only. The Forgejo token
+    # is the instance account's (tofunix mints it into the stygies var
+    # openrig-<name>-forgejo-token). Missing or empty means no Forgejo login:
+    # the file is empty and nothing fails. Anything but 40 hex digits leaves
+    # it empty too, and fails the unit so it shows.
+    systemd.services.rig-secrets = {
+      description = "Install the OpenRig instance's secrets for rig";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "user@${toString config.users.users.rig.uid}.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ImportCredential = "forgejo-token";
+      };
+      path = [
+        pkgs.coreutils
+        pkgs.gnugrep
+      ];
+      script = ''
+        install -d -m 0700 -o rig -g users ${dirOf forgejoToken}
+        token=""
+        if [ -n "''${CREDENTIALS_DIRECTORY:-}" ] && [ -f "$CREDENTIALS_DIRECTORY/forgejo-token" ]; then
+          token=$(tr -d '[:space:]' < "$CREDENTIALS_DIRECTORY/forgejo-token")
+        fi
+        status=0
+        if [ -n "$token" ] && ! printf '%s' "$token" | grep -Eqx '[0-9a-f]{40}'; then
+          echo "rig-secrets: the forgejo-token credential is not a Forgejo token (40 hex digits); no Forgejo login" >&2
+          token=""
+          status=1
+        elif [ -z "$token" ]; then
+          echo "rig-secrets: no Forgejo token; no Forgejo login"
+        fi
+        umask 077
+        printf '%s' "$token" > ${forgejoToken}.tmp
+        chown rig:users ${forgejoToken}.tmp
+        mv ${forgejoToken}.tmp ${forgejoToken}
+        exit "$status"
+      '';
+    };
+
+    # Was OpenRig's block in ~/.tmux.conf (`rig setup`, not used here): mouse
+    # on, and terminal.history_limit rows per pane. The other values are
+    # tmux 3.8's own defaults, which programs.tmux would otherwise replace
+    # (screen, a 500 ms escape time, a 12-hour clock). The daemon starts its
+    # tmux server without -f, so it reads /etc/tmux.conf.
+    programs.tmux = {
+      enable = true;
+      historyLimit =
+        let
+          rows = cfg.settings."terminal.history_limit" or 10000;
+        in
+        if lib.isInt rows then rows else lib.toInt rows;
+      terminal = "tmux-256color";
+      escapeTime = 10;
+      clock24 = true;
+      # The daemon (a user unit) never gets the TMUX_TMPDIR this would put in
+      # shells, so `tmux attach`, `rig tui` and `rig terminal open` from a
+      # login would look for a server the daemon never started.
+      secureSocket = false;
+      # No setgid wrapper for agents that run unconfined.
+      withUtempter = false;
+      extraConfig = "set -g mouse on";
     };
   };
 }

@@ -1202,9 +1202,11 @@ sends `https://forge.<domain>/` remotes over SSH. Instances are listed once, in
 Enrol a new instance (before or after its first deploy):
 1. `clan vars generate terra --generator tofunix-rig-<name>-forgejo-password`
    and `clan vars generate stygies --generator openrig-<name>-forgejo-ssh`.
-2. Commit the vars, then `nix run .#tofunix -- apply` (it creates the account,
-   adds the key and the read grants).
-3. Deploy stygies and restart the VM if it was already running.
+2. Commit the vars, then `nix run .#tofunix -- apply -target=gitea_user.rig-<name>`
+   (the account alone: the token's provider logs in as it), then
+   `nix run .#tofunix -- apply` (the key, the read grants and the token).
+3. Set the Forgejo token var (below), deploy stygies and restart the VM if it
+   was already running.
 
 **Deploys don't restart the VM** (overnight agents would die). Apply guest
 changes with `systemctl restart microvm@rig-personal` on stygies when the
@@ -1229,6 +1231,74 @@ seats and SSH logins export `CLAUDE_CODE_OAUTH_TOKEN` from it. Rotate it the
 same way; revoke it at claude.ai (Settings → Claude Code). Codex has no such
 token: its ChatGPT login rotates its refresh token, so it stays a device login
 in the guest.
+
+**Forgejo token.** tofunix mints each enrolled account a token
+(`gitea_token.rig-<name>`, named `openrig-<name>-seats`), logged in as the
+account with its generated password, like ci-bot's. The guest pushes over SSH
+with its key; the token is for the API: `write:repository` (editing its pull
+requests' title and description), `write:issue` (comments on them) and
+`read:user`. The account's read grants bound it. If the account's password and
+its var ever differ, every tofunix plan fails at this provider's login: reset
+the password on the forge to the var (`forgejo admin user change-password`)
+rather than regenerating the var. The token goes to the guest through the
+stygies var `openrig-<name>-forgejo-token`, which is set from tofu's output,
+not generated:
+1. `nix run .#tofunix -- apply` (a new instance: create the account alone
+   first, `apply -target=gitea_user.rig-<name>`, since the token's provider
+   logs in as it on every plan).
+2. Export it without printing it, refusing an empty output (a failed
+   `output` would otherwise store an empty token):
+   ```sh
+   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
+     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token; unset t
+   ```
+   (`clan vars set` stores stdin as it is, and commits the var.)
+3. Deploy stygies, then `systemctl restart microvm@rig-<name>`.
+
+QEMU passes it in like the other credentials, once the var exists (until
+then stygies passes no credential and the VM starts without one);
+`rig-secrets.service` writes `/run/rig/forgejo-token` (tmpfs, `0600 rig`) at
+every boot. A deploy that runs the generators asks for the var once: an empty
+answer means no token yet, and the file is then empty (no Forgejo login,
+nothing fails). Anything but 40 hex digits leaves it empty too and fails
+`rig-secrets`. Nothing reads it yet: the `fj` login comes with the Forgejo
+rules (OpenRig plan, phase 4). Rotate with
+`nix run .#tofunix -- apply -replace=gitea_token.rig-<name>` (the old token is
+deleted on the forge at once), then steps 2-3.
+
+**Declared settings, people, tmux and git excludes.** Per instance in
+`_openrig-instances.nix`, under `openrig.` (`modules/rites/_openrig/options.nix`):
+- `settings` (dotted `rig config` keys), `providers` (`provider.selected`,
+  default `[ "claude" ]`: what a new kernel boots with; `personal` declares
+  `claude` and `codex`, as the trial set it) and `routerLine`
+  (`skills.router_line.enabled`, null = the guest's). Before every daemon
+  start the unit runs `rig config set` for each and `rig config reset` (to
+  OpenRig's default) for a key it set before that is no longer declared
+  (`~/.local/state/openrig-nix/config-keys`). Keys set by hand in the guest
+  and not declared stay. The build sets each key in a throwaway home, so a
+  typo fails the build. A set or reset that the guest's own `config.json`
+  makes fail never keeps the daemon down: it is logged, written to
+  `~/.local/state/openrig-nix/config-failed`, and `openrig-reconcile` fails
+  (`systemctl --user --failed`); the next start tries again. Check with
+  `rig config --with-source` (declared keys read `file`).
+- `humans.<id> = { displayName; deliveryClass ? "B"; default ? false; }`.
+  After each daemon start `openrig-reconcile` (a user unit) adds a missing
+  person, sets only display name and delivery class on an existing one
+  (bindings, subscriptions and availability stay; it logs the old value),
+  and makes the declared default the default. It never removes anyone;
+  `journalctl --user -u openrig-reconcile`.
+- `gitExcludes`: lines merged into `~/.config/git/ignore` before every start,
+  where missing (OpenRig's projection files: `.mcp.json`, `.openrig/`,
+  `.claude/…`, `.codex/`). Nothing is removed, so lines Claude Code or the
+  agents add stay. No `core.excludesFile` is set (it would replace that
+  file; if one is set by hand in `~/.gitconfig`, these lines do nothing).
+- tmux comes from `programs.tmux` (`/etc/tmux.conf`): what `rig setup`'s
+  `~/.tmux.conf` block set (mouse on, `terminal.history_limit` rows, 10000
+  unless declared), otherwise tmux's own defaults, and the socket stays in
+  `/tmp/tmux-<uid>` (no `TMUX_TMPDIR`), where the daemon's server is, so
+  `tmux attach`, `rig tui` and `rig terminal open` from a login find it.
+  `rig setup` isn't run here, so nothing rewrites the old block; on
+  `rig-personal` it can go.
 
 **First run** (in the guest, as `rig`):
 1. `codex login --device-auth` (it stays in `/home`). `claude` is already
@@ -1302,6 +1372,28 @@ so that install stays on disk for now, behind the profile on `PATH`.
    and that `rig doctor --json` is green.
 `npm rm -g @openrig/cli` comes later, once nothing names `~/.npm-global`
 (`grep -r npm-global ~/.openrig/workspace/adapted ~/.openrig/specs`).
+
+Declared settings and people on `rig-personal`. Before the VM restart, read
+only, in the guest; each must match what `_openrig-instances.nix` declares, or
+the first boot changes it (as read on 2026-12-09, it matches):
+- `rig gateway human list --json`: `manjo`, display name `manjo`, class `B`,
+  and nobody else meant to be the owner (another id for you would get `manjo`
+  added beside it and made the default);
+- `rig gateway default`: `manjo`;
+- `rig config get provider.selected --json`: `claude,codex`, source `file`;
+- `git config --global --get core.excludesFile` prints nothing (else the
+  merged `~/.config/git/ignore` does nothing).
+
+After the Forgejo token steps above and the VM restart:
+1. `journalctl --user -u openrig-reconcile`: no `adding …`, `display-name …`
+   or `delivery-class …` lines (they name the old value if the live record
+   differed); `systemctl --user --failed` is empty.
+2. `rig config --with-source`: `provider.selected` reads
+   `claude,codex (source: file)`.
+3. `stat -c '%a %U %s' /run/rig/forgejo-token` is `600 rig 40`.
+4. `echo ${TMUX_TMPDIR:-unset}` is `unset` and `tmux ls` lists the seats'
+   sessions; `tmux show -gv mouse` is `on`; the `# OpenRig managed block` in
+   `~/.tmux.conf` can be deleted (it sets the same).
 
 ## Cluster applications
 
