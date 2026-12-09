@@ -45,7 +45,11 @@ in
     # them, and the agent vaults' sync daemons below read them.
     self.nixosModules.reliquary-obsidian
     self.nixosModules.obsidian-vaults
+    self.nixosModules.openrig
   ];
+
+  # OpenRig's agent teams, one microVM each (README "OpenRig").
+  services.imperium.openrig.instances.personal.index = 1;
 
   # The agent vaults as folders under /srv/obsidian (HOM-53, README "Obsidian
   # sync"). A vault is enabled only once a device has initialised its remote
