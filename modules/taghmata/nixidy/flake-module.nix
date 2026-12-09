@@ -22,8 +22,7 @@
 #
 # Outputs:
 #   nixidyEnvs.<system>.<env>    the environments, where the nixidy CLI looks
-#                                (`nixidy switch .#prod`); `.renderSources`
-#                                describes their chart/manifest fetch inputs
+#                                (`nixidy switch .#prod`)
 #   nixidyCrds.<system>.<name>   the generated option modules for CRDs
 #   nixidyChecks.<system>.<env>  fails when the committed manifests are not what
 #                                the environment renders. Not in `checks`: it goes
@@ -126,31 +125,6 @@ let
       };
     }
   );
-
-  inputChart = types.submodule {
-    options = {
-      input = mkOption {
-        type = types.str;
-        description = "Name of the flake input containing this chart.";
-      };
-      path = mkOption {
-        type = types.str;
-        description = "Chart directory relative to the locked input.";
-      };
-    };
-  };
-
-  yamlSourcesModule =
-    { config, ... }:
-    {
-      # Eval-time reads lose their inputs from the final render derivation.
-      options.yamlSources = mkOption {
-        type = types.listOf types.package;
-        default = [ ];
-        description = "Fetched YAML files to include in this application. Use instead of reading a fetcher directly into yamls.";
-      };
-      config.yamls = lib.mkBefore (map builtins.readFile config.yamlSources);
-    };
 in
 {
   options.nixidy = {
@@ -197,16 +171,15 @@ in
     { ... }: {
       options.nixidy = {
         charts = mkOption {
-          type = types.attrsOf (types.either types.path inputChart);
+          type = types.attrsOf types.path;
           default = { };
           description = ''
             Helm charts beyond nixhelm's, keyed "vendor/chart" and available to
-            modules as `charts.<vendor>.<chart>`. Use `{ input; path; }` for a
-            chart from a locked flake input. A vendor given here replaces
+            modules as `charts.<vendor>.<chart>`. A vendor given here replaces
             nixhelm's entry for that vendor.
           '';
           example = lib.literalExpression ''
-            { "deuxfleurs/garage" = { input = "garage"; path = "script/helm/garage"; }; }
+            { "deuxfleurs/garage" = "''${inputs.garage}/script/helm/garage"; }
           '';
         };
 
@@ -259,31 +232,13 @@ in
         nixidy = self.inputs.nixidy;
         nixhelm = self.inputs.nixhelm;
 
-        # Helm FODs in nixhelm and local chart overrides do not inherit
-        # the caller's proxy. Pass it through like fetchurl without changing
-        # their fixed output hashes. Go's Helm client uses SSL_CERT_FILE.
-        withChartProxy =
-          chart:
-          if lib.isDerivation chart && chart ? installPhase && chart ? outputHash then
-            chart.overrideAttrs (old: {
-              impureEnvVars = lib.unique ((old.impureEnvVars or [ ]) ++ lib.fetchers.proxyImpureEnvVars);
-              installPhase = ''
-                if [[ -n "''${NIX_SSL_CERT_FILE:-}" ]]; then
-                  export SSL_CERT_FILE="$NIX_SSL_CERT_FILE"
-                fi
-                ${old.installPhase}
-              '';
-            })
-          else
-            chart;
-
         mkCrdPackage =
           name: def:
           if def.chart != null then
             nixidy.packages.${system}.generators.fromChartCRD (
               {
                 inherit name;
-                chart = withChartProxy def.chart;
+                chart = def.chart;
               }
               // lib.optionalAttrs (def.namePrefix != null) {
                 namePrefix = def.namePrefix;
@@ -333,7 +288,7 @@ in
                   inherit (env) rootPath;
                 };
 
-                nixidy.applicationImports = [ yamlSourcesModule ] ++ generatedCrds ++ top.applicationImports;
+                nixidy.applicationImports = generatedCrds ++ top.applicationImports;
               }
             ]
             ++ env.modules
@@ -387,69 +342,15 @@ in
             '').outPath;
         };
 
-        isInputChart = chart: !lib.isDerivation chart && chart ? input;
-        inputCharts = lib.filterAttrs (_: isInputChart) cfg.charts;
-        inputChartPath = chart: "${self.inputs.${chart.input}}/${chart.path}";
-        lock = builtins.fromJSON (builtins.readFile "${self}/flake.lock");
-
-        # Nixidy reads Helm/Kustomize output and YAML during evaluation. Walk
-        # just the configured application sources, not the nixhelm catalog or
-        # the environmentPackage's package/toolchain closure after those reads.
-        renderSources =
-          env:
-          let
-            describe =
-              origin: source:
-              {
-                inherit origin;
-              }
-              // (
-                if lib.isDerivation source then
-                  {
-                    inherit (source) name;
-                    urls = source.urls or (lib.optional (source ? url) source.url);
-                    installPhase = source.installPhase or "";
-                  }
-                else
-                  let
-                    path = toString source;
-                    input = lib.findFirst (chart: inputChartPath chart == path) null (lib.attrValues inputCharts);
-                  in
-                  if input != null then
-                    {
-                      inherit (input) input;
-                      locked = lock.nodes.${lock.nodes.${lock.root}.inputs.${input.input}}.locked;
-                    }
-                  else if builtins.isPath source || lib.hasPrefix "${self}/" path then
-                    { local = true; }
-                  else
-                    throw "${origin}: declare charts from flake inputs with { input; path; } to expose their fetch source"
-              );
-          in
-          lib.concatLists (
-            lib.mapAttrsToList (
-              app: cfg:
-              lib.mapAttrsToList (
-                release: r: describe "${app}.helm.releases.${release}" r.chart
-              ) cfg.helm.releases
-              ++ lib.mapAttrsToList (
-                name: k: describe "${app}.kustomize.applications.${name}" k.kustomization.src
-              ) cfg.kustomize.applications
-              ++ lib.imap0 (index: describe "${app}.yamlSources[${toString index}]") cfg.yamlSources
-            ) env.config.applications
-          );
-
-        charts = lib.mapAttrs (_: lib.mapAttrs (_: withChartProxy)) (
+        charts =
           nixhelm.chartsDerivations.${system}
           // lib.mapAttrs' (
-            name: chart:
+            name: path:
             let
               parts = lib.splitString "/" name;
-              path = if isInputChart chart then inputChartPath chart else chart;
             in
             lib.nameValuePair (builtins.head parts) { ${lib.last parts} = path; }
-          ) cfg.charts
-        );
+          ) cfg.charts;
       in
       lib.mkMerge [
         (lib.mkIf cfg.crds.enable {
@@ -462,13 +363,11 @@ in
         })
 
         {
-          nixidyEnvs = lib.mapAttrs (_: env: env // { renderSources = renderSources env; }) (
-            nixidy.lib.mkEnvs {
-              inherit pkgs charts;
-              inherit (top) extraSpecialArgs;
-              envs = lib.mapAttrs mkEnv enabledEnvs;
-            }
-          );
+          nixidyEnvs = nixidy.lib.mkEnvs {
+            inherit pkgs charts;
+            inherit (top) extraSpecialArgs;
+            envs = lib.mapAttrs mkEnv enabledEnvs;
+          };
 
           nixidyChecks = lib.mapAttrs mkDriftCheck enabledEnvs;
 

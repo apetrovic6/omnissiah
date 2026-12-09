@@ -2,15 +2,116 @@
   pkgs,
   lib,
   accelerator ? "kvm",
+  cartographa ? import ../../modules/cartographa/_chart.nix,
+  ncpsPublicKeyFile ? ../../vars/shared/ncps-signing-key/ncps-signing-key.pub/value,
+  pinnedUpstreams ? {
+    "ncps.noosphere.uk" = "${cartographa.vips.traefik}:443";
+    "forge.ugalabugala.org" = "${cartographa.hosts.cerberus}:443";
+  },
+  publicCa ? "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt",
 }:
 let
   timeouts = import ./_renovate-artifacts-timeouts.nix;
   brokerSocket = "/run/renovate-artifacts.sock";
   egressSocket = "/run/renovate-artifacts-egress.sock";
+  ncpsHost = "ncps.noosphere.uk";
+  forgeHost = "forge.ugalabugala.org";
   python = lib.getExe pkgs.python3;
   qemu = "${pkgs.qemu_kvm}/bin/qemu-system-x86_64";
   busybox = "${pkgs.pkgsStatic.busybox}/bin/busybox";
   kernel = pkgs.linuxPackages.kernel;
+
+  # Derive flake-input egress hosts mechanically from flake.lock so the worker
+  # never carries hand-maintained chart or catalog host lists.
+  lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
+  lockedNodes = lib.filter (node: node ? locked) (builtins.attrValues lock.nodes);
+  parseHttps =
+    url:
+    let
+      parts = builtins.match "https://([A-Za-z0-9.-]+)(:[0-9]+)?(/.*)?" url;
+    in
+    assert lib.assertMsg (parts != null) "renovate-artifacts: non-HTTPS flake.lock URL: ${url}";
+    let
+      host = builtins.elemAt parts 0;
+      port = builtins.elemAt parts 1;
+      path = builtins.elemAt parts 2;
+    in
+    assert lib.assertMsg (
+      port == null || port == ":443"
+    ) "renovate-artifacts: unsupported port in flake.lock URL: ${url}";
+    {
+      inherit host;
+      path = if path == null then "/" else path;
+    };
+  flakeHostsFor =
+    node:
+    let
+      locked = node.locked;
+      kind = locked.type;
+    in
+    if kind == "github" then
+      let
+        host = locked.host or "github.com";
+      in
+      if host == "github.com" then
+        [
+          "api.github.com"
+          "codeload.github.com"
+          "github.com"
+        ]
+      else
+        [ host ]
+    else if kind == "gitlab" then
+      [ (locked.host or "gitlab.com") ]
+    else if kind == "sourcehut" then
+      [ (locked.host or "git.sr.ht") ]
+    else if kind == "tarball" || kind == "file" || kind == "git" || kind == "hg" then
+      [ (parseHttps locked.url).host ]
+    else
+      throw "renovate-artifacts: unsupported flake.lock input type '${kind}'";
+  flakeHosts = lib.concatMap flakeHostsFor lockedNodes;
+  gitNodes = lib.filter (node: node.locked.type == "git") lockedNodes;
+  gitHosts = lib.sort builtins.lessThan (
+    lib.unique (map (node: (parseHttps node.locked.url).host) gitNodes)
+  );
+  forgeRepoPaths = lib.sort builtins.lessThan (
+    lib.unique (
+      map (node: lib.removeSuffix "/" (lib.removeSuffix ".git" (parseHttps node.locked.url).path)) (
+        lib.filter (node: (parseHttps node.locked.url).host == forgeHost) gitNodes
+      )
+    )
+  );
+  substituterHosts = [
+    ncpsHost
+    "cache.nixos.org"
+  ];
+  tofuHosts = [
+    "api.opentofu.org"
+    "github.com"
+    "objects.githubusercontent.com"
+    "registry.opentofu.org"
+    "release-assets.githubusercontent.com"
+    "releases.hashicorp.com"
+  ];
+  allowedHosts = lib.sort builtins.lessThan (
+    lib.unique (flakeHosts ++ substituterHosts ++ tofuHosts)
+  );
+  egressConfig =
+    assert lib.assertMsg (lib.all (host: builtins.elem host allowedHosts) (
+      builtins.attrNames pinnedUpstreams
+    )) "renovate-artifacts: pinnedUpstreams must only reference allowlisted hosts";
+    pkgs.writeText "renovate-artifact-egress.json" (
+      builtins.toJSON {
+        hosts = allowedHosts;
+        git_hosts = gitHosts;
+        forge_repo_paths = forgeRepoPaths;
+        pinned_upstreams = pinnedUpstreams;
+        ncps_host = ncpsHost;
+        forge_host = forgeHost;
+        public_ca = publicCa;
+      }
+    );
+
   modules = pkgs.makeModulesClosure {
     kernel = lib.getOutput "modules" kernel;
     firmware = pkgs.runCommand "renovate-artifact-no-firmware" { } "mkdir -p $out";
@@ -95,7 +196,7 @@ let
     printf 'root:x:0:\n' > /etc/group
     printf '127.0.0.1 localhost\n' > /etc/hosts
     cat > /etc/nix/nix.conf <<'EOF'
-    experimental-features = nix-command flakes
+    experimental-features = nix-command flakes pipe-operators
     sandbox = false
     build-users-group =
     builders =
@@ -103,7 +204,10 @@ let
     cores = 2
     accept-flake-config = false
     flake-registry =
-    substituters = https://cache.nixos.org
+    substituters = https://${ncpsHost} https://cache.nixos.org
+    trusted-public-keys = @ncpsPublicKey@ cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+    always-allow-substitutes = true
+    http-connections = 16
     connect-timeout = 10
     EOF
     ip link set lo up
@@ -134,7 +238,9 @@ let
       ''
         mkdir -p root/{bin,dev,etc,proc,sys,base,work,nix/store,boot-modules}
         cp ${busybox} root/bin/busybox
-        install -m755 ${init} root/init
+        ncps_key="$(tr -d '\r\n' < ${ncpsPublicKeyFile})"
+        substitute ${init} root/init --replace-fail '@ncpsPublicKey@' "$ncps_key"
+        chmod 0755 root/init
         number=0
         if [ -f ${modules}/insmod-list ]; then
           while IFS= read -r module; do
@@ -181,7 +287,7 @@ let
     ln -s ${programs}/common.py "$out/common.py"
     substitute ${./_renovate-artifacts-egress.py} "$out/egress.py" \
       --replace-fail '@openssl@' '${lib.getExe pkgs.openssl}' \
-      --replace-fail '@publicCa@' '${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt'
+      --replace-fail '@egressConfig@' '${egressConfig}'
   '';
 in
 {

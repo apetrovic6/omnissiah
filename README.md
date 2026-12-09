@@ -2822,6 +2822,16 @@ time for the broker's disk setup and transfers; Renovate gives the command
 20 minutes, including the client-side snapshot and output import. These
 limits apply only to omnissiah.
 
+The worker substitutes Helm chart FODs (and fetched manifest YAML) read-only
+from `ncps.noosphere.uk` (falling back to `cache.nixos.org`) instead of
+fetching upstream chart repositories directly; its egress proxy only allows
+`flake.lock` sources, substituters, and OpenTofu provider hosts. Right after a
+`flake.lock` update that moves a Helm chart (before trusted master CI finishes
+uploading the new chart FOD to `ncps`), an omnissiah render task fails loudly
+with an `ncps`-missing error rather than opening a PR with stale manifests;
+wait for master CI to populate `ncps` and retry (or let the next weekly run
+succeed).
+
 **Omnissiah fork setup (manjo).** The pinned `gitea_fork` resource has no
 Actions setting. Immediately after applying the fork, **before any sync,
 push, or dry run**, turn Actions off on `renovate-bot/omnissiah`. This API

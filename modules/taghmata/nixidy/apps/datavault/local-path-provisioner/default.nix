@@ -19,7 +19,7 @@
         inherit namespace;
         createNamespace = true;
 
-        yamlSources = [ local-path-provisioner ];
+        yamls = [ (builtins.readFile local-path-provisioner) ];
 
         resources.storageClasses.local-path = lib.mkForce {
           provisioner = "rancher.io/local-path";

@@ -1,8 +1,6 @@
-{ self, config, ... }@flake:
-{
+{ self, config, ... }: {
   perSystem =
     {
-      config,
       pkgs,
       lib,
       self',
@@ -101,10 +99,6 @@
             self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.managerTest;
           renovate-artifact-worker-boundary =
             self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.boundaryTest;
-          renovate-chart-egress = import ../../machines/ryza/_renovate-artifacts-egress-check.nix {
-            inherit pkgs;
-            environment = config.nixidyEnvs.prod;
-          };
 
           # Fails at eval if a Forgejo one-job slot unit names a mandatory
           # path the installer doesn't create first (HOM-30), or class deadlines,
@@ -614,7 +608,7 @@
           # Kaneo's attachment bucket must allow only its serving origin.
           kaneo-cors-one-origin-per-rule =
             let
-              origin = "https://kaneo.${flake.config.noosphere.domain}";
+              origin = "https://kaneo.${config.noosphere.domain}";
               job = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/kaneo/Job-kaneo-s3-cors.yaml";
             in
             pkgs.runCommand "kaneo-cors-one-origin-per-rule"

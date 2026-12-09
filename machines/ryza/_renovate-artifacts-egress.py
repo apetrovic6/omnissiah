@@ -1,6 +1,7 @@
 import concurrent.futures
 import http.client
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -13,48 +14,44 @@ from pathlib import Path
 
 from common import exact, require
 
-# Dependency origins and their download/redirect endpoints, not the lab's
-# internal services. Wildcards are confined to public package/chart hosts.
-HOSTS = frozenset('''
-    api.flakehub.com api.github.com api.opentofu.org auth.docker.io bitnami.com cache.nixos.org
-    charts.jetstack.io charts.longhorn.io cloudnative-pg.io codeload.github.com code.forgejo.org codeberg.org
-    dl.k8s.io docker.io download.docker.com flakehub.com forge.ugalabugala.org ghcr.io git.clan.lol
-    github.com gitlab.com gitlab.gnome.org gitea.com gnu.org go.dev go.uber.org golang.org
-    helm.goharbor.io helm.nginx.com helm.noste.dev kubernetes.github.io nixos.org
-    objects.githubusercontent.com pkg-containers.githubusercontent.com production.cloudflare.docker.com proxy.golang.org
-    quay.io raw.githubusercontent.com registry-1.docker.io registry.npmjs.org
-    registry.opentofu.org registry.terraform.io release-assets.githubusercontent.com
-    releases.hashicorp.com releases.nixos.org s3.amazonaws.com spectrum-os.org
-    storage.googleapis.com sum.golang.org tarballs.nixos.org
-    www.gnu.org www.openssl.org www.python.org zlib.net
-'''.split())
-SUFFIXES = ('github.io', 'cachix.org')
+CFG = json.loads(Path('@egressConfig@').read_text())
+HOSTS = frozenset(CFG['hosts'])
+GIT_HOSTS = frozenset(CFG['git_hosts'])
+NCPS_HOST = CFG['ncps_host']
+FORGE_HOST = CFG['forge_host']
+PUBLIC_CA = CFG['public_ca']
+
+
+def _parse_pinned(raw):
+    pinned = {}
+    for host, addr in raw.items():
+        ip, port = addr.rsplit(':', 1)
+        pinned[host] = (str(ipaddress.IPv4Address(ip)), int(port))
+    return pinned
+
+
+PINNED_UPSTREAMS = _parse_pinned(CFG['pinned_upstreams'])
 FORGE = re.compile(
-    r'/manjo/(?:cuda-packages|pilot|rust-app-template)(?:\.git)?'
-    r'(?:/?|/HEAD|/info/refs(?:\?service=git-upload-pack)?|/git-upload-pack'
-    r'|/objects/(?:info/packs|[a-f0-9]{2}/[a-f0-9]{38,62}|pack/pack-[a-f0-9]{40,64}\.(?:idx|pack)))\Z'
+    '(?:' + '|'.join(re.escape(p) for p in CFG['forge_repo_paths']) + ')'
+    + r'(?:\.git)?'
+    + r'(?:/?|/HEAD|/info/refs(?:\?service=git-upload-pack)?|/git-upload-pack'
+    + r'|/objects/(?:info/packs|[a-f0-9]{2}/[a-f0-9]{38,62}|pack/pack-[a-f0-9]{40,64}\.(?:idx|pack)))\Z'
 )
-HOST_LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z')
+NCPS_PATH = re.compile(
+    r'/(?:nix-cache-info|[0-9a-df-np-sv-z]{32}\.narinfo'
+    r'|nar/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)?)\Z'
+)
 KEY = re.compile(rb'[A-Za-z0-9!#$%&\x27*+.^_`|~-]+\Z')
 GET_HEADERS = ('accept', 'accept-encoding', 'git-protocol', 'range', 'if-none-match', 'if-modified-since')
 RESPONSE_HEADERS = (
     'content-type', 'content-encoding', 'content-range', 'etag', 'last-modified',
-    'cache-control', 'location', 'www-authenticate', 'docker-content-digest', 'docker-distribution-api-version',
+    'cache-control', 'location',
 )
 MAX_TRANSFER = 2 * 1024**3
 
 
 def approved(host):
-    return host in HOSTS or any(
-        host.endswith('.' + suffix) and HOST_LABEL.fullmatch(host.removesuffix('.' + suffix))
-        for suffix in SUFFIXES
-    )
-
-
-def oci_bearer_allowed(host, path):
-    if host == 'code.forgejo.org':
-        return path.startswith('/v2/forgejo-helm/forgejo/')
-    return host in ('ghcr.io', 'quay.io', 'registry-1.docker.io') and path.startswith('/v2/')
+    return host in HOSTS
 
 
 def certificates(directory):
@@ -66,14 +63,14 @@ def certificates(directory):
                     '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign'], **quiet)
     subprocess.run([openssl, 'req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
                     '-keyout', key, '-out', csr, '-subj', '/CN=Artifact dependency proxy'], **quiet)
-    names = sorted(HOSTS | {'*.' + suffix for suffix in SUFFIXES})
+    names = sorted(HOSTS)
     Path(extensions).write_text('basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n'
                                 + 'subjectAltName=' + ','.join('DNS:' + name for name in names) + '\n')
     subprocess.run([openssl, 'x509', '-req', '-in', csr, '-CA', ca, '-CAkey', ca_key, '-CAcreateserial',
                     '-out', cert, '-days', '3650', '-extfile', extensions], **quiet)
     downstream = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     downstream.load_cert_chain(cert, key)
-    upstream = ssl.create_default_context(cafile='@publicCa@')
+    upstream = ssl.create_default_context(cafile=PUBLIC_CA)
     return downstream, upstream, Path(ca).read_bytes()
 
 
@@ -102,8 +99,20 @@ def request(stream):
 
 class PublicHTTPS(http.client.HTTPSConnection):
     def connect(self):
-        # Do not let TLS or a second DNS lookup pick an unchecked address. The
-        # guest cannot send DNS and only approved names are ever resolved here.
+        # Pinned split-horizon endpoints (ncps and the local public forge) dial
+        # their exact configured LAN target while still verifying TLS for self.host.
+        # Every other host must resolve exclusively to public global IPv4 addresses.
+        if self.host in PINNED_UPSTREAMS:
+            target = PINNED_UPSTREAMS[self.host]
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                sock.settimeout(self.timeout)
+                sock.connect(target)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError:
+                sock.close()
+                raise
         info = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)
         require(info, 'dependency host has no public IPv4 address')
         for entry in info:
@@ -128,7 +137,10 @@ def proxy(conn, host, upstream):
     with conn.makefile('rb') as stream:
         method, path, headers = request(stream)
         require(path.startswith('/') and not path.startswith('//'), 'not an origin-form request')
-        if host == 'forge.ugalabugala.org':
+        if host == NCPS_HOST:
+            require(method in ('GET', 'HEAD') and headers.get('content-length', '0') == '0', 'ncps is read-only')
+            require(NCPS_PATH.fullmatch(path) and '..' not in path, 'not an approved read-only ncps path')
+        if host == FORGE_HOST:
             require(FORGE.fullmatch(path), 'not an approved public forge repository')
         body = None
         send = {name: headers[name] for name in GET_HEADERS if name in headers}
@@ -136,7 +148,7 @@ def proxy(conn, host, upstream):
         if method == 'POST':
             # Git smart HTTP fetch uses this POST; never forward receive-pack
             # or arbitrary writes and never pass through guest credentials.
-            require(host in ('forge.ugalabugala.org', 'github.com', 'gitlab.com', 'codeberg.org', 'spectrum-os.org')
+            require(host in GIT_HOSTS
                     and re.fullmatch(r'/[A-Za-z0-9._/-]+/git-upload-pack', path)
                     and headers.get('content-type') == 'application/x-git-upload-pack-request', 'write request denied')
             length = headers.get('content-length', '')
@@ -145,11 +157,6 @@ def proxy(conn, host, upstream):
             send['Content-Type'] = headers['content-type']
         else:
             require(method in ('GET', 'HEAD') and headers.get('content-length', '0') == '0', 'write request denied')
-        auth = headers.get('authorization', '')
-        if oci_bearer_allowed(host, path) and re.fullmatch(r'Bearer [A-Za-z0-9._~+/-]+=*', auth):
-            # Only for anonymous public OCI token exchanges; the proxy itself
-            # has no credentials, client certs, cookies, or netrc.
-            send['Authorization'] = auth
     origin = PublicHTTPS(host, timeout=30, context=upstream)
     try:
         origin.request(method, path, body=body, headers=send)

@@ -14,6 +14,17 @@ from common import (
 
 NIX = ['nix', '--option', 'accept-flake-config', 'false']
 FAKE_HASH = b'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+NCPS_MISS_HINTS = (
+    b'helm-chart',
+    b'helm pull',
+    b'chart repository',
+    b'Could not resolve host',
+    b'no such host',
+    b'Temporary failure in name resolution',
+    b'network is unreachable',
+    b'403 Forbidden',
+    b'Failed to connect',
+)
 
 
 def run(*argv, capture=False, check=True):
@@ -33,6 +44,24 @@ def run(*argv, capture=False, check=True):
 
 def nix(command, *args, **kwargs):
     return run(*NIX, command, '--no-update-lock-file', *args, **kwargs)
+
+
+def render_nix(command, *args):
+    result = nix(command, *args, capture=True, check=False)
+    if result.returncode:
+        tail = result.stdout[-1200:].decode('utf-8', errors='replace')
+        failed_build = (
+            b"Cannot build '/nix/store/" in result.stdout
+            or b"builder for '/nix/store/" in result.stdout
+            or b"build of '/nix/store/" in result.stdout
+        )
+        if failed_build and any(hint in result.stdout for hint in NCPS_MISS_HINTS):
+            raise ValueError(
+                'render failed: chart or FOD missing from ncps '
+                '(wait for trusted master CI to populate ncps after a flake.lock bump): ' + tail
+            )
+        raise ValueError(f'nix exited {result.returncode}: ' + tail)
+    return result
 
 
 def materialize(root, name, kind, data):
@@ -82,11 +111,11 @@ def render(root, originals):
             old[name] = hashlib.sha256(data).digest()
     drift = '.#nixidyChecks.x86_64-linux.prod'
     # A stale baseline must not be absorbed into an unrelated Renovate change.
-    nix('build', '--no-link', drift)
+    render_nix('build', '--no-link', drift)
     for name, (kind, data) in pending.items():
         materialize(root, name, kind, data)
     run('git', 'add', '--force', '--', *pending)
-    nix('run', '.#render-prod')
+    render_nix('run', '.#render-prod')
     records = []
     total = 4 + HEADER.size
     for name in sorted(manifest_paths()):
@@ -100,7 +129,7 @@ def render(root, originals):
     # Stage only authorized outputs inside the guest, including additions and
     # deletions; a Git flake otherwise omits new files from the drift check.
     run('git', 'add', '--force', '--all', '--', RENDER_ROOT)
-    nix('build', '--no-link', drift)
+    render_nix('build', '--no-link', drift)
     records.extend((name, DELETE, b'') for name in sorted(old))
     return records
 
