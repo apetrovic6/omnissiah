@@ -58,7 +58,17 @@
           default = false;
           description = "Enable Imperium PostgreSQL server with declarative user password management.";
         };
-        package = mkPackageOption pkgs "postgresql" { };
+        package = mkOption {
+          type = types.nullOr types.package;
+          default = null;
+          example = lib.literalExpression "pkgs.postgresql_17";
+          description = ''
+            PostgreSQL package. `null` keeps the NixOS default, which follows
+            `system.stateVersion`. Setting it to another major version than the
+            one the data directory was created with is a major upgrade: plan a
+            pg_upgrade (HOM-13), never flip it in a routine deploy.
+          '';
+        };
 
         port = mkOption {
           type = types.port;
@@ -242,6 +252,7 @@
       config = mkIf (cfg.enable && cfg.users != { }) {
         services.postgresql = {
           enable = true;
+          package = mkIf (cfg.package != null) cfg.package;
 
           extensions = ps: mapAttrsToList (_: f: f ps) cfg.extensions;
 

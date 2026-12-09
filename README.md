@@ -5862,8 +5862,14 @@ No RKE2 restart is expected.
        rm -rf -- "/var/lib/$dir" "/var/lib/private/$dir"
      done
    done
+   # DynamicUser leaves dangling symlinks in /var/lib (e.g. forgejo-runner-cargo,
+   # forgejo-runner/<name>); remove the links themselves, then the empty parents.
+   find /var/lib -maxdepth 1 -name 'forgejo-runner*' -type l -delete 2>/dev/null || true
+   find /var/lib/forgejo-runner -maxdepth 1 -type l -delete 2>/dev/null || true
    rmdir --ignore-fail-on-non-empty /var/lib/forgejo-runner /var/lib/private/forgejo-runner 2>/dev/null || true
-   ls -d /var/lib/forgejo-runner* /var/lib/private/forgejo-runner* 2>/dev/null || echo 'runner state gone'
+   # One count over both trees: `ls a* b* || echo` fires as soon as one glob is empty.
+   n=$(find /var/lib /var/lib/private -maxdepth 1 -name 'forgejo-runner*' | wc -l)
+   if [ "$n" = 0 ]; then echo 'runner state gone'; else echo "runner state left: $n path(s)"; fi
    EOF
    ```
 
@@ -6237,8 +6243,14 @@ rewrites its UUID, and from then on refuses its old token as an
      done
    done
    rm -rf -- /var/lib/private/forgejo-runner-cargo /var/lib/private/forgejo-runner/cerberus
+   # DynamicUser leaves dangling symlinks in /var/lib (e.g. forgejo-runner-cargo,
+   # forgejo-runner/<name>); remove the links themselves, then the empty parents.
+   find /var/lib -maxdepth 1 -name 'forgejo-runner*' -type l -delete 2>/dev/null || true
+   find /var/lib/forgejo-runner -maxdepth 1 -type l -delete 2>/dev/null || true
    rmdir --ignore-fail-on-non-empty /var/lib/forgejo-runner /var/lib/private/forgejo-runner 2>/dev/null || true
-   ls -d /var/lib/forgejo-runner* /var/lib/private/forgejo-runner* 2>/dev/null || echo 'runner state gone'
+   # One count over both trees: `ls a* b* || echo` fires as soon as one glob is empty.
+   n=$(find /var/lib /var/lib/private -maxdepth 1 -name 'forgejo-runner*' | wc -l)
+   if [ "$n" = 0 ]; then echo 'runner state gone'; else echo "runner state left: $n path(s)"; fi
    SH
    ```
 
