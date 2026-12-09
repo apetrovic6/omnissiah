@@ -92,6 +92,104 @@ To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
 `NoSchedule` toleration. Do not select it for workloads that need Longhorn
 PVCs. Only Luna, Sol and Terra may announce MetalLB's LAN VIPs.
 
+### Off-site metrics (HOM-11)
+
+Prometheus pulls Cypramundi and Alfrost over a separate Clan WireGuard
+instance, `offsite-mon`. Servitor is the only home peer. The scrape jobs use
+literal IPv6 overlay targets and an IPv4 HTTP proxy on `192.168.1.13:9310`;
+the proxy only allows the cluster node IPs to fetch the enrolled exporters'
+`/metrics`. There is no home WAN forward, cluster networking change, or
+dependency on Pangolin/Newt. The overlay uses networkd and reserves UDP
+51821 on the VPSes and 51822 on Servitor; Newt keeps 51820, including after
+the move to Servitor. Do not forward 51822 or open it in the home firewall.
+
+**Operator rollout.** Both `inventory/offsite-hosts.nix` and
+`inventory/offsite-scrapes.nix` ship `false`. With hosts disabled the Clan
+instances and their generators are absent; routine updates cannot enroll
+hosts or activate the overlay, even if the vars already exist.
+
+1. On both VPSes, record listen ports and IPv4/IPv6 routes; on Cypramundi
+   also record `wg0` and the existing Pangolin listeners. Confirm UDP 51821
+   is unused on the VPSes and UDP 51822 is unused on Servitor. Check time
+   sync on all three and the cluster. Keep Cypramundi's ntpd workaround
+   and existing provider rules.
+2. On the approved rollout branch, set `inventory/offsite-hosts.nix` to
+   `true`. Leave `inventory/offsite-scrapes.nix` false. Generate only the
+   two new Clan generators for `alfrost`, `cypramundi` and `servitor`
+   (from the dev shell):
+
+   ```sh
+   for machine in alfrost cypramundi servitor; do
+     CLAN_NO_COMMIT=1 clan vars generate "$machine" --generator wireguard-network-offsite-mon
+     CLAN_NO_COMMIT=1 clan vars generate "$machine" --generator wireguard-keys-offsite-mon
+   done
+   ```
+
+   Verify distinct controller `/56`s in the same `/40`, no existing ULA
+   overlap, and each participant's encrypted private-key access. Never
+   print private keys. Commit the required public vars and encrypted keys
+   together with the host switch **on the rollout branch**. An enabled host
+   cannot build until the vars are present. Don't merge or deploy that branch
+   with partial provisioning. Build all three configs from it before switching.
+3. Allow only the new UDP 51821 on each VPS provider firewall. It is
+   stateless: check inbound destination 51821 and outbound access to the
+   home NAT source port and to the other VPS's 51821. Restrict the source
+   to the home egress IPv4 and other VPS where the provider supports it
+   and the home egress address is stable. Don't open TCP 9100 or change
+   any Newt, Pangolin, SSH or NTP rules.
+4. Deploy Alfrost and Servitor from that branch first, then Cypramundi
+   with console access available: the first netdev can restart networkd.
+   Check `systemctl is-active offsite-monitoring-firewall` before testing
+   the tunnel and `networkctl status offsite-mon` for the configured link.
+   Networkd manages the physical uplinks independently; a failed isolation
+   service leaves only `offsite-mon` down. After correcting the error,
+   start `offsite-monitoring-firewall.service` to activate the overlay.
+   Also start it explicitly after a re-enable if the old down netdev was
+   retained; the device event only starts the service for a new link.
+   Check `wg show offsite-mon latest-handshakes` and
+   `ip -6 route get <controller-ULA>`. Use `ss -lnt` to confirm each
+   exporter binds precisely its bracketed ULA; verify TCP 9100 is closed
+   on public addresses and the proxy rejects non-cluster sources.
+   Compare uplink routes, existing Newt/Pangolin bindings, `wg0` and
+   external access with the baseline.
+5. From the Prometheus pod/network, prove complete `/metrics` pulls via
+   the proxy, including after placement on any workload node. Check that
+   Kubernetes InternalIPs, Calico IPv4 annotations and existing pod
+   readiness are unchanged. Use `kubectl --context default` explicitly.
+   Only then set `inventory/offsite-scrapes.nix` to `true`, run
+   `nix run .#render-prod`, review the new `ScrapeConfig`s and `clan-nodes`
+   rules, and run `nix build .#nixidyChecks.x86_64-linux.prod`. Commit the
+   switch and rendered manifests together and merge the reviewed branch:
+   ArgoCD applies scrapes and alerts as soon as it sees that merge.
+   Check `up{job=~"alfrost-node|cypramundi-node"} == 1` for both.
+6. In an approved drill, interrupt only one exporter/tunnel path. After
+   five minutes of failed scrapes expect `ClanNodeTargetDown`; a missing
+   scrape target instead triggers `ClanNodeTargetAbsent` after five
+   minutes of absence. Verify recovery and that the other VPS stayed up.
+   If Servitor fails, its own availability alert takes precedence; if
+   Servitor answers but the proxy is inactive or missing, expect
+   `ClanOffsiteScrapeProxyDown` instead of two VPS-down alerts. A two-minute
+   gateway lookback keeps a single missed scrape from clearing a VPS alert.
+   Alertmanager publishes to Cerberus ntfy over LAN even without Pangolin.
+   An off-LAN phone still needs Pangolin to fetch the message; verify LAN
+   and off-LAN receipt separately. Reliable off-LAN paging during a
+   Cypramundi outage requires a separately approved independent recipient.
+
+**Rollback.** For a full rollback, set the scrape switch back to `false`,
+render, and roll out that manifest change before setting the host switch to
+`false` and redeploying the three hosts. Stopping the isolation service
+brings the overlay link down and removes its dedicated IPv6 firewall rules;
+no reboot is required. If networkd retains the down `offsite-mon` device,
+it can be deleted after redeploying with the host switch off. Close only
+the two new provider UDP allowances.
+For one controller, remove its `offsite` tag, re-render and
+merge the affected scrape/rule changes before switching hosts to the
+updated peers and ACLs. Servitor's default hostname subnet follows the
+remaining controller; each scrape still targets its own controller.
+Revoke any suspect WireGuard key at all counterparts. Recheck LAN scrapes,
+Pangolin access, and the saved IPv4/IPv6 route and socket baselines. No
+phone, laptop or Newt changes are part of this procedure.
+
 ### Modules
 
 Each noosphere domain is one NixOS module, `nixosModules.<domain>`, holding

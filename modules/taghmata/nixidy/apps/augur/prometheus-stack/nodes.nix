@@ -1,27 +1,46 @@
-# One ScrapeConfig per clan machine outside the cluster, generated from
-# inventory/machines.nix: every `base` NixOS machine that is not an RKE2 node
-# (those have the DaemonSet) and has an address in cartographa. A machine added
-# to the inventory is scraped on the next render, with nothing to write here;
-# its exporter comes from the `base` service (modules/rites/node-exporter.nix).
+# One ScrapeConfig per non-RKE2 LAN `base` or provisioned `offsite` host.
+# The off-site jobs keep literal WireGuard targets; their LAN proxy opens
+# the IPv6 connection on behalf of the IPv4 Prometheus pod.
 #
 # Each machine gets its own job, `<host>-node`. cerberus's is unchanged from
 # when it was the only one, so ./cerberus-alerts.nix (job="cerberus-node")
 # keeps working as is.
 { ... }: {
   nixidy.envs.prod.apps.prometheus-node-scrape =
-    { cartographa, ... }:
+    {
+      cartographa,
+      lib,
+      vars,
+      ...
+    }:
     let
       namespace = "observability";
       port = 9100;
 
       inherit ((import ../../../../../../inventory/machines.nix { }).inventory) machines;
-      scraped = builtins.filter (
+      overlay = import ../../../../../cartographa/_offsite-monitoring.nix {
+        inherit lib machines vars;
+        inherit (cartographa) hosts;
+        enableHosts = cartographa.offsiteHostsEnabled;
+      };
+      offsite = host: overlay.controllers ? ${host};
+      offsiteHosts =
+        if !cartographa.offsiteScrapes then
+          [ ]
+        else if !overlay.enableHosts then
+          throw "offsite monitoring: enable the hosts before enabling scrapes"
+        else if overlay.ready then
+          builtins.attrNames overlay.controllers
+        else
+          throw "offsite monitoring: provision Clan network and key vars for every participant before enabling scrapes";
+      lanHosts = builtins.filter (
         name:
         let
           m = machines.${name};
           tags = m.tags or [ ];
         in
         builtins.elem "base" tags
+        && !offsite name
         && !(builtins.elem "taghmata" tags)
         && (m.machineClass or "nixos") == "nixos"
         && cartographa.hosts ? ${name}
@@ -32,7 +51,7 @@
           tags = machines.${name}.tags or [ ];
         in
         name != "cerberus" && !(builtins.elem "workstation" tags) && !(builtins.elem "laptop" tags)
-      ) scraped;
+      ) lanHosts;
 
       # The job name is deliberately NOT "node-exporter".
       #
@@ -52,6 +71,10 @@
       # hardcodes job="node-exporter" in every query) will not offer cerberus; that is
       # reported rather than fixed, because cloning a dashboard is a separate change.
       jobName = host: "${host}-node";
+      gatewayUp = ''up{job="${jobName overlay.gateway}"}'';
+      proxyActive = ''node_systemd_unit_state{job="${jobName overlay.gateway}",name="offsite-scrape-proxy.service",state="active"}'';
+      # Bridge a missed gateway scrape without resolving an existing VPS alert.
+      gatewayReady = "(max_over_time(${gatewayUp}[2m]) == 1 and on() max_over_time(${proxyActive}[2m]) == 1)";
     in
     {
       # Why a ScrapeConfig and not a selector-less Service + Endpoints + ServiceMonitor:
@@ -91,7 +114,8 @@
         map (
           host:
           let
-            address = cartographa.hosts.${host};
+            target =
+              if offsite host then overlay.target host else "${cartographa.hosts.${host}}:${toString port}";
           in
           {
             name = jobName host;
@@ -118,7 +142,7 @@
 
                 staticConfigs = [
                   {
-                    targets = [ "${address}:${toString port}" ];
+                    targets = [ target ];
 
                     # A stable, human-readable label that survives every relabel below and
                     # appears on every series and every alert. The address is the thing a
@@ -147,10 +171,23 @@
                     targetLabel = "instance";
                   }
                 ];
+              }
+              // lib.optionalAttrs (offsite host) {
+                inherit (overlay) proxyUrl;
+                honorTimestamps = false;
+                bodySizeLimit = "5MB";
+                sampleLimit = 10000;
+                metricRelabelings = [
+                  {
+                    action = "keep";
+                    sourceLabels = [ "__name__" ];
+                    regex = "(node_|process_|go_|promhttp_).*";
+                  }
+                ];
               };
             };
           }
-        ) scraped
+        ) (lanHosts ++ offsiteHosts)
       );
 
       # Down/absent alerts for the servers among them. Workstations and laptops
@@ -168,42 +205,62 @@
         spec.groups = [
           {
             name = "clan-nodes.availability";
-            rules = builtins.concatMap (
-              host:
-              let
-                sel = ''job="${jobName host}"'';
-              in
-              [
-                {
-                  alert = "ClanNodeTargetDown";
-                  expr = "up{${sel}} == 0";
-                  "for" = "5m";
-                  labels = {
-                    severity = "critical";
-                    inherit host;
-                  };
-                  annotations = {
-                    summary = "${host} is not answering its metrics scrape";
-                    description = "The scrape of ${cartographa.hosts.${host}}:${toString port} has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the node the Prometheus pod is on (modules/rites/node-exporter.nix).";
-                  };
-                }
-                {
-                  # up == 0 goes silent when the target vanishes from the config,
-                  # which is the monitoring breaking rather than the host.
-                  alert = "ClanNodeTargetAbsent";
-                  expr = "absent(up{${sel}})";
-                  "for" = "5m";
-                  labels = {
-                    severity = "critical";
-                    inherit host;
-                  };
-                  annotations = {
-                    summary = "${host} is not being scraped at all";
-                    description = "No target for job=${jobName host} exists in the Prometheus configuration: check the ScrapeConfig ${jobName host} in observability and the Targets page.";
-                  };
-                }
-              ]
-            ) servers;
+            rules =
+              builtins.concatMap (
+                host:
+                let
+                  sel = ''job="${jobName host}"'';
+                in
+                [
+                  {
+                    alert = "ClanNodeTargetDown";
+                    # If the shared gateway is down, page on it instead of
+                    # attributing two independent outages to the VPSes.
+                    expr = "up{${sel}} == 0" + lib.optionalString (offsite host) " and on() ${gatewayReady}";
+                    "for" = "5m";
+                    labels = {
+                      severity = "critical";
+                      inherit host;
+                    };
+                    annotations = {
+                      summary = "${host} is not answering its metrics scrape";
+                      description =
+                        if offsite host then
+                          "The scrape of ${overlay.target host} via ${overlay.gateway} has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP ${toString overlay.controllerPort}."
+                        else
+                          "The scrape of ${cartographa.hosts.${host}}:${toString port} has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the node the Prometheus pod is on (modules/rites/node-exporter.nix).";
+                    };
+                  }
+                  {
+                    # up == 0 goes silent when the target vanishes from the config,
+                    # which is the monitoring breaking rather than the host.
+                    alert = "ClanNodeTargetAbsent";
+                    expr = "absent(up{${sel}})";
+                    "for" = "5m";
+                    labels = {
+                      severity = "critical";
+                      inherit host;
+                    };
+                    annotations = {
+                      summary = "${host} is not being scraped at all";
+                      description = "No target for job=${jobName host} exists in the Prometheus configuration: check the ScrapeConfig ${jobName host} in observability and the Targets page.";
+                    };
+                  }
+                ]
+              ) (servers ++ offsiteHosts)
+              ++ lib.optional (offsiteHosts != [ ]) {
+                alert = "ClanOffsiteScrapeProxyDown";
+                expr = "${gatewayUp} == 1 unless on() (${proxyActive} == 1)";
+                "for" = "5m";
+                labels = {
+                  severity = "critical";
+                  host = overlay.gateway;
+                };
+                annotations = {
+                  summary = "${overlay.gateway}'s off-site metrics proxy is not active";
+                  description = "The gateway responds to its LAN scrape but offsite-scrape-proxy.service has not reported active for over 5 minutes. Check that unit on ${overlay.gateway}; it is shared by all off-site node scrapes.";
+                };
+              };
           }
         ];
       };
