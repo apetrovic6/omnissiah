@@ -1140,6 +1140,24 @@ in the guest.
    install exists. Don't also run `rig daemon start`; restart through systemd.
 4. `rig terminal open saved:kernel` (or `rig tui`) and talk to the operator.
 
+**Package.** `packages.x86_64-linux.openrig` builds `@openrig/cli` from its npm
+tarball (`modules/rites/_openrig/`, wired in `modules/rites/openrig-package.nix`)
+on node 22 with a generated `package-lock.json`. The guests don't use it yet.
+It carries one patch: OpenRig copies files out of its install dir with their
+modes, which from the read-only store leaves rig-owned copies without the
+write bit, so a later rewrite fails silently; six sites are patched, each
+count-checked before and after, so a release that moves one fails the build.
+The build runs `rig --version` and opens an in-memory SQLite database with the
+packaged better-sqlite3; `checks.x86_64-linux.openrig-doctor` runs
+`rig doctor --json` in a throwaway home and requires `daemon_dist` and
+`ui_dist` to pass (the other rows describe the machine).
+
+Bump it on purpose, after reading the release's `CHANGELOG.md`:
+`nix run .#openrig-bump -- <version>` rewrites `source.json` (version and
+hashes) and `package-lock.json`, then builds the package and the doctor check.
+If a patched site moved, re-read it and update `modePatch` in
+`_openrig/package.nix`.
+
 ## Cluster applications
 
 The applications on taghmata are under `modules/taghmata/nixidy/apps`. Each is
