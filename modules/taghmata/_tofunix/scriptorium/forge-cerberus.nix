@@ -365,13 +365,18 @@ in
     # generated password), like ci-bot's: the provider logs in on every plan,
     # so a new instance's account must exist first
     #   nix run .#tofunix -- apply -target=gitea_user.rig-<name>
-    # and its password var must never be regenerated alone. write:repository
-    # is what an AGit push and a pull request's POST/PATCH need, read:user
-    # GET /api/v1/user; the account's read grants bound it (restricted, no
-    # forks, its runs wait for an Approve). tofunix doesn't deliver it: export
-    # it into the stygies var
-    #   nix run .#tofunix -- output -raw rig_<name>_forgejo_token \
-    #     | clan vars set stygies openrig-<name>-forgejo-token/token
+    # and its password var must never be regenerated alone (if it ever
+    # differs, every plan fails: reset the account's password to the var
+    # with `forgejo admin user change-password`). The guest pushes over SSH
+    # with its key; the token is for the API: write:repository for editing
+    # its pull requests (title, description: a PATCH under the repository
+    # scope), write:issue for comments on them, read:user for
+    # GET /api/v1/user. The account bounds it (restricted, read grants only,
+    # no repos or forks of its own, its runs wait for an Approve). tofunix
+    # doesn't deliver it; export it into the stygies var, refusing an empty
+    # one (README "OpenRig", Forgejo token):
+    #   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
+    #     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token
     # Rotate with `apply -replace=gitea_token.rig-<name>`, then the export
     # again, deploy stygies and restart the VM.
     {
@@ -389,6 +394,7 @@ in
           name = "openrig-${name}-seats";
           scopes = [
             "write:repository"
+            "write:issue"
             "read:user"
           ];
         })

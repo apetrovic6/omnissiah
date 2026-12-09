@@ -23,14 +23,20 @@
 #     working unit, a malformed one fails it and leaves the file empty.
 #   - `rig config`: the declared keys read back with source `file`, a value
 #     changed in the guest is put back at the next start, a key set by hand
-#     is left alone, and a key dropped from the declaration (the `changed`
-#     specialisation) is reset to its default.
-#   - People: a declared person is added after the daemon's start, again is
-#     a no-op, a changed one gets `human set` (display name, delivery class),
-#     a new default is chosen, and a person added by hand is left alone.
+#     is left alone, junk lines in the state file are skipped, and a key
+#     dropped from the declaration (the `changed` specialisation) is reset
+#     to its default. A set config.json makes fail (`badpair`) doesn't keep
+#     the daemon down: it is logged, config-failed is written and
+#     openrig-reconcile fails, until a start applies it.
+#   - People: a declared person is added by the run the daemon's start
+#     pulls in, again is a no-op, a changed one gets `human set` (display
+#     name, delivery class) and keeps its availability, a new default is
+#     chosen, and a person added by hand is left alone.
 #   - Git excludes: the declared lines are merged once each, and a line that
 #     was in ~/.config/git/ignore before stays.
-#   - tmux: a server started as rig has OpenRig's mouse and history-limit.
+#   - tmux: a server started as rig has OpenRig's mouse and history-limit,
+#     and neither a login shell nor the daemon has TMUX_TMPDIR, so both use
+#     /tmp/tmux-1000.
 #
 # The older package is the same build with a lower version attribute: the
 # gate reads the version from Nix, so nothing needs rebuilding.
@@ -88,6 +94,11 @@ pkgs.testers.runNixOSTest {
     services.imperium.openrigGuest = {
       inherit package;
       settings."snapshots.periodic.retention_keep" = 20;
+      # As rig-personal: the serialised order must read back "claude,codex".
+      providers = [
+        "claude"
+        "codex"
+      ];
       humans.manjo = {
         displayName = "manjo";
         default = true;
@@ -111,6 +122,11 @@ pkgs.testers.runNixOSTest {
             default = true;
           };
         };
+      };
+      # A declared key the guest's config.json makes `rig config set` refuse
+      # (the test writes criticalPercent 40; 50 >= 40 breaks the pair rule).
+      badpair.configuration.services.imperium.openrigGuest.settings = {
+        "health.context_pressure.warning_percent" = 50;
       };
       older.configuration.services.imperium.openrigGuest.package = lib.mkForce olderPackage;
       allowed.configuration.services.imperium.openrigGuest = {
@@ -293,6 +309,7 @@ pkgs.testers.runNixOSTest {
 
       T = "/run/rig/forgejo-token"
       STATE = "/home/rig/.local/state/openrig-nix/config-keys"
+      FAILED = "/home/rig/.local/state/openrig-nix/config-failed"
       IGNORE = "/home/rig/.config/git/ignore"
       EXCLUDES = json.loads('${builtins.toJSON nodes.machine.services.imperium.openrigGuest.gitExcludes}')
 
@@ -331,6 +348,14 @@ pkgs.testers.runNixOSTest {
           assert machine.succeed(f"stat -c '%a %U %G' {T}").strip() == "600 rig users"
           return machine.succeed(f"cat {T}")
 
+      with subtest("the daemon's start pulled in openrig-reconcile"):
+          # Nothing has started it by hand yet.
+          machine.wait_until_succeeds(
+              "journalctl _SYSTEMD_USER_UNIT=openrig-reconcile.service --no-pager -o cat"
+              + " | grep -q 'openrig-reconcile: adding manjo'"
+          )
+          assert "manjo" in people()
+
       with subtest("rig-secrets: rig's alone; none, empty and valid work; malformed fails"):
           machine.succeed("systemctl is-active rig-secrets")
           assert machine.succeed("stat -c '%a %U %G' /run/rig").strip() == "700 rig users"
@@ -355,7 +380,7 @@ pkgs.testers.runNixOSTest {
           assert token_file() == ""
 
       with subtest("rig config: declared keys from the file, re-applied, others left alone"):
-          for key, value in [("provider.selected", "claude"), ("snapshots.periodic.retention_keep", 20)]:
+          for key, value in [("provider.selected", "claude,codex"), ("snapshots.periodic.retention_keep", 20)]:
               c = config(key)
               assert c["source"] == "file" and c["value"] == value, (key, c)
           print(rig("rig config --with-source"))
@@ -364,10 +389,18 @@ pkgs.testers.runNixOSTest {
           ], machine.succeed(f"cat {STATE}")
           rig("rig config set snapshots.periodic.retention_keep 7")
           rig("rig config set output.compact true")
+          # Junk in the state file: never handed to `rig config reset`.
+          rig(f"printf '%s\\n' 'Bad Key' -- '--all' >> {STATE}")
           restart()
           assert config("snapshots.periodic.retention_keep")["value"] == 20
           c = config("output.compact")
           assert c["source"] == "file" and c["value"] is True, c
+          assert machine.succeed(f"cat {STATE}").split() == [
+              "provider.selected", "snapshots.periodic.retention_keep"
+          ], machine.succeed(f"cat {STATE}")
+          j = journal()
+          assert "skipping 'Bad Key'" in j and "skipping '--all'" in j, j
+          machine.succeed(f"test ! -e {FAILED}")
 
       with subtest("people: added once after a start, then a no-op; others left alone"):
           p = people()
@@ -403,8 +436,20 @@ pkgs.testers.runNixOSTest {
           assert rig("tmux -L phase3 show -gv history-limit").strip() == "10000"
           assert rig("tmux -L phase3 show -gv default-terminal").strip() == "tmux-256color"
           rig("tmux -L phase3 kill-server")
+          # The daemon starts its server on the default socket of an
+          # environment without TMUX_TMPDIR; a login shell must look there.
+          assert rig("echo ''${TMUX_TMPDIR:-unset}").strip() == "unset"
+          pid = machine.succeed(
+              "systemctl --user -M rig@ show -P MainPID openrig-daemon"
+          ).strip()
+          machine.fail(f"tr '\\0' '\\n' < /proc/{pid}/environ | grep -q '^TMUX_TMPDIR='")
+          rig("tmux new-session -d -s probe")
+          machine.succeed("test -S /tmp/tmux-1000/default")
+          rig("tmux kill-session -t probe")
 
       with subtest("a dropped key is reset; a changed person gets human set; a new default"):
+          # Set in the guest, not declared: human set must keep it.
+          rig("rig gateway human set manjo availability focus")
           rig("systemctl --user stop openrig-daemon")
           switch("${toplevel}/specialisation/changed")
           restart()
@@ -419,7 +464,9 @@ pkgs.testers.runNixOSTest {
           assert p["guest"]["displayName"] == "Guest", p
           assert default_person()["default"] == "ops", default_person()
           log = reconcile_log()
-          assert "manjo display-name -> Manjo P" in log and "manjo delivery-class -> A" in log, log
+          assert "manjo display-name 'manjo' -> 'Manjo P'" in log, log
+          assert "manjo delivery-class B -> A" in log, log
+          assert p["manjo"]["availability"] == "focus", p
 
       with subtest("back: the key is set again, manjo restored and the default"):
           rig("systemctl --user stop openrig-daemon")
@@ -432,6 +479,43 @@ pkgs.testers.runNixOSTest {
           # No longer declared, but never removed.
           assert "ops" in p, p
           assert default_person()["default"] == "manjo", default_person()
+          assert p["manjo"]["availability"] == "focus", p
+
+      with subtest("a set config.json refuses doesn't keep the daemon down"):
+          rig("systemctl --user stop openrig-daemon")
+          cfgfile = "${home}/config.json"
+          rig(
+              f"jq '.health.contextPressure.criticalPercent = 40' {cfgfile} > {cfgfile}.new"
+              + f" && mv {cfgfile}.new {cfgfile}"
+          )
+          switch("${toplevel}/specialisation/badpair")
+          rig("systemctl --user start openrig-daemon")
+          ready()
+          machine.succeed("systemctl --user -M rig@ is-active openrig-daemon")
+          assert "1 setting(s) not applied" in journal(), journal()
+          failed = machine.succeed(f"cat {FAILED}")
+          assert "set health.context_pressure.warning_percent" in failed, failed
+          # Shows as a failed unit (after doing the people).
+          rig_fail("systemctl --user start openrig-reconcile")
+          assert "health.context_pressure.warning_percent" in machine.succeed(f"cat {STATE}")
+          # Fixed in the guest: the next start applies it and clears the marker.
+          rig(
+              f"jq 'del(.health.contextPressure.criticalPercent)' {cfgfile} > {cfgfile}.new"
+              + f" && mv {cfgfile}.new {cfgfile}"
+          )
+          restart()
+          c = config("health.context_pressure.warning_percent")
+          assert c["source"] == "file" and c["value"] == 50, c
+          machine.succeed(f"test ! -e {FAILED}")
+
+      with subtest("back again: the pair key is reset"):
+          rig("systemctl --user stop openrig-daemon")
+          switch("${toplevel}")
+          restart()
+          assert config("health.context_pressure.warning_percent")["source"] == "default"
+          assert machine.succeed(f"cat {STATE}").split() == [
+              "provider.selected", "snapshots.periodic.retention_keep"
+          ]
           modes_ok("after phase 3")
     '';
 }

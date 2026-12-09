@@ -45,6 +45,7 @@
       keyGenerator = name: "openrig-${name}-forgejo-ssh";
       claudeGenerator = name: "openrig-${name}-claude-token";
       tokenGenerator = name: "openrig-${name}-forgejo-token";
+      tokenFile = name: hostConfig.clan.core.vars.generators.${tokenGenerator name}.files.token.path;
       # Where the guest keeps the Claude token: tmpfs, so never on /home's disk.
       claudeEnv = "/run/rig/claude.env";
       account = name: "rig-${name}";
@@ -136,9 +137,13 @@
               forgejo-ssh = hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
               # The instance's `claude setup-token` token (README "OpenRig").
               claude-token = hostConfig.clan.core.vars.generators.${claudeGenerator name}.files.token.path;
-              # The account's Forgejo token (README "OpenRig", Forgejo token);
-              # empty until tofunix has minted it.
-              forgejo-token = hostConfig.clan.core.vars.generators.${tokenGenerator name}.files.token.path;
+            }
+            // lib.optionalAttrs (tokenFile name != "/no-such-path") {
+              # The account's Forgejo token (README "OpenRig", Forgejo token).
+              # Only once the var exists: clan points a missing one at
+              # /no-such-path, which QEMU can't open, so the VM wouldn't
+              # start. Without it the guest has no Forgejo login.
+              forgejo-token = tokenFile name;
             };
           };
 
@@ -403,8 +408,8 @@
               };
               # The instance account's Forgejo token. tofunix mints it
               # (forge-cerberus.nix, gitea_token.rig-<name>); set it from there:
-              #   nix run .#tofunix -- output -raw rig_<name>_forgejo_token \
-              #     | clan vars set stygies openrig-<name>-forgejo-token/token
+              #   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
+              #     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token
               # (`clan vars set` stores what it reads; this script runs only
               # for `clan vars generate`). Until then an empty answer is fine:
               # the guest then has no Forgejo login, and a deploy doesn't

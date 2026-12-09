@@ -10,8 +10,13 @@
 {
   personal = {
     index = 1;
-    # As registered in the trial (README "OpenRig", people): the one
-    # person, so the default already.
+    # As set in the trial (read live 2026-12-09), so the first boot changes
+    # nothing: provider.selected "claude,codex"; manjo, class B, the
+    # chosen default.
+    openrig.providers = [
+      "claude"
+      "codex"
+    ];
     openrig.humans.manjo = {
       displayName = "manjo";
       default = true;

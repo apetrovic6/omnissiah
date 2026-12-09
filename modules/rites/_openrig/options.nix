@@ -23,9 +23,12 @@ in
       `rig config` settings, by their dotted public names (`rig config
       --help`). Applied with `rig config set` before every daemon start, so
       Nix wins over a change made in the guest; a key dropped from here is
-      `rig config reset` once. Keys not named here stay the guest's. The
+      `rig config reset` once, to OpenRig's default (not to what the guest
+      had before Nix set it). Keys not named here stay the guest's. The
       build sets each one in a throwaway home, so an unknown key or a bad
-      value fails the build.
+      value fails the build; one the guest's config.json makes fail at a
+      start is logged and skipped (the daemon starts; openrig-reconcile
+      fails so it shows).
     '';
   };
   providers = mkOption {
