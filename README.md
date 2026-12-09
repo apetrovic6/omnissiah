@@ -1115,8 +1115,26 @@ agents are idle (`rig down` first).
 **Access.** `ssh -J root@stygies rig@10.98.1.2` (the same keys as stygies's
 root). Those are your login keys; the agents never get them. From the phone, use an SSH client with stygies as the jump host.
 
+**Claude login.** Each instance gets a `claude setup-token` token (valid about
+a year) from a Clan var, not an interactive login. On the PC, signed into the
+instance's account (personal: your own; work: DevZero, a token of its own, not
+Hermes's):
+1. `claude setup-token`, copy the `sk-ant-oat01-…` token, then
+   `wl-paste | clan vars set stygies openrig-<name>-claude-token/token` (the
+   hidden prompt has mangled long tokens). Commit the var.
+2. Deploy stygies, then `systemctl restart microvm@rig-<name>` (deploys don't
+   restart the VM).
+
+QEMU passes it in as a credential; `rig-claude-token.service` writes
+`/run/rig/claude.env` (tmpfs, rig only) at every boot, and the daemon, its tmux
+seats and SSH logins export `CLAUDE_CODE_OAUTH_TOKEN` from it. Rotate it the
+same way; revoke it at claude.ai (Settings → Claude Code). Codex has no such
+token: its ChatGPT login rotates its refresh token, so it stays a device login
+in the guest.
+
 **First run** (in the guest, as `rig`):
-1. `claude auth login` and `codex login --device-auth`. The logins stay in `/home`.
+1. `codex login --device-auth` (it stays in `/home`). `claude` is already
+   logged in from the token; check with `claude -p "say hi"`.
 2. `npm install -g @openrig/cli` (into `~/.npm-global`), then `rig setup --dry-run --providers claude,codex`. Read what it would change before `rig setup`.
 3. `systemctl --user start openrig-daemon`. The unit starts at boot once the
    install exists. Don't also run `rig daemon start`; restart through systemd.
