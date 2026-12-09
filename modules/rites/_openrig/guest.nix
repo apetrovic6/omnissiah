@@ -22,8 +22,12 @@ let
   llm = self.inputs.magos.inputs.llm-agents.packages.${system};
   magos = self.inputs.magos.packages.${system};
   # The live `starter` rig still names agent specs in the npm install (README
-  # "OpenRig", migration), so it stays on disk, behind the store package.
+  # "OpenRig", migration), so it stays on disk, behind the store package,
+  # until `legacyNpmGlobal` is turned off.
   npmPrefix = "$HOME/.npm-global";
+  # A stable name for the running package's tree: the declared teams name
+  # their agents through it, so a package bump changes no spec.
+  packageLink = "/etc/openrig/package";
   # The daemon's home; OpenRig reads OPENRIG_HOME only under a supervisor and
   # the unit doesn't set it.
   home = "$HOME/.openrig";
@@ -310,6 +314,97 @@ let
     '';
   };
 
+  # README "OpenRig", teams: each declared team rendered (team.nix), and
+  # copied into OpenRig's spec library before every daemon start.
+  teams = lib.mapAttrs (
+    name: team:
+    import ./team.nix { inherit lib pkgs; } {
+      inherit
+        name
+        team
+        package
+        allow
+        ;
+      refRoot = packageLink;
+    }
+  ) cfg.teams;
+  specsDir = "${home}/specs";
+
+  # ExecStartPre: each team's folder, ~/.openrig/specs/<team>/, replaced by
+  # the rendered one (a real copy: OpenRig refuses links in its home), but
+  # only where the folder carries Nix's `.nix-owned` marker or doesn't
+  # exist, so one made in the guest is never overwritten. A folder Nix made
+  # for a team no longer declared is left (a stopped rig may still be
+  # restored from it) and named in the journal.
+  copyTeams = pkgs.writeShellApplication {
+    name = "openrig-teams";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      specs="${specsDir}"
+      mkdir -p "$specs"
+      declared=" ${lib.concatStringsSep " " (lib.attrNames teams)} "
+      put() {
+        local name=$1 src=$2 dest="$specs/$1" tmp="$specs/.$1.nix-tmp"
+        if [ -e "$dest" ] && [ ! -e "$dest/.nix-owned" ]; then
+          echo "openrig-teams: $dest was made in the guest (no .nix-owned); team $name not written" >&2
+          return
+        fi
+        rm -rf "$tmp"
+        cp -r --no-preserve=mode,ownership "$src" "$tmp"
+        printf '%s\n' "$src" > "$tmp/.nix-owned"
+        rm -rf "$dest"
+        mv "$tmp" "$dest"
+      }
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: drv: "put ${lib.escapeShellArg name} ${drv}/spec\n") teams
+      )}
+      for marker in "$specs"/*/.nix-owned; do
+        [ -e "$marker" ] || continue
+        dir=$(dirname "$marker")
+        if [[ $declared != *" $(basename "$dir") "* ]]; then
+          echo "openrig-teams: $dir is no longer declared; left as it is (remove it once no rig uses it)"
+        fi
+      done
+    '';
+  };
+
+  # ExecStartPre: the staging scripts the unpatched package left behind (it
+  # called /bin/rm, overlay.nix), and any a seat never ran. Only OpenRig's
+  # own names in that one folder, only an hour old or more (the daemon is
+  # stopped here, and a pane runs its script as it starts).
+  cleanStaging = pkgs.writeShellApplication {
+    name = "openrig-clean-staging";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.findutils
+    ];
+    text = ''
+      dir="${home}/run/tmux-staging"
+      [ -d "$dir" ] || exit 0
+      n=$(find "$dir" -maxdepth 1 -type f -name 'openrig-tmux-send-*.txt' -mmin +60 -print -delete | wc -l)
+      if [ "$n" -gt 0 ]; then
+        echo "openrig-clean-staging: removed $n stale staging script(s) from $dir"
+      fi
+    '';
+  };
+
+  # After each daemon start (openrig-reconcile), per declared team. The
+  # live rig counts as the Nix team's only when every seat present in both
+  # names the agent the Nix spec names; otherwise it is reported and left
+  # alone (README "OpenRig", migration).
+  reconcileTeams = lib.concatStrings (
+    lib.mapAttrsToList (
+      name: drv:
+      "team ${
+        lib.escapeShellArgs [
+          name
+          "${drv}/seats.json"
+          (lib.boolToString cfg.teams.${name}.autoUp)
+        ]
+      }\n"
+    ) teams
+  );
+
   # Every `rig config` key Nix owns, with its value as `rig config set` takes
   # it (it parses booleans and numbers itself).
   declaredConfig =
@@ -471,7 +566,9 @@ let
     runtimeInputs = [
       package
       pkgs.coreutils
+      pkgs.gnugrep
       pkgs.jq
+      pkgs.yq-go
     ];
     text = ''
       # The unit starts when the daemon's process has; wait (3 minutes at
@@ -538,10 +635,146 @@ let
         '') (lib.filterAttrs (_: h: h.default) cfg.humans)
       )}
 
-      # Fails, after the people, when the daemon started without some
-      # declared settings (openrig-apply-config).
+      # Teams (README "OpenRig", teams). Errors are collected; drift is
+      # only reported.
+      errors=()
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      rigs=$(rig ps --json)
+      rig_status() {
+        jq -r --arg n "$1" 'first(.[] | select(.name == $n) | .status) // empty' <<< "$rigs"
+      }
+      team() {
+        local name=$1 seats=$2 autoUp=$3
+        local dir="${specsDir}/$1" say="openrig-reconcile: team $1"
+        local spec="$dir/rig.yaml" status
+        if [ ! -e "$dir/.nix-owned" ] || [ ! -f "$spec" ]; then
+          echo "$say: $dir isn't Nix's (see openrig-teams in the daemon's log); skipped" >&2
+          errors+=("team $name: $dir isn't Nix's")
+          return
+        fi
+        status=$(rig_status "$name")
+        if [ -z "$status" ]; then
+          if [ "$autoUp" != true ]; then
+            echo "$say: no rig of that name (autoUp is off; start it with: rig up $spec)"
+            return
+          fi
+          echo "$say: no rig of that name; rig up $spec"
+          if ! rig up "$spec" --timeout 600 < /dev/null; then
+            errors+=("team $name: rig up $spec failed")
+          fi
+          rigs=$(rig ps --json)
+          status=$(rig_status "$name")
+          [ -n "$status" ] || return
+        elif [ "$autoUp" = true ]; then
+          # A rig that exists, stopped included, is never started here.
+          echo "$say: the rig exists ($status); left as it is"
+          if [ "$status" != running ] && rig ps --nodes --rig "$name" --full --json 2> /dev/null \
+            | jq -e 'if type == "array" then . else .entries end | all(.intentionallyStopped != true)' > /dev/null; then
+            # No seat was stopped on purpose: a `rig up` cut off half-way
+            # (the daemon restarted), or seats that fell and couldn't come back.
+            echo "$say: none of its seats was stopped on purpose; rig up $name --existing brings it back, or rig down $name --delete lets the next start make it anew"
+          fi
+        fi
+
+        # Is it the Nix spec's rig? Every seat in both names the same agent.
+        local nodes
+        if ! nodes=$(rig ps --nodes --rig "$name" --full --json); then
+          # Exit 3 still prints what it could read, as an envelope.
+          if ! jq -e 'type == "object" and has("entries")' <<< "$nodes" > /dev/null 2>&1; then
+            errors+=("team $name: rig ps --nodes failed")
+            return
+          fi
+        fi
+        jq 'if type == "array" then . else .entries end
+          | map({key: (.canonicalSessionName // ((.logicalId | split(".") | join("-")) + "@" + .rigName)),
+              value: {runtime, agentRef}}) | from_entries' \
+          <<< "$nodes" > "$tmp/live.json"
+        local foreign
+        foreign=$(jq -r --slurpfile live "$tmp/live.json" '
+          .[] | select($live[0][.seat] != null and $live[0][.seat].agentRef != .agentRef)
+          | "\(.seat): \($live[0][.seat].agentRef) (Nix: \(.agentRef))"' "$seats")
+        if [ -n "$foreign" ]; then
+          echo "$say: DRIFT, the rig doesn't run the Nix spec's agents (README \"OpenRig\", migration); its seats are left alone:"
+          printf '  %s\n' "$foreign"
+          return
+        fi
+
+        # keep_alive relaunches a fallen seat from a snapshot, and the
+        # periodic one comes only after 5 minutes: a running team without
+        # one (just started) gets one now.
+        if [ "$status" = running ] && [[ $(rig snapshot list "$name" 2>&1) == "No snapshots"* ]]; then
+          echo "$say: no snapshot yet; taking one"
+          if ! rig snapshot "$name" < /dev/null > /dev/null; then
+            errors+=("team $name: rig snapshot failed")
+          fi
+        fi
+
+        # Topology (pods and seats), OpenRig's own comparison.
+        local doctor
+        doctor=$(rig doctor --spec "$spec" --json 2> /dev/null || true)
+        if ! jq -er --arg say "$say" '
+            first(.checks[] | select(.name == "spec_live_conformance"))
+            | if .status == "pass" then "\($say): \(.message)"
+              else "\($say): DRIFT (\(.status)): \(.message)" end' <<< "$doctor" 2> /dev/null; then
+          errors+=("team $name: rig doctor --spec gave no conformance check")
+        fi
+        # Runtimes, seat by seat.
+        jq -r --arg say "$say" --slurpfile live "$tmp/live.json" '
+          .[] | select($live[0][.seat] != null and $live[0][.seat].runtime != .runtime)
+          | "\($say): DRIFT: \(.seat) runs \($live[0][.seat].runtime), Nix says \(.runtime)"' "$seats"
+        jq -r --slurpfile live "$tmp/live.json" '
+          .[] | select($live[0][.seat] == null) | .seat' "$seats" | while read -r seat; do
+          echo "$say: DRIFT: $seat is declared but not in the rig"
+        done
+
+        # Claude Code tool rules: recorded per seat when the spec is first
+        # applied, so a changed allowance reaches an existing seat only this
+        # way (its next launch; nothing restarts).
+        if ! rig export "$name" -o "$tmp/export.yaml" > /dev/null; then
+          errors+=("team $name: rig export failed")
+          return
+        fi
+        yq -o=json '.' "$tmp/export.yaml" > "$tmp/export.json"
+        local seat pod member want got
+        while IFS=$'\t' read -r seat pod member; do
+          [ "$(jq -r --arg s "$seat" '.[$s].runtime // ""' "$tmp/live.json")" = claude-code ] || continue
+          norm='{allow: (.allow // []), ask: (.ask // []), deny: (.deny // [])}'
+          want=$(jq -c --arg s "$seat" "first(.[] | select(.seat == \$s)) | .rules | $norm" "$seats")
+          got=$(jq -c --arg p "$pod" --arg m "$member" \
+            "first(.pods[]? | select(.id == \$p) | .members[]? | select(.id == \$m)) | (.claude_permissions // {}) | $norm" \
+            "$tmp/export.json")
+          if [ "$want" = "$got" ]; then
+            continue
+          fi
+          echo "$say: $seat: recording the declared Claude Code rules for its next launch"
+          jq --arg s "$seat" 'first(.[] | select(.seat == $s)) | .rules' "$seats" > "$tmp/rules.json"
+          if ! rig seat set-permissions "$seat" --rules "$tmp/rules.json" --reason nix --operator openrig-reconcile@nix < /dev/null; then
+            errors+=("team $name: rig seat set-permissions $seat failed")
+          fi
+        done < <(jq -r '.[] | select(.rules != null) | [.seat, .pod, .member] | @tsv' "$seats")
+      }
+      ${reconcileTeams}
+      # Specs made in the guest that name an install path: they break when
+      # it goes (the npm install), or with the next store package.
+      for f in "${home}"/workspace/adapted/*/rig.yaml "${specsDir}"/*/rig.yaml; do
+        [ -f "$f" ] || continue
+        [ -e "$(dirname "$f")/.nix-owned" ] && continue
+        if grep -qE 'npm-global|/nix/store/' "$f"; then
+          echo "openrig-reconcile: WARNING: $f names an install path (npm-global or /nix/store): a rig made from it breaks when that path goes" >&2
+        fi
+      done
+      if [ ''${#errors[@]} -gt 0 ]; then
+        printf 'openrig-reconcile: %s\n' "''${errors[@]}" >&2
+      fi
+
+      # Fails, after the people and teams, when the daemon started without
+      # some declared settings (openrig-apply-config), or a team step failed.
       if [ -e "${configFailed}" ]; then
         cat "${configFailed}" >&2
+        exit 1
+      fi
+      if [ ''${#errors[@]} -gt 0 ]; then
         exit 1
       fi
     '';
@@ -725,7 +958,28 @@ in
           || lib.all (id: builtins.match "[A-Za-z0-9_-]+" id != null) (lib.attrNames cfg.mcpServers);
         message = "openrigGuest: an MCP server's id is letters, digits, '_' and '-' (a bare TOML key in Codex's fragment).";
       }
+      {
+        assertion = lib.all (t: builtins.match "[a-z][a-z0-9-]*" t != null) (lib.attrNames cfg.teams);
+        message = "openrigGuest: a team's name is a lowercase letter, then lowercase letters, digits and '-'.";
+      }
+      {
+        assertion = !(cfg.teams ? kernel);
+        message = "openrigGuest: `kernel` is OpenRig's own rig; it can't be a declared team.";
+      }
     ];
+    # A Codex seat needs the instance's Codex login, made by hand once
+    # (`codex login --device-auth` as rig in the guest).
+    warnings = lib.concatLists (
+      lib.mapAttrsToList (
+        name: team:
+        lib.optional
+          (
+            team.runtime == "codex"
+            || lib.any (pod: lib.any (s: s.runtime == "codex") (lib.attrValues pod)) (lib.attrValues team.seats)
+          )
+          "openrigGuest: team ${name} has Codex seats; they need `codex login --device-auth` as rig in the guest (README \"OpenRig\", teams)."
+      ) cfg.teams
+    );
 
     services.imperium.openrigGuest.finalPackage = package;
 
@@ -771,6 +1025,10 @@ in
     # A real file (mode), not a link into the store: Claude Code reads a
     # linked managed-settings.json too, but `claude doctor` then warns that
     # it leads outside /etc/claude-code.
+    # The running package's tree, for the declared teams' agent refs. A
+    # link outside OpenRig's home (it refuses links inside it).
+    environment.etc."openrig/package".source = package.cliRoot;
+
     environment.etc."claude-code/managed-settings.json" = lib.mkIf (managedSettings != { }) {
       text = builtins.toJSON managedSettings + "\n";
       mode = "0444";
@@ -801,17 +1059,20 @@ in
     # npm-installed CLIs that ship their own binaries.
     programs.nix-ld.enable = true;
     environment.sessionVariables.OPENRIG_RIG_BIN = rigBin;
-    environment.extraInit = ''
-      export NPM_CONFIG_PREFIX="${npmPrefix}"
-      # After the profile, so `rig` is the store package's.
-      export PATH="$PATH:${npmPrefix}/bin"
-      # Only rig can read it; everyone else skips it. Parsed, never
-      # sourced: the value must not run as shell, whatever it holds.
-      if [ -r ${claudeEnv} ]; then
-        CLAUDE_CODE_OAUTH_TOKEN=$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' ${claudeEnv})
-        export CLAUDE_CODE_OAUTH_TOKEN
-      fi
-    '';
+    environment.extraInit =
+      lib.optionalString cfg.legacyNpmGlobal ''
+        export NPM_CONFIG_PREFIX="${npmPrefix}"
+        # After the profile, so `rig` is the store package's.
+        export PATH="$PATH:${npmPrefix}/bin"
+      ''
+      + ''
+        # Only rig can read it; everyone else skips it. Parsed, never
+        # sourced: the value must not run as shell, whatever it holds.
+        if [ -r ${claudeEnv} ]; then
+          CLAUDE_CODE_OAUTH_TOKEN=$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' ${claudeEnv})
+          export CLAUDE_CODE_OAUTH_TOKEN
+        fi
+      '';
 
     # README "Run the daemon under a supervisor" in OpenRig's docs: the
     # entry in the foreground, KillMode=process so a daemon restart keeps
@@ -822,10 +1083,13 @@ in
       description = "OpenRig daemon";
       wantedBy = [ "default.target" ];
       environment = {
-        NPM_CONFIG_PREFIX = "%h/.npm-global";
         OPENRIG_RIG_BIN = rigBin;
-        PATH = lib.mkForce "/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin:%h/.npm-global/bin";
-      };
+        PATH = lib.mkForce (
+          "/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin"
+          + lib.optionalString cfg.legacyNpmGlobal ":%h/.npm-global/bin"
+        );
+      }
+      // lib.optionalAttrs cfg.legacyNpmGlobal { NPM_CONFIG_PREFIX = "%h/.npm-global"; };
       serviceConfig = {
         Type = "exec";
         # The agents it starts inherit the token ("-": start without it).
@@ -839,6 +1103,10 @@ in
           # instead when the settings did not apply.
           "-${lib.getExe applyConfig}"
           "-${lib.getExe mergeGitExcludes}"
+          # The declared teams' folders (openrig-reconcile reports a team
+          # whose folder isn't Nix's), and old staging scripts.
+          "-${lib.getExe copyTeams}"
+          "-${lib.getExe cleanStaging}"
         ];
         ExecStart = "${node} ${package.daemonEntry}";
         Restart = "on-failure";
@@ -849,7 +1117,7 @@ in
 
     # Pulled in by every start of the daemon, so a restart reconciles too.
     systemd.user.services.openrig-reconcile = {
-      description = "Apply the declared OpenRig people";
+      description = "Apply the declared OpenRig people and teams";
       wantedBy = [ "openrig-daemon.service" ];
       # Started by hand it fails on a stopped daemon instead of starting it.
       requisite = [ "openrig-daemon.service" ];
@@ -861,6 +1129,8 @@ in
       serviceConfig = {
         Type = "oneshot";
         ExecStart = lib.getExe reconcile;
+        # Bounds the daemon wait (3 min) and an autoUp `rig up` (10 min).
+        TimeoutStartSec = "20min";
       };
     };
 

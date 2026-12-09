@@ -187,6 +187,158 @@ in
       named here are left alone.
     '';
   };
+  teams = mkOption {
+    type = types.attrsOf (
+      types.submodule {
+        options = {
+          from = mkOption {
+            type = types.nullOr (types.strMatching "[a-z][a-z0-9-]*");
+            default = null;
+            example = "starter";
+            description = ''
+              A team OpenRig ships (daemon/specs/rigs/launch/<from>), copied
+              with its culture and guidance files. Its rig.yaml must match
+              the sha256 in _openrig/pins.json, so a release that changes it
+              fails the build until it is re-read. null: `spec` is the whole
+              spec.
+            '';
+          };
+          spec = mkOption {
+            type = (pkgs.formats.yaml { }).type;
+            default = { };
+            example = {
+              summary = "Two Claude Code seats in the pilot repository";
+            };
+            description = ''
+              Rig spec keys laid over `from`'s rig.yaml (maps merge, a list
+              such as `pods` replaces the shipped one whole), or the whole
+              spec without `from`. `name` is the team's name.
+            '';
+          };
+          runtime = mkOption {
+            type = types.enum [
+              "claude-code"
+              "codex"
+            ];
+            default = "claude-code";
+            description = ''
+              The runtime of every agent seat that `seats` doesn't name, also
+              where the shipped spec says otherwise (the shipped starter's
+              reviewer is Codex). A seat moved off its shipped runtime loses
+              the shipped model. Terminal members keep theirs.
+            '';
+          };
+          seats = mkOption {
+            type = types.attrsOf (
+              types.attrsOf (
+                types.submodule {
+                  options = {
+                    runtime = mkOption {
+                      type = types.nullOr (
+                        types.enum [
+                          "claude-code"
+                          "codex"
+                        ]
+                      );
+                      default = null;
+                      description = "This seat's runtime instead of the team's.";
+                    };
+                    model = mkOption {
+                      type = types.nullOr types.str;
+                      default = null;
+                    };
+                    keepAlive = mkOption {
+                      type = types.nullOr types.bool;
+                      default = null;
+                      description = "This seat's keep_alive instead of the team's.";
+                    };
+                    claudeAllow = mkOption {
+                      type = types.listOf types.str;
+                      default = [ ];
+                      description = "More Claude Code allow rules for this seat alone (claude-code seats only).";
+                    };
+                  };
+                }
+              )
+            );
+            default = { };
+            example = {
+              dev.review.runtime = "codex";
+            };
+            description = "Per seat, by pod id and member id: `seats.<pod>.<member>`. Must name a member of the spec.";
+          };
+          cwd = mkOption {
+            type = types.nullOr (types.strMatching "/.*");
+            default = null;
+            example = "/home/rig/pilot";
+            description = ''
+              The folder the members whose cwd is "." (or unset) work in.
+              null leaves them as written; "." is then the team's spec
+              folder (~/.openrig/specs/<team>), seldom what you want.
+            '';
+          };
+          files = mkOption {
+            type = types.attrsOf types.path;
+            default = { };
+            description = "More files in the team's folder, by relative path (guidance a member's startup names, say).";
+          };
+          culture = mkOption {
+            type = types.lines;
+            default = "";
+            description = ''
+              Appended to the team's culture file (`culture_file`; a new
+              CULTURE.md when the spec has none). The Forgejo rules reach
+              every seat already, through CULTURE-default.md.
+            '';
+          };
+          permissionPolicy = mkOption {
+            type = types.nullOr types.str;
+            default = "builtin:standard";
+            description = "The rig's `permission_policy`; null leaves the spec's.";
+          };
+          keepAlive = mkOption {
+            type = types.bool;
+            default = true;
+            description = ''
+              keep_alive on every member: OpenRig relaunches a seat that
+              fell (its session gone without a stop request; a VM restart
+              counts), never one stopped with `rig seat stop` or `rig down`.
+            '';
+          };
+          autoUp = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              After each daemon start, `rig up` the team from its Nix spec
+              when no rig of that name exists. A rig that exists, stopped
+              included, is left as it is: `rig down` is deliberate.
+            '';
+          };
+        };
+      }
+    );
+    default = { };
+    description = ''
+      Teams (rigs) declared in Nix (README "OpenRig", teams). Each is
+      rendered at build time into ~/.openrig/specs/<team>/ (a real copy,
+      replaced before every daemon start where it carries Nix's
+      `.nix-owned` marker), with its agents referenced through
+      /etc/openrig/package (the running package). Claude Code seats get
+      the instance's allowances as `claude_permissions`; after each daemon
+      start openrig-reconcile reports drift of a running team and records
+      changed rules on its seats (`rig seat set-permissions`). Applying a
+      changed spec to a running team stays a manual step.
+    '';
+  };
+  legacyNpmGlobal = mkOption {
+    type = types.bool;
+    default = true;
+    description = ''
+      Keep the trial's npm install (~/.npm-global) on rig's PATH, after the
+      store package, and as npm's prefix. Turn off once nothing names it
+      (README "OpenRig", migration) and `npm rm -g @openrig/cli` is done.
+    '';
+  };
   gitExcludes = mkOption {
     type = types.listOf types.str;
     # OpenRig's per-launch projection files (field notes, pilot #11), and the

@@ -36,10 +36,12 @@ jq -n --arg version "$version" --arg hash "$hash" --arg npmDepsHash "$npmDepsHas
   '{version: $version, hash: $hash, npmDepsHash: $npmDepsHash}' >"$dir/source.json"
 echo "source.json: $(jq -c . "$dir/source.json")" >&2
 
-# The shipped files the instance overlay changes (overlay.nix): each pinned
-# to its sha256 in pins.json. A file this release changed is re-pinned here
-# and named, so the bump PR says so; re-read it (the rules are appended to
-# the culture file; the MCP fragments are replaced) before merging.
+# The shipped files the instance overlay changes (overlay.nix) or the
+# declared teams start from (team.nix): each pinned to its sha256 in
+# pins.json. A file this release changed is re-pinned here and named, so the
+# bump PR says so; re-read it (the rules are appended to the culture file;
+# the MCP fragments are replaced; tmux.js gets the store's rm at two sites,
+# count-checked; a team spec is rewritten) before merging.
 pins=$dir/pins.json
 moved=()
 for path in $(jq -r 'keys[]' "$pins"); do

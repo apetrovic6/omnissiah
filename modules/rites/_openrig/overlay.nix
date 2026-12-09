@@ -1,6 +1,12 @@
-# A per-instance copy of the OpenRig package with two of its shipped files
+# A per-instance copy of the OpenRig package with some of its shipped files
 # changed (README "OpenRig", rules; OpenRig plan §3.4):
 #
+# - daemon/dist/adapters/tmux.js, always: the scripts it stages for a seat's
+#   tmux pane (~/.openrig/run/tmux-staging/) delete themselves with
+#   `/bin/rm`, which NixOS doesn't have, so every seat launch printed
+#   "/bin/rm: No such file or directory" in its pane and left its script
+#   (the seat's environment, exported) behind. They call the store's rm
+#   instead: the first runs under `env -i`, so no PATH would find a bare rm.
 # - daemon/assets/guidance/CULTURE-default.md, with `culture` appended. The
 #   daemon merges this file into every seat's CLAUDE.md or AGENTS.md as a
 #   managed block, the kernel's seats included; nothing else reaches those.
@@ -39,6 +45,10 @@
 let
   cliRel = "lib/node_modules/@openrig/cli";
   culturePath = "daemon/assets/guidance/CULTURE-default.md";
+  tmuxPath = "daemon/dist/adapters/tmux.js";
+  # Each self-deleting staging script's first command (two sites).
+  binRm = "/bin/rm -f -- ";
+  storeRm = "${pkgs.coreutils}/bin/rm -f -- ";
   claudeMcpPath = "daemon/specs/agents/shared/runtime/claude-mcp.fragment.json";
   codexMcpPath = "daemon/specs/agents/shared/runtime/codex-config.fragment.toml";
 
@@ -71,7 +81,6 @@ let
     fi
   '';
 
-  changed = culture != "" || mcpServers != null;
   final =
     pkgs.runCommand "openrig-${package.version}-${name}"
       {
@@ -99,6 +108,21 @@ let
         done
         if left=$(grep -rlF "$base" "$out") || [ -n "$(find "$out" -type l -lname "$base*")" ]; then
           echo "openrig overlay: still names $base: $left $(find "$out" -type l -lname "$base*")" >&2
+          exit 1
+        fi
+
+        ${pinCheck tmuxPath}
+        n=$(grep -oF -- ${lib.escapeShellArg binRm} "$cli/${tmuxPath}" | wc -l)
+        if [ "$n" != 2 ]; then
+          echo "openrig overlay: ${tmuxPath} has '${binRm}' $n times, not 2" >&2
+          exit 1
+        fi
+        substituteInPlace "$cli/${tmuxPath}" --replace-fail ${lib.escapeShellArg binRm} ${lib.escapeShellArg storeRm}
+        # Every rm call left is the store's.
+        all=$(grep -oF -- ${lib.escapeShellArg binRm} "$cli/${tmuxPath}" | wc -l)
+        store=$(grep -oF -- ${lib.escapeShellArg storeRm} "$cli/${tmuxPath}" | wc -l)
+        if [ "$all" != 2 ] || [ "$store" != 2 ]; then
+          echo "openrig overlay: ${tmuxPath} still calls /bin/rm ($all rm calls, $store the store's)" >&2
           exit 1
         fi
 
@@ -139,4 +163,4 @@ let
         "$out/bin/rig" --version
       '';
 in
-if changed then final else package
+final

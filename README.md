@@ -1382,6 +1382,80 @@ git excludes in a checkout, a seat (OpenRig's `stub` runtime) getting the
 rules in its managed culture block again after a relaunch, and the MCP
 overlay's files.
 
+**Teams.** `openrig.teams.<team>` (`_openrig/options.nix`) declares a rig.
+`from = "starter"` starts from a team OpenRig ships (its `rig.yaml`, pinned
+in `_openrig/pins.json` like the culture file, plus its culture and
+guidance files); `spec` lays keys over it (lists such as `pods` replace the
+shipped one whole) or is the whole spec without `from`. Every agent seat
+runs `runtime` (default `claude-code`; the shipped starter's Codex reviewer
+too, and it loses the Codex model) unless `seats.<pod>.<member>.runtime`
+says otherwise; `seats.…` also takes `model`, `keepAlive` and
+`claudeAllow`. `cwd` is the folder members with cwd `.` work in (else
+OpenRig takes the spec's folder). Generated specs get `keep_alive: true`
+(`keepAlive`), `permission_policy: builtin:standard` (`permissionPolicy`),
+and on each Claude Code member the instance's allowances (rosters, Forgejo,
+extra; the same list as the managed settings) as `claude_permissions`;
+Codex and terminal members get none. Agents are named
+`path:/etc/openrig/package/daemon/specs/agents/…`, a link to the running
+package, so a bump changes no spec; the build fails if one doesn't exist in
+the package, if `seats` names no member, or if the spec would name a store
+or npm path, and runs OpenRig's `rig spec validate` on it.
+- Before every daemon start, `~/.openrig/specs/<team>/` (OpenRig's user spec
+  library) is replaced by the rendered folder when it carries Nix's
+  `.nix-owned` marker or doesn't exist. A folder made in the guest under a
+  declared name is never overwritten: the daemon's log says so and
+  `openrig-reconcile` fails. A Nix folder for a team no longer declared is
+  left in place (logged); remove it once no rig uses it.
+- After every start, `openrig-reconcile` (`journalctl --user -u
+  openrig-reconcile`), per team: with `autoUp = true` and no rig of that
+  name, `rig up ~/.openrig/specs/<team>/rig.yaml`. A rig that exists is never
+  started or stopped, also when it is down (`rig down` is deliberate; bring
+  it back with `rig up <team> --existing`). Default `autoUp = false`: the
+  owner starts the team (to turn it on, set `openrig.teams.<team>.autoUp =
+  true` and deploy; it takes effect at the next daemon start). Right after
+  that `rig up`, and whenever a running team has none, it takes a snapshot:
+  keep_alive relaunches a fallen seat from one ("No usable snapshot"
+  otherwise), and OpenRig's periodic one comes only after 5 minutes. A
+  `rig up` cut off half-way (the daemon restarted meanwhile) leaves a
+  stopped rig, which autoUp then leaves alone; the log says so (`none of its
+  seats was stopped on purpose`): `rig up <team> --existing`, or
+  `rig down <team> --delete` and restart the daemon. For a team
+  that exists: if any seat names another agent than the Nix spec (a rig
+  made from an older or hand-adapted spec), `DRIFT, the rig doesn't run the
+  Nix spec's agents` with the seats, and nothing else is touched. Otherwise
+  `rig doctor --spec` compares pods and seats (`Spec matches…` or
+  `DRIFT (warn): …`), runtimes are compared seat by seat, and a Claude Code
+  seat whose recorded rules (`rig export <team>`) differ from the declared
+  ones gets them with `rig seat set-permissions <seat> --rules … --reason
+  nix`, for its next launch (nothing restarts). A changed spec reaches a
+  running team only by hand: `rig snapshot <team>`, `rig down <team>
+  --delete`, `rig up ~/.openrig/specs/<team>/rig.yaml` (a new team in its
+  place; conversations start over). It also warns about specs in
+  `~/.openrig/workspace/adapted/` (and guest-made ones in `specs/`) that name
+  `npm-global` or `/nix/store/`.
+- A Codex seat needs `codex login --device-auth` as rig once (eval warns).
+- Launch a declared team by its path, not its name: OpenRig also ships a
+  `starter`, and `rig up starter` is ambiguous while a rig of that name
+  exists.
+- The package copy also fixes OpenRig's tmux staging scripts
+  (`daemon/dist/adapters/tmux.js`, pinned): they deleted themselves with
+  `/bin/rm`, which NixOS lacks, so every seat launch printed
+  `/bin/rm: No such file or directory` in its pane and left its script (the
+  seat's exported environment) in `~/.openrig/run/tmux-staging/`. They now
+  call the store's `rm`. Before every daemon start, scripts there older than
+  an hour (`openrig-tmux-send-*.txt` only) are removed.
+
+`checks.x86_64-linux.openrig-guest` covers teams too: the rendered `starter`
+(all Claude Code, keep_alive, builtin:standard, the allowances, agents that
+exist, no store or npm path) and a mixed team (a Codex seat without rules,
+its model kept); folders put back, a guest-made one left; a terminal team
+with `autoUp` up at boot, a `tmux kill-session` of its seat relaunched by
+keep_alive, a stopped rig left down and a deleted one brought back; a send
+that leaves no staging script and no `/bin/rm` error, old scripts cleaned at
+a start; drift reported for a `starter` made from another spec (left alone)
+and for one with a seat missing; on the Nix spec's own rig, a seat's changed
+rules put back once.
+
 **First run** (in the guest, as `rig`):
 1. `codex login --device-auth` (it stays in `/home`). `claude` is already
    logged in from the token; check with `claude -p "say hi"`.
@@ -1452,8 +1526,37 @@ so that install stays on disk for now, behind the profile on `PATH`.
    `/etc/profiles/per-user/rig/bin/rig`, that
    `jq .rigCommand ~/.openrig/activity-endpoint.json` names the store package,
    and that `rig doctor --json` is green.
-`npm rm -g @openrig/cli` comes later, once nothing names `~/.npm-global`
-(`grep -r npm-global ~/.openrig/workspace/adapted ~/.openrig/specs`).
+4. Move `starter` to its Nix spec (`openrig.teams.starter` in
+   `_openrig-instances.nix`: both seats on Claude Code in `/home/rig/pilot`,
+   as the hand-adapted spec, plus keep_alive, builtin:standard and the
+   allowances; autoUp off). After the deploy and VM restart that bring it,
+   `~/.openrig/specs/starter/` exists and `openrig-reconcile` reports
+   `team starter: DRIFT, the rig doesn't run the Nix spec's agents`, listing
+   the `~/.npm-global` agent refs, plus the `adapted/starter/rig.yaml`
+   warning; nothing is changed. When `starter` is idle, as rig:
+   1. `rig ps --nodes --rig starter`; let it finish; `rig snapshot starter`.
+      Keep anything you want from its conversations: the new team starts
+      fresh.
+   2. `rig down starter --delete` (stops its seats and removes the rig
+      record; the roster `~/.openrig/workspace/rosters/starter.json` stays).
+   3. `rig up ~/.openrig/specs/starter/rig.yaml` (the path: `rig up starter`
+      is ambiguous with the shipped spec).
+   4. Check: `rig ps --nodes --rig starter --full --json | jq '.[] |
+      {canonicalSessionName, runtime, agentRef}'` names
+      `path:/etc/openrig/package/…` and `claude-code` for both seats;
+      `systemctl --user restart openrig-daemon` (seats keep running), then
+      `journalctl --user -u openrig-reconcile -n 20` shows `team starter: Spec
+      matches the running rig 'starter'` and no DRIFT or `recording` line;
+      `rig doctor --spec ~/.openrig/specs/starter/rig.yaml`.
+   5. Once it has done real work: `rm -r ~/.openrig/workspace/adapted/starter`
+      (or keep it aside; reconcile warns while it names `npm-global`).
+5. Remove the npm install, once nothing names it:
+   `grep -rl npm-global ~/.openrig/workspace/adapted ~/.openrig/specs` prints
+   nothing and `rig ps --nodes -A --full --json | grep -c npm-global` is 0.
+   Then as rig `npm rm -g @openrig/cli` (and `rm -r ~/.npm-global` if
+   nothing else is in it), and in a follow-up change set
+   `openrig.legacyNpmGlobal = false;` for the instance (drops `~/.npm-global`
+   from rig's PATH and `NPM_CONFIG_PREFIX`), deploy and restart the VM.
 
 Declared settings and people on `rig-personal`. Before the VM restart, read
 only, in the guest; each must match what `_openrig-instances.nix` declares, or
