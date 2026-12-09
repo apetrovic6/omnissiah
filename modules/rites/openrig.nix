@@ -42,6 +42,9 @@
       # (hermes-forgejo-bot.nix); the guests pin the same one.
       forgeHostKey = hostConfig.programs.ssh.knownHosts.forgejo-cerberus.publicKey or null;
       keyGenerator = name: "openrig-${name}-forgejo-ssh";
+      claudeGenerator = name: "openrig-${name}-claude-token";
+      # Where the guest keeps the Claude token: tmpfs, so never on /home's disk.
+      claudeEnv = "/run/rig/claude.env";
       account = name: "rig-${name}";
 
       vmName = name: "rig-${name}";
@@ -116,8 +119,11 @@
             ];
             # The forge account's key, read by QEMU (as microvm) on the host and
             # passed in over fw_cfg; it never sits on a shared directory.
-            credentialFiles.forgejo-ssh =
-              hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
+            credentialFiles = {
+              forgejo-ssh = hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
+              # The instance's `claude setup-token` token (README "OpenRig").
+              claude-token = hostConfig.clan.core.vars.generators.${claudeGenerator name}.files.token.path;
+            };
           };
 
           # PID 1 imports VM credentials from fw_cfg before udev would load the
@@ -129,6 +135,8 @@
             description = "Install the forge account's SSH key for rig";
             wantedBy = [ "multi-user.target" ];
             after = [ "local-fs.target" ];
+            # Before rig's lingering user manager, so the daemon's agents have it.
+            before = [ "user@1000.service" ];
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;
@@ -137,6 +145,32 @@
             script = ''
               install -d -m 0700 -o rig -g users /home/rig/.ssh
               install -m 0600 -o rig -g users "$CREDENTIALS_DIRECTORY/forgejo-ssh" /home/rig/.ssh/forgejo_ed25519
+            '';
+          };
+          # Claude Code reads CLAUDE_CODE_OAUTH_TOKEN, so no /login in the guest:
+          # every rig process (the daemon, its tmux seats, SSH logins) gets it
+          # from this file. Rewritten at every boot from the credential, so a
+          # rotated var lands on a VM restart.
+          systemd.services.rig-claude-token = {
+            description = "Install the Claude Code token for rig";
+            wantedBy = [ "multi-user.target" ];
+            before = [ "user@1000.service" ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              ImportCredential = "claude-token";
+            };
+            script = ''
+              token=$(tr -d '\r\n' < "$CREDENTIALS_DIRECTORY/claude-token")
+              case "$token" in
+                sk-ant-oat01-*) ;;
+                *) echo "the claude-token credential is not a setup-token (sk-ant-oat01-...)" >&2; exit 1 ;;
+              esac
+              install -d -m 0700 -o rig -g users ${dirOf claudeEnv}
+              umask 077
+              printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > ${claudeEnv}.tmp
+              chown rig:users ${claudeEnv}.tmp
+              mv ${claudeEnv}.tmp ${claudeEnv}
             '';
           };
           programs.ssh = {
@@ -241,6 +275,12 @@
           environment.extraInit = ''
             export NPM_CONFIG_PREFIX="${npmPrefix}"
             export PATH="${npmPrefix}/bin:$PATH"
+            # Only rig can read it; everyone else skips it.
+            if [ -r ${claudeEnv} ]; then
+              set -a
+              . ${claudeEnv}
+              set +a
+            fi
           '';
 
           # README "Run the daemon under a supervisor" in OpenRig's docs: the
@@ -256,6 +296,8 @@
             };
             serviceConfig = {
               Type = "exec";
+              # The agents it starts inherit the token ("-": start without it).
+              EnvironmentFile = "-${claudeEnv}";
               ExecStart = "${lib.getExe pkgs.nodejs_22} ${daemonEntry}";
               Restart = "on-failure";
               RestartPreventExitStatus = 69;
@@ -352,23 +394,49 @@
             }
           ];
 
-          clan.core.vars.generators = lib.mapAttrs' (
-            name: _:
-            lib.nameValuePair (keyGenerator name) {
-              # QEMU reads it to pass it in (credentialFiles); nothing else on
-              # the host needs it.
-              files."id_ed25519" = {
-                owner = "microvm";
-                group = "kvm";
-                mode = "0400";
+          clan.core.vars.generators =
+            lib.concatMapAttrs (name: _: {
+              # `claude setup-token` on the PC, signed into this instance's
+              # account. The hidden prompt has mangled long tokens, so paste it:
+              #   wl-paste | clan vars set stygies openrig-<name>-claude-token/token
+              ${claudeGenerator name} = {
+                prompts.token = {
+                  description = "`claude setup-token` for OpenRig ${name} (sk-ant-oat01-...)";
+                  type = "hidden";
+                };
+                files.token = {
+                  owner = "microvm";
+                  group = "kvm";
+                  mode = "0400";
+                };
+                runtimeInputs = [ pkgs.coreutils ];
+                script = ''
+                  token=$(tr -d '\r\n' < "$prompts/token")
+                  case "$token" in
+                    sk-ant-oat01-*) ;;
+                    *) echo "not a claude setup-token (expected sk-ant-oat01-...)" >&2; exit 1 ;;
+                  esac
+                  printf '%s' "$token" > "$out/token"
+                '';
               };
-              files."id_ed25519.pub".secret = false;
-              runtimeInputs = [ pkgs.openssh ];
-              script = ''
-                ssh-keygen -q -t ed25519 -N "" -C ${account name}@stygies -f "$out/id_ed25519"
-              '';
-            }
-          ) cfg.instances;
+            }) cfg.instances
+            // lib.mapAttrs' (
+              name: _:
+              lib.nameValuePair (keyGenerator name) {
+                # QEMU reads it to pass it in (credentialFiles); nothing else on
+                # the host needs it.
+                files."id_ed25519" = {
+                  owner = "microvm";
+                  group = "kvm";
+                  mode = "0400";
+                };
+                files."id_ed25519.pub".secret = false;
+                runtimeInputs = [ pkgs.openssh ];
+                script = ''
+                  ssh-keygen -q -t ed25519 -N "" -C ${account name}@stygies -f "$out/id_ed25519"
+                '';
+              }
+            ) cfg.instances;
 
           # If the host runs out of memory, a Hermes build is cheaper to lose
           # than a guest with a night of agent work in it.
