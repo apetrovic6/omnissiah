@@ -268,6 +268,13 @@
                 };
 
                 openid = { };
+
+                # No open sign-up form (HOM-54): accounts come only from Pocket ID's first
+                # sign-in (external registration), never from /user/sign_up.
+                service = {
+                  ALLOW_ONLY_EXTERNAL_REGISTRATION = true;
+                  SHOW_REGISTRATION_BUTTON = false;
+                };
               };
 
               admin.existingSecret = forgejo-admin-secret;
