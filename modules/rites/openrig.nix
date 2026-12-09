@@ -1,0 +1,345 @@
+# OpenRig in microVMs (README "OpenRig"): one microVM per instance (personal,
+# later work), each with its own kernel, /home and provider logins. Its agents
+# run with full permissions, so nothing they can reach may matter: not Hermes's
+# tokens on the host, not the other instance, not the LAN.
+#
+# The host forwards and NATs each guest with Hermes's egress policy on Stygies
+# (machines/stygies/network.nix): DNS to the LAN resolvers, Cerberus 443/2222
+# (the forges, ncps, Harbor), and the internet. The rest of RFC 1918 (the other
+# instances included) and IPv6 are dropped, and a guest can open nothing on the
+# host. Branch protection on the forges is the backstop for what it pushes.
+#
+# OpenRig itself is an `npm install -g` into ~/.npm-global for the trial; the
+# daemon's user unit starts once that install exists.
+{ self, ... }:
+{
+  flake.nixosModules.openrig =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      inherit (lib) mkOption types;
+      inherit (self.lib) hosts lan;
+      cfg = config.services.imperium.openrig;
+      hostConfig = config;
+      system = pkgs.stdenv.hostPlatform.system;
+      llm = self.inputs.magos.inputs.llm-agents.packages.${system};
+      magos = self.inputs.magos.packages.${system};
+
+      vmName = name: "rig-${name}";
+      # The index keeps the name under IFNAMSIZ whatever the instance is called.
+      tap = instance: "vm-rig${toString instance.index}";
+      subnet = instance: "10.98.${toString instance.index}";
+      mac =
+        instance:
+        "02:00:00:52:49:${lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString instance.index))}";
+      taps = lib.concatMapStringsSep ", " (i: ''"${tap i}"'') (lib.attrValues cfg.instances);
+      subnets = lib.concatMapStringsSep ", " (i: "${subnet i}.0/24") (lib.attrValues cfg.instances);
+      resolvers = lib.concatStringsSep ", " lan.resolvers;
+
+      guest =
+        name: instance:
+        let
+          stateDir = "${hostConfig.microvm.stateDir}/${vmName name}";
+          storeImage = "${stateDir}/nix-store.img";
+          npmPrefix = "$HOME/.npm-global";
+          daemonEntry = "%h/.npm-global/lib/node_modules/@openrig/cli/daemon/dist/index.js";
+        in
+        {
+          networking.hostName = vmName name;
+          system.stateVersion = hostConfig.system.stateVersion;
+          time.timeZone = hostConfig.time.timeZone;
+          i18n.defaultLocale = hostConfig.i18n.defaultLocale;
+
+          microvm = {
+            hypervisor = "qemu";
+            inherit (instance) vcpu;
+            mem = instance.memory * 1024;
+            shares = [
+              {
+                tag = "ro-store";
+                source = "/nix/store";
+                mountPoint = "/nix/.ro-store";
+                proto = "virtiofs";
+                readOnly = true;
+              }
+            ];
+            # The Nix database lives on the tmpfs root, so a store overlay that
+            # outlived it would hold paths Nix no longer knows. Start each boot
+            # with an empty overlay; ncps has whatever the agents built before.
+            writableStoreOverlay = "/nix/.rw-store";
+            preStart = lib.mkBefore "rm -f ${lib.escapeShellArg storeImage}";
+            volumes = [
+              {
+                image = storeImage;
+                label = "nix-store";
+                mountPoint = "/nix/.rw-store";
+                size = instance.storeGiB * 1024;
+              }
+              {
+                image = "${stateDir}/var.img";
+                label = "var";
+                mountPoint = "/var";
+                size = instance.varGiB * 1024;
+              }
+              {
+                image = "${stateDir}/home.img";
+                label = "home";
+                mountPoint = "/home";
+                size = instance.homeGiB * 1024;
+              }
+            ];
+            interfaces = [
+              {
+                type = "tap";
+                id = tap instance;
+                mac = mac instance;
+              }
+            ];
+          };
+          # virtiofsd --readonly enforces this on the host; make the guest mount
+          # flag truthful too. Last, so it overrides "defaults" (rw).
+          fileSystems."/nix/.ro-store".options = lib.mkAfter [ "ro" ];
+          # Activation creates the home directories and /var/lib/nixos before
+          # systemd mounts anything, so both volumes come up in the initrd.
+          fileSystems."/home".neededForBoot = true;
+          fileSystems."/var".neededForBoot = true;
+
+          networking = {
+            useNetworkd = true;
+            useDHCP = false;
+            # As on the host: the forges, ncps and Harbor through Cerberus's guard.
+            hosts.${hosts.cerberus} = hostConfig.networking.hosts.${hosts.cerberus} or [ ];
+          };
+          systemd.network.networks."10-uplink" = {
+            matchConfig.MACAddress = mac instance;
+            address = [ "${subnet instance}.2/24" ];
+            gateway = [ "${subnet instance}.1" ];
+            dns = lan.resolvers;
+            networkConfig = {
+              IPv6AcceptRA = false;
+              LinkLocalAddressing = "no";
+            };
+          };
+          services.resolved.settings.Resolve.FallbackDNS = [ ];
+
+          services.openssh = {
+            enable = true;
+            settings = {
+              PasswordAuthentication = false;
+              KbdInteractiveAuthentication = false;
+              PermitRootLogin = "prohibit-password";
+            };
+            # On the persistent /var, so the host key survives a restart.
+            hostKeys = [
+              {
+                path = "/var/lib/ssh/ssh_host_ed25519_key";
+                type = "ed25519";
+              }
+            ];
+          };
+          services.journald.settings.Journal.Storage = "persistent";
+
+          users.mutableUsers = false;
+          users.users.root.openssh.authorizedKeys.keys = instance.authorizedKeys;
+          # Not in wheel: the agents run as this user with full permissions.
+          users.users.rig = {
+            isNormalUser = true;
+            uid = 1000;
+            linger = true;
+            openssh.authorizedKeys.keys = instance.authorizedKeys;
+            packages = [
+              pkgs.nodejs_22
+              pkgs.tmux
+              pkgs.git
+              pkgs.openssh
+              magos.herdr
+              llm.claude-code
+              llm.codex
+              pkgs.ripgrep
+              pkgs.fd
+              pkgs.jq
+              pkgs.curl
+              pkgs.file
+              pkgs.unzip
+              pkgs.htop
+              # node-gyp, should an npm module have no prebuilt binary.
+              pkgs.python3
+              pkgs.gnumake
+              pkgs.gcc
+            ];
+          };
+          # npm-installed CLIs that ship their own binaries.
+          programs.nix-ld.enable = true;
+          environment.extraInit = ''
+            export NPM_CONFIG_PREFIX="${npmPrefix}"
+            export PATH="${npmPrefix}/bin:$PATH"
+          '';
+
+          # README "Run the daemon under a supervisor" in OpenRig's docs: the
+          # entry in the foreground, KillMode=process so a daemon restart keeps
+          # the tmux seats, and no restart on 69 (a held port).
+          systemd.user.services.openrig-daemon = {
+            description = "OpenRig daemon";
+            wantedBy = [ "default.target" ];
+            unitConfig.ConditionPathExists = daemonEntry;
+            environment = {
+              NPM_CONFIG_PREFIX = "%h/.npm-global";
+              PATH = lib.mkForce "%h/.npm-global/bin:/etc/profiles/per-user/%u/bin:/run/wrappers/bin:/run/current-system/sw/bin";
+            };
+            serviceConfig = {
+              Type = "exec";
+              ExecStart = "${lib.getExe pkgs.nodejs_22} ${daemonEntry}";
+              Restart = "on-failure";
+              RestartPreventExitStatus = 69;
+              KillMode = "process";
+            };
+          };
+
+          nix.settings = {
+            experimental-features = [
+              "nix-command"
+              "flakes"
+              "pipe-operators"
+            ];
+            # The host's lists already end in cache.nixos.org; don't add it twice.
+            substituters = lib.mkForce hostConfig.nix.settings.substituters;
+            trusted-public-keys = lib.mkForce hostConfig.nix.settings.trusted-public-keys;
+          };
+          zramSwap = {
+            enable = true;
+            algorithm = "zstd";
+            memoryPercent = 50;
+          };
+        };
+    in
+    {
+      imports = [ self.inputs.microvm.nixosModules.host ];
+
+      options.services.imperium.openrig.instances = mkOption {
+        default = { };
+        description = "OpenRig microVMs on this host, by name (the VM is rig-<name>).";
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              index = mkOption {
+                type = types.ints.between 1 254;
+                description = "Unique per host: the tap vm-rig<index> and the subnet 10.98.<index>.0/24.";
+              };
+              vcpu = mkOption {
+                type = types.ints.positive;
+                default = 4;
+              };
+              memory = mkOption {
+                type = types.ints.positive;
+                default = 8;
+                description = "Guest memory in GiB.";
+              };
+              homeGiB = mkOption {
+                type = types.ints.positive;
+                default = 50;
+              };
+              varGiB = mkOption {
+                type = types.ints.positive;
+                default = 10;
+              };
+              storeGiB = mkOption {
+                type = types.ints.positive;
+                default = 30;
+                description = "The writable store overlay, emptied at every start.";
+              };
+              authorizedKeys = mkOption {
+                type = types.listOf types.str;
+                default = config.users.users.root.openssh.authorizedKeys.keys;
+                defaultText = lib.literalExpression "config.users.users.root.openssh.authorizedKeys.keys";
+                description = "Keys for the guest's rig and root users.";
+              };
+            };
+          }
+        );
+      };
+
+      config = lib.mkMerge [
+        # The host module turns itself on when imported.
+        { microvm.host.enable = lib.mkDefault (cfg.instances != { }); }
+        (lib.mkIf (cfg.instances != { }) {
+          assertions = [
+            {
+              assertion = config.networking.nftables.enable;
+              message = "services.imperium.openrig needs networking.nftables.";
+            }
+            {
+              assertion =
+                let
+                  indexes = lib.mapAttrsToList (_: i: i.index) cfg.instances;
+                in
+                lib.length indexes == lib.length (lib.unique indexes);
+              message = "services.imperium.openrig: instance indexes must be unique.";
+            }
+          ];
+
+          microvm.vms = lib.mapAttrs' (
+            name: instance:
+            lib.nameValuePair (vmName name) {
+              # A deploy must not kill agents working overnight: restart the VM
+              # by hand (`systemctl restart microvm@rig-<name>`) to apply changes.
+              restartIfChanged = false;
+              config.imports = [ (guest name instance) ];
+            }
+          ) cfg.instances;
+
+          boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = true;
+          systemd.network.networks = lib.mapAttrs' (
+            _: instance:
+            lib.nameValuePair "20-${tap instance}" {
+              matchConfig.Name = tap instance;
+              address = [ "${subnet instance}.1/24" ];
+              networkConfig = {
+                ConfigureWithoutCarrier = true;
+                IPv6AcceptRA = false;
+                LinkLocalAddressing = "no";
+              };
+              linkConfig.RequiredForOnline = "no";
+            }
+          ) cfg.instances;
+
+          networking.nftables.tables.openrig = {
+            family = "inet";
+            content = ''
+              # Before the NixOS firewall: a guest opens nothing on the host.
+              chain input {
+                type filter hook input priority filter - 1; policy accept;
+                iifname { ${taps} } ct state { established, related } accept
+                iifname { ${taps} } counter drop
+              }
+
+              # Forwarding is on for the guests only.
+              chain forward {
+                type filter hook forward priority filter; policy drop;
+                ct state { established, related } accept
+                iifname { ${taps} } jump guest_egress
+              }
+
+              # As Hermes's restricted_egress (machines/stygies/network.nix).
+              chain guest_egress {
+                ip daddr { ${resolvers} } udp dport 53 accept
+                ip daddr { ${resolvers} } tcp dport 53 accept
+                ip daddr ${hosts.cerberus} tcp dport { 443, 2222 } accept
+                ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } counter drop
+                meta nfproto ipv6 counter drop
+                accept
+              }
+
+              chain postrouting {
+                type nat hook postrouting priority srcnat; policy accept;
+                ip saddr { ${subnets} } oifname != { ${taps} } masquerade
+              }
+            '';
+          };
+        })
+      ];
+    };
+}

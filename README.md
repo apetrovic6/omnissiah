@@ -1066,6 +1066,40 @@ restart is needed. An expired token shows up as a Git `Authentication failed`
 or a 401 from the wrapper. The identity var changes only if your name or email
 does.
 
+### OpenRig
+
+[OpenRig](https://github.com/mvschwarz/openrig) runs teams of coding agents
+(Claude Code, Codex, pi, omp) in tmux, managed by a daemon. Each instance is a
+microVM on stygies (`modules/rites/openrig.nix`), so its full-permission agents
+share no kernel with Hermes or with the other instance. Trial since 2026-12-09.
+
+| Instance | VM | Guest address | Accounts |
+| --- | --- | --- | --- |
+| `personal` | `rig-personal` | `10.98.1.2` | personal Claude and ChatGPT |
+| `work` (planned) | `rig-work` | `10.98.2.2` | DevZero Claude |
+
+**Isolation.** Agents run as `rig` (not in wheel). The VM gets its own
+`/home` (50 GiB), `/var` (10 GiB) and a writable store overlay that is emptied
+at every start; images live in `/var/lib/microvms/rig-<name>/`. Stygies
+forwards the guest with Hermes's egress policy: DNS to the LAN resolvers,
+Cerberus 443/2222 and the internet. The rest of the LAN, the other instance,
+IPv6 and stygies itself are closed. Branch protection on the forges is the
+backstop for anything pushed.
+
+**Deploys don't restart the VM** (overnight agents would die). Apply guest
+changes with `systemctl restart microvm@rig-personal` on stygies when the
+agents are idle (`rig down` first).
+
+**Access.** `ssh -J root@stygies rig@10.98.1.2` (the same keys as stygies's
+root). From the phone, use an SSH client with stygies as the jump host.
+
+**First run** (in the guest, as `rig`):
+1. `claude auth login` and `codex login --device-auth`. The logins stay in `/home`.
+2. `npm install -g @openrig/cli` (into `~/.npm-global`), then `rig setup --dry-run --providers claude,codex`. Read what it would change before `rig setup`.
+3. `systemctl --user start openrig-daemon`. The unit starts at boot once the
+   install exists. Don't also run `rig daemon start`; restart through systemd.
+4. `rig terminal open saved:kernel` (or `rig tui`) and talk to the operator.
+
 ## Cluster applications
 
 The applications on taghmata are under `modules/taghmata/nixidy/apps`. Each is
