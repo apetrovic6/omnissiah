@@ -366,21 +366,4 @@
       };
     };
 
-  perSystem =
-    { pkgs, ... }:
-    let
-      kubelib = self.inputs.nixhelm.inputs.nix-kube-generators.lib { inherit pkgs; };
-    in
-    {
-      # nixhelm has usekaneo/kaneo upstream (charts/usekaneo/kaneo), but only after the revision
-      # this flake locks (fa42a8bf). This is the same downloadHelmChart call with the same
-      # repo, chart, version and chartHash as that entry, so it is the same store path. The
-      # nixhelm bump that brings it in deletes this block, and the render does not change.
-      nixidy.charts."usekaneo/kaneo" = kubelib.downloadHelmChart {
-        repo = "oci://ghcr.io/usekaneo/charts";
-        chart = "kaneo";
-        version = "2.50.0";
-        chartHash = "sha256-6pKWQNqi2Fdvi6TEAaxpBQj4uD9ZO3KrvCEEktahOxU=";
-      };
-    };
 }

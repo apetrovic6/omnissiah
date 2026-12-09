@@ -9,23 +9,6 @@
 # ArgoCD prune them from one and create them in the other, and that includes
 # the database cluster.
 { self, ... }: {
-  perSystem =
-    { pkgs, ... }:
-    let
-      kubelib = self.inputs.nixhelm.inputs.nix-kube-generators.lib { inherit pkgs; };
-    in
-    {
-      # nixhelm has no seerr-team/seerr yet (a PR to nix-community/nixhelm is
-      # open). This is the same downloadHelmChart call nixhelm makes, with the
-      # chartHash the PR records, so it is the same store path: once it is
-      # upstream, bump nixhelm and delete this; the render will not change.
-      nixidy.charts."seerr-team/seerr" = kubelib.downloadHelmChart {
-        repo = "oci://ghcr.io/seerr-team/seerr";
-        chart = "seerr-chart";
-        version = "3.11.1";
-        chartHash = "sha256-zUXfLTr5Fk6Sq3mebR6lRnq612GeeCHTQSvdypVPgjk=";
-      };
-    };
 
   nixidy.envs.prod.apps.yarr =
     { lib, ... }:
