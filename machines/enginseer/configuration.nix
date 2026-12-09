@@ -81,13 +81,13 @@ in
 
   boot.loader.grub.devices = [ diskId ];
 
-  # ── DNS: Technitium first, Quad9 behind it ───────────────────────────────
-  # This machine only. stc/workstation.nix pins Technitium alone, which is
-  # right for a desktop that never leaves the LAN; this is a laptop, and with
-  # a single unreachable nameserver it loses DNS entirely on any other
-  # network.
+  # ── DNS: Blocky (cerberus) for the internal zones, Quad9 for the rest ────
+  # This machine only. stc/workstation.nix pins the LAN resolvers (Blocky)
+  # alone, which is right for a desktop that never leaves the LAN; this is a
+  # laptop, and with a single unreachable nameserver it loses DNS entirely on
+  # any other network.
   #
-  # A local dnsmasq does the splitting, rather than listing Technitium and
+  # A local dnsmasq does the splitting, rather than listing Blocky and
   # Quad9 as two peer nameservers.
   #
   # Two peers does not work: systemd-resolved keeps ONE active server at a
@@ -102,11 +102,11 @@ in
   # feature probing); only `systemctl restart systemd-resolved` does.
   #
   # Routing by domain removes the choice entirely: the internal zones can only
-  # ever go to Technitium, everything else only ever to Quad9. systemd-resolved
+  # ever go to Blocky, everything else only ever to Quad9. systemd-resolved
   # cannot express this on its own -- global DNS= is a flat list with no
   # per-server domain routing.
   #
-  # Off the home LAN the internal zones simply fail to resolve (Technitium is
+  # Off the home LAN the internal zones simply fail to resolve (Blocky is
   # unreachable) while everything public still works, which is the intended
   # behaviour for a laptop.
   services.dnsmasq = {
@@ -137,7 +137,7 @@ in
         "9.9.9.9"
       ];
 
-      # Technitium serves no 1.168.192.in-addr.arpa zone, so reverse lookups of
+      # Blocky serves no 1.168.192.in-addr.arpa zone, so reverse lookups of
       # LAN addresses would otherwise be forwarded to Quad9. Answer them
       # NXDOMAIN locally instead of leaking the internal addressing.
       bogus-priv = true;

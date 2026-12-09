@@ -165,7 +165,7 @@ in
         tls {
           dns cloudflare {$CLOUDFLARE_API_TOKEN}
           # Same reason as mkRevProxyVHost in modules/litanies/default.nix:
-          # the local Technitium is authoritative for this zone and never has
+          # the local Blocky answers this zone split-horizon and never has
           # the _acme-challenge TXT.
           resolvers 1.1.1.1 1.0.0.1
         }
@@ -188,7 +188,7 @@ in
         }
         tls {
           dns cloudflare {$CLOUDFLARE_API_TOKEN}
-          # noosphere.uk is a Technitium primary zone on this host too — see
+          # noosphere.uk is answered split-horizon by Blocky here too — see
           # modules/litanies/default.nix.
           resolvers 1.1.1.1 1.0.0.1
         }
@@ -299,7 +299,7 @@ in
         }
         tls {
           dns cloudflare {$CLOUDFLARE_API_TOKEN_KEKSIC}
-          # keksic.xyz is a Technitium primary zone on this host too — see
+          # keksic.xyz is answered split-horizon by Blocky here too — see
           # modules/litanies/default.nix.
           resolvers 1.1.1.1 1.0.0.1
         }

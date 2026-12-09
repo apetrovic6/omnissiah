@@ -15,7 +15,7 @@
       # straight out of the caddy-env var (it carries a trailing newline: caddy.nix
       # writes it with echo, see machines/cerberus/memos.nix for the same trim).
       #
-      # Not noosphere.uk: `dig ntfy.noosphere.uk` through Technitium answers the MetalLB
+      # Not noosphere.uk: `dig ntfy.noosphere.uk` through Blocky answers the MetalLB
       # VIP 192.168.1.251, i.e. the request would hairpin through the cluster's own
       # Traefik looking for an Ingress that does not exist, and if the answer ever came
       # from the public side it would be the VPS. ugalabugala.org answers 192.168.1.105

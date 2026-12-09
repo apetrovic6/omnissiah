@@ -115,8 +115,8 @@ let
 
   # Blocky, the LAN's three resolvers (modules/rites/blocky.nix), scraped as
   # `<host>-blocky` (prometheus-stack/blocky.nix): one small card each, side by
-  # side in a split-column. Glance's dns-stats widget speaks only AdGuard,
-  # Pi-hole and Technitium, hence Prometheus. The metrics carry clients but no
+  # side in a split-column. Glance's dns-stats widget does not speak the
+  # Blocky API, hence Prometheus. The metrics carry clients but no
   # domains: top domains are in the Postgres query log, which Grafana shows
   # (dashboard AVmWSVWgz), linked from the DNS clients card.
   #

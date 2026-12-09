@@ -11,7 +11,7 @@ spec:
       rules:
         - alert: CerberusTargetDown
           annotations:
-            description: The scrape of 192.168.1.105:9100 has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the four node-IP firewall rules no longer match the node the Prometheus pod is on. When cerberus is down the LAN has no DNS (Technitium runs here) and Forgejo, ntfy, immich, Plex and Postgres go with it.
+            description: The scrape of 192.168.1.105:9100 has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the four node-IP firewall rules no longer match the node the Prometheus pod is on. When cerberus is down Forgejo, ntfy, immich, Plex and Postgres go with it, and the LAN loses one of its three DNS resolvers (Blocky runs here).
             summary: cerberus is not answering its metrics scrape
           expr: up{job="cerberus-node"} == 0
           for: 3m
