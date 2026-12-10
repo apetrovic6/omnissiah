@@ -224,7 +224,6 @@ for (const path of workflowPaths) {
   }
 }
 assert.deepEqual(checkoutSites.sort(), [
-  '.forgejo/workflows/dependency-checks.yml',
   ...Array(3).fill('.forgejo/workflows/machines.yml'),
   '.forgejo/workflows/secret-scan.yml',
 ]);

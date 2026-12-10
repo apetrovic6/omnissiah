@@ -3676,7 +3676,12 @@ It runs in three places:
   scans exactly the new commits (`secret-scan range <base> <head>`), so a
   secret added and deleted again inside a pull request still fails. A red
   scan on a master push sends an ntfy alert, because nothing server-side can
-  refuse a direct push.
+  refuse a direct push. Forgejo's merge of a pull request is not scanned
+  again on push (its commits are the pull request's, already scanned), and a
+  daily scheduled run scans everything master gained in the last 50 hours,
+  which catches a force-merge past a red or unapproved scan. The pull request
+  job also runs the dependency checks (`rituals/dependency-checks.sh`), so
+  each pull request event boots one CI slot, not two.
 - **Merge gate:** `Secret scan / scan (pull_request)` is a required check on
   master's branch rule (forge-cerberus.nix `status_check_patterns`). It
   gates pull request merges only. It never gates direct pushes, the owner
