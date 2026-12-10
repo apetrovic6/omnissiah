@@ -57,6 +57,21 @@
 #     checkout; a `stub`-runtime seat gets the rules inside its managed
 #     culture block, again after a relaunch; the `mcp` specialisation's copy
 #     carries only the declared MCP servers and denies exa.
+#   - Teams (phase 5): `starter` renders from the shipped spec with every
+#     member on Claude Code, keep_alive, builtin:standard, the allowances as
+#     claude_permissions and agents that exist under /etc/openrig/package;
+#     `mixed` keeps a Codex reviewer (no rules there, its model kept) and a
+#     seat's own rule. The folders are Nix's copies, put back at a start; a
+#     folder without the marker is left alone (and reconcile says so). The
+#     terminal team `term` (autoUp) came up at boot; a `tmux kill-session`
+#     of its seat is relaunched (keep_alive); a stopped rig stays down, a
+#     deleted one comes back. Its pane never says /bin/rm and leaves no
+#     staging script; stale scripts are cleaned at a start, fresh ones and
+#     other names kept. Drift: a `starter` made from a spec with other agent
+#     refs (the live migration case) is reported and left alone, with the
+#     warning about its install path; one with a seat missing is reported
+#     by `rig doctor --spec`; the Nix spec's own matches, and a seat whose
+#     rules were changed gets the declared ones back (and only once).
 #
 # The older package is the same build with a lower version attribute: the
 # gate reads the version from Nix, so nothing needs rebuilding.
@@ -126,6 +141,59 @@ let
   });
   stalePinCheck = pkgs.runCommand "openrig-overlay-stale-pin" { } ''
     grep -F "is not the file pinned in pins.json" ${stalePin}/testBuildFailure.log
+    touch $out
+  '';
+  # Phase 5: a shipped team spec that no longer matches its pin fails the
+  # team's build too.
+  staleTeam = pkgs.testers.testBuildFailure (
+    import ./_openrig/team.nix { inherit lib pkgs; } {
+      name = "stale";
+      inherit package;
+      team = {
+        from = "starter";
+        spec = { };
+        runtime = "claude-code";
+        seats = { };
+        cwd = null;
+        files = { };
+        culture = "";
+        permissionPolicy = null;
+        allowYolo = false;
+        keepAlive = true;
+      };
+      pins = lib.importJSON ./_openrig/pins.json // {
+        "daemon/specs/rigs/launch/starter/rig.yaml" = lib.fixedWidthString 64 "0" "";
+      };
+    }
+  );
+  # What OpenRig itself would pass a Claude seat at launch (its own
+  # launch-permission decision and argv code, from the package, over the
+  # daemon's database): per seat, whether it gets the team default, and the
+  # --settings it launches with.
+  launchSettings = pkgs.writeText "openrig-launch-settings.mjs" ''
+    import { createRequire } from "node:module";
+    const [cli, dbPath, rigName] = process.argv.slice(2);
+    const require = createRequire(cli + "/package.json");
+    const Database = require("better-sqlite3");
+    const { NativePermissionStore } = await import(cli + "/daemon/dist/domain/native-permission-store.js");
+    const { operationalLaunchArgs } = await import(cli + "/daemon/dist/adapters/kernel-authority.js");
+    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const rows = db.prepare(
+      "SELECT n.id, n.logical_id, n.runtime FROM nodes n JOIN rigs r ON r.id = n.rig_id WHERE r.name = ?",
+    ).all(rigName);
+    const store = new NativePermissionStore(db);
+    const out = {};
+    for (const row of rows) {
+      const choice = store.launchOverride(row.id, row.runtime);
+      const args = operationalLaunchArgs(row.runtime, choice);
+      const at = args.indexOf("--settings");
+      out[row.logical_id] = { team: choice.teamPermissionDefault, settings: at < 0 ? null : JSON.parse(args[at + 1]) };
+    }
+    console.log(JSON.stringify(out));
+  '';
+  staleTeamCheck = pkgs.runCommand "openrig-team-stale-pin" { } ''
+    grep -F "daemon/specs/rigs/launch/starter/rig.yaml is not the file pinned in pins.json" \
+      ${staleTeam}/testBuildFailure.log
     touch $out
   '';
   # The parts of Forgejo's API fj uses here, for one token (401 for any
@@ -284,6 +352,8 @@ pkgs.testers.runNixOSTest {
       pkgs.jq
       # The forge and Anthropic API stubs.
       pkgs.python3
+      # Reads the teams' YAML.
+      pkgs.yq-go
     ];
     # The stub forge answers as forge.test, with the test CA's certificate.
     networking.hosts."127.0.0.1" = [ forgeHost ];
@@ -310,6 +380,52 @@ pkgs.testers.runNixOSTest {
       humans.manjo = {
         displayName = "manjo";
         default = true;
+      };
+      # Phase 5. Neither Claude team is started (no model here); `term` is.
+      teams = {
+        starter = {
+          from = "starter";
+          cwd = "/home/rig/starter-work";
+          # One seat with rules of its own; the reviewer keeps OpenRig's
+          # team default.
+          seats.dev.build.claudeAllow = [ "Bash(make check)" ];
+        };
+        mixed = {
+          from = "starter";
+          cwd = "/home/rig/starter-work";
+          keepAlive = false;
+          seats.dev = {
+            review.runtime = "codex";
+            build = {
+              keepAlive = true;
+              claudeAllow = [ "Bash(make check)" ];
+            };
+          };
+          culture = "## Mixed team\n- probe line\n";
+        };
+        term = {
+          autoUp = true;
+          spec = {
+            version = "0.2";
+            pods = [
+              {
+                id = "main";
+                label = "Shell";
+                members = [
+                  {
+                    id = "shell";
+                    agent_ref = "builtin:terminal";
+                    profile = "none";
+                    runtime = "terminal";
+                    cwd = "/home/rig";
+                  }
+                ];
+                edges = [ ];
+              }
+            ];
+            edges = [ ];
+          };
+        };
       };
     };
     # No kernel rig: it would launch Claude seats.
@@ -427,9 +543,13 @@ pkgs.testers.runNixOSTest {
       def record():
           return machine.succeed(f"cat {H}/nix-version").strip()
 
+      # Also exempt: the context collector a Claude seat's launch stages
+      # (claude-code-adapter.js stageContextCollector), like the relay
+      # copied with the store's mode and replaced only by an atomic copy.
       def modes_ok(label):
           bad = machine.succeed(
-              f"find {H} \\( -path '{H}/reference/policies/builtin/*' -o -path '{H}/${relay}/*' \\) -prune"
+              f"find {H} \\( -path '{H}/reference/policies/builtin/*' -o -path '{H}/${relay}/*'"
+              + f" -o -path '{H}/state/claude-context-collector/*' \\) -prune"
               + " -o ! -type l ! -perm -u+w -print"
           )
           assert bad.strip() == "", f"{label}: files without u+w:\n{bad}"
@@ -443,6 +563,13 @@ pkgs.testers.runNixOSTest {
 
       machine.wait_for_unit("multi-user.target")
       machine.wait_for_unit("openrig-daemon.service", user="rig")
+      # The boot's openrig-reconcile starts the `term` team (phase 5): let it
+      # finish before the subtests below restart the daemon (a `rig up` cut
+      # off half-way leaves a stopped rig, which autoUp then leaves alone).
+      machine.wait_until_succeeds(
+          "journalctl _SYSTEMD_USER_UNIT=openrig-reconcile.service -o cat"
+          + " | grep -q 'team term: no snapshot yet; taking one'", timeout=240
+      )
 
       with subtest("first start: the store package, copies keep the owner's write bit"):
           ready()
@@ -585,6 +712,13 @@ pkgs.testers.runNixOSTest {
           return machine.succeed(
               "journalctl _SYSTEMD_USER_UNIT=openrig-reconcile.service --no-pager -o cat"
           )
+
+      # The reconcile log from a mark on: what the runs after it printed.
+      def mark():
+          return len(reconcile_log())
+
+      def since(m):
+          return reconcile_log()[m:]
 
       def restart():
           rig("systemctl --user restart openrig-daemon")
@@ -1115,5 +1249,276 @@ pkgs.testers.runNixOSTest {
               "cat ${final.cliRoot}/daemon/specs/agents/shared/runtime/codex-config.fragment.toml"
           )
           modes_ok("after phase 4")
+
+      # Phase 5 (README "OpenRig", teams).
+      SPECS = "${home}/specs"
+      STAGING = "${home}/run/tmux-staging"
+      PKG = "/etc/openrig/package"
+      # The instance's allowances, as the managed settings carry them.
+      ALLOW = json.loads(machine.succeed(f"cat {MS}"))["permissions"]["allow"]
+
+      def yaml_json(path):
+          return json.loads(machine.succeed(f"yq -o=json . {path}"))
+
+      def members(spec):
+          return {f"{p['id']}.{m['id']}": m for p in spec["pods"] for m in p["members"]}
+
+      def rigs():
+          return {r["name"]: r for r in json.loads(rig("rig ps --json"))}
+
+      def term_up():
+          machine.wait_until_succeeds(
+              "runuser -l rig -c 'tmux has-session -t main-shell@term'", timeout=120
+          )
+
+      with subtest("teams: starter rendered all on Claude Code, from the package"):
+          # Built with the test: a stale pin fails the team's build.
+          machine.succeed("test -e ${staleTeamCheck}")
+          machine.succeed(f"test -e {SPECS}/starter/.nix-owned")
+          spec = yaml_json(f"{SPECS}/starter/rig.yaml")
+          assert spec["name"] == "starter" and spec["permission_policy"] == "builtin:standard", spec
+          ms = members(spec)
+          assert sorted(ms) == ["dev.build", "dev.review"], ms
+          for mid, m in ms.items():
+              assert m["runtime"] == "claude-code", (mid, m)
+              assert m["keep_alive"] is True, (mid, m)
+              assert m["cwd"] == "/home/rig/starter-work", (mid, m)
+              assert m["agent_ref"].startswith(f"path:{PKG}/daemon/specs/agents/"), (mid, m)
+              machine.succeed(f"test -f {m['agent_ref'][len('path:'):]}/agent.yaml")
+          # No rules of its own: the reviewer keeps OpenRig's team default.
+          assert "claude_permissions" not in ms["dev.review"], ms
+          # The builder asked for one more rule: its rules lead with the team
+          # default's allow and ask lists.
+          rules = ms["dev.build"]["claude_permissions"]
+          assert "Bash(rig:*)" in rules["allow"] and rules["allow"][-1] == "Bash(make check)", rules
+          assert "Bash(rig up:*)" in rules["ask"] and rules["deny"] == [], rules
+          # The shipped reviewer's Codex model went with its runtime.
+          assert "model" not in ms["dev.review"], ms
+          raw = machine.succeed(f"cat {SPECS}/starter/rig.yaml")
+          assert "/nix/store" not in raw and "npm-global" not in raw, raw
+          # The shipped culture and guidance came along.
+          machine.succeed(f"cmp {SPECS}/starter/CULTURE.md {PKG}/daemon/specs/rigs/launch/starter/CULTURE.md")
+          machine.succeed(f"test -s {SPECS}/starter/guidance/lead-first-move.md")
+          assert machine.succeed(f"readlink -f {PKG}").strip() == "${final.cliRoot}"
+          # autoUp is off: nothing started it.
+          assert "starter" not in rigs(), rigs()
+          assert "team starter: no rig of that name (autoUp is off" in reconcile_log(), reconcile_log()
+
+      with subtest("teams: a Codex seat gets no rules and keeps its model; a seat's own rule"):
+          ms = members(yaml_json(f"{SPECS}/mixed/rig.yaml"))
+          assert ms["dev.review"]["runtime"] == "codex", ms
+          assert "claude_permissions" not in ms["dev.review"], ms
+          assert ms["dev.review"]["model"] == "gpt-6-astra", ms
+          assert ms["dev.review"]["keep_alive"] is False, ms
+          assert ms["dev.build"]["keep_alive"] is True, ms
+          assert ms["dev.build"]["claude_permissions"]["allow"][-1] == "Bash(make check)", ms
+          culture = machine.succeed(f"cat {SPECS}/mixed/CULTURE.md")
+          assert culture.endswith("\n## Mixed team\n- probe line\n"), culture
+
+      with subtest("team folders: Nix's put back at a start, a guest-made one left alone"):
+          rig(f"echo junk >> {SPECS}/starter/rig.yaml && touch {SPECS}/starter/extra.txt")
+          rig(f"mkdir -p {SPECS}/mine && echo 'name: mine' > {SPECS}/mine/note.txt")
+          rig(f"rm {SPECS}/mixed/.nix-owned && echo mine >> {SPECS}/mixed/CULTURE.md")
+          rig("systemctl --user restart openrig-daemon")
+          ready()
+          rig_fail("systemctl --user start openrig-reconcile")
+          assert "junk" not in machine.succeed(f"cat {SPECS}/starter/rig.yaml")
+          machine.succeed(f"test ! -e {SPECS}/starter/extra.txt")
+          machine.succeed(f"test -e {SPECS}/mine/note.txt && test ! -e {SPECS}/mine/.nix-owned")
+          assert machine.succeed(f"tail -n1 {SPECS}/mixed/CULTURE.md").strip() == "mine"
+          assert "team mixed not written" in journal(), journal()
+          assert "team mixed: " in reconcile_log() and "isn't Nix's" in reconcile_log(), reconcile_log()
+          rig(f"rm -rf {SPECS}/mixed")
+          restart()
+          machine.succeed(f"test -e {SPECS}/mixed/.nix-owned")
+
+      with subtest("autoUp: term came up at boot; its pane never ran /bin/rm"):
+          term_up()
+          assert rigs()["term"]["status"] == "running", rigs()
+          assert "team term: no rig of that name; rig up" in reconcile_log(), reconcile_log()
+          # Taken right after, so keep_alive has something to relaunch from.
+          snaps = rig("rig snapshot list term")
+          assert "No snapshots" not in snaps and "team term: no snapshot yet; taking one" in reconcile_log(), snaps
+          assert "team term: pods and seats: Spec matches the running rig" in reconcile_log(), reconcile_log()
+
+      with subtest("staging: a send leaves no script, the pane has no /bin/rm error"):
+          rig("rig send main-shell@term 'echo phase5-$((6*7))'")
+          machine.wait_until_succeeds(
+              "runuser -l rig -c 'tmux capture-pane -p -t main-shell@term' | grep -q phase5-42", timeout=60
+          )
+          pane = rig("tmux capture-pane -p -S - -t main-shell@term")
+          print(pane)
+          assert "/bin/rm" not in pane and "No such file" not in pane, pane
+          machine.wait_until_succeeds(
+              f"test -z \"$(find {STAGING} -mindepth 1 2>/dev/null)\"", timeout=60
+          )
+
+      def term_state():
+          return rig(
+              "rig ps --nodes --rig term --full --json | jq -c '.[] | {sessionStatus, storedSessionStatus,"
+              + " lifecycleState, keepAlive, keepAliveIncident, intentionallyStopped, stopRequested, latestError}'"
+          )
+
+      with subtest("keep_alive: a killed seat is relaunched"):
+          print(term_state())
+          rig("tmux kill-session -t main-shell@term")
+          rig_fail("tmux has-session -t main-shell@term")
+          try:
+              term_up()
+          except Exception:
+              print(term_state())
+              print(machine.succeed("journalctl --since -3min --no-pager -o cat | tail -n 80"))
+              raise
+          machine.wait_until_succeeds(
+              "runuser -l rig -c 'XDG_RUNTIME_DIR=/run/user/1000 rig ps --json'"
+              + " | jq -e '.[] | select(.name == \"term\") | .status == \"running\"'", timeout=90
+          )
+          pane = rig("tmux capture-pane -p -S - -t main-shell@term")
+          assert "/bin/rm" not in pane, pane
+          machine.wait_until_succeeds(
+              f"test -z \"$(find {STAGING} -mindepth 1 2>/dev/null)\"", timeout=60
+          )
+
+      with subtest("staging: scripts an hour old are cleaned at a start, nothing else"):
+          rig(
+              f"mkdir -p {STAGING} && cd {STAGING}"
+              + " && touch -d '-2 hours' openrig-tmux-send-1-old.txt other-old.txt"
+              + " && touch openrig-tmux-send-1-new.txt"
+          )
+          restart()
+          left = sorted(machine.succeed(f"ls {STAGING}").split())
+          assert left == ["openrig-tmux-send-1-new.txt", "other-old.txt"], left
+          assert "removed 1 stale staging script(s)" in journal(), journal()
+          rig(f"rm {STAGING}/openrig-tmux-send-1-new.txt {STAGING}/other-old.txt")
+
+      with subtest("autoUp: a stopped rig stays down, a deleted one comes back"):
+          rig("rig down term --yes")
+          machine.wait_until_succeeds(
+              "runuser -l rig -c 'XDG_RUNTIME_DIR=/run/user/1000 rig ps --json'"
+              + " | jq -e '.[] | select(.name == \"term\") | .status != \"running\"'", timeout=60
+          )
+          m = mark()
+          restart()
+          assert rigs()["term"]["status"] != "running", rigs()
+          rig_fail("tmux has-session -t main-shell@term")
+          log = since(m)
+          assert "team term: the rig exists (stopped); left as it is" in log, log
+          # Stopped on purpose: no hint to bring it back.
+          assert "none of its seats was stopped on purpose" not in log, log
+          rig("rig down term --delete --yes")
+          assert "term" not in rigs(), rigs()
+          ups = reconcile_log().count("team term: no rig of that name; rig up")
+          restart()
+          term_up()
+          assert rigs()["term"]["status"] == "running", rigs()
+          # Once more (the boot's run may have been cut short by the test's
+          # first restarts, and tried again).
+          assert reconcile_log().count("team term: no rig of that name; rig up") == ups + 1, reconcile_log()
+
+      with subtest("drift: a starter from another spec is reported and left alone"):
+          rig("mkdir -p /home/rig/starter-work ${home}/workspace/adapted/starter")
+          # As live: the shipped agents named by an install path.
+          rig(
+              f"sed 's#path:{PKG}/#path:${final.cliRoot}/#' {SPECS}/starter/rig.yaml"
+              + " > ${home}/workspace/adapted/starter/rig.yaml"
+          )
+          print(rig("cat ${home}/workspace/adapted/starter/rig.yaml"))
+          rig("cp -r " + f"{SPECS}/starter/CULTURE.md {SPECS}/starter/guidance ${home}/workspace/adapted/starter/")
+          print(rig("rig import ${home}/workspace/adapted/starter/rig.yaml --materialize-only 2>&1"))
+          assert "starter" in rigs(), rigs()
+          before = rig("rig export starter -o /tmp/before.yaml >/dev/null && cat /tmp/before.yaml")
+          restart()
+          log = reconcile_log()
+          assert "team starter: DRIFT, the rig doesn't run the Nix spec's agents" in log, log
+          assert "dev-build@starter: path:${final.cliRoot}/daemon/specs/agents/development/implementer" in log, log
+          assert "adapted/starter/rig.yaml names an install path" in log, log
+          assert rig("rig export starter -o /tmp/after.yaml >/dev/null && cat /tmp/after.yaml") == before
+          rig("rig down starter --delete --yes")
+
+      with subtest("drift: a seat missing from the rig"):
+          # As JSON (also YAML): yq-go writes a multi-line string unindented,
+          # which OpenRig's YAML parser refuses.
+          # The builder also works elsewhere.
+          rig(
+              "yq -o=json 'del(.pods[0].members[1]) | del(.pods[0].edges) | .pods[0].members[0].cwd = \"/home/rig\"'"
+              + f" {SPECS}/starter/rig.yaml > /home/rig/starter-one.yaml"
+          )
+          rig("cp -r " + f"{SPECS}/starter/CULTURE.md {SPECS}/starter/guidance /home/rig/")
+          print(rig("rig import /home/rig/starter-one.yaml --materialize-only 2>&1"))
+          m = mark()
+          restart()
+          log = since(m)
+          assert "team starter: DRIFT (warn)" in log, log
+          assert "team starter: DRIFT: dev-review@starter is declared but not in the rig" in log, log
+          assert 'team starter: DRIFT: dev-build@starter cwd is "/home/rig", Nix says "/home/rig/starter-work"' in log, log
+          rig("rig down starter --delete --yes")
+
+      def export_rules(seat):
+          rig("rig export starter -o /tmp/x.yaml > /dev/null 2>&1")
+          return [
+              m.get("claude_permissions")
+              for p in yaml_json("/tmp/x.yaml")["pods"] for m in p["members"]
+              if f"{p['id']}-{m['id']}@starter" == seat
+          ][0]
+
+      with subtest("the Nix spec's own rig: OpenRig's team default kept, fields match"):
+          print(rig(f"rig import {SPECS}/starter/rig.yaml --materialize-only 2>&1"))
+          declared = members(yaml_json(f"{SPECS}/starter/rig.yaml"))
+          assert export_rules("dev-build@starter") == declared["dev.build"]["claude_permissions"]
+          assert export_rules("dev-review@starter") is None
+          # What OpenRig would launch each Claude seat with (its own code).
+          planned = json.loads(rig(f"node ${launchSettings} ${final.cliRoot} {H}/openrig.sqlite starter"))
+          print(planned)
+          review, build = planned["dev.review"], planned["dev.build"]
+          assert review["team"] is True, review
+          assert "Bash(rig:*)" in review["settings"]["permissions"]["allow"], review
+          hook = review["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+          assert "claude-team-permissions.cjs" in hook, review
+          # The builder has rules of its own: no team default, but its rules
+          # keep the default's allow list.
+          assert build["team"] is False, build
+          assert {"Bash(rig:*)", "Bash(make check)"} <= set(build["settings"]["permissions"]["allow"]), build
+          m = mark()
+          restart()
+          log = since(m)
+          assert "team starter: pods and seats: Spec matches the running rig 'starter' (1 pods/2 seats)" in log, log
+          assert "DRIFT" not in log and "recording" not in log, log
+
+      with subtest("a real Claude seat from the Nix spec: team default and hook in its argv, no staging left"):
+          # No model here: the launch itself is what's checked. Claude Code's
+          # launch command is long, so OpenRig stages it as a script, the
+          # second patched rm site.
+          print(rig("timeout 150 rig launch starter dev.review 2>&1 || true"))
+          machine.wait_until_succeeds("pgrep -u rig -f -- 'claude-team-permissions' > /dev/null", timeout=120)
+          pid = machine.succeed("pgrep -u rig -f -- 'claude-team-permissions' | head -n1").strip()
+          argv = machine.succeed(f"tr '\\0' ' ' < /proc/{pid}/cmdline")
+          print(argv)
+          assert "Bash(rig:*)" in argv and "--settings" in argv, argv
+          pane = rig("tmux capture-pane -p -S - -t dev-review@starter")
+          assert "/bin/rm" not in pane, pane
+          machine.wait_until_succeeds(
+              f"test -z \"$(find {STAGING} -mindepth 1 2>/dev/null)\"", timeout=60
+          )
+          print(rig("rig seat stop dev-review@starter --reason phase5-test 2>&1 || true"))
+
+      with subtest("changed seat rules: declared ones put back once; undeclared ones reported"):
+          rig("printf '%s' '{\"allow\":[\"Bash(echo hand)\"],\"deny\":[]}' > /tmp/hand.json")
+          for seat in ["dev-build@starter", "dev-review@starter"]:
+              rig(f"rig seat set-permissions {seat} --rules /tmp/hand.json --reason test --operator test@probe")
+              assert export_rules(seat)["allow"] == ["Bash(echo hand)"]
+          m = mark()
+          restart()
+          log = since(m)
+          assert log.count("dev-build@starter: recording the declared Claude Code rules") == 1, log
+          assert "DRIFT: dev-review@starter records Claude Code rules of its own" in log, log
+          assert "dev-review@starter: recording" not in log, log
+          assert export_rules("dev-build@starter") == declared["dev.build"]["claude_permissions"]
+          assert export_rules("dev-review@starter")["allow"] == ["Bash(echo hand)"]
+          m = mark()
+          restart()
+          assert "recording" not in since(m), since(m)
+          # Materialized only; nothing but the test launched a seat.
+          rig_fail("tmux has-session -t dev-build@starter")
+          modes_ok("after phase 5")
     '';
 }

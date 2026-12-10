@@ -21,5 +21,15 @@
       displayName = "manjo";
       default = true;
     };
+    # The trial's `starter` team as a Nix spec (README "OpenRig", teams):
+    # both seats on Claude Code, in the pilot checkout, as the hand-adapted
+    # spec it replaces (~/.openrig/workspace/adapted/starter). Not started
+    # by Nix: the live `starter` moves over by the migration runbook, and
+    # autoUp stays off (the owner starts and stops this team).
+    openrig.teams.starter = {
+      from = "starter";
+      cwd = "/home/rig/pilot";
+      spec.summary = "A Claude Code builder and a Claude Code reviewer in your repository. Give the builder one bounded change; follow the durable result and continue at the same address. See docs/reference/getting-started.md.";
+    };
   };
 }
