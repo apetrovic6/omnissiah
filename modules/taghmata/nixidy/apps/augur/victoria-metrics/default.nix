@@ -547,7 +547,10 @@
                     ports = [
                       {
                         protocol = "TCP";
-                        port = 8428;
+                        # The pod port: the Service maps 8428 (http-alias) and 8429 to
+                        # containerPort 8429, and NetworkPolicy matches the pod port after
+                        # DNAT, so 8428 here dropped every write, query and scrape.
+                        port = 8429;
                       }
                     ];
                     from = [
