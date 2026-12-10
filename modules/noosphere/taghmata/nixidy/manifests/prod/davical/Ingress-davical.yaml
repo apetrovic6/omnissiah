@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Calendars and contacts
-    glance/icon: mdi:calendar-account
+    glance/icon: https://api.iconify.design/mdi/calendar.svg?color=%238ac7ff
     glance/name: DAViCal
     glance/url: https://dav.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure

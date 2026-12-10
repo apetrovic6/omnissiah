@@ -223,7 +223,7 @@
           inherit secrets;
           inherit serviceTiles;
           inherit haEnergyToday;
-          # Services discovers the same links via the Platform Ingress annotations.
+          # Services discovers the same links via the Observability Ingress annotations.
           vmUiLinks = lib.mapAttrsToList (_: ingress: {
             title = ingress.glance.name;
             inherit (ingress.glance) url icon;

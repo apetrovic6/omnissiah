@@ -25,7 +25,7 @@
           tlsSecret = "hermes-tls";
           glance = {
             name = "Hermes";
-            icon = "di:openai";
+            icon = "di:hermes-agent-alt-light";
             description = "Always-on agent on ryza";
             category = "productivity";
           };

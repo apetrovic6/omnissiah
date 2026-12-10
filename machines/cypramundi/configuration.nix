@@ -108,7 +108,7 @@ in
       description = "Chat homeserver (VPS)";
       url = self.lib.lab.matrix.homeserver;
       checkUrl = "${self.lib.lab.matrix.homeserver}/_matrix/client/versions";
-      icon = "di:matrix-synapse";
+      icon = "di:matrix-synapse-light";
     };
   };
 

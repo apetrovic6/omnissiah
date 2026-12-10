@@ -26,5 +26,6 @@
     description = "Password manager";
     url = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}";
     checkUrl = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}/alive";
+    icon = "di:vaultwarden-light";
   };
 }

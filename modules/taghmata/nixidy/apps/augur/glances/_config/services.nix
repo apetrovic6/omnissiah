@@ -27,6 +27,10 @@ let
       title = "Platform";
     }
     {
+      id = "observability";
+      title = "Observability";
+    }
+    {
       id = "productivity";
       title = "Productivity";
     }
