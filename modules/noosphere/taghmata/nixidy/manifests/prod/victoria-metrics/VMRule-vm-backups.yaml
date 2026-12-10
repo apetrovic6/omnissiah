@@ -1,9 +1,9 @@
-apiVersion: monitoring.coreos.com/v1
-kind: PrometheusRule
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
 metadata:
   labels:
-    release: kube-prometheus-stack
-  name: backups
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-backups
   namespace: observability
 spec:
   groups:
@@ -16,6 +16,7 @@ spec:
           expr: max by (instance) (borgbackup_last_exit_status != 0 or node_systemd_unit_state{name="borgbackup-job-nas.service",state="failed"} == 1)
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BorgBackupStale
@@ -25,6 +26,7 @@ spec:
           expr: time() - borgbackup_last_success_timestamp_seconds > 108000
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BorgBackupPathMissing
@@ -34,6 +36,7 @@ spec:
           expr: borgbackup_missing_paths > 0
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: BorgBackupMissing
@@ -43,6 +46,7 @@ spec:
           expr: absent(borgbackup_last_success_timestamp_seconds{job="cerberus-node"})
           for: 26h
           labels:
+            alert_source: vmalert
             instance: cerberus
             notify: phone
             severity: warning
@@ -53,6 +57,7 @@ spec:
           expr: absent(borgbackup_last_success_timestamp_seconds{job="ryza-node"})
           for: 26h
           labels:
+            alert_source: vmalert
             instance: ryza
             notify: phone
             severity: warning
@@ -65,6 +70,7 @@ spec:
           expr: koofr_sync_last_exit_status != 0
           for: 5m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: KoofrSyncRepositoryMissing
@@ -74,6 +80,7 @@ spec:
           expr: koofr_sync_repositories < 2
           for: 1h
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: KoofrSyncStale
@@ -83,6 +90,7 @@ spec:
           expr: time() - koofr_sync_last_success_timestamp_seconds > 108000
           for: 30m
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning
         - alert: KoofrSyncMissing
@@ -92,6 +100,7 @@ spec:
           expr: absent(koofr_sync_last_success_timestamp_seconds{job="cerberus-node"})
           for: 26h
           labels:
+            alert_source: vmalert
             instance: cerberus
             notify: phone
             severity: warning
@@ -102,5 +111,6 @@ spec:
           expr: koofr_sync_used_bytes / koofr_sync_total_bytes > 0.8
           for: 1h
           labels:
+            alert_source: vmalert
             notify: phone
             severity: warning

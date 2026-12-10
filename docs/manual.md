@@ -7246,7 +7246,7 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/rites/_stopped-copy.nix` | `stopped-copy UNIT SRC DEST`: a copy taken with the service stopped, which is always started again |
 | `modules/rites/borg-nas.nix` | The NAS image, its `authorized_keys`, and the status reader |
 | `modules/rites/_koofr-sync.nix` | The Koofr sync inside the image |
-| `modules/taghmata/nixidy/apps/augur/prometheus-stack/backup-alerts.nix` | The alerts |
+| `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
 | `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command and the Koofr sync (flake check `borgbackup`) |
 
 ### How it works
@@ -7421,7 +7421,9 @@ from before the compaction is kept.
   `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
   `koofr-sync-status.service` copies it into node_exporter every 10 minutes,
   keeping only `koofr_sync_*` lines.
-- **Alerts** go to the phone through Alertmanager and ntfy:
+- **Alerts** are the `vm-backups` VMRule: vmalert evaluates them on
+  VictoriaMetrics and VMAlertmanager sends them to the phone through ntfy
+  (`notify: phone`):
   - `BorgBackupFailed`: a non-zero exit, or the unit failed (a pre-backup step)
   - `BorgBackupStale` and `KoofrSyncStale`: nothing good for 30 hours
   - `BorgBackupMissing` and `KoofrSyncMissing`: never reported, after 26 hours

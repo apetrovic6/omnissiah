@@ -31,8 +31,8 @@
 #
 # Its result reaches the phone through the same path as everything else: it writes
 # koofr_sync_* metrics to /status; the reader copies them into node_exporter every
-# 10 minutes; Prometheus alerts (failed, stale, missing, quota) go out through
-# Alertmanager to ntfy (prometheus-stack/backup-alerts.nix). A failed sync shows
+# 10 minutes; vmalert's rules (failed, stale, missing, quota) go out through
+# VMAlertmanager to ntfy (victoria-metrics/_custom-rules.nix `vm-backups`). A failed sync shows
 # within the reader's interval, a sync that never runs as stale.
 { self, ... }:
 let
