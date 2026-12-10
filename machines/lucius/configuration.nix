@@ -5,6 +5,7 @@
 }:
 {
   imports = [
+    ./data-disks.nix
     ./disko.nix
     ./network.nix
     self.nixosModules.taghmata-node

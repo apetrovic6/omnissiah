@@ -79,6 +79,42 @@ in
       memory = 10;
       disk = 100;
       diskSpeed = ladder.A;
+      # Dedicated data volumes for VictoriaMetrics (scsi1) and VictoriaLogs
+      # (scsi2), sized above the 40 GiB / 20 GiB plan floors with headroom from
+      # the 2 TB pve2 `storage` thin pool (HOM-137). `discard = "ignore"` drops
+      # UNMAP requests in QEMU's block layer before they reach mars's etcd thin
+      # pool; reserve the full 100 GiB allocation up front. `backup = false`
+      # keeps Proxmox vzdump from duplicating 100 GiB of data volumes (metrics
+      # use vmbackup to Garage; logs are excluded by plan). QEMU caps each drive
+      # separately: 20 + 10 MiB/s on top of scsi0's 40 MiB/s ladder A puts
+      # lucius's sustained write ceiling at 70 MiB/s (no write burst on the
+      # data disks).
+      extraDisks = [
+        {
+          interface = "scsi1";
+          size = 60;
+          discard = "ignore";
+          backup = false;
+          speed = {
+            write = 20;
+            iopsWrite = 200;
+            read = 100;
+            iopsRead = 1000;
+          };
+        }
+        {
+          interface = "scsi2";
+          size = 40;
+          discard = "ignore";
+          backup = false;
+          speed = {
+            write = 10;
+            iopsWrite = 100;
+            read = 50;
+            iopsRead = 500;
+          };
+        }
+      ];
     };
   };
 

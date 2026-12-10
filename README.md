@@ -2923,9 +2923,15 @@ For ryza, discard pacing is on and the QEMU cap is off.
    quiet hours without random delay or catch-up after reboot: stygies Sun
    01:30, ryza Sun 03:30 and lucius Sun 04:30. Stygies and Lucius use ext4
    without online discard, so fstrim is their only trim.
-2. **QEMU caps on `scsi0`.** These are `manufactorum.vms.<name>.diskSpeed` and
-   the `ladder` in `manufactorum.nix`. Lucius starts on ladder A. Leave
-   ryza and stygies uncapped unless the runbook below calls for a cap.
+2. **QEMU caps on `scsi0` and `extraDisks`.** Root limits use
+   `manufactorum.vms.<name>.diskSpeed` and the `ladder` in `manufactorum.nix`;
+   additional data drives use `manufactorum.vms.<name>.extraDisks` with
+   per-disk limits (QEMU throttles per block backend, never combined across
+   disks). Lucius runs `scsi0` on ladder A (40 MiB/s write) plus `scsi1`
+   (metrics, 20 MiB/s / 200 IOPS, `discard = "ignore"`) and `scsi2` (logs,
+   10 MiB/s / 100 IOPS, `discard = "ignore"`), giving a **70 MiB/s** sustained
+   write ceiling across all three drives. Leave ryza and stygies uncapped
+   unless the runbook below calls for a cap.
 
    They cover everything the guest reads and writes: the slot images, host
    builds, swap and Hermes. PVE applies a change to a running VM live. Every
