@@ -67,6 +67,9 @@ let
     gateway = "servitor";
     gatewayAddress = hosts.${gateway};
     gatewayPort = 51822;
+    # Alternate source port the gateway watchdog rotates to when the home NAT
+    # keeps a stale SNAT entry for gatewayPort. Must stay clear of Newt's 51820.
+    gatewayAltPort = 51823;
     controllerPort = 51821;
     proxyPort = 9310;
     exporterPort = 9100;
