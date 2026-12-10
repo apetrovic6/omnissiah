@@ -206,6 +206,82 @@
         ];
       };
 
+      # ArgoCD itself is installed by RKE2's autoDeployCharts (stc/taghmata.nix,
+      # argo-cd chart 10.9.6, bootstrap HelmChart argo-cd in kube-system). This
+      # HelmChartConfig merges into that release exactly like calico-config and
+      # ingress-traefik-load-balancer-config do for rke2's own charts, so the
+      # requests stay in GitOps and no host toplevel changes.
+      applications.argocd-config = {
+        namespace = "kube-system";
+        output.path = "./argocd";
+
+        yamls = [
+          ''
+            apiVersion: helm.cattle.io/v1
+            kind: HelmChartConfig
+            metadata:
+              name: argo-cd
+              namespace: kube-system
+            spec:
+              valuesContent: |-
+                # BestEffort before HOM-52: application-controller stalled up
+                # to 57% on CPU pressure while CI slots saturated luna on
+                # 2026-11-30 (the worst of any infra pod). 7 days of
+                # VictoriaMetrics ending 2026-12-10 (CPU = 5m rate, memory =
+                # working set, per pod), p95 / max:
+                #   application-controller  181m / 373m,  1379Mi / 1622Mi
+                #   repo-server              49m /  57m,    72Mi /  121Mi
+                #   server                    1m /   2m,    42Mi /   43Mi
+                #   redis                     3m /   3m,    40Mi /   40Mi
+                #   applicationset            1m /   2m,    41Mi /   43Mi
+                #   notifications             1m /   2m,    38Mi /   41Mi
+                #   dex                       0m /   0m,    29Mi /   29Mi
+                # The controller keeps the survey's 300m / 2Gi: above today's
+                # p95 for cgroup weight under contention (it is the pod that
+                # starved worst), and 2Gi covers its 1.6Gi peak with room for
+                # a full resync. repo-server's 128Mi covers its 121Mi peak
+                # (manifest generation spikes); the rest sit just above p95.
+                # No CPU limits anywhere, no memory limits either: an OOM kill
+                # of the controller or repo-server stops every sync.
+                controller:
+                  resources:
+                    requests:
+                      cpu: 300m
+                      memory: 2Gi
+                repoServer:
+                  resources:
+                    requests:
+                      cpu: 50m
+                      memory: 128Mi
+                server:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 64Mi
+                redis:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 64Mi
+                applicationSet:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 64Mi
+                notifications:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 64Mi
+                dex:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 32Mi
+          ''
+        ];
+      };
+
       applications.ingress-traefik-load-balancer-config = {
         namespace = "kube-system";
         output.path = "./traefik";
