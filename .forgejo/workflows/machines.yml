@@ -267,8 +267,16 @@ jobs:
           # process, too much for a slot guest's memory. `secret-scan` is the
           # repository scan (modules/rites/secret-scan.nix), which the Secret scan
           # workflow runs on every pull request and master push.
+          # `forgejo-ephemeral-takeover` is an evaluation-only check (its
+          # output is a JSON file) that evaluates nearly the whole fleet in one
+          # process: it took 59 min on 2026-12-07, and on 2026-12-10 (run 337,
+          # cold eval after an input bump) the slot guest's 4 GiB plus swap ran
+          # out after 98 min of evaluation and the kernel OOM-killed nix -- no
+          # job timeout or slot class would have saved it. There is nothing for
+          # ncps in it either; run it on a workstation with the other
+          # forgejo-ephemeral checks when the CI slot code changes.
           all=$(nix eval --json .#checks.x86_64-linux \
-            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan"])')
+            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan" "forgejo-ephemeral-takeover"])')
           # The NixOS VM tests (checks.nix `vmChecks`) run only when named: on
           # a large slot their disk and nested VM sit under the slot's own
           # limits (40 MB/s writes), and the timing tests' bounds were
@@ -396,11 +404,16 @@ jobs:
       - name: CUDA provenance
         run: nix run .#cuda-provenance -- "${{ matrix.machine }}"
 
+      # --fallback: a substitution that fails (2026-12-10, run 337: phalanx's
+      # 1 GB datagrip NAR from ncps broke off after 21 min) is built here
+      # instead of failing the job. It changes nothing about what is uploaded
+      # or checked: the hook uploads whatever this slot builds, the output
+      # path is the same either way, and the next step still asks ncps for it.
       - name: Build the system toplevel
         run: |
           set -euo pipefail
           echo "building $(git rev-parse --short HEAD)"
-          nix build --no-link --print-out-paths --print-build-logs \
+          nix build --fallback --no-link --print-out-paths --print-build-logs \
             ".#checks.x86_64-linux.${{ matrix.machine }}" \
             > "${RUNNER_TEMP:-$GITHUB_WORKSPACE}/outpath"
 
