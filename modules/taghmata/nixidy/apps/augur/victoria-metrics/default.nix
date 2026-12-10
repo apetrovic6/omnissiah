@@ -43,7 +43,7 @@
         tlsSecret = "${subdomain}-tls";
         sso.groups = [ "admin" ];
         glance = glance // {
-          category = "platform";
+          category = "observability";
           url = "https://${subdomain}.${domain}${linkPath}";
         };
       };
@@ -328,7 +328,7 @@
           victoria-metrics-ui =
             adminIngress "victoria-metrics" "/vmui/" {
               name = "VictoriaMetrics";
-              icon = "di:victoriametrics";
+              icon = "di:victoriametrics-light";
               description = "Explore metrics and queries";
             }
             // {
@@ -373,7 +373,7 @@
           vmalert-ui =
             adminIngress "vmalert" "/vmalert/" {
               name = "VMAlert";
-              icon = "di:victoriametrics";
+              icon = "di:victoriametrics-light";
               description = "Inspect alert and recording rules";
             }
             // {

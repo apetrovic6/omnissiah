@@ -249,10 +249,10 @@ data:
           url: http://vmalertmanager-victoria-metrics.observability.svc:9093/api/v2/alerts
         - groups:
           - links:
-            - icon: di:victoriametrics
+            - icon: di:victoriametrics-light
               title: VictoriaMetrics
               url: https://victoria-metrics.noosphere.uk/vmui/
-            - icon: di:victoriametrics
+            - icon: di:victoriametrics-light
               title: VMAlert
               url: https://vmalert.noosphere.uk/vmalert/
             - icon: di:alertmanager
@@ -666,6 +666,13 @@ data:
         - allow-potentially-dangerous-html: true
           cache: 1m
           parameters:
+            show-if: "namespace != \"kube-system\" and\n\"glance/name\" in annotations and\nannotations[\"glance/hide\"] != \"true\" and\n(\"category\" in annotations && annotations[\"category\"] == \"observability\")\n"
+          title: Observability
+          type: extension
+          url: http://glance-k8s/extension/apps
+        - allow-potentially-dangerous-html: true
+          cache: 1m
+          parameters:
             show-if: "namespace != \"kube-system\" and\n\"glance/name\" in annotations and\nannotations[\"glance/hide\"] != \"true\" and\n(\"category\" in annotations && annotations[\"category\"] == \"productivity\")\n"
           title: Productivity
           type: extension
@@ -680,7 +687,7 @@ data:
               description: Always-on agent on ryza
               flat: false
               host: ryza
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/openai.svg
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/hermes-agent-alt-light.svg
               insecure: false
               name: Hermes
               url: https://hermes.noosphere.uk
@@ -690,7 +697,7 @@ data:
               description: Chat homeserver (VPS)
               flat: false
               host: cypramundi
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/matrix-synapse.svg
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/matrix-synapse-light.svg
               insecure: false
               name: Matrix
               url: https://matrix.ugalabugala.org
@@ -700,7 +707,7 @@ data:
               description: Password manager
               flat: false
               host: cerberus
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden.svg
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden-light.svg
               insecure: false
               name: Vaultwarden
               url: https://vaultwarden.ugalabugala.org

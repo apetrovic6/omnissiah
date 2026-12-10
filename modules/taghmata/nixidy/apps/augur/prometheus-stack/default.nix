@@ -601,7 +601,7 @@
             description = "Dashboards";
             id = "grafana";
             parent = "grafana";
-            category = "platform";
+            category = "observability";
           };
         };
       };

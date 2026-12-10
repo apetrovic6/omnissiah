@@ -172,7 +172,8 @@
           tlsSecret = "davical-tls";
           glance = {
             name = "DAViCal";
-            icon = "mdi:calendar-account";
+            # glance-k8s does not resolve mdi: shorthands.
+            icon = "https://api.iconify.design/mdi/calendar.svg?color=%238ac7ff";
             description = "Calendars and contacts";
             category = "productivity";
           };

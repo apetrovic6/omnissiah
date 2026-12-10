@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
-    category: platform
+    category: observability
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Inspect alerts and manage silences
     glance/icon: di:alertmanager

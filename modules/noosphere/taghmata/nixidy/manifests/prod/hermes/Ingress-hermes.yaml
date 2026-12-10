@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Always-on agent on ryza
-    glance/icon: di:openai
+    glance/icon: di:hermes-agent-alt-light
     glance/name: Hermes
     glance/url: https://hermes.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure

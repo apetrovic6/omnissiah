@@ -280,7 +280,9 @@
           tlsSecret = "memos-tls";
           glance = {
             name = "Memos";
-            icon = "di:memos";
+            # Dashboard Icons has only the black outline; glance-k8s
+            # cannot auto-invert it. Use the filled upstream logo.
+            icon = "https://cdn.jsdelivr.net/gh/usememos/memos@v0.31.0/web/public/logo.webp";
             description = "Notes";
             category = "productivity";
           };

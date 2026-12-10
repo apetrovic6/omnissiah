@@ -2,10 +2,10 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
-    category: platform
+    category: observability
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Explore metrics and queries
-    glance/icon: di:victoriametrics
+    glance/icon: di:victoriametrics-light
     glance/name: VictoriaMetrics
     glance/url: https://victoria-metrics.noosphere.uk/vmui/
     traefik.ingress.kubernetes.io/router.entrypoints: websecure

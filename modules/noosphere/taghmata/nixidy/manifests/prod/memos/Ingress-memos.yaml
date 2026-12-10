@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Notes
-    glance/icon: di:memos
+    glance/icon: https://cdn.jsdelivr.net/gh/usememos/memos@v0.31.0/web/public/logo.webp
     glance/name: Memos
     glance/url: https://memos.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure

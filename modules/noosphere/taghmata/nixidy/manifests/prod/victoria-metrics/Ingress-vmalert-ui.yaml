@@ -2,10 +2,10 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
-    category: platform
+    category: observability
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Inspect alert and recording rules
-    glance/icon: di:victoriametrics
+    glance/icon: di:victoriametrics-light
     glance/name: VMAlert
     glance/url: https://vmalert.noosphere.uk/vmalert/
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
