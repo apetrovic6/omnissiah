@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: platform
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Inspect alerts and manage silences
+    glance/icon: di:alertmanager
+    glance/name: VMAlertmanager
+    glance/url: https://vmalertmanager.noosphere.uk/
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: observability-sso-admin@kubernetescrd
+  name: vmalertmanager-ui
+  namespace: observability
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: vmalertmanager.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: vmalertmanager-victoria-metrics
+                port:
+                  number: 9093
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - vmalertmanager.noosphere.uk
+      secretName: vmalertmanager-tls

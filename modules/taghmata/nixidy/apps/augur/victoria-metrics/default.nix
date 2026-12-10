@@ -13,6 +13,7 @@
 { ... }: {
   nixidy.envs.prod.apps.victoria-metrics =
     {
+      config,
       cartographa,
       lib,
       vars,
@@ -20,6 +21,33 @@
     }:
     let
       namespace = "observability";
+      domain = config.noosphere.domain;
+      traefikPeer = {
+        namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "kube-system";
+        podSelector.matchLabels = {
+          "app.kubernetes.io/name" = "rke2-traefik";
+          "app.kubernetes.io/instance" = "rke2-traefik-kube-system";
+        };
+      };
+
+      vmPodSelector = name: {
+        matchLabels = {
+          "app.kubernetes.io/name" = name;
+          "app.kubernetes.io/instance" = "victoria-metrics";
+        };
+      };
+
+      adminIngress = subdomain: linkPath: glance: {
+        inherit namespace;
+        host = "${subdomain}.${domain}";
+        tlsSecret = "${subdomain}-tls";
+        sso.groups = [ "admin" ];
+        glance = glance // {
+          category = "platform";
+          url = "https://${subdomain}.${domain}${linkPath}";
+        };
+      };
+
       vmVersion = "v1.157.0";
       # Same pinned stock Python image used by apps/cogitator/memos (HOM-137 N5).
       pythonImage = "python:3.14-alpine@sha256:9585527f17c3a40b81ccc6ddaedf7c50752e761dab54968009f7a4b634d4cc67";
@@ -295,6 +323,77 @@
       applications.victoria-metrics = {
         inherit namespace;
         syncPolicy.retry = retry;
+
+        ingresses = {
+          victoria-metrics-ui =
+            adminIngress "victoria-metrics" "/vmui/" {
+              name = "VictoriaMetrics";
+              icon = "di:victoriametrics";
+              description = "Explore metrics and queries";
+            }
+            // {
+              service = "vmsingle-victoria-metrics";
+              port = 8429;
+              # VMUI serves assets at /vmui and uses /prometheus for its API.
+              # Allow its read paths, not ingestion, snapshot, internal or admin.
+              paths = [
+                { path = "/vmui"; }
+                { path = "/prometheus/api/v1/label/"; }
+              ]
+              ++
+                map
+                  (path: {
+                    path = "/prometheus${path}";
+                    pathType = "Exact";
+                  })
+                  [
+                    "/vmui/config.json"
+                    "/vmui/custom-dashboards"
+                    "/vmui/timezone"
+                    "/api/v1/query"
+                    "/api/v1/query_range"
+                    "/api/v1/series"
+                    "/api/v1/labels"
+                    "/api/v1/status/tsdb"
+                    "/api/v1/status/active_queries"
+                    "/api/v1/status/top_queries"
+                    "/api/v1/status/metric_names_stats"
+                    "/api/v1/export"
+                    "/api/v1/export/csv"
+                    "/expand-with-exprs"
+                    "/prettify-query"
+                    "/metric-relabel-debug"
+                    "/vmalert/api/v1/rules"
+                    "/vmalert/api/v1/alert"
+                    "/vmalert/api/v1/rule"
+                    "/vmalert/api/v1/group"
+                    "/vmalert/api/v1/notifiers"
+                  ];
+            };
+          vmalert-ui =
+            adminIngress "vmalert" "/vmalert/" {
+              name = "VMAlert";
+              icon = "di:victoriametrics";
+              description = "Inspect alert and recording rules";
+            }
+            // {
+              # Keep this UI available without VMSingle. Glance-k8s also picks
+              # just one Ingress per Service, so give each UI its own backend.
+              service = "vmalert-victoria-metrics";
+              port = 8080;
+              path = "/vmalert";
+            };
+          vmalertmanager-ui =
+            adminIngress "vmalertmanager" "/" {
+              name = "VMAlertmanager";
+              icon = "di:alertmanager";
+              description = "Inspect alerts and manage silences";
+            }
+            // {
+              service = "vmalertmanager-victoria-metrics";
+              port = 9093;
+            };
+        };
 
         yamls = [
           snapshotAuthManifest
@@ -614,7 +713,48 @@
                         namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "glance";
                         podSelector.matchLabels.app = "glance";
                       }
+                      traefikPeer
                     ];
+                  }
+                ];
+              };
+            };
+
+            vmalert-victoria-metrics = {
+              metadata = {
+                inherit namespace;
+                labels = partOfLabels;
+              };
+              spec = {
+                podSelector = vmPodSelector "vmalert";
+                policyTypes = [ "Ingress" ];
+                ingress = [
+                  {
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = 8080;
+                      }
+                    ];
+                    from = [
+                      traefikPeer
+                      # Keeps VMSingle's rule/alert proxy and VMUI Alerts working.
+                      { podSelector = vmPodSelector "vmsingle"; }
+                    ];
+                  }
+                  {
+                    # Preserve both VMAgent scrape endpoints.
+                    ports =
+                      map
+                        (port: {
+                          inherit port;
+                          protocol = "TCP";
+                        })
+                        [
+                          8080
+                          8435
+                        ];
+                    from = [ { podSelector = vmPodSelector "vmagent"; } ];
                   }
                 ];
               };
@@ -656,6 +796,7 @@
                         namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "glance";
                         podSelector.matchLabels.app = "glance";
                       }
+                      traefikPeer
                     ];
                   }
                   {
