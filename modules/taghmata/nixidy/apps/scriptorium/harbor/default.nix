@@ -301,10 +301,8 @@
                 };
               };
 
-              metrics = {
-                enabled = true;
-                serviceMonitor.enabled = true;
-              };
+              # Retain the endpoint; the app is not part of the VM scrape set.
+              metrics.enabled = true;
             };
           };
 

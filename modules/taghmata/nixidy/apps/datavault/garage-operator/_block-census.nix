@@ -127,52 +127,6 @@ let
       ];
     };
 
-  # The observability Prometheus selects PodMonitors by
-  # {release: kube-prometheus-stack}, in any namespace.
-  podMonitor =
-    {
-      cluster,
-      labels,
-    }:
-    {
-      metadata = {
-        inherit namespace;
-        labels = {
-          release = "kube-prometheus-stack";
-        };
-      };
-      spec = {
-        selector.matchLabels = labels;
-        namespaceSelector.matchNames = [ namespace ];
-        podMetricsEndpoints = [
-          {
-            port = "metrics";
-            # .txt so busybox httpd answers Content-Type: text/plain, which
-            # Prometheus 3 requires.
-            path = "/metrics.txt";
-            interval = "60s";
-            relabelings = [
-              # Same constant label the admin ServiceMonitors stamp: the census
-              # alerts group on it, and Alertmanager's ntfy-warning route only
-              # pages Garage warnings that carry it.
-              {
-                action = "replace";
-                sourceLabels = [ "__address__" ];
-                regex = ".*";
-                replacement = cluster;
-                targetLabel = "garage_cluster";
-              }
-              {
-                action = "replace";
-                sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
-                targetLabel = "node";
-              }
-            ];
-          }
-        ];
-      };
-    };
-
   backupName = "garage-backup-block-census";
   backupLabels = {
     "app.kubernetes.io/name" = "garage-block-census";
@@ -267,11 +221,6 @@ in
       };
     };
 
-    podMonitors.${backupName} = podMonitor {
-      cluster = "garage-backup";
-      labels = backupLabels;
-    };
-
     # ---- garage-main: one pod per machine, the local disk ---------------------
 
     # No node selector: the DaemonSet lands on every untainted node, which is
@@ -300,11 +249,6 @@ in
           };
         };
       };
-    };
-
-    podMonitors.${mainName} = podMonitor {
-      cluster = "garage-main";
-      labels = mainLabels;
     };
   };
 }

@@ -407,7 +407,7 @@ let
   };
 
   # ArgoCD apps that are not Synced and Healthy (`argocd_app_info`, scraped
-  # by a PodMonitor in prometheus-stack/dashboard-sources.nix).
+  # by VictoriaMetrics' native pod scrape).
   argocd = {
     type = "custom-api";
     title = "ArgoCD";

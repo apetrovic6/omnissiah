@@ -117,10 +117,9 @@
           };
         };
 
-        # /metrics is for the in-cluster Prometheus scrape (ServiceMonitor →
-        # ClusterIP Service), not for the public: ncps registers it on the same
-        # :8501 listener the chart's `/` Ingress routes to, and its GET-token
-        # middleware exempts it. Like /upload above, this longer-path Ingress
+        # VMAgent scrapes /metrics via the ClusterIP Service. It is not public:
+        # ncps registers it on the :8501 listener the chart's `/` Ingress routes
+        # to, and its GET-token middleware exempts it. Like /upload above, this longer-path Ingress
         # wins over the chart's `/`, and the middleware rewrites the path to
         # one ncps has no route for, so the public gets ncps' own 404. An
         # ipAllowList cannot express "deny all": Traefik v3.8 refuses to build
@@ -412,17 +411,6 @@
               port = 8501;
               portName = "http";
               annotations = { };
-            };
-
-            # The chart's ServiceMonitor scrapes /metrics on the `http` port
-            # above (the Service already exposes it). The release label is the
-            # observability Prometheus' serviceMonitorSelector, as for the
-            # other monitors. Top-level chart value, NOT under `config`.
-            # Today it carries the otelchi HTTP metrics; the ncps_* counters
-            # join once upstream fixes the meter-provider order (see above).
-            serviceMonitor = {
-              enabled = true;
-              labels.release = "kube-prometheus-stack";
             };
 
             ingress = {

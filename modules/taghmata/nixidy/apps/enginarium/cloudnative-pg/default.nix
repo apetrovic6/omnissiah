@@ -72,15 +72,8 @@
                 memory = "160Mi";
               };
 
-              # Enable Prometheus monitoring
               monitoring = {
-                # Enable PodMonitor for Prometheus scraping
-                podMonitorEnabled = true;
-                podMonitorAdditionalLabels = {
-                  # This label is required for Prometheus to discover the operator's PodMonitor
-                  release = "kube-prometheus-stack";
-                };
-
+                podMonitorEnabled = false;
                 # Enable Grafana dashboard ConfigMap
                 grafanaDashboard = {
                   create = true;
@@ -92,10 +85,10 @@
                 };
               };
 
-              # Configure operator to inherit labels from Clusters to their PodMonitors
+              # Keep the existing inheritance contract across CNPG upgrades.
               config = {
                 data = {
-                  # Inherit the 'release' label from Clusters to their PodMonitors
+                  # Preserve resource labels without rolling the operator.
                   INHERITED_LABELS = "release";
                   WATCH_NAMESPACE = "";
                 };

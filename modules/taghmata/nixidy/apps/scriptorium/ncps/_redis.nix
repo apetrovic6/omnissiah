@@ -160,8 +160,7 @@ in
           maxUnavailable = 1;
         };
 
-        # Serves :9121 (port name redis-exporter) in each Redis pod, scraped by
-        # the PodMonitor below.
+        # VMAgent scrapes :9121 (port name redis-exporter) on each Redis pod.
         redisExporter = {
           enabled = true;
           image = "quay.io/opstree/redis-exporter:v1.89.0";
@@ -214,24 +213,6 @@ in
           # Sentinels are still a quorum.
           affinity = onePerNode "${name}-s";
         };
-      };
-    };
-
-    # The observability Prometheus selects monitors by
-    # {release: kube-prometheus-stack}. The operator labels every Redis pod of
-    # this replication app=<name>, role=replication.
-    resources.podMonitors.${name} = {
-      metadata = {
-        inherit namespace;
-        labels.release = "kube-prometheus-stack";
-      };
-      spec = {
-        selector.matchLabels = {
-          app = name;
-          role = "replication";
-        };
-        namespaceSelector.matchNames = [ namespace ];
-        podMetricsEndpoints = [ { port = "redis-exporter"; } ];
       };
     };
   };

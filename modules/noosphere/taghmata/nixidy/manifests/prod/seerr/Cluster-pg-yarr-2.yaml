@@ -70,17 +70,7 @@ spec:
     customQueriesConfigMap:
       - key: queries
         name: cnpg-default-monitoring
-    enablePodMonitor: true
-    podMonitorMetricRelabelings:
-      - action: replace
-        sourceLabels:
-          - cluster
-        targetLabel: cnpg_cluster
-    podMonitorRelabelings:
-      - action: replace
-        sourceLabels:
-          - __meta_kubernetes_pod_name
-        targetLabel: pod
+    enablePodMonitor: false
   plugins:
     - isWALArchiver: true
       name: barman-cloud.cloudnative-pg.io

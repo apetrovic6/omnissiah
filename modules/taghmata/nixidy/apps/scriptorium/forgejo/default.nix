@@ -280,10 +280,8 @@
 
               admin.existingSecret = forgejo-admin-secret;
 
-              metrics = {
-                enabled = true;
-                serviceMonitor.enabled = true;
-              };
+              # Authenticated VM scraping is deferred to HOM-137 PR 9.
+              metrics.enabled = true;
 
               oauth = [
                 {

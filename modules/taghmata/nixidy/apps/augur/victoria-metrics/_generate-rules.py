@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate and verify VictoriaMetrics upstream VMRules and rule ledger.
 
-Reads the 38 pinned kube-prometheus-stack 94.6.0 rendered PrometheusRule CRs
+Reads the pinned pre-removal PrometheusRule render in `_prometheus-baseline`
 plus `_rule-overrides.json` and emits:
   - `_rule-ledger.json`: exhaustive inventory keyed by (cr, group, name, occurrence)
   - `_upstream-rules.json`: self-contained VMRule specs for preserved/rewritten
@@ -30,9 +30,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 DEFAULT_REPO_ROOT = HERE.parents[5]
 APPS_REL = Path("modules/taghmata/nixidy/apps/augur/victoria-metrics")
-PROM_RENDER_REL = Path(
-    "modules/noosphere/taghmata/nixidy/manifests/prod/prometheus-grafana"
-)
+PROM_RENDER_REL = APPS_REL / "_prometheus-baseline"
 VM_RENDER_REL = Path(
     "modules/noosphere/taghmata/nixidy/manifests/prod/victoria-metrics"
 )

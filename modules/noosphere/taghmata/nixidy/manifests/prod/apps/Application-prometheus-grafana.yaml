@@ -12,4 +12,7 @@ spec:
     path: ./modules/noosphere/taghmata/nixidy/manifests/prod/prometheus-grafana
     repoURL: https://github.com/apetrovic6/omnissiah.git
     targetRevision: master
-  syncPolicy: {}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: false
