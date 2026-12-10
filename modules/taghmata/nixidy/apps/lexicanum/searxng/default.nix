@@ -7,10 +7,6 @@
       labels = {
         app = "searxng";
       };
-
-      valkeyLabels = {
-        app = "searxng-valkey";
-      };
     in
     {
       applications.searxng = {
@@ -29,21 +25,6 @@
             accessModes = [ "ReadWriteOnce" ];
             storageClassName = "longhorn-rec-1";
             resources.requests.storage = "1Gi";
-          };
-        };
-
-        resources.persistentVolumeClaims.valkey-pvc = {
-          metadata = {
-            inherit namespace;
-            annotations = {
-              "argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";
-              "argocd.argoproj.io/sync-wave" = "0";
-            };
-          };
-          spec = {
-            accessModes = [ "ReadWriteOnce" ];
-            storageClassName = "longhorn-rec-1";
-            resources.requests.storage = "2Gi";
           };
         };
 
@@ -116,73 +97,6 @@
                 targetPort = 8080;
               }
             ];
-          };
-        };
-
-        resources.services.valkey = {
-          metadata = {
-            inherit namespace;
-          };
-          spec = {
-            type = "ClusterIP";
-            selector = valkeyLabels;
-            ports = [
-              {
-                protocol = "TCP";
-                port = 6379;
-                targetPort = 6379;
-              }
-            ];
-          };
-        };
-
-        resources.deployments.redis = {
-          metadata = {
-            inherit namespace;
-            labels = valkeyLabels;
-          };
-
-          spec = {
-            replicas = 1;
-
-            # The PVC is ReadWriteOnce: a rolling update deadlocks (the new pod waits for the volume
-
-            # the old pod holds, the old pod waits for the new one to be Ready).
-
-            strategy.type = "Recreate";
-            selector.matchLabels = valkeyLabels;
-
-            template = {
-              metadata.labels = valkeyLabels;
-              spec = {
-                volumes = [
-                  {
-                    name = "valkey";
-                    persistentVolumeClaim.claimName = "valkey-pvc";
-                  }
-                ];
-
-                containers = [
-                  {
-                    name = "valkey";
-                    image = "docker.io/valkey/valkey:9-alpine";
-                    command = [ "valkey-server" ];
-                    ports = [ { containerPort = 6379; } ];
-                    args = [
-                      "--save"
-                      "30"
-                      "1"
-                    ];
-                    volumeMounts = [
-                      {
-                        name = "valkey";
-                        mountPath = "/data";
-                      }
-                    ];
-                  }
-                ];
-              };
-            };
           };
         };
 
