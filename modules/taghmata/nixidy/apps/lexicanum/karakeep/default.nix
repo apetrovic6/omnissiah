@@ -73,6 +73,57 @@
 
                 containers = {
                   karakeep = {
+                    # 7-day usage: CPU p95 ~0.01 cores, memory p95 263 Mi / max 275 Mi. A request
+                    # keeps it out of BestEffort, so a saturated node (terra, 2026-12-10, load ~40)
+                    # can no longer starve its startup.
+                    resources.requests = {
+                      cpu = "50m";
+                      memory = "320Mi";
+                    };
+                    # Startup (Next.js + workers + migrations) can take over a minute on a busy
+                    # node; the chart's liveness (10 s delay, 1 s timeout) killed it in a loop.
+                    # The startup probe holds liveness off for up to 5 min.
+                    probes = {
+                      startup = {
+                        enabled = true;
+                        custom = true;
+                        spec = {
+                          httpGet = {
+                            path = "/api/health";
+                            port = 3000;
+                          };
+                          periodSeconds = 10;
+                          timeoutSeconds = 5;
+                          failureThreshold = 30;
+                        };
+                      };
+                      liveness = {
+                        enabled = true;
+                        custom = true;
+                        spec = {
+                          httpGet = {
+                            path = "/api/health";
+                            port = 3000;
+                          };
+                          periodSeconds = 20;
+                          timeoutSeconds = 5;
+                          failureThreshold = 3;
+                        };
+                      };
+                      readiness = {
+                        enabled = true;
+                        custom = true;
+                        spec = {
+                          httpGet = {
+                            path = "/api/health";
+                            port = 3000;
+                          };
+                          periodSeconds = 10;
+                          timeoutSeconds = 5;
+                          failureThreshold = 3;
+                        };
+                      };
+                    };
                     env = {
                       NEXTAUTH_URL = "https://karakeep.${domain}";
                       OAUTH_WELLKNOWN_URL = sso.wellKnownUrl;
