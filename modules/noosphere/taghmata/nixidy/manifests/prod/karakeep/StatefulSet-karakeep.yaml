@@ -54,16 +54,33 @@ spec:
                 name: karakeep-meilisearch-secret
           image: ghcr.io/karakeep-app/karakeep:0.36.0
           livenessProbe:
+            failureThreshold: 3
             httpGet:
               path: /api/health
               port: 3000
             initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
           name: karakeep
           readinessProbe:
+            failureThreshold: 3
             httpGet:
               path: /api/health
               port: 3000
             initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 320Mi
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /api/health
+              port: 3000
+            periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
             - mountPath: /data
               name: data
