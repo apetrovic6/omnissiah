@@ -31,6 +31,13 @@ spec:
           podSelector:
             matchLabels:
               app: glance
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: rke2-traefik-kube-system
+              app.kubernetes.io/name: rke2-traefik
       ports:
         - port: 8429
           protocol: TCP

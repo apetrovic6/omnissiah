@@ -1,0 +1,185 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: platform
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Explore metrics and queries
+    glance/icon: di:victoriametrics
+    glance/name: VictoriaMetrics
+    glance/url: https://victoria-metrics.noosphere.uk/vmui/
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: observability-sso-admin@kubernetescrd
+  name: victoria-metrics-ui
+  namespace: observability
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: victoria-metrics.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /vmui
+            pathType: Prefix
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/label/
+            pathType: Prefix
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmui/config.json
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmui/custom-dashboards
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmui/timezone
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/query
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/query_range
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/series
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/labels
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/status/tsdb
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/status/active_queries
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/status/top_queries
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/status/metric_names_stats
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/export
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/api/v1/export/csv
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/expand-with-exprs
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/prettify-query
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/metric-relabel-debug
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmalert/api/v1/rules
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmalert/api/v1/alert
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmalert/api/v1/rule
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmalert/api/v1/group
+            pathType: Exact
+          - backend:
+              service:
+                name: vmsingle-victoria-metrics
+                port:
+                  number: 8429
+            path: /prometheus/vmalert/api/v1/notifiers
+            pathType: Exact
+  tls:
+    - hosts:
+        - victoria-metrics.noosphere.uk
+      secretName: victoria-metrics-tls

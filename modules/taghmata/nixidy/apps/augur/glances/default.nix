@@ -223,6 +223,11 @@
           inherit secrets;
           inherit serviceTiles;
           inherit haEnergyToday;
+          # Services discovers the same links via the Platform Ingress annotations.
+          vmUiLinks = lib.mapAttrsToList (_: ingress: {
+            title = ingress.glance.name;
+            inherit (ingress.glance) url icon;
+          }) config.applications.victoria-metrics.ingresses;
           # Plain data shared with tofunix (its grants and forks for Hermes).
           hermesRepos = import ../../../../_tofunix/scriptorium/_hermes-repos.nix;
         }).${name};

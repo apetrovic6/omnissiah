@@ -247,6 +247,19 @@ data:
           title: Alerts
           type: custom-api
           url: http://vmalertmanager-victoria-metrics.observability.svc:9093/api/v2/alerts
+        - groups:
+          - links:
+            - icon: di:victoriametrics
+              title: VictoriaMetrics
+              url: https://victoria-metrics.noosphere.uk/vmui/
+            - icon: di:victoriametrics
+              title: VMAlert
+              url: https://vmalert.noosphere.uk/vmalert/
+            - icon: di:alertmanager
+              title: VMAlertmanager
+              url: https://vmalertmanager.noosphere.uk/
+            title: Observability
+          type: bookmarks
         - max-columns: 3
           type: split-column
           widgets:

@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: platform
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Inspect alert and recording rules
+    glance/icon: di:victoriametrics
+    glance/name: VMAlert
+    glance/url: https://vmalert.noosphere.uk/vmalert/
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: observability-sso-admin@kubernetescrd
+  name: vmalert-ui
+  namespace: observability
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: vmalert.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: vmalert-victoria-metrics
+                port:
+                  number: 8080
+            path: /vmalert
+            pathType: Prefix
+  tls:
+    - hosts:
+        - vmalert.noosphere.uk
+      secretName: vmalert-tls

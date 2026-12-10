@@ -16,6 +16,7 @@
   haEnergyToday ? { },
   # The repositories Hermes works on, per forge (_tofunix/scriptorium/_hermes-repos.nix).
   hermesRepos ? { },
+  vmUiLinks,
   ...
 }:
 let
@@ -44,6 +45,15 @@ let
       size = "full";
       widgets = [
         alerts
+        {
+          type = "bookmarks";
+          groups = [
+            {
+              title = "Observability";
+              links = vmUiLinks;
+            }
+          ];
+        }
         blocky
         (split [
           nodePressure
