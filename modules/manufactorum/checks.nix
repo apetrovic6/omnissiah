@@ -76,6 +76,7 @@
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
         "obsidian-vaults"
+        "offsite-monitoring-vm"
         "openrig-guest"
         "renovate-artifact-worker-boundary"
       ];
