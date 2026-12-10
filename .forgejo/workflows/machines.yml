@@ -22,10 +22,23 @@
 #
 # Both paths substitute from ncps: a warm cache turns these builds into
 # downloads, but a cold cache still means compilation on 2-core runners.
+#
+# Every push to master (HOM-202) runs this workflow too, so a deploy right after
+# a merge only downloads. A push neither updates the lock nor renders
+# manifests: the update job only plans (rituals/machines-to-build.sh: the
+# machines whose toplevel at the pushed commit is not in ncps yet), and the
+# build job builds those. The same jobs, not a second workflow: the dispatcher
+# reads only this file to check that omnissiah's long builds stay off the
+# 90-minute `nix` slots (forgejo-runner-ephemeral.nix), and the build steps
+# exist once. A master push by manjo is a trusted run (the dispatcher's push
+# rule), so its slot signs and uploads like the cron's.
 
 name: Machines
 
 on:
+  push:
+    branches:
+      - master
   # `*/3` counts days from the start of the month, so the gap is 3 days except
   # across a month boundary, where it is shorter. A build slot nobody wants.
   # 04:00 keeps out of the way of the 02:00 CNPG backups and the 03:00 ncps fsck.
@@ -53,8 +66,15 @@ on:
 concurrency:
   # A scheduled run must not overlap the previous one: they would race on the
   # flake.lock pull request and duplicate builds across the runners.
-  group: machines-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  #
+  # Master pushes have a group of their own, so they never cancel or queue
+  # behind the cron. A newer push cancels the one still running: it builds a
+  # newer master, and since the plan asks ncps rather than diffing against the
+  # previous tip, whatever the cancelled run had not uploaded yet is picked up
+  # again. Paths it did build are already in ncps (the post-build hook uploads
+  # each one as it finishes).
+  group: machines-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   # Forgejo's automatic per-run token already has write on this repository; the
@@ -66,12 +86,14 @@ permissions:
 
 jobs:
   update:
-    name: Update flake inputs
+    # On a master push only the last step runs: it plans the builds.
+    name: Update flake inputs or plan builds
     runs-on: nix-machines
     timeout-minutes: 120
     outputs:
       machines: ${{ steps.out.outputs.machines }}
-      ref: ${{ steps.commit.outputs.ref }}
+      # A push skips the commit step and builds the pushed commit.
+      ref: ${{ steps.commit.outputs.ref || github.sha }}
     env:
       # ci-bot's PAT (write:repository; ci-bot only reads this repository),
       # minted and set as this repository's secret by tofunix
@@ -85,6 +107,7 @@ jobs:
       # spelling of the dispatch inputs; the fallback covers either one.
       UPDATE_INPUT: ${{ github.event.inputs.update || inputs.update }}
       REQUESTED: ${{ github.event.inputs.machines || inputs.machines }}
+      EVENT: ${{ github.event_name }}
     steps:
       # No Actions token in .git/config: git would send it before asking the
       # credential helper below, and it can't open an AGit pull request.
@@ -93,6 +116,7 @@ jobs:
           persist-credentials: false
 
       - name: Update every flake input
+        if: ${{ github.event_name != 'push' }}
         run: |
           set -uo pipefail
 
@@ -160,6 +184,7 @@ jobs:
 
       - id: commit
         name: Commit flake.lock into a pull request
+        if: ${{ github.event_name != 'push' }}
         run: |
           set -uo pipefail
 
@@ -223,6 +248,17 @@ jobs:
         run: |
           set -euo pipefail
 
+          # A master push builds only the machines (no tests, no VM tests)
+          # whose toplevel ncps doesn't have yet; the script says why ncps
+          # and not a diff against the previous tip. It also writes the job
+          # summary. An empty list skips the build job.
+          if [ "$EVENT" = push ]; then
+            machines=$(./rituals/machines-to-build.sh)
+            echo "machines=$machines" >> "$GITHUB_OUTPUT"
+            echo "building: $machines"
+            exit 0
+          fi
+
           # Read the matrix from the tree just committed: a machine
           # removed from `checks` must not get a build job here. `treefmt` is a
           # check as well, but it is a formatter gate, not a machine -- `nix fmt`
@@ -231,8 +267,16 @@ jobs:
           # process, too much for a slot guest's memory. `secret-scan` is the
           # repository scan (modules/rites/secret-scan.nix), which the Secret scan
           # workflow runs on every pull request and master push.
+          # `forgejo-ephemeral-takeover` is an evaluation-only check (its
+          # output is a JSON file) that evaluates nearly the whole fleet in one
+          # process: it took 59 min on 2026-12-07, and on 2026-12-10 (run 337,
+          # cold eval after an input bump) the slot guest's 4 GiB plus swap ran
+          # out after 98 min of evaluation and the kernel OOM-killed nix -- no
+          # job timeout or slot class would have saved it. There is nothing for
+          # ncps in it either; run it on a workstation with the other
+          # forgejo-ephemeral checks when the CI slot code changes.
           all=$(nix eval --json .#checks.x86_64-linux \
-            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan"])')
+            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan" "forgejo-ephemeral-takeover"])')
           # The NixOS VM tests (checks.nix `vmChecks`) run only when named: on
           # a large slot their disk and nested VM sit under the slot's own
           # limits (40 MB/s writes), and the timing tests' bounds were
@@ -267,6 +311,8 @@ jobs:
   manifests:
     name: Render manifests into a pull request
     needs: update
+    # A master push moved no lock; its manifests are its pull request's.
+    if: ${{ github.event_name != 'push' }}
     runs-on: nix-machines
     timeout-minutes: 60
     env:
@@ -312,6 +358,9 @@ jobs:
   build:
     name: Build ${{ matrix.machine }}
     needs: update
+    # A master push whose machines are all in ncps already has nothing to
+    # build, and an empty matrix is an error rather than zero jobs.
+    if: ${{ needs.update.outputs.machines != '[]' }}
     runs-on: nix-machines
     # 350 min = the large slot's runner timeout minus 10. A cold closure -- every
     # fresh flake.lock, on runners capped at 2 cpus and max-jobs 1 -- put
@@ -355,11 +404,16 @@ jobs:
       - name: CUDA provenance
         run: nix run .#cuda-provenance -- "${{ matrix.machine }}"
 
+      # --fallback: a substitution that fails (2026-12-10, run 337: phalanx's
+      # 1 GB datagrip NAR from ncps broke off after 21 min) is built here
+      # instead of failing the job. It changes nothing about what is uploaded
+      # or checked: the hook uploads whatever this slot builds, the output
+      # path is the same either way, and the next step still asks ncps for it.
       - name: Build the system toplevel
         run: |
           set -euo pipefail
           echo "building $(git rev-parse --short HEAD)"
-          nix build --no-link --print-out-paths --print-build-logs \
+          nix build --fallback --no-link --print-out-paths --print-build-logs \
             ".#checks.x86_64-linux.${{ matrix.machine }}" \
             > "${RUNNER_TEMP:-$GITHUB_WORKSPACE}/outpath"
 
@@ -390,6 +444,15 @@ jobs:
 
           code=$(http_code "$narinfo")
           echo "$out -> $narinfo (HTTP $code)"
+
+          # The job summary: machine, derivation, ncps answer.
+          drv=$(nix-store --query --deriver "$out" 2>/dev/null || echo unknown)
+          if [ "$code" = 200 ]; then status="in ncps"; else status="NOT in ncps (HTTP $code)"; fi
+          {
+            echo "| machine | ncps | drvPath |"
+            echo "| --- | --- | --- |"
+            echo "| ${{ matrix.machine }} | $status | $drv |"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
           if [ "$code" != 200 ]; then
             echo "::error::$hash.narinfo is not in ncps: an untrusted slot built this (no upload), or the push failed."
