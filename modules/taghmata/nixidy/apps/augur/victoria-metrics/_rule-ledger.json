@@ -1,15 +1,15 @@
 {
   "source_chart": "kube-prometheus-stack-94.6.0",
-  "source_cr_count": 38,
+  "source_cr_count": 39,
   "summary": {
     "action:inapplicable": 13,
-    "action:preserve": 178,
+    "action:preserve": 187,
     "action:preserve_custom": 46,
     "action:replace": 1,
     "action:rewrite": 28,
-    "alert": 180,
+    "alert": 189,
     "record": 86,
-    "total": 266
+    "total": 275
   },
   "entries": [
     {
@@ -271,6 +271,96 @@
       "action": "preserve_custom",
       "target_cr": "vm-clan-nodes",
       "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.wal",
+      "name": "CNPGWalLarge",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.wal",
+      "name": "CNPGWalHuge",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.archiving",
+      "name": "CNPGWalArchivingFailing",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.archiving",
+      "name": "CNPGWalArchiveBacklog",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.archiving",
+      "name": "CNPGBackupTooOld",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.slots",
+      "name": "CNPGReplicationSlotInactive",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.storage",
+      "name": "CNPGStorageDiskLow",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.storage",
+      "name": "CNPGStorageDiskCritical",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "cnpg",
+      "group": "cnpg.storage",
+      "name": "CNPGLocalPathVolumePending",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve",
+      "target_cr": "cnpg",
+      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
     },
     {
       "cr": "forge-collab-audit",

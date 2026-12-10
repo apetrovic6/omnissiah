@@ -68,8 +68,10 @@ in
             };
           }
           {
+            # Summed over `type`: per-protocol series (vmimport, influx, graphite, …)
+            # are always 0 for unused protocols and paged 15 false criticals (2026-12-10).
             alert = "VMSingleNotIngestingSamples";
-            expr = ''rate(vm_rows_inserted_total{job="vmsingle-victoria-metrics",namespace="${namespace}"}[5m]) == 0'';
+            expr = ''sum(rate(vm_rows_inserted_total{job="vmsingle-victoria-metrics",namespace="${namespace}"}[5m])) == 0'';
             "for" = "5m";
             labels.severity = "critical";
             annotations = {
