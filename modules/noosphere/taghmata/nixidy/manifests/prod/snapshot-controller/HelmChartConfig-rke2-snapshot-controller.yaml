@@ -1,0 +1,19 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-snapshot-controller
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    # BestEffort before HOM-52. 7 days of VictoriaMetrics ending
+    # 2026-12-10: CPU p95 1.0m / max 9.5m (snapshot bursts),
+    # working set p95 21Mi / max 30Mi -> 10m / 32Mi. It creates
+    # every VolumeSnapshot on the cluster (Longhorn backups
+    # included). No limits. The chart's conversion webhook is
+    # disabled (webhook.enabled=false), so only the controller
+    # Deployment needs requests.
+    controller:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
