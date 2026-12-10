@@ -1,0 +1,21 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: ncps-redis
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - ncps
+  podMetricsEndpoints:
+    - port: redis-exporter
+      relabelConfigs:
+        - action: replace
+          replacement: ncps/ncps-redis
+          targetLabel: job
+  selector:
+    matchLabels:
+      app: ncps-redis
+      role: replication

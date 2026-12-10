@@ -1,0 +1,21 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-obsidian
+  namespace: observability
+spec:
+  groups:
+    - name: obsidian.vaults
+      rules:
+        - alert: ObsidianVaultUnhealthy
+          annotations:
+            description: '{{ $labels.name }} has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u {{ $labels.name }}` on stygies.'
+            summary: An Obsidian agent vault on stygies needs attention
+          expr: node_systemd_unit_state{job="stygies-node",name=~"(livesync-watchdog|obsidian-history|obsidian-perms)-.+[.]service",state="failed"} == 1
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

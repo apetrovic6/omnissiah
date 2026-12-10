@@ -1,0 +1,32 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: garage-backup-admin
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 30s
+      path: /metrics
+      port: admin
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: garage-backup
+          sourceLabels:
+            - __address__
+          targetLabel: garage_cluster
+        - action: replace
+          sourceLabels:
+            - __meta_kubernetes_pod_node_name
+          targetLabel: node
+      scheme: http
+      scrapeTimeout: 15s
+  namespaceSelector:
+    matchNames:
+      - garage-operator
+  selector:
+    matchLabels:
+      garage-monitoring/cluster: garage-backup
+      garage-monitoring/role: admin-metrics

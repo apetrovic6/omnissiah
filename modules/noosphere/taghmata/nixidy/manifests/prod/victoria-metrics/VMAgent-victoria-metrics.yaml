@@ -1,0 +1,73 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAgent
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-metrics
+  namespace: observability
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - luna
+  configReloaderResources:
+    limits:
+      cpu: 100m
+      memory: 64Mi
+    requests:
+      cpu: 10m
+      memory: 24Mi
+  extraArgs:
+    loggerFormat: json
+    promscrape.maxScrapeSize: 16MiB
+  managedMetadata:
+    labels:
+      app.kubernetes.io/part-of: victoria-metrics
+  nodeScrapeNamespaceSelector: {}
+  nodeScrapeSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "true"
+  podScrapeNamespaceSelector: {}
+  podScrapeSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
+  remoteWrite:
+    - url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428/api/v1/write
+  remoteWriteSettings:
+    maxDiskUsagePerURL: 1GiB
+    tmpDataPath: /var/lib/vmagent-remotewrite-data
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: 500m
+      memory: 768Mi
+    requests:
+      cpu: 60m
+      memory: 320Mi
+  scrapeInterval: 30s
+  scrapeTimeout: 10s
+  selectAllByDefault: false
+  serviceScrapeNamespaceSelector: {}
+  serviceScrapeSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
+  staticScrapeNamespaceSelector: {}
+  staticScrapeSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
+  useDefaultResources: false
+  useStrictSecurity: true
+  volumeMounts:
+    - mountPath: /var/lib/vmagent-remotewrite-data
+      name: remote-write-queue
+  volumes:
+    - emptyDir:
+        sizeLimit: 2Gi
+      name: remote-write-queue

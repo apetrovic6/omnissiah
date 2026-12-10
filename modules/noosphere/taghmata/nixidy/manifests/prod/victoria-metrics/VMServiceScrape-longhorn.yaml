@@ -1,0 +1,23 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: longhorn
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 2m
+      metricRelabelConfigs:
+        - action: keep
+          regex: longhorn_volume_robustness|longhorn_node_storage_usage_bytes|longhorn_node_storage_capacity_bytes
+          sourceLabels:
+            - __name__
+      port: manager
+      scrapeTimeout: 60s
+  namespaceSelector:
+    matchNames:
+      - longhorn-system
+  selector:
+    matchLabels:
+      app: longhorn-manager

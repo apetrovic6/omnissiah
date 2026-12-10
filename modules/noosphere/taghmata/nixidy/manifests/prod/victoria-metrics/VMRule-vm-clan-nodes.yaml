@@ -1,0 +1,121 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-clan-nodes
+  namespace: observability
+spec:
+  groups:
+    - name: clan-nodes.availability
+      rules:
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of 192.168.1.45:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).'
+            summary: ryza is not answering its metrics scrape
+          expr: up{job="ryza-node"} == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: ryza
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=ryza-node exists in the VMAgent configuration: check VMStaticScrape ryza-node in observability.'
+            summary: ryza is not being scraped at all
+          expr: absent(up{job="ryza-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: ryza
+            severity: critical
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of 192.168.1.13:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).'
+            summary: servitor is not answering its metrics scrape
+          expr: up{job="servitor-node"} == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: servitor
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=servitor-node exists in the VMAgent configuration: check VMStaticScrape servitor-node in observability.'
+            summary: servitor is not being scraped at all
+          expr: absent(up{job="servitor-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: servitor
+            severity: critical
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of 192.168.1.248:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).'
+            summary: stygies is not answering its metrics scrape
+          expr: up{job="stygies-node"} == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: stygies
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=stygies-node exists in the VMAgent configuration: check VMStaticScrape stygies-node in observability.'
+            summary: stygies is not being scraped at all
+          expr: absent(up{job="stygies-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: stygies
+            severity: critical
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of [fdfe:9540:5e:5600::1]:9100 via servitor has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP 51821.'
+            summary: alfrost is not answering its metrics scrape
+          expr: up{job="alfrost-node"} == 0 and on() (max_over_time(up{job="servitor-node"}[2m]) == 1 and on() max_over_time(node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"}[2m]) == 1)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: alfrost
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=alfrost-node exists in the VMAgent configuration: check VMStaticScrape alfrost-node in observability.'
+            summary: alfrost is not being scraped at all
+          expr: absent(up{job="alfrost-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: alfrost
+            severity: critical
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of [fdfe:9540:8b:2500::1]:9100 via servitor has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP 51821.'
+            summary: cypramundi is not answering its metrics scrape
+          expr: up{job="cypramundi-node"} == 0 and on() (max_over_time(up{job="servitor-node"}[2m]) == 1 and on() max_over_time(node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"}[2m]) == 1)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: cypramundi
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=cypramundi-node exists in the VMAgent configuration: check VMStaticScrape cypramundi-node in observability.'
+            summary: cypramundi is not being scraped at all
+          expr: absent(up{job="cypramundi-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: cypramundi
+            severity: critical
+        - alert: ClanOffsiteScrapeProxyDown
+          annotations:
+            description: The gateway responds to its LAN scrape but offsite-scrape-proxy.service has not reported active for over 5 minutes. Check that unit on servitor; it is shared by all off-site node scrapes.
+            summary: servitor's off-site metrics proxy is not active
+          expr: up{job="servitor-node"} == 1 unless on() (node_systemd_unit_state{job="servitor-node",name="offsite-scrape-proxy.service",state="active"} == 1)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: servitor
+            severity: critical

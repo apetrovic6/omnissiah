@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: victoria-metrics-snapshot-auth
+    namespace: observability
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:EoiWLIFaHWyi1xZ0PjIvBlcRewztOLoy9hzbeXeK,iv:twhyyvpliyQQfq0Aup/rvKBrKGWSulW/hsRjH1h20Bg=,tag:T0DeF0ddnuP3bW7b/zVR2A==,type:str]
+          stringData:
+            key: ENC[AES256_GCM,data:YUutxk9My8iHeqp/9pNaeNTITVPI6cgDp3aA4LKy0DvzJBQmf8YqR5VoYny0r2xswoS6jaW1w9SsR5+Azoa3bg==,iv:FeWLQPSIb+xquFlripfga04Iv7V10il8XbuJkiecUF8=,tag:6uvAJ/rh8+HlSzSTe9NQ9w==,type:str]
+          type: ENC[AES256_GCM,data:f/GKqpfS,iv:MDUocY6Zi5Iw+4WetNVzJZNbKdYJvSy1079saI8Z9Qg=,tag:0x18LXFtyQ2BHK0k2FPL0A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLUTNjY1lZRVJqcXA4Ty9Y
+            MG9UbGdjcDdqNnE3bjIzQ1AwcGFGK3lhekN3CkNMUHFNQnd5QXBTMTRYOUx6aFVN
+            U1BRNnNJeTFzSUlwMmwycGtKRkl6VFUKLS0tIFZVUVhJdGs4UGorMURLUGQzUEg0
+            V3d2Mys3NWVhWll6MUlZeUFzVE9TbDAKxA9WE9/XADUy5iT0dekXPldJLRrvm8us
+            qYw0TKzPcinteyZrpOt6jEBAf04SNBGwIFKHXJliMNuQ4U5fUXK9Sg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-09T20:02:25Z"
+    mac: ENC[AES256_GCM,data:OIVX6Z9IK5pdHQ9LgPeBQ43CYlTtz5iXBnC52SUfnp3aFrGoq1uaudOBHPyl981TefveKv+WPFs+zCSEdm5r6jOgTLOWDS6i04y0oacqDfF4vlKdGugIsxe98sBZDwDQkRmtxDFX/XN+B874N/t2HoywUeVEudCg0seyJJp0Eqk=,iv:8wKBAWaSufZLkewJPhyHD0glLpPJgZU1QIwGGyjZUfw=,tag:OG8IcaCAW7BTaqxO2j99bQ==,type:str]
+    version: 3.13.3

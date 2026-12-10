@@ -1,0 +1,19 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: node-exporter
+  namespace: observability
+spec:
+  endpoints:
+    - port: http-metrics
+      scheme: http
+  jobLabel: jobLabel
+  namespaceSelector:
+    matchNames:
+      - observability
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: kube-prometheus-stack
+      app.kubernetes.io/name: prometheus-node-exporter

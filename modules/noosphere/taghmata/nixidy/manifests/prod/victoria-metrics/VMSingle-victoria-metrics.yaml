@@ -1,0 +1,79 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMSingle
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-metrics
+  namespace: observability
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - lucius
+              - key: taghmata.omnissiah.uk/node-pool
+                operator: In
+                values:
+                  - pve2
+  extraArgs:
+    configAuthKey: file:///etc/vm/snapshot-auth/key
+    deleteAuthKey: file:///etc/vm/snapshot-auth/key
+    flagsAuthKey: file:///etc/vm/snapshot-auth/key
+    forceFlushAuthKey: file:///etc/vm/snapshot-auth/key
+    forceMergeAuthKey: file:///etc/vm/snapshot-auth/key
+    loggerFormat: json
+    pprofAuthKey: file:///etc/vm/snapshot-auth/key
+    search.resetCacheAuthKey: file:///etc/vm/snapshot-auth/key
+    snapshotAuthKey: file:///etc/vm/snapshot-auth/key
+    storage.minFreeDiskSpaceBytes: 5GiB
+  managedMetadata:
+    labels:
+      app.kubernetes.io/part-of: victoria-metrics
+  nodeSelector:
+    kubernetes.io/hostname: lucius
+    taghmata.omnissiah.uk/node-pool: pve2
+  removePvcAfterDelete: false
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1536Mi
+    requests:
+      cpu: 150m
+      memory: 768Mi
+  retentionPeriod: 30d
+  securityContext:
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  storage:
+    accessModes:
+      - ReadWriteOnce
+    resources:
+      requests:
+        storage: 55Gi
+    storageClassName: victoria-local
+    volumeName: victoria-metrics-data
+  tolerations:
+    - effect: NoSchedule
+      key: taghmata.omnissiah.uk/node-pool
+      operator: Equal
+      value: pve2
+  useDefaultResources: false
+  useStrictSecurity: true
+  volumeMounts:
+    - mountPath: /etc/vm/snapshot-auth
+      name: snapshot-auth
+      readOnly: true
+  volumes:
+    - name: snapshot-auth
+      secret:
+        defaultMode: 256
+        secretName: victoria-metrics-snapshot-auth

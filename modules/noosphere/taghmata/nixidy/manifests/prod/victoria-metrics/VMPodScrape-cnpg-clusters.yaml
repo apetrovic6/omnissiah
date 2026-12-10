@@ -1,0 +1,31 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: cnpg-clusters
+  namespace: observability
+spec:
+  namespaceSelector:
+    any: true
+  podMetricsEndpoints:
+    - metricRelabelConfigs:
+        - action: replace
+          sourceLabels:
+            - cluster
+          targetLabel: cnpg_cluster
+      port: metrics
+      relabelConfigs:
+        - action: replace
+          sourceLabels:
+            - __meta_kubernetes_pod_name
+          targetLabel: pod
+        - action: replace
+          separator: /
+          sourceLabels:
+            - __meta_kubernetes_namespace
+            - __meta_kubernetes_pod_label_cnpg_io_cluster
+          targetLabel: job
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance

@@ -1,0 +1,34 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: alfrost-node
+  namespace: observability
+spec:
+  jobName: alfrost-node
+  targetEndpoints:
+    - honorTimestamps: false
+      interval: 30s
+      labels:
+        host: alfrost
+      max_scrape_size: 5MB
+      metricRelabelConfigs:
+        - action: keep
+          regex: (node_|process_|go_|promhttp_).*
+          sourceLabels:
+            - __name__
+      path: /metrics
+      proxyURL: http://192.168.1.13:9310
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: alfrost
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      sampleLimit: 10000
+      scheme: http
+      scrapeTimeout: 10s
+      targets:
+        - '[fdfe:9540:5e:5600::1]:9100'

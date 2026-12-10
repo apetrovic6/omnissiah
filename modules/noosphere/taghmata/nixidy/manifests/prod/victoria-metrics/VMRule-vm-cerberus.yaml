@@ -1,0 +1,108 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-cerberus
+  namespace: observability
+spec:
+  groups:
+    - name: cerberus.availability
+      rules:
+        - alert: CerberusTargetDown
+          annotations:
+            description: The scrape of 192.168.1.105:9100 has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the node-IP firewall rules no longer match the node the scraper pod is on.
+            summary: cerberus is not answering its metrics scrape
+          expr: up{job="cerberus-node"} == 0
+          for: 3m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: CerberusTargetAbsent
+          annotations:
+            description: No target for job=cerberus-node exists in the VMAgent configuration for over 3 minutes. Check VMStaticScrape cerberus-node in observability.
+            summary: cerberus is not being scraped at all
+          expr: absent(up{job="cerberus-node"})
+          for: 3m
+          labels:
+            alert_source: vmalert
+            severity: critical
+    - name: cerberus.storage
+      rules:
+        - alert: CerberusFilesystemHighUsage
+          annotations:
+            description: 'Used has been above 85% for over 15 minutes ({{ $value | humanizePercentage }} used on {{ $labels.mountpoint }}, device {{ $labels.device }}). First suspects: nix store/gc margins, runner workspaces, /var/lib container volumes.'
+            summary: cerberus filesystem {{ $labels.mountpoint }} is over 85% full
+          expr: |
+            1 - (
+              node_filesystem_avail_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}
+              /
+              node_filesystem_size_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}
+            ) > 0.85
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CerberusFilesystemAlmostFull
+          annotations:
+            description: Used has been above 95% for over 10 minutes ({{ $value | humanizePercentage }}). At this level Postgres, Forgejo and the nix daemon start failing writes.
+            summary: cerberus filesystem {{ $labels.mountpoint }} is over 95% full
+          expr: |
+            1 - (
+              node_filesystem_avail_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}
+              /
+              node_filesystem_size_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}
+            ) > 0.95
+          for: 10m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: CerberusFilesystemSpaceFillingUp
+          annotations:
+            description: 'predict_linear over 6h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} crossing zero within the next 24 hours while available is already under 20% (available now: {{ $value | humanizePercentage }} of the filesystem).'
+            summary: cerberus filesystem {{ $labels.mountpoint }} is predicted to fill within 24 hours
+          expr: |
+            (
+              node_filesystem_avail_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}
+              /
+              node_filesystem_size_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"} < 0.20
+            )
+            and
+            (
+              predict_linear(node_filesystem_avail_bytes{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"}[6h], 24*60*60) < 0
+            )
+            and
+            (
+              node_filesystem_readonly{job="cerberus-node",fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"} == 0
+            )
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+    - name: cerberus.system
+      rules:
+        - alert: CerberusSystemdUnitFailed
+          annotations:
+            description: node_systemd_unit_state{name={{ $labels.name }},state=failed} has been 1 for over 5 minutes (unit type {{ $labels.type }}). Check the unit and run `systemctl reset-failed`.
+            summary: systemd unit {{ $labels.name }} is failed on cerberus
+          expr: node_systemd_unit_state{job="cerberus-node",state="failed"} == 1
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CerberusMemoryPressure
+          annotations:
+            description: node_memory_MemAvailable_bytes has been under 10% of node_memory_MemTotal_bytes for over 15 minutes ({{ $value | humanizePercentage }} available).
+            summary: cerberus has been low on available memory for 15 minutes
+          expr: |
+            node_memory_MemAvailable_bytes{job="cerberus-node"}
+            /
+            node_memory_MemTotal_bytes{job="cerberus-node"} < 0.10
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

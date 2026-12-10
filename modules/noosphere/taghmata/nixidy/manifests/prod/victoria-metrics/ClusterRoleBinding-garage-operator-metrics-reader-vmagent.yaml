@@ -1,0 +1,14 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: garage-operator-metrics-reader-vmagent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: garage-operator-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: vmagent-victoria-metrics
+    namespace: observability

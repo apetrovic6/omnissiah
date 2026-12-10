@@ -1,0 +1,38 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMNodeScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: kubelet
+  namespace: observability
+spec:
+  bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+  honorLabels: true
+  honorTimestamps: true
+  interval: 30s
+  metricRelabelConfigs:
+    - action: replace
+      sourceLabels:
+        - node
+      targetLabel: instance
+  path: /metrics
+  port: "10250"
+  relabelConfigs:
+    - action: replace
+      sourceLabels:
+        - __metrics_path__
+      targetLabel: metrics_path
+    - action: replace
+      sourceLabels:
+        - __meta_kubernetes_node_name
+      targetLabel: node
+    - action: replace
+      replacement: kubelet
+      targetLabel: job
+    - action: replace
+      replacement: https-metrics
+      targetLabel: endpoint
+  scheme: https
+  tlsConfig:
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    insecureSkipVerify: true

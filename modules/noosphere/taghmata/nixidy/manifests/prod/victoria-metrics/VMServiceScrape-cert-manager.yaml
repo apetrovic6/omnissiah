@@ -1,0 +1,24 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: cert-manager
+  namespace: observability
+spec:
+  endpoints:
+    - honorLabels: true
+      interval: 5m
+      metricRelabelConfigs:
+        - action: keep
+          regex: certmanager_certificate_expiration_timestamp_seconds|certmanager_certificate_ready_status
+          sourceLabels:
+            - __name__
+      port: http-metrics
+  namespaceSelector:
+    matchNames:
+      - cert-manager
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: controller
+      app.kubernetes.io/name: cert-manager

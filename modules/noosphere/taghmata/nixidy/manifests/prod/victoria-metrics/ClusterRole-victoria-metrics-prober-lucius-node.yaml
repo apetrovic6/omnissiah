@@ -1,0 +1,17 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/component: prober
+    app.kubernetes.io/name: victoria-metrics-prober
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-metrics-prober-lucius-node
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - lucius
+    resources:
+      - nodes
+    verbs:
+      - get

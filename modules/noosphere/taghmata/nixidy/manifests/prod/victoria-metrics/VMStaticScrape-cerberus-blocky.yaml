@@ -1,0 +1,25 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: cerberus-blocky
+  namespace: observability
+spec:
+  jobName: cerberus-blocky
+  targetEndpoints:
+    - interval: 30s
+      labels:
+        host: cerberus
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: cerberus
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 10s
+      targets:
+        - 192.168.1.105:4001

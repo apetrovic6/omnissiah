@@ -1,0 +1,26 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: argocd-application-controller
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - argocd
+  podMetricsEndpoints:
+    - interval: 1m
+      metricRelabelConfigs:
+        - action: keep
+          regex: argocd_app_info
+          sourceLabels:
+            - __name__
+      port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: observability/argocd-application-controller
+          targetLabel: job
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller

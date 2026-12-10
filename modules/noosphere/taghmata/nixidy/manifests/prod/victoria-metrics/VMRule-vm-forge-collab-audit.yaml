@@ -1,0 +1,31 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-forge-collab-audit
+  namespace: observability
+spec:
+  groups:
+    - name: forge-collab-audit.units
+      rules:
+        - alert: ForgeWriteAuditFailed
+          annotations:
+            description: forge-collab-audit.service is failed on {{ $labels.instance }}. `journalctl -u forge-collab-audit` on cerberus says why; `sudo systemctl start forge-collab-audit` re-checks.
+            summary: The forge write-access audit failed on cerberus
+          expr: node_systemd_unit_state{job="cerberus-node",name="forge-collab-audit.service",state="failed"} == 1
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ForgeWriteAuditStale
+          annotations:
+            description: forge-collab-audit.timer on {{ $labels.instance }} last fired {{ $value | humanizeDuration }} ago; it should fire daily. `systemctl list-timers forge-collab-audit` on cerberus.
+            summary: The forge write-access audit has not run for two days
+          expr: time() - node_systemd_timer_last_trigger_seconds{job="cerberus-node",name="forge-collab-audit.timer"} > 50 * 3600
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

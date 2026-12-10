@@ -1,0 +1,33 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: garage-backup-block-census
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - garage-operator
+  podMetricsEndpoints:
+    - interval: 60s
+      path: /metrics.txt
+      port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: garage-operator/garage-backup-block-census
+          targetLabel: job
+        - action: replace
+          regex: .*
+          replacement: garage-backup
+          sourceLabels:
+            - __address__
+          targetLabel: garage_cluster
+        - action: replace
+          sourceLabels:
+            - __meta_kubernetes_pod_node_name
+          targetLabel: node
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: garage-block-census
+      garage-monitoring/cluster: garage-backup

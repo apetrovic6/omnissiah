@@ -1,0 +1,21 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-renovate
+  namespace: observability
+spec:
+  groups:
+    - name: renovate.units
+      rules:
+        - alert: RenovateRunFailed
+          annotations:
+            description: renovate.service is failed on {{ $labels.instance }}. Check `journalctl -u renovate` on ryza; `sudo systemctl start renovate` retries.
+            summary: The weekly Renovate run on ryza failed
+          expr: node_systemd_unit_state{job="ryza-node",name="renovate.service",state="failed"} == 1
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
