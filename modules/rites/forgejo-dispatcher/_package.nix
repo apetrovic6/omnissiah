@@ -33,6 +33,10 @@ buildGoModule {
 
   env.CGO_ENABLED = 0;
 
+  # The suite takes ~6 min on a CI slot; Go's default 10 min test timeout killed it
+  # on a loaded slot (Machines run 337, 2026-12-10).
+  checkFlags = [ "-timeout=30m" ];
+
   preCheck = ''
     export SLOTCTL_TEST_BINARY=${lib.getExe testSlotctl}
     export SLOTCTL_TEST_ROOT=${testRoot}

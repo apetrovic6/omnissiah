@@ -208,6 +208,10 @@
           from contextlib import contextmanager
           from shlex import quote
 
+          # Generous: these only wait for something that must happen. Four VMs on a
+          # loaded two-core CI slot missed a 20 s wait (Machines run 337, 2026-12-10).
+          WAIT = 120
+
           # Start the QEMU monitor connections serially; the guests still boot
           # concurrently after start() returns.
           for machine in (alfrost, cypramundi, servitor, prometheus):
@@ -248,14 +252,14 @@
 
           def wait_uplinks():
               for machine, peer in [(cypramundi, "${gatewayWan}"), (servitor, "${hosts.cypramundi}")]:
-                  machine.wait_for_unit(networkd_unit, timeout=15)
-                  machine.wait_until_succeeds(f"ping -n -I wan -c 1 -W 1 {peer}", timeout=15)
+                  machine.wait_for_unit(networkd_unit, timeout=WAIT)
+                  machine.wait_until_succeeds(f"ping -n -I wan -c 1 -W 1 {peer}", timeout=WAIT)
 
           def wait_overlay(machine):
               machine.wait_for_unit(networkd_unit)
               machine.wait_until_succeeds(
                   "networkctl --no-pager status ${interface} | grep -F 'routable (configured)'",
-                  timeout=20,
+                  timeout=WAIT,
               )
               machine.wait_for_unit(isolation_unit)
               machine.succeed(*(f"ip6tables -w -C {hook}" for hook in isolation_hooks))
@@ -272,7 +276,7 @@
               for unit in (exporter_unit, isolation_unit):
                   machine.wait_until_succeeds(
                       f"systemctl show --property=ActiveState --value {unit} | grep -Fx inactive",
-                      timeout=15,
+                      timeout=WAIT,
                   )
               check_isolation_absent(machine)
 
@@ -303,7 +307,7 @@
                   prometheus.wait_until_succeeds(
                       f"curl -fsSG --data-urlencode {quote('query=' + expression)} "
                       f"http://127.0.0.1:9090/api/v1/query | jq -e {predicate}",
-                      timeout=45,
+                      timeout=WAIT,
                   )
               except Exception:
                   for machine in (alfrost, cypramundi, servitor):
@@ -332,7 +336,7 @@
 
           with subtest("A firewall failure at boot leaves the uplinks usable and the overlay down"):
               for machine, workload, port in gated_hosts:
-                  machine.wait_until_succeeds(f"systemctl is-failed --quiet {isolation_unit}", timeout=20)
+                  machine.wait_until_succeeds(f"systemctl is-failed --quiet {isolation_unit}", timeout=WAIT)
                   check_overlay_disabled(machine, workload, port)
               wait_uplinks()
               for machine, _workload, _port in gated_hosts:
@@ -407,7 +411,7 @@
                       f"INPUT -i ${interface} -s {other_address}/128 -d {address}/128 "
                       "-p tcp --dport ${toString exporterPort}",
                   ):
-                      other.wait_until_succeeds(probe, timeout=15)
+                      other.wait_until_succeeds(probe, timeout=WAIT)
 
           with subtest("The proxy denies unapproved sources, paths and methods"):
               curl = 'curl -gfsS --max-time 3'
@@ -419,7 +423,7 @@
               )
               prometheus.wait_until_succeeds(
                   f"{curl} --interface ${unauthorizedClient} http://${gatewayLan}:8080/ | grep -Fx reachable",
-                  timeout=15,
+                  timeout=WAIT,
               )
               prometheus.succeed(f"{request} --interface ${scrapeClient} {quote(metrics)} >/dev/null")
               prometheus.fail(f"{request} --interface ${unauthorizedClient} {quote(metrics)}")
@@ -462,11 +466,11 @@
                   ]),
               ]:
                   probe = f"curl -gfsS --max-time 2 'http://[{address}]:8080/' | grep -Fx reachable"
-                  servitor.wait_until_succeeds(probe, timeout=15)
+                  servitor.wait_until_succeeds(probe, timeout=WAIT)
                   alfrost.succeed(f"ip -6 route add {address}/128 dev ${interface} src ${topology.controllerAddress "alfrost"}")
                   alfrost.fail(probe)
                   with open_overlay(servitor, *rules):
-                      alfrost.wait_until_succeeds(probe, timeout=15)
+                      alfrost.wait_until_succeeds(probe, timeout=WAIT)
 
           with subtest("Tunnel watchdog rotates the listen port only when every handshake is stale"):
               # Gateway-only: the controller (VPS) roles must not carry it.
