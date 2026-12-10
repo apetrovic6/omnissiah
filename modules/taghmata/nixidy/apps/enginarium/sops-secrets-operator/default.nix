@@ -12,6 +12,16 @@
           "1.35.0"
         ];
         values = {
+          # BestEffort before HOM-52. 7 days of VictoriaMetrics ending
+          # 2026-12-10: CPU p95 1.0m / max 1.1m, working set p95 62Mi /
+          # max 63Mi -> 10m / 96Mi (p95 rounded up; 64Mi would sit on the
+          # peak). No limits: it materialises every SopsSecret on the
+          # cluster, and an OOM kill stalls secret rotation everywhere.
+          resources.requests = {
+            cpu = "10m";
+            memory = "96Mi";
+          };
+
           secretsAsFiles = [
             {
               mountPath = "/etc/sops-age-key-file";

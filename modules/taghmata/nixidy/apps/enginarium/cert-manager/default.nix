@@ -152,6 +152,29 @@
               "--dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53"
               "--dns01-recursive-nameservers-only"
             ];
+
+            # BestEffort before HOM-52. 7 days of VictoriaMetrics ending
+            # 2026-12-10 (CPU = 5m rate, memory = working set), p95 / max:
+            #   controller   0.9m / 0.9m,   43Mi /  44Mi -> 10m / 64Mi
+            #   cainjector   1.1m / 1.2m,  109Mi / 110Mi -> 10m / 128Mi
+            #   webhook      0.4m / 0.4m,   21Mi /  21Mi -> 10m / 32Mi
+            # 10m is the survey's floor for small controllers. No limits:
+            # the webhook answers every Certificate/Issuer admission, and
+            # an OOM kill of cainjector stalls CA injection cluster-wide.
+            # The startupapicheck job stays BestEffort: it runs once per
+            # install/upgrade and exits in seconds.
+            resources.requests = {
+              cpu = "10m";
+              memory = "64Mi";
+            };
+            webhook.resources.requests = {
+              cpu = "10m";
+              memory = "32Mi";
+            };
+            cainjector.resources.requests = {
+              cpu = "10m";
+              memory = "128Mi";
+            };
           };
         };
       };

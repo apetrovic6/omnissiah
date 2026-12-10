@@ -33,6 +33,15 @@
                 cpu = "10m";
                 memory = "64Mi";
               };
+              # The controller was missed in #132 (speaker/frr only). 7 days
+              # of VictoriaMetrics ending 2026-12-10: CPU p95 1.6m / max
+              # 1.7m, working set p95 94Mi / max 94Mi -> 10m / 128Mi. It
+              # assigns every LoadBalancer IP (Traefik's VIP included);
+              # BestEffort weight starves it under CI load. No limits.
+              controller.resources.requests = {
+                cpu = "10m";
+                memory = "128Mi";
+              };
             };
           };
 

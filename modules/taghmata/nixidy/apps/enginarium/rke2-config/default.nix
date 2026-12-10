@@ -202,6 +202,55 @@
               valuesContent: |-
                 rke2-whereabouts:
                   enabled: true
+                # BestEffort before HOM-52: the multus meta-plugin answers
+                # every pod's CNI ADD on all five nodes. 7 days of
+                # VictoriaMetrics ending 2026-12-10, per pod: CPU p95
+                # <= 1.5m / max 1.8m, working set p95 <= 7Mi / max 7.4Mi
+                # -> 10m / 16Mi (the survey's floor). The whereabouts
+                # daemonset already requests 100m / 100Mi from the chart.
+                # The chart's pod.resources is disabled by default and
+                # carries 250m/128Mi requests plus 2000m/1024Mi limits;
+                # enable it with our requests and drop the limits (null
+                # deletes the default key): no CPU limits per HOM-52, and
+                # a memory limit on the CNI meta-plugin risks OOM kills
+                # during pod setup.
+                pod:
+                  resources:
+                    enabled: true
+                    multus:
+                      requests:
+                        cpu: 10m
+                        memory: 16Mi
+                      limits: null
+          ''
+        ];
+      };
+
+      applications.snapshot-controller-config = {
+        namespace = "kube-system";
+        output.path = "./snapshot-controller";
+
+        yamls = [
+          ''
+            apiVersion: helm.cattle.io/v1
+            kind: HelmChartConfig
+            metadata:
+              name: rke2-snapshot-controller
+              namespace: kube-system
+            spec:
+              valuesContent: |-
+                # BestEffort before HOM-52. 7 days of VictoriaMetrics ending
+                # 2026-12-10: CPU p95 1.0m / max 9.5m (snapshot bursts),
+                # working set p95 21Mi / max 30Mi -> 10m / 32Mi. It creates
+                # every VolumeSnapshot on the cluster (Longhorn backups
+                # included). No limits. The chart's conversion webhook is
+                # disabled (webhook.enabled=false), so only the controller
+                # Deployment needs requests.
+                controller:
+                  resources:
+                    requests:
+                      cpu: 10m
+                      memory: 32Mi
           ''
         ];
       };
