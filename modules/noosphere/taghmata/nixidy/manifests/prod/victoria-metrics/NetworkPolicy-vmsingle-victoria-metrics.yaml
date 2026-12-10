@@ -32,7 +32,7 @@ spec:
             matchLabels:
               app: glance
       ports:
-        - port: 8428
+        - port: 8429
           protocol: TCP
   podSelector:
     matchLabels:
