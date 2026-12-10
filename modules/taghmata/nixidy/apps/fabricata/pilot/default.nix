@@ -50,17 +50,12 @@
         templates.cnpg-database-cluster.pilot = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
-          # HOM-138: the first cluster off Longhorn. New PVCs land on local-path-cnpg;
-          # the existing pg-pilot-1 keeps its Longhorn volumes until it is removed.
+          # HOM-138: the first cluster off Longhorn (pg-pilot-2 on local-path-cnpg,
+          # promoted 2026-12-10; the Longhorn pg-pilot-1 removed by the scale-down).
           storageClass = "local-path-cnpg";
           cluster.spec = {
             # A canary with no real data: one instance, small buffers.
-            #
-            # HOM-138 surge 1 -> 2 -> 1 (README, "CNPG on local-path"): 2 adds an
-            # instance on local-path-cnpg, cloned from pg-pilot-1; after
-            # `kubectl cnpg promote pg-pilot <new instance>`, back to 1 removes the
-            # old Longhorn instance, the only replica left.
-            instances = 2;
+            instances = 1;
             postgresql.parameters = {
               shared_buffers = "128MB";
               max_connections = "50";
