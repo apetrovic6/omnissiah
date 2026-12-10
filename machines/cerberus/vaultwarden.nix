@@ -4,7 +4,9 @@
     enable = true;
     port = 8222;
     config = {
-      SIGNUPS_ALLOWED = true;
+      # No self-registration: anyone who reaches the vhost could create an
+      # account. Invitations (admin page) still work.
+      SIGNUPS_ALLOWED = false;
       WEBSOCKET_ENABLED = true;
       WEBSOCKET_ADDRESS = "127.0.0.1";
       WEBSOCKET_PORT = 3012;
