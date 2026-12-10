@@ -12,6 +12,13 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: victoria-metrics
+              app.kubernetes.io/name: vmagent
       ports:
         - port: 9500
           protocol: TCP

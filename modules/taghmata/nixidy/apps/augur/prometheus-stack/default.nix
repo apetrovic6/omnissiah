@@ -11,21 +11,6 @@
       namespace = "observability";
       domain = config.noosphere.domain;
 
-      # ntfy lives on cerberus under the Caddy LAB_DOMAIN (ugalabugala.org), read
-      # straight out of the caddy-env var (it carries a trailing newline: caddy.nix
-      # writes it with echo, see machines/cerberus/memos.nix for the same trim).
-      #
-      # Not noosphere.uk: `dig ntfy.noosphere.uk` through Blocky answers the MetalLB
-      # VIP 192.168.1.251, i.e. the request would hairpin through the cluster's own
-      # Traefik looking for an Ingress that does not exist, and if the answer ever came
-      # from the public side it would be the VPS. ugalabugala.org answers 192.168.1.105
-      # from 192.168.1.105 (cerberus, Caddy -> ntfy) and 152.53.34.16 from a public
-      # resolver, so the cluster side pins the zone in CoreDNS (see applications.coredns-
-      # config in apps/enginarium/rke2-config) instead of leaning on the nodes' resolv.conf.
-      labDomain = lib.removeSuffix "\n" (builtins.readFile (vars.shared "caddy-env" "domain"));
-      ntfyUrl = "https://ntfy.${labDomain}/";
-      ntfyTopic = "homelab-alerts";
-
       # Clan var outputs that exist only once the vars have been generated:
       #   vars/shared/ntfy-access/alertmanager-ntfy/value            (reliquary/ntfy)
       #   vars/shared/alertmanager-heartbeat/alertmanager-heartbeat/value (reliquary/alertmanager)
@@ -42,125 +27,9 @@
 
       secretMount = name: "/etc/alertmanager/secrets/${name}";
 
-      # Message body templates, evaluated by Alertmanager per alert group. ntfy takes
-      # title/message as JSON strings in the body -- they are the only two values that go
-      # through a template at all; priority and tags are static JSON values (see
-      # ntfyReceiver, where the reason is recorded: Alertmanager's webhook http_config has
-      # no headers field, and ntfy needs priority as a JSON number).
-      #
-      # The POST goes to the ntfy ROOT url, not to /<topic>: "To publish as JSON, you must
-      # PUT/POST to the ntfy root URL, not to the topic URL", so the topic travels in the
-      # body.
-      #
-      # WHY THE TITLE CANNOT CONTAIN A COLON (measured, not stylistic).
-      #
-      # Alertmanager infers each payload leaf's JSON type from the text its template
-      # renders, and a leaf that reads as a YAML mapping -- `something: value` -- leaves as
-      # a JSON OBJECT, not a string. ntfy requires title and message to be strings, and
-      # answers 400 {"code":40024,"error":"invalid request: request body must be valid
-      # JSON"} when they are not. The first version of this title used
-      # `resolved: {{ .CommonLabels.alertname }}`; on 2026-11-06 16:16:47Z the live
-      # Alertmanager logged exactly that for the resolved half of a test alert group whose
-      # firing half had been accepted a few minutes earlier:
-      #   level=ERROR source=dispatch.go msg="Notify for alerts failed"
-      #   aggrGroup="{}/{severity=\"critical\"}:{}" num_alerts=2
-      #   err="ntfy-critical/webhook[0]: ... unexpected status code 400:
-      #        {\"code\":40024,...request body must be valid JSON}"
-      # Isolated locally (real Alertmanager 0.33.1 -> a capturing HTTP server that JSON
-      # -parses every body; four title templates, each fired and then resolved):
-      #   "VariantColonPrefix"                 str   accepted   (firing text has no colon)
-      #   {"resolved": "VariantColonPrefix"}   dict  REJECTED   (resolved text is a mapping)
-      #   "VariantNoColon resolved"            str   accepted   (both states)
-      #   "VariantDash - resolved"             str   accepted   (both states)
-      #   {"note": "VariantColonMid"}          dict  REJECTED   (the colon only has to make
-      #                                                        the whole leaf a mapping)
-      # So the title renders `<alertname>` when firing and `<alertname> resolved` when it is
-      # not: no colon, therefore a string in both states.
-      #
-      # The message leaf is safe for a different reason, visible in the same captures: its
-      # first rendered line is always `<severity> - <alertname>` (no colon; and a colon in a
-      # severity value would still need `: ` with a space to become a mapping), and the leaf
-      # is multi-line, so the indented `garage cluster: ...` / `namespace: ...` lines are
-      # plain content of a scalar rather than a top-level mapping -- which is how they came
-      # through as strings in every capture above.
-      ntfyTitle = lib.trim ''
-        {{ .CommonLabels.alertname }}{{ if ne .Status "firing" }} resolved{{ end }}
-      '';
-      ntfyMessage = lib.trim ''
-        {{- range .Alerts }}
-        {{ .Labels.severity }} - {{ .Labels.alertname }}
-        {{- if .Labels.garage_cluster }}
-          garage cluster: {{ .Labels.garage_cluster }}
-        {{- end }}
-        {{- if .Labels.host }}
-          host: {{ .Labels.host }}
-        {{- end }}
-        {{- if .Labels.namespace }}
-          namespace: {{ .Labels.namespace }}
-        {{- end }}
-        {{- if .Labels.pod }}
-          pod: {{ .Labels.pod }}
-        {{- end }}
-        {{- if .Labels.node }}
-          node: {{ .Labels.node }}
-        {{- end }}
-        {{- if .Annotations.summary }}
-          {{ .Annotations.summary }}
-        {{- end }}
-        {{- if .Annotations.description }}
-          {{ .Annotations.description }}
-        {{- end }}
-        {{- if .GeneratorURL }}
-          {{ .GeneratorURL }}
-        {{- end }}
-        {{- end }}
-      '';
-
-      # ntfy receiver: one per severity.
-      #
-      # Priority and tags ride in the JSON body, NOT in HTTP headers: Alertmanager's
-      # webhook http_config has no `headers` field at all, and its config parser rejects
-      # it outright -- `amtool check-config` on the rendered Secret failed with
-      # "field headers not found in type config.plain", which Alertmanager would have hit
-      # at startup too, i.e. a crash-looping Alertmanager and no alerts at all.
-      #
-      # Verified against a real Alertmanager 0.33.1 delivering to a real ntfy 2.34.0
-      # locally: a payload that carries `priority: 4` and `tags: [rotating_light]` as
-      # plain (non-template) YAML values arrives at ntfy as a JSON *number* and a JSON
-      # array -- priority=4 tags=["rotating_light"], raw types number/array -- which is
-      # the shape ntfy requires. Template leaves were deliberately kept to the two
-      # strings (title, message) so the number never passes through a template at all.
-      ntfyReceiver = name: priority: tags: {
-        inherit name;
-        webhook_configs = [
-          {
-            url = ntfyUrl;
-            send_resolved = true;
-            # ntfy's message-size-limit defaults to 4k; a group of eight alerts with
-            # summary+description is already close to it, and the point of a phone
-            # notification is the first line, not the whole group.
-            max_alerts = 8;
-            http_config = {
-              # The only credential handling this needs: the write token from the
-              # SopsSecret the operator mounts (see alertmanagerSpec.secrets below).
-              authorization = {
-                type = "Bearer";
-                credentials_file = "${secretMount ntfySecretName}/token";
-              };
-            };
-            payload = {
-              # Publishing as JSON must POST to the ntfy root URL, not to /<topic>, so
-              # the topic is part of the body.
-              topic = ntfyTopic;
-              title = ntfyTitle;
-              message = ntfyMessage;
-              # Static values on purpose (see the note above): ntfy wants priority as a
-              # number, 1=min .. 5=max, 3=default.
-              inherit priority;
-              inherit tags;
-            };
-          }
-        ];
+      ntfyReceiver = import ../_ntfy-receiver.nix {
+        inherit lib vars;
+        credentialsFile = "${secretMount ntfySecretName}/token";
       };
     in
     {
@@ -181,6 +50,9 @@
       applications.prometheus-grafana = {
         inherit namespace;
         createNamespace = true;
+        # Sync this app explicitly after VMAlertmanager delivery and Healthchecks
+        # pass. Independent Argo apps do not share resource sync-wave ordering.
+        syncPolicy.autoSync.enable = false;
 
         helm.releases.kube-prometheus-stack = {
           chart = charts.prometheus-community.kube-prometheus-stack;
@@ -472,6 +344,10 @@
               };
 
               alertmanagerSpec = {
+                # Stops both legacy ntfy and Watchdog delivery without changing
+                # the rendered config Secret or dropping the retained PVC.
+                replicas = 0;
+
                 # Silences, inhibition state and the Alertmanager WAL live in the pod's
                 # emptyDir today: restart the pod and every silence you set to keep a
                 # known-bad node quiet disappears, along with the inhibition state, and
@@ -515,6 +391,11 @@
               forceDeployDashboards = false;
               defaultDashboardsEnabled = true;
               serviceMonitor.enabled = true;
+              # Keep the existing provisioned UIDs and all dashboard references.
+              sidecar.datasources = {
+                url = "http://vmsingle-victoria-metrics.observability.svc:8428";
+                alertmanager.url = "http://vmalertmanager-victoria-metrics.observability.svc:9093";
+              };
               admin = {
                 existingSecret = "grafana-admin-secret";
                 userKey = "admin-user";

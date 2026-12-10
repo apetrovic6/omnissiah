@@ -45,7 +45,7 @@ spec:
     whenDeleted: Retain
     whenScaled: Retain
   portName: http-web
-  replicas: 1
+  replicas: 0
   retention: 120h
   routePrefix: /
   secrets:

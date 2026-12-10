@@ -60,7 +60,7 @@ let
     }
   ];
 
-  prometheus = "http://prometheus-prometheus.observability.svc:9090/api/v1/query";
+  prometheus = "http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query";
   query = q: {
     url = prometheus;
     parameters.query = q;
@@ -208,13 +208,12 @@ let
     '';
   };
 
-  # What Alertmanager is firing now, minus the always-on Watchdog. Read from
-  # Alertmanager itself, so it works while Prometheus is down.
+  # Read active alerts (except Watchdog) independently of the metrics store.
   alerts = {
     type = "custom-api";
     title = "Alerts";
     inherit cache;
-    url = "http://prometheus-alertmanager.observability.svc:9093/api/v2/alerts";
+    url = "http://vmalertmanager-victoria-metrics.observability.svc:9093/api/v2/alerts";
     parameters = {
       active = "true";
       silenced = "false";

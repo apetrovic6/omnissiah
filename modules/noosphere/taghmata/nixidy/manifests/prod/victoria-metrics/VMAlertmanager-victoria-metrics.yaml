@@ -27,26 +27,27 @@ spec:
       group_interval: 5m
       repeat_interval: 12h
       routes:
-        - receiver: "null"
+        - receiver: heartbeat
           matchers:
             - alertname = "Watchdog"
+            - alert_source = "prober"
           group_by:
             - alertname
           group_wait: 0s
           group_interval: 1m
           repeat_interval: 1m
-        - receiver: "null"
+        - receiver: ntfy-critical
           matchers:
             - severity = "critical"
           group_wait: 10s
           repeat_interval: 3h
-        - receiver: "null"
+        - receiver: ntfy-warning
           matchers:
             - severity = "warning"
             - garage_cluster != ""
           group_wait: 30s
           repeat_interval: 12h
-        - receiver: "null"
+        - receiver: ntfy-warning
           matchers:
             - severity = "warning"
             - notify = "phone"
@@ -86,6 +87,13 @@ spec:
 
     receivers:
       - name: "null"
+      - name: heartbeat
+        webhook_configs:
+          - url_file: /etc/vm/secrets/victoria-metrics-heartbeat/url
+            send_resolved: false
+            max_alerts: 1
+      - {"name":"ntfy-critical","webhook_configs":[{"http_config":{"authorization":{"credentials_file":"/etc/vm/secrets/alertmanager-ntfy/token","type":"Bearer"}},"max_alerts":8,"payload":{"message":"{{- range .Alerts }}\n{{ .Labels.severity }} - {{ .Labels.alertname }}\n{{- if .Labels.garage_cluster }}\n  garage cluster: {{ .Labels.garage_cluster }}\n{{- end }}\n{{- if .Labels.host }}\n  host: {{ .Labels.host }}\n{{- end }}\n{{- if .Labels.namespace }}\n  namespace: {{ .Labels.namespace }}\n{{- end }}\n{{- if .Labels.pod }}\n  pod: {{ .Labels.pod }}\n{{- end }}\n{{- if .Labels.node }}\n  node: {{ .Labels.node }}\n{{- end }}\n{{- if .Annotations.summary }}\n  {{ .Annotations.summary }}\n{{- end }}\n{{- if .Annotations.description }}\n  {{ .Annotations.description }}\n{{- end }}\n{{- if .GeneratorURL }}\n  {{ .GeneratorURL }}\n{{- end }}\n{{- end }}","priority":4,"tags":["rotating_light"],"title":"{{ .CommonLabels.alertname }}{{ if ne .Status \"firing\" }} resolved{{ end }}","topic":"homelab-alerts"},"send_resolved":true,"url":"https://ntfy.ugalabugala.org/"}]}
+      - {"name":"ntfy-warning","webhook_configs":[{"http_config":{"authorization":{"credentials_file":"/etc/vm/secrets/alertmanager-ntfy/token","type":"Bearer"}},"max_alerts":8,"payload":{"message":"{{- range .Alerts }}\n{{ .Labels.severity }} - {{ .Labels.alertname }}\n{{- if .Labels.garage_cluster }}\n  garage cluster: {{ .Labels.garage_cluster }}\n{{- end }}\n{{- if .Labels.host }}\n  host: {{ .Labels.host }}\n{{- end }}\n{{- if .Labels.namespace }}\n  namespace: {{ .Labels.namespace }}\n{{- end }}\n{{- if .Labels.pod }}\n  pod: {{ .Labels.pod }}\n{{- end }}\n{{- if .Labels.node }}\n  node: {{ .Labels.node }}\n{{- end }}\n{{- if .Annotations.summary }}\n  {{ .Annotations.summary }}\n{{- end }}\n{{- if .Annotations.description }}\n  {{ .Annotations.description }}\n{{- end }}\n{{- if .GeneratorURL }}\n  {{ .GeneratorURL }}\n{{- end }}\n{{- end }}","priority":3,"tags":["warning"],"title":"{{ .CommonLabels.alertname }}{{ if ne .Status \"firing\" }} resolved{{ end }}","topic":"homelab-alerts"},"send_resolved":true,"url":"https://ntfy.ugalabugala.org/"}]}
   configReloaderResources:
     limits:
       cpu: 100m
@@ -93,6 +101,9 @@ spec:
     requests:
       cpu: 10m
       memory: 24Mi
+  image:
+    repository: quay.io/prometheus/alertmanager
+    tag: v0.35.1
   managedMetadata:
     labels:
       app.kubernetes.io/part-of: victoria-metrics
@@ -106,6 +117,9 @@ spec:
     requests:
       cpu: 10m
       memory: 64Mi
+  secrets:
+    - alertmanager-ntfy
+    - victoria-metrics-heartbeat
   selectAllByDefault: false
   storage:
     emptyDir:
