@@ -141,19 +141,19 @@ data:
             disk:
               parameters:
                 query: max by (instance) (100 * (1 - node_filesystem_avail_bytes{job=~".+-node",fstype=~"ext4|btrfs|xfs|zfs|vfat"} / node_filesystem_size_bytes{job=~".+-node",fstype=~"ext4|btrfs|xfs|zfs|vfat"}))
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             load:
               parameters:
                 query: node_load1{job=~".+-node"}
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             mem:
               parameters:
                 query: 100 * (1 - node_memory_MemAvailable_bytes{job=~".+-node"} / node_memory_MemTotal_bytes{job=~".+-node"})
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           template: "{{ $root := . }}\n<ul class=\"list list-gap-10\">\n{{ range sortByString \"metric.instance\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $host := .String \"metric.instance\" }}\n  <li>\n    <div class=\"size-h4 {{ if eq (.String \"value.1\") \"1\" }}color-positive{{ else }}color-negative{{ end }}\">● {{ $host }}</div>\n    <div class=\"size-h6 color-subdue flex justify-between\">\n      {{ with $root }}{{ range (.Subrequest \"load\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>load {{ printf \"%.2f\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"mem\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>mem {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ range (.Subrequest \"disk\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.instance\") $host }}<span>disk {{ printf \"%.0f%%\" (.Float \"value.1\") }}</span>{{ end }}{{ end }}{{ end }}\n    </div>\n  </li>\n{{ end }}\n</ul>\n"
           title: Hosts
           type: custom-api
-          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
         - cache: 1m
           subrequests:
             d_asus_nuc:
@@ -207,15 +207,15 @@ data:
             available:
               parameters:
                 query: min by (garage_cluster) (cluster_available)
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             nodes:
               parameters:
                 query: count by (garage_cluster) (cluster_healthy)
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.garage_cluster\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $c := .String \"metric.garage_cluster\" }}\n  {{ $healthy := eq (.String \"value.1\") \"1\" }}\n  {{ $available := false }}\n  {{ with $root }}{{ range (.Subrequest \"available\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ if eq (.String \"value.1\") \"1\" }}{{ $available = true }}{{ end }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between\">\n    <span class=\"{{ if $healthy }}color-positive{{ else if $available }}color-highlight{{ else }}color-negative{{ end }}\">● {{ $c }}</span>\n    <span class=\"size-h6 color-subdue\">{{ if $healthy }}healthy{{ else if $available }}degraded{{ else }}unavailable{{ end }}{{ with $root }}{{ range (.Subrequest \"nodes\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.garage_cluster\") $c }}{{ printf \" · %.0f nodes\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
           title: Garage
           type: custom-api
-          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
         - cache: 1m
           parameters:
             query: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400
@@ -223,11 +223,11 @@ data:
             notReady:
               parameters:
                 query: certmanager_certificate_ready_status{condition="True"} == 0
-              url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+              url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           template: "{{ $root := . }}\n<ul class=\"list list-gap-4 collapsible-container\" data-collapse-after=\"6\">\n{{ range sortByFloat \"value.1\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $name := .String \"metric.name\" }}\n  {{ $days := .Float \"value.1\" }}\n  {{ $ready := true }}\n  {{ with $root }}{{ range (.Subrequest \"notReady\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.name\") $name }}{{ $ready = false }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between size-h6\">\n    <span class=\"text-truncate\"><span class=\"{{ if and $ready (ge $days 14.0) }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ .String \"metric.namespace\" }}/{{ $name }}</span>\n    <span class=\"color-subdue shrink-0\">{{ printf \"%.0fd\" $days }}{{ if not $ready }} · not ready{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
           title: Certificates
           type: custom-api
-          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
         - cache: 1m
           parameters:
             query: topk(8, sum by (client) (increase(blocky_query_total{job=~".+-blocky"}[1h])))
@@ -235,7 +235,7 @@ data:
           title: DNS clients
           title-url: https://grafana.noosphere.uk/d/AVmWSVWgz
           type: custom-api
-          url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+          url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
       - size: full
         widgets:
         - cache: 1m
@@ -246,7 +246,7 @@ data:
           template: "{{ $alerts := .JSON.Array \"#(labels.alertname!=\\\"Watchdog\\\")#\" }}\n{{ if eq (len $alerts) 0 }}\n<p class=\"color-positive\">Nothing firing</p>\n{{ else }}\n<ul class=\"list list-gap-10 collapsible-container\" data-collapse-after=\"6\">\n{{ range $alerts }}\n  <li>\n    <div class=\"flex justify-between\">\n      <span class=\"size-h4 text-truncate {{ if eq (.String \"labels.severity\") \"critical\" }}color-negative{{ else }}color-highlight{{ end }}\">{{ .String \"labels.alertname\" }}</span>\n      <span class=\"size-h6 color-subdue shrink-0\" {{ parseRelativeTime \"rfc3339\" (.String \"startsAt\") }}></span>\n    </div>\n    <div class=\"size-h6 color-subdue text-truncate\">{{ .String \"labels.severity\" }}{{ with .String \"labels.instance\" }} · {{ . }}{{ else }}{{ with .String \"labels.namespace\" }} · {{ . }}{{ end }}{{ end }}</div>\n    {{ with .String \"annotations.summary\" }}<div class=\"size-h6 text-truncate\">{{ . }}</div>{{ end }}\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n"
           title: Alerts
           type: custom-api
-          url: http://prometheus-alertmanager.observability.svc:9093/api/v2/alerts
+          url: http://vmalertmanager-victoria-metrics.observability.svc:9093/api/v2/alerts
         - max-columns: 3
           type: split-column
           widgets:
@@ -257,32 +257,32 @@ data:
               age:
                 parameters:
                   query: (time() - max(blocky_last_list_group_refresh_timestamp_seconds{job="cerberus-blocky"})) / 3600
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               blocked:
                 parameters:
                   query: 100 * sum(rate(blocky_response_total{job="cerberus-blocky",response_type="BLOCKED"}[1h])) / sum(rate(blocky_response_total{job="cerberus-blocky"}[1h]))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               cached:
                 parameters:
                   query: 100 * sum(rate(blocky_cache_hits_total{job="cerberus-blocky"}[1h])) / (sum(rate(blocky_cache_hits_total{job="cerberus-blocky"}[1h])) + sum(rate(blocky_cache_misses_total{job="cerberus-blocky"}[1h])))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               enabled:
                 parameters:
                   query: blocky_blocking_enabled{job="cerberus-blocky"}
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               entries:
                 parameters:
                   query: sum(blocky_denylist_cache_entries{job="cerberus-blocky"}) / 1000
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               qpm:
                 parameters:
                   query: sum(rate(blocky_query_total{job="cerberus-blocky"}[5m])) * 60
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $up := eq (.JSON.String \"data.result.0.value.1\") \"1\" }}\n<div class=\"flex justify-between\">\n  <span class=\"size-h4 {{ if $up }}color-positive{{ else }}color-negative{{ end }}\">● {{ if $up }}up{{ else }}down{{ end }}</span>\n  {{ if and $up (ne ((.Subrequest \"enabled\").JSON.String \"data.result.0.value.1\") \"1\") }}<span class=\"color-negative\">blocking off</span>{{ end }}\n</div>\n{{ if $up }}\n<ul class=\"list list-gap-4 margin-top-10 size-h6\">\n  <li class=\"flex justify-between\"><span>queries/min</span><span class=\"color-highlight\">{{ printf \"%.0f\" ((.Subrequest \"qpm\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>blocked</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"blocked\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>cached</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"cached\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>block lists</span><span class=\"color-highlight\">{{ printf \"%.0fk\" ((.Subrequest \"entries\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>lists updated</span><span class=\"color-highlight\">{{ printf \"%.0fh ago\" ((.Subrequest \"age\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n</ul>\n{{ end }}\n"
             title: DNS · cerberus
             title-url: https://grafana.noosphere.uk/d/blocky-dns
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               query: up{job="ryza-blocky"}
@@ -290,32 +290,32 @@ data:
               age:
                 parameters:
                   query: (time() - max(blocky_last_list_group_refresh_timestamp_seconds{job="ryza-blocky"})) / 3600
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               blocked:
                 parameters:
                   query: 100 * sum(rate(blocky_response_total{job="ryza-blocky",response_type="BLOCKED"}[1h])) / sum(rate(blocky_response_total{job="ryza-blocky"}[1h]))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               cached:
                 parameters:
                   query: 100 * sum(rate(blocky_cache_hits_total{job="ryza-blocky"}[1h])) / (sum(rate(blocky_cache_hits_total{job="ryza-blocky"}[1h])) + sum(rate(blocky_cache_misses_total{job="ryza-blocky"}[1h])))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               enabled:
                 parameters:
                   query: blocky_blocking_enabled{job="ryza-blocky"}
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               entries:
                 parameters:
                   query: sum(blocky_denylist_cache_entries{job="ryza-blocky"}) / 1000
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               qpm:
                 parameters:
                   query: sum(rate(blocky_query_total{job="ryza-blocky"}[5m])) * 60
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $up := eq (.JSON.String \"data.result.0.value.1\") \"1\" }}\n<div class=\"flex justify-between\">\n  <span class=\"size-h4 {{ if $up }}color-positive{{ else }}color-negative{{ end }}\">● {{ if $up }}up{{ else }}down{{ end }}</span>\n  {{ if and $up (ne ((.Subrequest \"enabled\").JSON.String \"data.result.0.value.1\") \"1\") }}<span class=\"color-negative\">blocking off</span>{{ end }}\n</div>\n{{ if $up }}\n<ul class=\"list list-gap-4 margin-top-10 size-h6\">\n  <li class=\"flex justify-between\"><span>queries/min</span><span class=\"color-highlight\">{{ printf \"%.0f\" ((.Subrequest \"qpm\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>blocked</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"blocked\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>cached</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"cached\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>block lists</span><span class=\"color-highlight\">{{ printf \"%.0fk\" ((.Subrequest \"entries\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>lists updated</span><span class=\"color-highlight\">{{ printf \"%.0fh ago\" ((.Subrequest \"age\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n</ul>\n{{ end }}\n"
             title: DNS · ryza
             title-url: https://grafana.noosphere.uk/d/blocky-dns
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               query: up{job="servitor-blocky"}
@@ -323,32 +323,32 @@ data:
               age:
                 parameters:
                   query: (time() - max(blocky_last_list_group_refresh_timestamp_seconds{job="servitor-blocky"})) / 3600
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               blocked:
                 parameters:
                   query: 100 * sum(rate(blocky_response_total{job="servitor-blocky",response_type="BLOCKED"}[1h])) / sum(rate(blocky_response_total{job="servitor-blocky"}[1h]))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               cached:
                 parameters:
                   query: 100 * sum(rate(blocky_cache_hits_total{job="servitor-blocky"}[1h])) / (sum(rate(blocky_cache_hits_total{job="servitor-blocky"}[1h])) + sum(rate(blocky_cache_misses_total{job="servitor-blocky"}[1h])))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               enabled:
                 parameters:
                   query: blocky_blocking_enabled{job="servitor-blocky"}
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               entries:
                 parameters:
                   query: sum(blocky_denylist_cache_entries{job="servitor-blocky"}) / 1000
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               qpm:
                 parameters:
                   query: sum(rate(blocky_query_total{job="servitor-blocky"}[5m])) * 60
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $up := eq (.JSON.String \"data.result.0.value.1\") \"1\" }}\n<div class=\"flex justify-between\">\n  <span class=\"size-h4 {{ if $up }}color-positive{{ else }}color-negative{{ end }}\">● {{ if $up }}up{{ else }}down{{ end }}</span>\n  {{ if and $up (ne ((.Subrequest \"enabled\").JSON.String \"data.result.0.value.1\") \"1\") }}<span class=\"color-negative\">blocking off</span>{{ end }}\n</div>\n{{ if $up }}\n<ul class=\"list list-gap-4 margin-top-10 size-h6\">\n  <li class=\"flex justify-between\"><span>queries/min</span><span class=\"color-highlight\">{{ printf \"%.0f\" ((.Subrequest \"qpm\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>blocked</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"blocked\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>cached</span><span class=\"color-highlight\">{{ printf \"%.0f%%\" ((.Subrequest \"cached\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>block lists</span><span class=\"color-highlight\">{{ printf \"%.0fk\" ((.Subrequest \"entries\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n  <li class=\"flex justify-between\"><span>lists updated</span><span class=\"color-highlight\">{{ printf \"%.0fh ago\" ((.Subrequest \"age\").JSON.Float \"data.result.0.value.1\") }}</span></li>\n</ul>\n{{ end }}\n"
             title: DNS · servitor
             title-url: https://grafana.noosphere.uk/d/blocky-dns
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
         - max-columns: 3
           type: split-column
           widgets:
@@ -359,23 +359,23 @@ data:
               psiIo:
                 parameters:
                   query: 100 * sum by (nodename) (rate(node_pressure_io_stalled_seconds_total{job="node-exporter"}[5m]) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"})
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               psiMem:
                 parameters:
                   query: 100 * sum by (nodename) (rate(node_pressure_memory_waiting_seconds_total{job="node-exporter"}[5m]) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"})
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               requested:
                 parameters:
                   query: 100 * sum by (nodename) (label_replace(kube_pod_container_resource_requests{resource="memory"} * on(namespace, pod) group_left() (kube_pod_status_phase{phase=~"Pending|Running"} == 1), "nodename", "$1", "node", "(.+)")) / sum by (nodename) (label_replace(kube_node_status_allocatable{resource="memory"}, "nodename", "$1", "node", "(.+)"))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               used:
                 parameters:
                   query: 100 * sum by (nodename) ((node_memory_MemTotal_bytes{job="node-exporter"} - node_memory_MemAvailable_bytes{job="node-exporter"}) * on(instance) group_left(nodename) node_uname_info{job="node-exporter"}) / sum by (nodename) (label_replace(kube_node_status_allocatable{resource="memory"}, "nodename", "$1", "node", "(.+)"))
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $root := . }}\n<ul class=\"list list-gap-10\">\n{{ range sortByString \"metric.nodename\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $n := .String \"metric.nodename\" }}\n  {{ $used := 0.0 }}{{ $req := 0.0 }}{{ $mem := 0.0 }}{{ $io := 0.0 }}\n  {{ with $root }}{{ range (.Subrequest \"used\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $used = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"requested\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $req = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"psiMem\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $mem = .Float \"value.1\" }}{{ end }}{{ end }}{{ range (.Subrequest \"psiIo\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.nodename\") $n }}{{ $io = .Float \"value.1\" }}{{ end }}{{ end }}{{ end }}\n  <li>\n    <div class=\"size-h4 {{ if or (gt $used 90.0) (gt $mem 10.0) (gt $io 10.0) }}color-negative{{ else }}color-positive{{ end }}\">● {{ $n }}</div>\n    <div class=\"size-h6 color-subdue flex justify-between\"><span>mem {{ printf \"%.0f%%\" $used }} of alloc</span><span>req {{ printf \"%.0f%%\" $req }}</span></div>\n    <div class=\"size-h6 color-subdue flex justify-between\"><span>PSI mem {{ printf \"%.1f%%\" $mem }}</span><span>io {{ printf \"%.1f%%\" $io }}</span></div>\n  </li>\n{{ end }}\n</ul>\n"
             title: Node pressure
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               query: count(argocd_app_info)
@@ -383,12 +383,12 @@ data:
               unwell:
                 parameters:
                   query: argocd_app_info{sync_status!="Synced"} or argocd_app_info{health_status!="Healthy"}
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $unwell := (.Subrequest \"unwell\").JSON.Array \"data.result\" }}\n{{ if not (.JSON.Exists \"data.result.0\") }}\n<p class=\"color-subdue\">No data yet</p>\n{{ else if eq (len $unwell) 0 }}\n<p class=\"color-positive\">● All {{ printf \"%.0f\" (.JSON.Float \"data.result.0.value.1\") }} apps synced and healthy</p>\n{{ else }}\n<div class=\"size-h6 color-subdue\">{{ len $unwell }} of {{ printf \"%.0f\" (.JSON.Float \"data.result.0.value.1\") }} apps need attention</div>\n<ul class=\"list list-gap-4 margin-top-10 collapsible-container\" data-collapse-after=\"6\">\n{{ range sortByString \"metric.name\" \"asc\" $unwell }}\n  <li class=\"flex justify-between size-h6\">\n    <span class=\"text-truncate\"><span class=\"{{ if eq (.String \"metric.health_status\") \"Degraded\" \"Missing\" }}color-negative{{ else }}color-highlight{{ end }}\">●</span> {{ .String \"metric.name\" }}</span>\n    <span class=\"color-subdue shrink-0\">{{ .String \"metric.sync_status\" }} · {{ .String \"metric.health_status\" }}</span>\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n"
             title: ArgoCD
             title-url: https://argocd.noosphere.uk
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               limit: '40'
@@ -405,7 +405,7 @@ data:
               slots:
                 parameters:
                   query: node_systemd_unit_state{instance="cerberus", name=~"forgejo-ephemeral-dispatcher@.+", state="active"}
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               waiting:
                 parameters:
                   status: waiting
@@ -425,15 +425,15 @@ data:
               failed:
                 parameters:
                   query: max by (job) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp) > max by (job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               wal:
                 parameters:
                   query: min by (job) (cnpg_pg_stat_archiver_seconds_since_last_archival) / 3600
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $root := . }}\n<ul class=\"list list-gap-8\">\n{{ range sortByString \"metric.job\" \"asc\" (.JSON.Array \"data.result\") }}\n  {{ $job := .String \"metric.job\" }}\n  {{ $age := .Float \"value.1\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"failed\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  {{ $ok := and (not $failed) (le $age 26.0) }}\n  <li class=\"flex justify-between\">\n    <span class=\"text-truncate\"><span class=\"{{ if $ok }}color-positive{{ else }}color-negative{{ end }}\">●</span> {{ $job }}</span>\n    <span class=\"size-h6 color-subdue shrink-0\" title=\"time since the last successful base backup\">{{ if gt $age 100000.0 }}never{{ else }}{{ printf \"%.0fh\" $age }}{{ end }}{{ if $failed }} · failed{{ end }}{{ with $root }}{{ range (.Subrequest \"wal\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.job\") $job }}{{ printf \" · WAL %.0fh\" (.Float \"value.1\") }}{{ end }}{{ end }}{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n"
             title: Postgres backups
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               query: ((time() - max by (volume) (longhorn_backupvolume_last_backup_timestamp_seconds)) / 3600) * on(volume) group_left(pvc_namespace, pvc) max by (volume, pvc_namespace, pvc) (longhorn_volume_robustness * 0 + 1) > 26
@@ -441,27 +441,27 @@ data:
               borg:
                 parameters:
                   query: (time() - borgbackup_last_success_timestamp_seconds) / 3600
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               borgFailed:
                 parameters:
                   query: borgbackup_last_exit_status != 0
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               fresh:
                 parameters:
                   query: count(((time() - max by (volume) (longhorn_backupvolume_last_backup_timestamp_seconds)) / 3600) * on(volume) group_left(pvc_namespace, pvc) max by (volume, pvc_namespace, pvc) (longhorn_volume_robustness * 0 + 1) <= 26)
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               koofr:
                 parameters:
                   query: koofr_sync_last_exit_status
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               never:
                 parameters:
                   query: count(max by (volume) (longhorn_volume_robustness) unless on(volume) longhorn_backupvolume_last_backup_timestamp_seconds)
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $root := . }}\n{{ $stale := .JSON.Array \"data.result\" }}\n<div class=\"size-h5\">Longhorn volumes</div>\n<div class=\"size-h6 {{ if eq (len $stale) 0 }}color-positive{{ else }}color-negative{{ end }}\">● {{ printf \"%.0f\" ((.Subrequest \"fresh\").JSON.Float \"data.result.0.value.1\") }} backed up in 26 h{{ if gt (len $stale) 0 }} · {{ len $stale }} stale{{ end }}{{ with (.Subrequest \"never\").JSON.Float \"data.result.0.value.1\" }} · {{ printf \"%.0f\" . }} never{{ end }}</div>\n{{ if gt (len $stale) 0 }}\n<ul class=\"list list-gap-4 collapsible-container\" data-collapse-after=\"4\">\n{{ range sortByFloat \"value.1\" \"desc\" $stale }}\n  <li class=\"flex justify-between size-h6\"><span class=\"text-truncate\">{{ .String \"metric.pvc_namespace\" }}/{{ .String \"metric.pvc\" }}</span><span class=\"color-negative shrink-0\">{{ printf \"%.0fh\" (.Float \"value.1\") }}</span></li>\n{{ end }}\n</ul>\n{{ end }}\n<div class=\"size-h5 margin-top-10\">Borg (HOM-24)</div>\n{{ $borg := (.Subrequest \"borg\").JSON.Array \"data.result\" }}\n{{ if eq (len $borg) 0 }}\n<div class=\"size-h6 color-subdue\">Not reporting yet</div>\n{{ else }}\n<ul class=\"list list-gap-4\">\n{{ range sortByString \"metric.instance\" \"asc\" $borg }}\n  {{ $host := .String \"metric.instance\" }}{{ $job := .String \"metric.borg_job\" }}\n  {{ $failed := false }}\n  {{ with $root }}{{ range (.Subrequest \"borgFailed\").JSON.Array \"data.result\" }}{{ if and (eq (.String \"metric.instance\") $host) (eq (.String \"metric.borg_job\") $job) }}{{ $failed = true }}{{ end }}{{ end }}{{ end }}\n  <li class=\"flex justify-between size-h6\">\n    <span><span class=\"{{ if or $failed (gt (.Float \"value.1\") 30.0) }}color-negative{{ else }}color-positive{{ end }}\">●</span> {{ $host }} · {{ $job }}</span>\n    <span class=\"color-subdue\">{{ printf \"%.0fh\" (.Float \"value.1\") }}{{ if $failed }} · failed{{ end }}</span>\n  </li>\n{{ end }}\n</ul>\n{{ end }}\n{{ range (.Subrequest \"koofr\").JSON.Array \"data.result\" }}\n<div class=\"size-h6 margin-top-4\"><span class=\"{{ if eq (.String \"value.1\") \"0\" }}color-positive{{ else }}color-negative{{ end }}\">●</span> Koofr sync · {{ .String \"metric.instance\" }}{{ if ne (.String \"value.1\") \"0\" }} · failed{{ end }}</div>\n{{ end }}\n"
             title: Volume & host backups
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
           - cache: 1m
             parameters:
               query: longhorn_volume_robustness > 1
@@ -469,16 +469,16 @@ data:
               byState:
                 parameters:
                   query: count_values("state", longhorn_volume_robustness)
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
               disk:
                 parameters:
                   query: 100 * sum by (node) (longhorn_node_storage_usage_bytes) / sum by (node) (longhorn_node_storage_capacity_bytes)
-                url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+                url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
             template: "{{ $healthy := 0.0 }}{{ $unknown := 0.0 }}\n{{ range (.Subrequest \"byState\").JSON.Array \"data.result\" }}{{ if eq (.String \"metric.state\") \"1\" }}{{ $healthy = .Float \"value.1\" }}{{ else if eq (.String \"metric.state\") \"0\" }}{{ $unknown = .Float \"value.1\" }}{{ end }}{{ end }}\n{{ $bad := .JSON.Array \"data.result\" }}\n<div class=\"{{ if eq (len $bad) 0 }}color-positive{{ else }}color-negative{{ end }}\">● {{ printf \"%.0f\" $healthy }} healthy{{ if gt $unknown 0.0 }} · {{ printf \"%.0f\" $unknown }} detached/unknown{{ end }}{{ if gt (len $bad) 0 }} · {{ len $bad }} degraded/faulted{{ end }}</div>\n{{ if gt (len $bad) 0 }}\n<ul class=\"list list-gap-4 margin-top-10\">\n{{ range $bad }}\n  <li class=\"flex justify-between size-h6\"><span class=\"text-truncate\">{{ .String \"metric.pvc_namespace\" }}/{{ .String \"metric.pvc\" }}</span><span class=\"color-negative shrink-0\">{{ if eq (.String \"value.1\") \"3\" }}faulted{{ else }}degraded{{ end }}</span></li>\n{{ end }}\n</ul>\n{{ end }}\n<div class=\"size-h6 color-subdue margin-top-10\">Disk used per node</div>\n<ul class=\"list list-gap-4\">\n{{ range sortByString \"metric.node\" \"asc\" ((.Subrequest \"disk\").JSON.Array \"data.result\") }}\n  <li class=\"flex justify-between size-h6\"><span>{{ .String \"metric.node\" }}</span><span class=\"{{ if gt (.Float \"value.1\") 85.0 }}color-negative{{ else }}color-highlight{{ end }}\">{{ printf \"%.0f%%\" (.Float \"value.1\") }}</span></li>\n{{ end }}\n</ul>\n"
             title: Longhorn
             title-url: https://longhorn.noosphere.uk
             type: custom-api
-            url: http://prometheus-prometheus.observability.svc:9090/api/v1/query
+            url: http://vmsingle-victoria-metrics.observability.svc:8428/api/v1/query
         - cache: 5m
           subrequests:
             cerberus:manjo/pilot:

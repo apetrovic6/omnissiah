@@ -125,12 +125,8 @@
             };
           };
 
-          # Let Prometheus scrape longhorn-manager's metrics. The chart's own
-          # `longhorn-manager` NetworkPolicy admits only Longhorn's pods, so the
-          # ServiceMonitor (enabled 2026-12-02) timed out on every target and
-          # the Homelab Longhorn cards showed zeros. NetworkPolicies are
-          # additive: this one opens only the metrics port, only to the
-          # Prometheus pods of the observability namespace.
+          # The chart's own policy admits only Longhorn pods. Allow both
+          # scrapers on the metrics port during the rollback window.
           resources.networkPolicies.longhorn-manager-metrics = {
             metadata.namespace = namespace;
             spec = {
@@ -142,6 +138,13 @@
                     {
                       namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "observability";
                       podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+                    }
+                    {
+                      namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "observability";
+                      podSelector.matchLabels = {
+                        "app.kubernetes.io/name" = "vmagent";
+                        "app.kubernetes.io/instance" = "victoria-metrics";
+                      };
                     }
                   ];
                   ports = [

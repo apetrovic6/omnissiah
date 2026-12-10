@@ -1,9 +1,4 @@
-# HOM-137 PR 2: VictoriaMetrics shadow metrics, alerting, watchdog prober, and
-# nightly Garage backup.
-#
-# Runs in parallel with kube-prometheus-stack without touching live receivers,
-# Grafana datasources, or Glance URLs (those switch in PR 6a after shadow
-# parity, outage drills, and restore verification pass).
+# HOM-137: production VictoriaMetrics, independent Watchdog and nightly backup.
 #
 # Prerequisites before syncing this app:
 #   1. PR 1 (`victoria-metrics-crds` + `victoria-metrics-operator`) synced and
@@ -12,6 +7,9 @@
 #      so `/mnt/victoria-metrics/data` exists on `scsi1`.
 #   3. Snapshot/admin auth var (`victoria-metrics-snapshot-auth`) is generated
 #      and committed; rendering fails closed if it is missing.
+#   4. The second hosted Healthchecks email check (1m period, 5m grace) exists
+#      and its ping URL is in the `victoria-metrics-heartbeat` var (reliquary);
+#      rendering fails closed if it is missing.
 { ... }: {
   nixidy.envs.prod.apps.victoria-metrics =
     {
@@ -174,81 +172,108 @@
         }
       );
 
-      # Shadow Alertmanager configuration: mirrors the production routing tree
-      # and N1 inhibition rules, with ZERO live external receivers (all routes
-      # terminate in `null` until PR 6a promotion).
-      shadowAlertmanagerConfig = ''
-        global:
-          resolve_timeout: 5m
+      ntfySecretName = "alertmanager-ntfy";
+      heartbeatSecretName = "victoria-metrics-heartbeat";
+      # Fail closed like the snapshot auth: no render without the second check.
+      heartbeatYaml = vars.shared heartbeatSecretName heartbeatSecretName;
+      heartbeatManifest =
+        assert lib.assertMsg (builtins.pathExists heartbeatYaml)
+          "victoria-metrics: missing ${toString heartbeatYaml}; run `wl-paste -n | clan vars set luna ${heartbeatSecretName}/url` with the second Healthchecks check's ping URL before rendering";
+        builtins.readFile heartbeatYaml;
+      # Retain the shared ntfy Secret in its existing Argo app. The hosted
+      # heartbeat stays separate so old pings cannot mask a failed new path.
+      deliverySecrets = [
+        ntfySecretName
+        heartbeatSecretName
+      ];
+      ntfyReceiver = import ../_ntfy-receiver.nix {
+        inherit lib vars;
+        credentialsFile = "/etc/vm/secrets/${ntfySecretName}/token";
+      };
+      deliveryConfig =
+        assert lib.assertMsg (builtins.pathExists (
+          vars.shared "ntfy-access" ntfySecretName
+        )) "VictoriaMetrics delivery needs the ntfy SopsSecret";
+        ''
+          global:
+            resolve_timeout: 5m
 
-        route:
-          receiver: "null"
-          group_by:
-            - namespace
-          group_wait: 30s
-          group_interval: 5m
-          repeat_interval: 12h
-          routes:
-            - receiver: "null"
-              matchers:
-                - alertname = "Watchdog"
-              group_by:
-                - alertname
-              group_wait: 0s
-              group_interval: 1m
-              repeat_interval: 1m
-            - receiver: "null"
-              matchers:
+          route:
+            receiver: "null"
+            group_by:
+              - namespace
+            group_wait: 30s
+            group_interval: 5m
+            repeat_interval: 12h
+            routes:
+              - receiver: heartbeat
+                matchers:
+                  - alertname = "Watchdog"
+                  - alert_source = "prober"
+                group_by:
+                  - alertname
+                group_wait: 0s
+                group_interval: 1m
+                repeat_interval: 1m
+              - receiver: ntfy-critical
+                matchers:
+                  - severity = "critical"
+                group_wait: 10s
+                repeat_interval: 3h
+              - receiver: ntfy-warning
+                matchers:
+                  - severity = "warning"
+                  - garage_cluster != ""
+                group_wait: 30s
+                repeat_interval: 12h
+              - receiver: ntfy-warning
+                matchers:
+                  - severity = "warning"
+                  - notify = "phone"
+                group_by:
+                  - alertname
+                group_wait: 30s
+                repeat_interval: 12h
+
+          inhibit_rules:
+            # HOM-137 N1: mute vmalert-origin alerts (including lease expirations)
+            # while the independent prober reports VMSingle or lucius unavailable.
+            - source_matchers:
+                - alert_source = "prober"
+                - alertname =~ "VictoriaMetricsUnavailable|LuciusNotReady"
+              target_matchers:
+                - alert_source = "vmalert"
+            - source_matchers:
                 - severity = "critical"
-              group_wait: 10s
-              repeat_interval: 3h
-            - receiver: "null"
-              matchers:
-                - severity = "warning"
-                - garage_cluster != ""
-              group_wait: 30s
-              repeat_interval: 12h
-            - receiver: "null"
-              matchers:
-                - severity = "warning"
-                - notify = "phone"
-              group_by:
+              target_matchers:
+                - severity =~ "warning|info"
+              equal:
+                - namespace
                 - alertname
-              group_wait: 30s
-              repeat_interval: 12h
+            - source_matchers:
+                - severity = "warning"
+              target_matchers:
+                - severity = "info"
+              equal:
+                - namespace
+                - alertname
+            - source_matchers:
+                - alertname = "InfoInhibitor"
+              target_matchers:
+                - severity = "info"
+              equal:
+                - namespace
 
-        inhibit_rules:
-          # HOM-137 N1: mute vmalert-origin alerts (including lease expirations)
-          # while the independent prober reports VMSingle or lucius unavailable.
-          - source_matchers:
-              - alert_source = "prober"
-              - alertname =~ "VictoriaMetricsUnavailable|LuciusNotReady"
-            target_matchers:
-              - alert_source = "vmalert"
-          - source_matchers:
-              - severity = "critical"
-            target_matchers:
-              - severity =~ "warning|info"
-            equal:
-              - namespace
-              - alertname
-          - source_matchers:
-              - severity = "warning"
-            target_matchers:
-              - severity = "info"
-            equal:
-              - namespace
-              - alertname
-          - source_matchers:
-              - alertname = "InfoInhibitor"
-            target_matchers:
-              - severity = "info"
-            equal:
-              - namespace
-
-        receivers:
-          - name: "null"
-      '';
+          receivers:
+            - name: "null"
+            - name: heartbeat
+              webhook_configs:
+                - url_file: /etc/vm/secrets/${heartbeatSecretName}/url
+                  send_resolved: false
+                  max_alerts: 1
+            - ${builtins.toJSON (ntfyReceiver "ntfy-critical" 4 [ "rotating_light" ])}
+            - ${builtins.toJSON (ntfyReceiver "ntfy-warning" 3 [ "warning" ])}
+        '';
     in
     {
       # Dedicated non-owner read/write Garage key on `garage-backup`, reflected
@@ -271,7 +296,10 @@
         inherit namespace;
         syncPolicy.retry = retry;
 
-        yamls = [ snapshotAuthManifest ];
+        yamls = [
+          snapshotAuthManifest
+          heartbeatManifest
+        ];
 
         resources = {
           # ---- Storage: static node-affined retained local PV on lucius -----
@@ -371,6 +399,7 @@
                 flagsAuthKey = snapshotAuthKeyFile;
                 pprofAuthKey = snapshotAuthKeyFile;
                 "search.resetCacheAuthKey" = snapshotAuthKeyFile;
+                "vmalert.proxyURL" = "http://vmalert-victoria-metrics.${namespace}.svc.cluster.local:8080";
               };
               volumes = [
                 {
@@ -499,7 +528,7 @@
             };
           };
 
-          # ---- Shadow VMAlertmanager (luna control-plane, no live receivers) -
+          # ---- Production VMAlertmanager (luna control-plane) ----------------
           vmAlertmanagers.victoria-metrics = {
             metadata = {
               inherit namespace;
@@ -509,7 +538,13 @@
               replicaCount = 1;
               selectAllByDefault = false;
               managedMetadata.labels = partOfLabels;
-              configRawYaml = shadowAlertmanagerConfig;
+              # Match the legacy ntfy payload implementation.
+              image = {
+                repository = "quay.io/prometheus/alertmanager";
+                tag = "v0.35.1";
+              };
+              configRawYaml = deliveryConfig;
+              secrets = deliverySecrets;
               storage.emptyDir.sizeLimit = "256Mi";
               useDefaultResources = false;
               useStrictSecurity = true;
@@ -615,13 +650,33 @@
                         podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
                       }
                       {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "grafana";
+                      }
+                      {
+                        namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "glance";
+                        podSelector.matchLabels.app = "glance";
+                      }
+                    ];
+                  }
+                  {
+                    # The reloader is scraped on its pod port; keep it private
+                    # to VMAgent while the other clients use Alertmanager's API.
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = 9093;
+                      }
+                      {
+                        protocol = "TCP";
+                        port = 8435;
+                      }
+                    ];
+                    from = [
+                      {
                         podSelector.matchLabels = {
                           "app.kubernetes.io/name" = "vmagent";
                           "app.kubernetes.io/instance" = "victoria-metrics";
                         };
-                      }
-                      {
-                        podSelector.matchLabels."app.kubernetes.io/name" = "grafana";
                       }
                     ];
                   }

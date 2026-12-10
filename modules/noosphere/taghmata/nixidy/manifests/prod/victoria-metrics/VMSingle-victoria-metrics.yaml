@@ -30,6 +30,7 @@ spec:
     search.resetCacheAuthKey: file:///etc/vm/snapshot-auth/key
     snapshotAuthKey: file:///etc/vm/snapshot-auth/key
     storage.minFreeDiskSpaceBytes: 5GiB
+    vmalert.proxyURL: http://vmalert-victoria-metrics.observability.svc.cluster.local:8080
   managedMetadata:
     labels:
       app.kubernetes.io/part-of: victoria-metrics

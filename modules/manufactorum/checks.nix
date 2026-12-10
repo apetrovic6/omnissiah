@@ -3132,10 +3132,20 @@
                 cp ${backupUnittest} backup-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=backup-unittest.yaml
 
-                # 4. Validate shadow Alertmanager config and verify zero live receivers.
+                # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml
                 amtool check-config am.yaml
-                yq -o=json am.yaml | jq -e '.receivers == [{"name": "null"}]'
+                route() {
+                  local expected=$1
+                  shift
+                  amtool config routes test --config.file=am.yaml --verify.receivers="$expected" "$@"
+                }
+                route heartbeat alertname=Watchdog alert_source=prober
+                route null alertname=Watchdog alert_source=vmalert
+                route ntfy-critical severity=critical alertname=TestCritical
+                route ntfy-warning severity=warning garage_cluster=garage-main
+                route ntfy-warning severity=warning notify=phone
+                route null severity=warning alertname=OrdinaryWarning
 
                 # 5. Manifest safety invariants (no plaintext Secrets, webhook/auth/scrape guards).
                 ! find ${manifestsDir} -name 'Secret-*.yaml' | grep -q .
