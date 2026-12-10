@@ -12635,6 +12635,12 @@ let
           description = "";
           type = (types.nullOr types.str);
         };
+        "pdb" = mkOption {
+          description = "PodDisruptionBudget configures a PodDisruptionBudget for the Sentinel pods.\nThe top-level spec.pdb covers only the Redis pods.";
+          type = (
+            types.nullOr (submoduleOf "redis.redis.opstreelabs.in.v1beta2.RedisReplicationSpecSentinelPdb")
+          );
+        };
         "persistentVolumeClaimRetentionPolicy" = mkOption {
           description = "StatefulSetPersistentVolumeClaimRetentionPolicy describes the policy used for PVCs\ncreated from the StatefulSet VolumeClaimTemplates.";
           type = (
@@ -12747,6 +12753,7 @@ let
         "minReadySeconds" = mkOverride 1002 null;
         "nodeSelector" = mkOverride 1002 null;
         "parallelSyncs" = mkOverride 1002 null;
+        "pdb" = mkOverride 1002 null;
         "persistentVolumeClaimRetentionPolicy" = mkOverride 1002 null;
         "podSecurityContext" = mkOverride 1002 null;
         "priorityClassName" = mkOverride 1002 null;
@@ -13712,6 +13719,30 @@ let
 
       config = {
         "name" = mkOverride 1002 null;
+      };
+
+    };
+    "redis.redis.opstreelabs.in.v1beta2.RedisReplicationSpecSentinelPdb" = {
+
+      options = {
+        "enabled" = mkOption {
+          description = "";
+          type = (types.nullOr types.bool);
+        };
+        "maxUnavailable" = mkOption {
+          description = "";
+          type = (types.nullOr types.int);
+        };
+        "minAvailable" = mkOption {
+          description = "";
+          type = (types.nullOr types.int);
+        };
+      };
+
+      config = {
+        "enabled" = mkOverride 1002 null;
+        "maxUnavailable" = mkOverride 1002 null;
+        "minAvailable" = mkOverride 1002 null;
       };
 
     };
