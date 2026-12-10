@@ -51,7 +51,7 @@ spec:
           annotations:
             description: vm_rows_inserted_total on vmsingle-victoria-metrics has not increased for 5 minutes. Check VMAgent remoteWrite errors, NetworkPolicy, and VMSingle disk space.
             summary: VMSingle has ingested zero rows for 5 minutes
-          expr: rate(vm_rows_inserted_total{job="vmsingle-victoria-metrics",namespace="observability"}[5m]) == 0
+          expr: sum(rate(vm_rows_inserted_total{job="vmsingle-victoria-metrics",namespace="observability"}[5m])) == 0
           for: 5m
           labels:
             alert_source: vmalert

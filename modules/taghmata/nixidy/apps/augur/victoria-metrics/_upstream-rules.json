@@ -1,4 +1,141 @@
 {
+  "cnpg": [
+    {
+      "name": "cnpg.wal",
+      "rules": [
+        {
+          "alert": "CNPGWalLarge",
+          "expr": "cnpg_collector_pg_wal{value=\"size\"} > 2147483648",
+          "for": "15m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "pg_wal has held more than 2 GiB for 15 minutes ({{ $value | humanize1024 }}B; normal is under 0.7 GiB). Postgres is keeping WAL it should recycle: archiving failing (see CNPGWalArchivingFailing), or a replication slot whose standby is gone. `kubectl cnpg status <cluster> -n {{ $labels.namespace }} --context default`; on the primary `SELECT slot_name, active, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) FROM pg_replication_slots`. On local-path-cnpg nothing caps the directory: it grows into /mnt/storage.",
+            "summary": "pg_wal of {{ $labels.pod }} ({{ $labels.namespace }}) is above 2 GiB"
+          }
+        },
+        {
+          "alert": "CNPGWalHuge",
+          "expr": "cnpg_collector_pg_wal{value=\"size\"} > 8589934592",
+          "for": "5m",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "description": "pg_wal holds {{ $value | humanize1024 }}B and is growing. Find the cause as in CNPGWalLarge (archiving, a stale slot) before it fills the volume (Longhorn) or /mnt/storage (local-path-cnpg), which also holds Garage, the slot images and swap.",
+            "summary": "pg_wal of {{ $labels.pod }} ({{ $labels.namespace }}) is above 8 GiB"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cnpg.archiving",
+      "rules": [
+        {
+          "alert": "CNPGWalArchivingFailing",
+          "expr": "cnpg_pg_stat_archiver_last_failed_time\n>\ncnpg_pg_stat_archiver_last_archived_time\n",
+          "for": "10m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "The primary {{ $labels.pod }} failed its most recent archive_command and has not archived since, for over 10 minutes. Point-in-time recovery stops at the last archived segment and pg_wal keeps growing. Barman to garage-backup is the only CNPG backup path once a cluster is on local-path. `kubectl cnpg status <cluster> -n {{ $labels.namespace }} --context default` (Last Failed WAL) and the plugin-barman-cloud sidecar's log; check GarageClusterUnavailable and the ObjectStore credentials.",
+            "summary": "WAL archiving of {{ $labels.job }} is failing"
+          }
+        },
+        {
+          "alert": "CNPGWalArchiveBacklog",
+          "expr": "cnpg_collector_pg_wal_archive_status{value=\"ready\"} > 5",
+          "for": "15m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "More than 5 segments have been ready and not archived for 15 minutes (the 7-day maximum on 2026-12-09 was 2). Archiving is stuck or too slow; see CNPGWalArchivingFailing.",
+            "summary": "{{ $labels.pod }} ({{ $labels.namespace }}) has {{ $value }} WAL segments waiting to be archived"
+          }
+        },
+        {
+          "alert": "CNPGBackupTooOld",
+          "expr": "time() - max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)\n> 36 * 3600\n",
+          "for": "1h",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "No base backup newer than {{ $value | humanizeDuration }} is available in the ObjectStore. Check `kubectl --context default -n {{ $labels.namespace }} get scheduledbackups,backups.postgresql.cnpg.io` for failed or missing runs, and `kubectl cnpg status <cluster> -n {{ $labels.namespace }} --context default`. Without base backups the WAL archive cannot be restored from, and the retention window stops advancing.",
+            "summary": "The last base backup of {{ $labels.job }} is older than 36 hours"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cnpg.slots",
+      "rules": [
+        {
+          "alert": "CNPGReplicationSlotInactive",
+          "expr": "cnpg_pg_replication_slots_active == 0\nand on (namespace, pod)\ncnpg_pg_replication_in_recovery == 0\n",
+          "for": "30m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "The primary is keeping WAL for a standby that is not streaming. Is that instance down, Pending or re-cloning? `kubectl cnpg status <cluster> -n {{ $labels.namespace }} --context default`. If the instance no longer exists, CNPG should drop the slot; check `SELECT slot_name, active, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) FROM pg_replication_slots` on the primary. With no max_slot_wal_keep_size, nothing bounds how much WAL it holds (CNPGWalLarge).",
+            "summary": "Slot {{ $labels.slot_name }} on primary {{ $labels.pod }} ({{ $labels.namespace }}) has been inactive for 30 minutes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cnpg.storage",
+      "rules": [
+        {
+          "alert": "CNPGStorageDiskLow",
+          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",mountpoint=\"/mnt/storage\"}\n  /\n  node_filesystem_size_bytes{job=\"node-exporter\",mountpoint=\"/mnt/storage\"}\n)\n* on (instance) group_left (nodename)\nnode_uname_info{job=\"node-exporter\"}\n < 0.20",
+          "for": "30m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "The SN700 holding local-path-cnpg (/mnt/storage/cnpg), Garage-main, Longhorn replicas, the slot images and swap has been below 20% free for 30 minutes ({{ $value | humanizePercentage }}). Look for a growing pg_wal (CNPGWalLarge) first: `sudo du -sh /mnt/storage/*` on the node.",
+            "summary": "/mnt/storage on {{ $labels.nodename }} is below 20% free"
+          }
+        },
+        {
+          "alert": "CNPGStorageDiskCritical",
+          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",mountpoint=\"/mnt/storage\"}\n  /\n  node_filesystem_size_bytes{job=\"node-exporter\",mountpoint=\"/mnt/storage\"}\n)\n* on (instance) group_left (nodename)\nnode_uname_info{job=\"node-exporter\"}\n < 0.10",
+          "for": "10m",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "description": "{{ $value | humanizePercentage }} free. Postgres on local-path-cnpg stops (PANIC on a full pg_wal) when this fills, and so do Garage-main and the CI slots on this node.",
+            "summary": "/mnt/storage on {{ $labels.nodename }} is below 10% free"
+          }
+        },
+        {
+          "alert": "CNPGLocalPathVolumePending",
+          "expr": "kube_persistentvolumeclaim_status_phase{phase=\"Pending\"}\n* on (namespace, persistentvolumeclaim) group_left ()\nkube_persistentvolumeclaim_info{storageclass=\"local-path-cnpg\"}\n== 1\n",
+          "for": "15m",
+          "labels": {
+            "notify": "phone",
+            "severity": "warning"
+          },
+          "annotations": {
+            "description": "Pending for over 15 minutes. `kubectl --context default -n local-path-storage logs deploy/local-path-provisioner` says why; `config doesn't contain node` means the instance was scheduled outside terra/luna/sol. Nothing has been written; `kubectl cnpg destroy` the instance or revert the change that created it.",
+            "summary": "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} on local-path-cnpg is Pending"
+          }
+        }
+      ]
+    }
+  ],
   "vm-alertmanager-rules": [
     {
       "name": "alertmanager.rules",
