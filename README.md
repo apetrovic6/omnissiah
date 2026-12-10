@@ -103,6 +103,24 @@ dependency on Pangolin/Newt. The overlay uses networkd and reserves UDP
 51821 on the VPSes and 51822 on Servitor; Newt keeps 51820, including after
 the move to Servitor. Do not forward 51822 or open it in the home firewall.
 
+**Home IP changes.** If the home public IP changes, the router's NAT conntrack
+entry for Servitor's WireGuard flow can keep the old SNAT address: the 25 s
+keepalives refresh it forever, so handshakes to both VPSes go stale while
+VPS↔VPS stays fine. Taking the link down does not expire the entry. A new
+source port is a new 5-tuple, so the router builds a fresh NAT entry with the
+new address. A gateway-only watchdog (`offsite-tunnel-watchdog.timer`, every
+2 min) rotates Servitor's `offsite-mon` listen port between 51822 and 51823
+when every peer's last handshake is older than 5 min (or never handshaked)
+and the default route is up, debounced to one rotation per 5 min (state in
+`/run`). It logs one journal line (old/new port, handshake ages; no keys) and
+never runs on the VPSes. After a rotation that restores a handshake the port
+is left as is; a later deploy of Servitor resets it to 51822, which is fine
+once the stale NAT entry has expired. The alternate source port 51823 needs
+no firewall change: the isolation firewall only filters IPv6 on the overlay
+and the host firewall allows outbound UDP plus its established replies; Newt
+keeps 51820. Manual fallback: `wg set offsite-mon listen-port 51823` on
+Servitor.
+
 **Operator rollout.** Both `inventory/offsite-hosts.nix` and
 `inventory/offsite-scrapes.nix` ship `false`. With hosts disabled the Clan
 instances and their generators are absent; routine updates cannot enroll

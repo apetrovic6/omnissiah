@@ -48,10 +48,15 @@
         interface
         controllerPort
         gatewayPort
+        gatewayAltPort
         exporterPort
         proxyPort
         proxyUrl
         ;
+      # Shorter than production (300 s) so the stale-handshake case is testable
+      # quickly, but still above WireGuard's ~120 s rekey interval so a healthy
+      # tunnel never looks stale.
+      watchdogStaleAfter = 150;
       gatewayWan = "192.0.2.30";
       gatewayLan = topology.gatewayAddress;
       gatewayLan6 = "fd42:6f66:6c61::1";
@@ -154,6 +159,13 @@
             # tunnel's separate input and forwarding filters are exercised.
             networking.firewall.allowedTCPPorts = [ 8080 ];
             boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
+            # Watchdog: shorten the staleness threshold and give the gateway a
+            # default route (its uplink) so the self-heal precondition holds.
+            services.imperium.offsiteTunnelWatchdog.staleAfter = watchdogStaleAfter;
+            networking.defaultGateway = {
+              address = "192.0.2.1";
+              interface = "wan";
+            };
           };
           prometheus = {
             virtualisation.interfaces.lan.vlan = 2;
@@ -455,6 +467,58 @@
                   alfrost.fail(probe)
                   with open_overlay(servitor, *rules):
                       alfrost.wait_until_succeeds(probe, timeout=15)
+
+          with subtest("Tunnel watchdog rotates the listen port only when every handshake is stale"):
+              # Gateway-only: the controller (VPS) roles must not carry it.
+              for machine in (alfrost, cypramundi):
+                  machine.fail("systemctl cat offsite-tunnel-watchdog.service")
+                  machine.fail("systemctl cat offsite-tunnel-watchdog.timer")
+              servitor.succeed("systemctl is-enabled offsite-tunnel-watchdog.timer")
+              # Drive the oneshot deterministically instead of the 2 min timer.
+              servitor.succeed("systemctl stop offsite-tunnel-watchdog.timer")
+
+              def listen_port():
+                  return servitor.succeed("wg show ${interface} listen-port").strip()
+
+              # True only when every peer's last handshake is at least
+              # watchdogStaleAfter seconds old (0 = never handshaked).
+              all_stale = (
+                  'now=$(date +%s); wg show ${interface} latest-handshakes | '
+                  'awk -v now="$now" -v t=${toString watchdogStaleAfter} '
+                  "'{ if ($2 != 0 && now - $2 < t) fresh = 1 } END { exit fresh }'"
+              )
+
+              wait_up("1", "1")
+              assert listen_port() == "${toString gatewayPort}"
+              # Fresh handshakes: the watchdog must leave the port alone.
+              servitor.succeed("systemctl start offsite-tunnel-watchdog.service")
+              assert listen_port() == "${toString gatewayPort}"
+
+              # Simulate the stale NAT entry: drop the gateway's current source
+              # port and its replies so no handshake can complete.
+              servitor.succeed(
+                  "iptables -w -I OUTPUT 1 -o wan -p udp --sport ${toString gatewayPort} -j DROP",
+                  "iptables -w -I INPUT 1 -i wan -p udp --dport ${toString gatewayPort} -j DROP",
+              )
+              servitor.wait_until_succeeds(all_stale, timeout=240)
+              servitor.succeed("systemctl start offsite-tunnel-watchdog.service")
+              assert listen_port() == "${toString gatewayAltPort}"
+              # Debounce: an immediate second run while still stale must not
+              # rotate straight back.
+              servitor.succeed("systemctl start offsite-tunnel-watchdog.service")
+              assert listen_port() == "${toString gatewayAltPort}"
+
+              # The new 5-tuple heals the tunnel; scrapes recover on the new port.
+              wait_up("1", "1")
+              assert listen_port() == "${toString gatewayAltPort}"
+              servitor.succeed(
+                  "iptables -w -D OUTPUT -o wan -p udp --sport ${toString gatewayPort} -j DROP",
+                  "iptables -w -D INPUT -i wan -p udp --dport ${toString gatewayPort} -j DROP",
+              )
+              # Healthy again: the port is left as is (a later deploy resets it).
+              servitor.succeed("systemctl start offsite-tunnel-watchdog.service")
+              assert listen_port() == "${toString gatewayAltPort}"
+              servitor.succeed("systemctl start offsite-tunnel-watchdog.timer")
 
           with subtest("Stopping the firewall brings down only the overlay and removes its rules"):
               for machine, workload, port in gated_hosts:
