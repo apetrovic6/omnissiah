@@ -7,8 +7,9 @@
 #      so `/mnt/victoria-metrics/data` exists on `scsi1`.
 #   3. Snapshot/admin auth var (`victoria-metrics-snapshot-auth`) is generated
 #      and committed; rendering fails closed if it is missing.
-#   4. Set up the second hosted Healthchecks email check (1m period, 5m grace)
-#      and add its encrypted SopsSecret as ./_heartbeat.sops.yaml before merge.
+#   4. The second hosted Healthchecks email check (1m period, 5m grace) exists
+#      and its ping URL is in the `victoria-metrics-heartbeat` var (reliquary);
+#      rendering fails closed if it is missing.
 { ... }: {
   nixidy.envs.prod.apps.victoria-metrics =
     {
@@ -173,7 +174,12 @@
 
       ntfySecretName = "alertmanager-ntfy";
       heartbeatSecretName = "victoria-metrics-heartbeat";
-      heartbeatManifest = ./_heartbeat.sops.yaml;
+      # Fail closed like the snapshot auth: no render without the second check.
+      heartbeatYaml = vars.shared heartbeatSecretName heartbeatSecretName;
+      heartbeatManifest =
+        assert lib.assertMsg (builtins.pathExists heartbeatYaml)
+          "victoria-metrics: missing ${toString heartbeatYaml}; run `wl-paste -n | clan vars set luna ${heartbeatSecretName}/url` with the second Healthchecks check's ping URL before rendering";
+        builtins.readFile heartbeatYaml;
       # Retain the shared ntfy Secret in its existing Argo app. The hosted
       # heartbeat stays separate so old pings cannot mask a failed new path.
       deliverySecrets = [
@@ -290,13 +296,10 @@
         inherit namespace;
         syncPolicy.retry = retry;
 
-        # A missing second check is an owner merge gate. Rendering without
-        # credentials is safe: the non-optional mount prevents new delivery
-        # from starting, and the legacy notifier app requires explicit sync.
         yamls = [
           snapshotAuthManifest
-        ]
-        ++ lib.optional (builtins.pathExists heartbeatManifest) (builtins.readFile heartbeatManifest);
+          heartbeatManifest
+        ];
 
         resources = {
           # ---- Storage: static node-affined retained local PV on lucius -----

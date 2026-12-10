@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: victoria-metrics-heartbeat
+    namespace: observability
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:kzY7Y/ZB1t983CDUZz3EkbSR85s7JZx0Ps4=,iv:ihShS1c/wNpa8HfiJexRSxeW553IXQ/vB6OfZo4LAQE=,tag:L8MslblBsazp09KYTU3SNg==,type:str]
+          stringData:
+            url: ENC[AES256_GCM,data:IW4tRm874M3FxQ7nvqepH7pwzH+w1zZF1xC5mwuY8/aRqm7wFybVPThFnhixH0B0XwmJE3XSkSg=,iv:a1gx89OQ56cBNshLVmZz2ho3h7TELEef+lqmyXOcRuo=,tag:+ZSwcNqiHcE2yla6HM6DDg==,type:str]
+          type: ENC[AES256_GCM,data:oWsUl+we,iv:TYuFqV7LCoGlxTpAO6D0jnI2SGF/H5Rb0sjU7Z2NNiM=,tag:OLhCk0HnKRHY/hsP/wUa7A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBsZ3NvSnlFdWFFZVdpaHJC
+            WE5pMWFBME1uRXNveldNcGZJa0p1c2huNGhFCldkTXEvLzFSTDdZTHA3cU5UYURC
+            ZmVMeUcrNjY2UHYxK0s4T1hMWC9td1EKLS0tIGdRa0J0bmxKbTJidGdFOHlIeWx5
+            WWlCelBwMjdHUnpGb3RxZ0JMQVFuMjQKyrRouzS7pEhrTq881iLdNg1vsP/tNtD1
+            cEi0oDG7QaOMnxRYdgnUH22WwvQGJ9ejrREUPJAMle6CLAo8UweSbA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-10T12:04:41Z"
+    mac: ENC[AES256_GCM,data:BJMs5EQgoZP+lV+DvIChALmNP5m2JSS9iTqShEBJOcZNTqTeqjgdyjZFAKPexxqaCKzUpsydL8xAtpVmx2ZRIiUJZKqqxo9l5JgvJwQESkevta1TZ4TohJ+Xv3iQWnxvZT7t/mc3FtDwZiu5qwUncm2OrBKRUt4wP+AG/3ZcH1E=,iv:FsdtW1rdp+5TCbMvIhWt+QThWHJ8t1eEpiBfuX0miQA=,tag:JmMdq+LqvOnHdkE+mexlUw==,type:str]
+    version: 3.13.3

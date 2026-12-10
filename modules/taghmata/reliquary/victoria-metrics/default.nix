@@ -10,6 +10,20 @@
         random.key = "-hex 32";
         data.key = "$key";
       };
+
+      # Ping URL of the SECOND hosted Healthchecks check (1m period, 5m grace,
+      # email): the prober's Watchdog for the VictoriaMetrics alert path. Never
+      # the legacy Alertmanager's check. Set it from the clipboard (a hidden
+      # prompt can mangle long values):
+      #   wl-paste -n | clan vars set luna victoria-metrics-heartbeat/url
+      victoria-metrics-heartbeat = {
+        namespace = "observability";
+        prompts.url = {
+          description = "Healthchecks ping URL for the VictoriaMetrics Watchdog: ";
+          type = "line";
+        };
+        data.url = "$url";
+      };
     };
   };
 }
