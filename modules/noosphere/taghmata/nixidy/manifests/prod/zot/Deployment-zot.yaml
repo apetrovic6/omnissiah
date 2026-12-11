@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: zot
+  name: zot
+  namespace: zot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zot
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: zot
+    spec:
+      containers:
+        - image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24-nonroot@sha256:5c28eb570d00ed949e740bc4cfde4ee596e65f88322c8027d115fdc8179a0635
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+          name: zot
+          ports:
+            - containerPort: 5000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /startupz
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - mountPath: /etc/zot
+              name: config
+              readOnly: true
+            - mountPath: /etc/zot-auth
+              name: auth
+              readOnly: true
+            - mountPath: /var/lib/registry
+              name: data
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: zot-config
+          name: config
+        - name: auth
+          secret:
+            defaultMode: 292
+            items:
+              - key: htpasswd
+                path: htpasswd
+            secretName: zot-push-auth
+        - name: data
+          persistentVolumeClaim:
+            claimName: zot-pvc
+        - emptyDir: {}
+          name: tmp
