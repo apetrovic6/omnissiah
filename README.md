@@ -17,7 +17,7 @@ Names come from Warhammer 40,000's Adeptus Mechanicus. The
 > **Operational runbooks and gotchas live in [docs/manual.md](docs/manual.md).** It is
 > the operator and agent manual: rollout and rollback procedures, per-host
 > notes, incidents and the reasons behind odd-looking settings. Code comments
-> point into it as `docs/manual.md "<section>"`. This README is only the overview.
+> point into it as `docs/manual.md "<section>"`. This README is the overview.
 
 The repository is public. Nothing secret is committed in plain text (see
 [Secrets](#secrets)).
@@ -100,7 +100,7 @@ clan machines update <machine>
 ```
 
 Every NixOS machine is also a flake check (`checks.x86_64-linux.<machine>`),
-so CI builds new machines without listing them anywhere. Kubernetes nodes are
+so CI picks up a new machine without a separate list. Kubernetes nodes are
 deployed one at a time, waiting for the cluster to recover before the next.
 
 **The cluster** is GitOps. The nixidy sources are rendered into committed
@@ -186,8 +186,8 @@ nix fmt                                     # format (nixfmt via treefmt)
 
 For editor support, nixd evaluates the flake and completes NixOS, Home
 Manager and flake-parts options, including this repository's own
-(`modules/manufactorum/_nixd.nix`; helix is set up in `.helix/`). docs/manual.md
-"Editor: nixd" has the details.
+(`modules/manufactorum/_nixd.nix`; helix is set up in `.helix/`). See
+docs/manual.md "Editor: nixd" for details.
 
 Deploying needs SSH access as root to the target and the sops keys for its
 vars; reading, evaluating and building do not.
@@ -211,5 +211,5 @@ vars; reading, evaluating and building do not.
   `self.lib.lan`, `self.lib.vips` and `self.lib.vars` (or the matching
   nixidy and OpenTofu module arguments); docs/manual.md "Addresses and secrets
   paths" has the table.
-- **Write down the why.** Procedures, rollbacks and lessons go into
+- **Record the reasons.** Procedures, rollbacks and lessons go into
   [docs/manual.md](docs/manual.md) under a section that code comments can cite.
