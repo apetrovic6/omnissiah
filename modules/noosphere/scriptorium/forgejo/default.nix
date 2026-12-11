@@ -316,17 +316,22 @@
             requires = [ "forgejo.service" ];
             wantedBy = [ "multi-user.target" ];
 
-            environment.GITEA_WORK_DIR = cfg.stateDir;
+            # The admin CLI needs the same paths and credentials as the web service.
+            environment = removeAttrs config.systemd.services.forgejo.environment [ "PATH" ];
 
             path = [
-              cfg.package
+              config.services.forgejo.package
               pkgs.gawk
             ];
 
             serviceConfig = {
               Type = "oneshot";
-              User = cfg.user;
-              Group = cfg.group;
+              inherit (config.systemd.services.forgejo.serviceConfig)
+                User
+                Group
+                WorkingDirectory
+                LoadCredential
+                ;
               RemainAfterExit = true;
             };
 
