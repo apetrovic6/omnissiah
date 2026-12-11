@@ -36,6 +36,8 @@ spec:
               value: prowlarr-logs
             - name: PROWLARR__SERVER__PORT
               value: "9696"
+            - name: DOTNET_GCConserveMemory
+              value: "5"
           image: lscr.io/linuxserver/prowlarr:latest
           name: prowlarr
           ports:

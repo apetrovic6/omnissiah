@@ -19,6 +19,8 @@
   # (<prefix>__POSTGRES__*, with a separate -logs database); "bazarr" is
   # Bazarr's POSTGRES_* variables and a single database.
   dbEnv ? "servarr",
+  # .NET garbage collection tuning (HOM-139), off for bazarr, which is Python.
+  dotnetGcTuning ? true,
   # Container resources (requests/limits), or null to leave them unset.
   resources ? null,
   lib,
@@ -169,7 +171,19 @@ in
                     value = "65537";
                   }
                 ]
-                ++ dbEnvs.${dbEnv};
+                ++ dbEnvs.${dbEnv}
+                # HOM-139: ask the .NET GC to compact harder and return memory.
+                # The apps already run workstation GC (no System.GC.Server in
+                # their runtimeconfig.json), so gcServer=0 would be a no-op.
+                # 7-day working-set p95 before (VictoriaMetrics): radarr 378 Mi,
+                # lidarr 253 Mi, sonarr 245 Mi, prowlarr 155 Mi, against
+                # requests of 448/304/288/192 Mi; requests untouched (HOM-52).
+                ++ lib.optionals dotnetGcTuning [
+                  {
+                    name = "DOTNET_GCConserveMemory";
+                    value = "5";
+                  }
+                ];
 
               ports = [ { containerPort = port; } ];
             }

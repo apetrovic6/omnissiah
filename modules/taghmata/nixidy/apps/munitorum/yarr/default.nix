@@ -75,6 +75,8 @@
           port = 6767;
           description = "Subtitle manager";
           dbEnv = "bazarr";
+          # Python, not .NET: no GC tuning (HOM-139).
+          dotnetGcTuning = false;
           # Audio-based subtitle sync (ffsubsync) decodes whole audio tracks;
           # keep it from taking over a 4-core node.
           resources = {
