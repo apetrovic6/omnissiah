@@ -392,6 +392,14 @@ let
             fi
             exit 0
           '';
+          # Trusted jobs upload what is in the guest store to ncps, which
+          # serves it signed, so the store must only ever hold paths built
+          # here (sandboxed) or fetched with a valid signature. Nix's
+          # defaults give that today; pin them and assert below, so a default
+          # or module change can't loosen it.
+          nix.settings.require-sigs = lib.mkDefault true;
+          nix.settings.sandbox = lib.mkDefault true;
+          nix.settings.trusted-substituters = lib.mkDefault [ ];
           assertions = [
             {
               assertion = lib.all (user: !(builtins.elem user config.nix.settings.trusted-users)) [
@@ -400,6 +408,24 @@ let
                 "*"
               ];
               message = "forgejoEphemeral: the job user must not be a Nix trusted user (it could replace the upload hook).";
+            }
+            {
+              assertion = config.nix.settings.require-sigs == true;
+              message = "forgejoEphemeral guest: require-sigs must be true, or a job could import unsigned store paths that then reach the cache.";
+            }
+            {
+              assertion = config.nix.settings.sandbox == true;
+              message = "forgejoEphemeral guest: sandbox must be true (not relaxed), or a job's builds could write outside their outputs.";
+            }
+            {
+              assertion = config.nix.settings.trusted-substituters == [ ];
+              message = "forgejoEphemeral guest: trusted-substituters must be empty, or a job could add a substituter whose paths skip the signature check.";
+            }
+            {
+              # With ca-derivations, any daemon client can register realisations
+              # without a trust check.
+              assertion = !(builtins.elem "ca-derivations" (config.nix.settings.experimental-features or [ ]));
+              message = "forgejoEphemeral guest: ca-derivations must stay disabled, or a job could register unsigned realisations.";
             }
           ];
         };
