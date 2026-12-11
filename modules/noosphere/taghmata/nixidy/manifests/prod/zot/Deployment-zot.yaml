@@ -38,10 +38,10 @@ spec:
           resources:
             limits:
               cpu: "1"
-              memory: 512Mi
+              memory: 1Gi
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -86,5 +86,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: zot-pvc
-        - emptyDir: {}
+        - emptyDir:
+            sizeLimit: 2Gi
           name: tmp

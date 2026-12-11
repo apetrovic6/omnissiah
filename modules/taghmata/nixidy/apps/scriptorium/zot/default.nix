@@ -7,7 +7,8 @@
 # sync and metrics extensions; the config below turns on sync (on-demand pull
 # through for docker.io and ghcr.io) and metrics, and locks auth to one htpasswd
 # push user (`ci`, the `zot-push-auth` SopsSecret from reliquary/zot). Anonymous
-# access is off: there is no anonymousPolicy anywhere.
+# access is off: there is no anonymousPolicy anywhere. The search extension
+# runs CVE scans with an embedded Trivy (see extensions.search below).
 { ... }: {
   nixidy.envs.prod.apps.zot =
     { config, ... }:
@@ -55,7 +56,39 @@
             enable = true;
             prometheus.path = "/metrics";
           };
-          search.enable = true;
+          # Zot scans the images it stores (own pushes + pull-through cache) with
+          # an embedded Trivy; the DB is downloaded from ghcr.io into the storage
+          # volume ({rootDirectory}/_trivy, i.e. the PVC) and refreshed every 24h;
+          # the scanner gets no write credentials anywhere (HOM-101 supply-chain
+          # note: the DB repository is the only new trust edge). Keys confirmed
+          # against zot v2.1.24 pkg/extensions/config/config.go and
+          # zotregistry.dev/v2.1.24 docs (CVE scanning article).
+          #
+          # The DB references are digest-PINNED per HOM-101 (owner decision
+          # 2026-12-11): zot parses them with go-containerregistry's
+          # name.ParseReference (pkg/extensions/search/cve/trivy/scanner.go),
+          # which accepts tag+digest, so zot pulls exactly these manifests.
+          # updateInterval stays: it re-pulls the same pinned digest (harmless).
+          # A pinned DB goes stale between bumps, so bump at least weekly.
+          # Bump procedure (record tag + digest):
+          #   nix shell nixpkgs#skopeo --command bash -c '
+          #     skopeo inspect --no-creds --raw docker://ghcr.io/aquasecurity/trivy-db:2 | sha256sum; \
+          #     skopeo inspect --no-creds --raw docker://ghcr.io/aquasecurity/trivy-java-db:1 | sha256sum'
+          # (plain `skopeo inspect` fails on the trivy artifact media type; the
+          # sha256 of the --raw manifest IS the digest; the built-in annotation
+          # org.opencontainers.image.created gives the build date.)
+          search = {
+            enable = true;
+            cve = {
+              updateInterval = "24h";
+              trivy = {
+                # built 2026-12-11T14:07:35Z
+                dbRepository = "ghcr.io/aquasecurity/trivy-db:2@sha256:8d4243f081f0847886cb05c3d12b7e80a730890b4cb91a989e6774d4ccd4f155";
+                # built 2026-12-11T01:02:30Z
+                javadbRepository = "ghcr.io/aquasecurity/trivy-java-db:1@sha256:c1307baff9c7e001cee24c3e0cc4f545968a56a914582c6e6a1cab0eab72a3c8";
+              };
+            };
+          };
           ui.enable = true;
           # On-demand pull-through cache. No credentialsFile: public upstream
           # images only (docker.io is rate-limited anonymously). The destination
@@ -171,7 +204,10 @@
                   }
                   {
                     name = "tmp";
-                    emptyDir = { };
+                    # Trivy downloads the DB here before moving it under the PVC
+                    # and unpacks large image layers here; keep it bounded but
+                    # roomy (emptyDir sizeLimit, node ephemeral storage).
+                    emptyDir.sizeLimit = "2Gi";
                   }
                 ];
                 containers = [
@@ -207,11 +243,16 @@
                     resources = {
                       requests = {
                         cpu = "50m";
-                        memory = "128Mi";
+                        # The Trivy DB (~1 GB incl. Java DB) is loaded in memory
+                        # during scans; keep a floor above the idle footprint so
+                        # the pod doesn't sit close to eviction pressure.
+                        memory = "256Mi";
                       };
                       limits = {
                         cpu = "1";
-                        memory = "512Mi";
+                        # 1Gi headroom for in-memory Trivy DB during scans
+                        # (CVE scanning, HOM-121).
+                        memory = "1Gi";
                       };
                     };
                     securityContext = {
