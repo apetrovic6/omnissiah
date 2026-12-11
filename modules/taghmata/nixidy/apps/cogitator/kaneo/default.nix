@@ -287,6 +287,8 @@
         templates.cnpg-database-cluster.${db-cluster-instance} = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
+          # HOM-138: off Longhorn strict-local (rolled 2026-12-11).
+          storageClass = "local-path-cnpg";
           cluster.spec = {
             # 13 MB of data. A primary and one standby, so a rolling update is a switchover.
             instances = 2;
@@ -332,6 +334,8 @@
         # - failoverDelay 30 s, so a short gap in the operator's status calls is not a failover.
         # - switchover: a rolling update promotes the up-to-date standby.
         resources.clusters.${db-cluster-name}.spec = {
+          # HOM-138: never both instances on one node (the migration rolls the cluster anyway).
+          affinity.podAntiAffinityType = "required";
           resources = {
             requests = {
               cpu = "50m";
