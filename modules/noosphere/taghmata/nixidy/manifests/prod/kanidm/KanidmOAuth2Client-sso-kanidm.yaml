@@ -1,0 +1,31 @@
+apiVersion: kaniop.rs/v1beta1
+kind: KanidmOAuth2Client
+metadata:
+  name: sso-kanidm
+  namespace: kanidm
+spec:
+  claimMap:
+    - joinStrategy: array
+      name: pilot_roles
+      valuesMap:
+        - group: pilot_admins
+          values:
+            - admin
+  disableConsentPrompt: true
+  displayname: Kanidm whoami pilot
+  kanidmRef:
+    name: idm
+  origin: https://whoami-idm.noosphere.uk
+  public: false
+  redirectUrl:
+    - https://whoami-idm.noosphere.uk/oauth2/callback
+  scopeMap:
+    - group: pilot_admins
+      scopes:
+        - openid
+        - profile
+  secretKeyAliases:
+    clientId:
+      - client-id
+    clientSecret:
+      - client-secret

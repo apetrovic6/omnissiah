@@ -1,0 +1,19 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/instance: kaniop
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: kaniop
+    app.kubernetes.io/part-of: kaniop
+    app.kubernetes.io/version: 0.26.0
+  name: kaniop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kaniop
+subjects:
+  - kind: ServiceAccount
+    name: kaniop
+    namespace: default
