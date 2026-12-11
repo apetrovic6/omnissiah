@@ -103,6 +103,18 @@
             };
           };
 
+          # The chart has no PDB template; protect the 3-replica operator during
+          # voluntary disruptions (e.g. node drains).
+          resources.podDisruptionBudgets.cloudnative-pg = {
+            spec = {
+              maxUnavailable = 1;
+              selector.matchLabels = {
+                "app.kubernetes.io/name" = "cloudnative-pg";
+                "app.kubernetes.io/instance" = "cloudnative-pg";
+              };
+            };
+          };
+
           # HOM-136: CNPG Backup CRs are records only — the data in Garage is
           # pruned by the ObjectStore retentionPolicy — but nothing ever
           # garbage-collected the CRs themselves. This daily job deletes the
