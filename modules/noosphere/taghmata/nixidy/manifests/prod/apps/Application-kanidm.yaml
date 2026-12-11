@@ -14,4 +14,6 @@ spec:
     path: ./modules/noosphere/taghmata/nixidy/manifests/prod/kanidm
     repoURL: https://github.com/apetrovic6/omnissiah.git
     targetRevision: master
-  syncPolicy: {}
+  syncPolicy:
+    syncOptions:
+      - PruneLast=true

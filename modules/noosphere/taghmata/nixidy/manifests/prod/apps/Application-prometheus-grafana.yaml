@@ -14,5 +14,5 @@ spec:
     targetRevision: master
   syncPolicy:
     automated:
-      prune: false
+      prune: true
       selfHeal: false
