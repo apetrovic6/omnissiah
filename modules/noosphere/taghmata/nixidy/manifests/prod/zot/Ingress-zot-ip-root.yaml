@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    category: platform
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: OCI registry trial (next to Harbor)
+    glance/icon: di:docker
+    glance/id: zot
+    glance/name: Zot
+    glance/parent: zot
+    glance/url: https://zot.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: zot-ip-root
+  namespace: zot
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: zot.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: zot
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - zot.noosphere.uk
+      secretName: zot-tls
