@@ -41,6 +41,10 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
           volumeMounts:
             - mountPath: /app/config
               name: glance-config

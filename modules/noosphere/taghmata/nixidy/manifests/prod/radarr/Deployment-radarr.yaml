@@ -44,6 +44,10 @@ spec:
           name: radarr
           ports:
             - containerPort: 7878
+          resources:
+            requests:
+              cpu: 120m
+              memory: 448Mi
           volumeMounts:
             - mountPath: /config
               name: config

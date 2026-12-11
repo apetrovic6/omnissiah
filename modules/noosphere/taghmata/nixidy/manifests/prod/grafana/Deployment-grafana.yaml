@@ -60,6 +60,10 @@ spec:
           image: quay.io/kiwigrid/k8s-sidecar:2.14.3
           imagePullPolicy: IfNotPresent
           name: grafana-sc-dashboard
+          resources:
+            requests:
+              cpu: 5m
+              memory: 112Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -99,6 +103,10 @@ spec:
           image: quay.io/kiwigrid/k8s-sidecar:2.14.3
           imagePullPolicy: IfNotPresent
           name: grafana-sc-datasources
+          resources:
+            requests:
+              cpu: 5m
+              memory: 112Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -162,6 +170,10 @@ spec:
             httpGet:
               path: /api/health
               port: grafana
+          resources:
+            requests:
+              cpu: 15m
+              memory: 800Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

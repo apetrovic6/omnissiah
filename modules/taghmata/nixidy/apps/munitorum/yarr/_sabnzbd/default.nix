@@ -128,6 +128,17 @@ in
             ];
 
             ports = [ { containerPort = 8080; } ];
+
+            # 7-day usage: memory p95 112 Mi but max 1.07 Gi (par2 repair/unpack
+            # balloons during a download), CPU p90 0.0080 cores. Request keeps
+            # it out of BestEffort; the 2Gi limit bounds the ballooning.
+            resources = {
+              requests = {
+                cpu = "10m";
+                memory = "144Mi";
+              };
+              limits.memory = "2Gi";
+            };
           }
         ];
       };

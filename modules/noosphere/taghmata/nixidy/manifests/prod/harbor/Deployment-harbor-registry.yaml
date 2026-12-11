@@ -84,6 +84,10 @@ spec:
             periodSeconds: 10
             successThreshold: 1
             timeoutSeconds: 1
+          resources:
+            requests:
+              cpu: 5m
+              memory: 48Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -152,6 +156,10 @@ spec:
             periodSeconds: 10
             successThreshold: 1
             timeoutSeconds: 1
+          resources:
+            requests:
+              cpu: 5m
+              memory: 48Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

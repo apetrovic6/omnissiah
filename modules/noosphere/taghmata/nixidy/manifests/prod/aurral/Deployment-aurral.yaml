@@ -47,6 +47,10 @@ spec:
           name: aurral
           ports:
             - containerPort: 3001
+          resources:
+            requests:
+              cpu: 70m
+              memory: 464Mi
           volumeMounts:
             - mountPath: /config
               name: config

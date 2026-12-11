@@ -38,6 +38,12 @@
             fullnameOverride = "kube-state-metrics";
             releaseLabel = true;
             prometheusScrape = false;
+            # 7-day usage: memory p95 233 Mi / max 253 Mi, CPU p90 0.013 cores.
+            # Request keeps it out of BestEffort; no CPU limit.
+            resources.requests = {
+              cpu = "15m";
+              memory = "272Mi";
+            };
             # Glance uses the last backup timestamp from Longhorn BackupVolume.
             customResourceState = {
               enabled = true;
@@ -88,6 +94,13 @@
             releaseLabel = true;
             prometheusScrape = false;
             image.distroless = true;
+            # 7-day usage (per-node DaemonSet, max across nodes): memory p95
+            # 30.2 Mi / max 32.5 Mi, CPU p90 0.0089 cores. Request keeps the
+            # daemonset out of BestEffort; no CPU limit.
+            resources.requests = {
+              cpu = "10m";
+              memory = "48Mi";
+            };
             podLabels.jobLabel = "node-exporter";
             service = {
               portName = "http-metrics";

@@ -22,6 +22,14 @@
           chart = charts.bytestash.bytestash;
 
           values = {
+            # 7-day usage (VictoriaMetrics): memory p95 88.6 Mi / max 91.1 Mi,
+            # CPU p90 0.039 cores. Request keeps it out of BestEffort so the
+            # descheduler's moves stick; no CPU limit.
+            resources.requests = {
+              cpu = "40m";
+              memory = "112Mi";
+            };
+
             persistence = {
               enabled = true;
               storageClassName = "longhorn";

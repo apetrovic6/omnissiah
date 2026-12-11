@@ -32,6 +32,10 @@ spec:
             - containerPort: 80
               name: http
               protocol: TCP
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
       tolerations:
         - effect: NoSchedule
           key: taghmata.omnissiah.uk/node-pool

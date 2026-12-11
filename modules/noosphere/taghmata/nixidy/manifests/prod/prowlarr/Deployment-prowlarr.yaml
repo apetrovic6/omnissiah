@@ -40,6 +40,10 @@ spec:
           name: prowlarr
           ports:
             - containerPort: 9696
+          resources:
+            requests:
+              cpu: 60m
+              memory: 192Mi
           volumeMounts:
             - mountPath: /config
               name: config
