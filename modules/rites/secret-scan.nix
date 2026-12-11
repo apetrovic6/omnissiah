@@ -1,4 +1,4 @@
-# Secret scanning (README "Secret scanning"): gitleaks with this repository's
+# Secret scanning (docs/manual.md "Secret scanning"): gitleaks with this repository's
 # rules (.gitleaks.toml, .gitleaksignore) plus the checks gitleaks can't
 # express: an unencrypted clan var, a plaintext SopsSecret, an unreviewed
 # rendered `kind: Secret` (_secret-scan-reviewed.json).

@@ -1,4 +1,4 @@
-# Obsidian vaults as plain folders for the agents (HOM-53; README "Obsidian
+# Obsidian vaults as plain folders for the agents (HOM-53; docs/manual.md "Obsidian
 # sync"): one livesync-cli daemon per agent vault keeps
 # /srv/obsidian/vaults/<vault> in sync with the vault's CouchDB database, and a
 # git history of the folder is kept beside it. Imported by stygies.
@@ -85,7 +85,7 @@ let
   agentVaults = builtins.filter (name: obsidian.vaults.${name}.agent != null) (
     builtins.attrNames obsidian.vaults
   );
-  # The LiveSync size limit (README "Maximum file size"), also kept out of git.
+  # The LiveSync size limit (docs/manual.md "Maximum file size"), also kept out of git.
   maxSizeMB = 20;
 in
 {
@@ -227,7 +227,7 @@ in
               ${lib.escapeShellArg (milestoneUrl name)}) || true
             case "$code" in
               200) exit 0 ;;
-              404) echo "remote not initialised: set up the vault's first device (README); the daemon never creates the vault" >&2 ;;
+              404) echo "remote not initialised: set up the vault's first device (docs/manual.md); the daemon never creates the vault" >&2 ;;
               401 | 403) echo "access denied (HTTP $code): sync the obsidian app so its Job re-applies the vault's _security" >&2 ;;
               *) echo "CouchDB unreachable (HTTP $code)" >&2 ;;
             esac
@@ -401,7 +401,7 @@ in
                 if [ -z "$created" ]; then
                   problems+=("the remote has no milestone: its database was emptied")
                 elif [ -n "$fetched" ] && [ "$created" != "$fetched" ]; then
-                  problems+=("the remote was re-initialised after this copy was fetched: by a device's rebuild (then: livesync-refetch ${name}), or by this daemon after the database was emptied (README)")
+                  problems+=("the remote was re-initialised after this copy was fetched: by a device's rebuild (then: livesync-refetch ${name}), or by this daemon after the database was emptied (docs/manual.md)")
                 fi
                 if ! jq -e '[.tweak_values[]? | del(.tweakModified, .syncMaxSizeInMB)] | unique | length <= 1' <<< "$milestone" > /dev/null 2>&1; then
                   problems+=("the nodes' compatibility values differ: $(jq -c '.tweak_values | keys' <<< "$milestone")")

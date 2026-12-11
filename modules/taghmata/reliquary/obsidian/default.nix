@@ -1,4 +1,4 @@
-# Secrets for Obsidian sync (HOM-53; README "Obsidian sync"): the CouchDB in
+# Secrets for Obsidian sync (HOM-53; docs/manual.md "Obsidian sync"): the CouchDB in
 # the cluster (nixidy apps/cogitator/obsidian) and, for the vaults an agent
 # gets, the sync daemons on stygies.
 #
@@ -9,7 +9,7 @@
 #   obsidian-couchdb-admin       SopsSecret `couchdb-admin` (namespace
 #                                obsidian): the server admin, its cookie secret
 #                                and the Erlang cookie the chart requires. Read
-#                                it from the cluster when you need it (README).
+#                                it from the cluster when you need it (docs/manual.md).
 #   obsidian-vault-<name>        One per vault in cartographa/_obsidian.nix, the
 #                                CouchDB login. Safe to rotate (--regenerate):
 #     obsidian-vault-<name>      SopsSecret `couchdb-vault-<name>`: the vault's
@@ -121,7 +121,7 @@ in
 
   # `nix run .#livesync-setup-uri -- [--first-device] [--new-id] <vault>`, from
   # the repository root (clan finds the vars there): a Self-hosted LiveSync
-  # Setup URI for one vault, for README "Obsidian sync". It runs the plugin's
+  # Setup URI for one vault, for docs/manual.md "Obsidian sync". It runs the plugin's
   # own generator (utils/setup/generate_setup_uri.ts at the release tag below)
   # with upstream's lockfile, so Deno fetches its one npm dependency (Commonlib)
   # checked against the lock's integrity hashes, into ~/.cache/livesync-setup-uri.
@@ -131,7 +131,7 @@ in
   #                   the device that sets up the remote: LiveSync's "rebuild"
   #                   deletes and recreates the database, which CouchDB allows
   #                   only a server admin. Replace it with a normal URI right
-  #                   after (README).
+  #                   after (docs/manual.md).
   #   --new-id        Only for a vault without an agent, and only for its very
   #                   first setup: let the generator make a new ID key. Without
   #                   it the ID recovery code is required, so a missing one fails
@@ -216,7 +216,7 @@ in
             LIVESYNC_USER="$(secret adminUsername)"
             LIVESYNC_PASS="$(secret adminPassword)"
             [ -n "$LIVESYNC_USER" ] && [ -n "$LIVESYNC_PASS" ] || { echo "could not read couchdb-admin from the cluster" >&2; exit 1; }
-            echo "This URI logs in as the CouchDB server ADMIN. Use it on the first device only, then replace it (README)." >&2
+            echo "This URI logs in as the CouchDB server ADMIN. Use it on the first device only, then replace it (docs/manual.md)." >&2
           else
             LIVESYNC_USER="livesync-$vault"
             LIVESYNC_PASS="$(var "obsidian-vault-$vault/password")"

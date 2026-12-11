@@ -1,4 +1,4 @@
-# Renovate's fork-to-upstream pull request mirror (README "Renovate").
+# Renovate's fork-to-upstream pull request mirror (docs/manual.md "Renovate").
 { ... }:
 {
   perSystem =

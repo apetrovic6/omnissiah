@@ -1,4 +1,4 @@
-# Eval check for the HOM-64 review loop's security-relevant config (README "Hermes review loop").
+# Eval check for the HOM-64 review loop's security-relevant config (docs/manual.md "Hermes review loop").
 # Runs as the flake check checks.x86_64-linux.hermes-review-loop. Only evaluates; the package build
 # runs the behavioural tests (_hermes-review-loop/test_review_loop.py).
 {

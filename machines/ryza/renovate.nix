@@ -1,4 +1,4 @@
-# Renovate (README "Renovate"): weekly dependency pull requests for
+# Renovate (docs/manual.md "Renovate"): weekly dependency pull requests for
 # rust-app-template on the cerberus forge. Phase 1 covers Cargo (majors
 # included) and the Forgejo workflows' `uses:` pins. flake.lock and nixhelm
 # charts stay with omnissiah's machines.yml, the template's security fixes with

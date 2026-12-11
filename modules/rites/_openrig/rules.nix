@@ -1,4 +1,4 @@
-# The Forgejo rules every seat reads (README "OpenRig", rules): appended to
+# The Forgejo rules every seat reads (docs/manual.md "OpenRig", rules): appended to
 # OpenRig's CULTURE-default.md by overlay.nix, which OpenRig merges as a
 # managed block into every seat's CLAUDE.md or AGENTS.md, the kernel's
 # included. Field notes from the trial (pilot #11) are folded in: title and

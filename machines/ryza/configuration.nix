@@ -13,7 +13,7 @@
     ./renovate.nix
   ];
 
-  # omnissiah Renovate (README "Renovate"), pilot phase: dry run passed 2026-12-11
+  # omnissiah Renovate (docs/manual.md "Renovate"), pilot phase: dry run passed 2026-12-11
   # (one SearXNG image update, render artifacts OK). Runs with the weekly timer.
   services.imperium.renovateOmnissiah.enable = true;
 

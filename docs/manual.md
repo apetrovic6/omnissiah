@@ -1,9 +1,14 @@
-# Omnissiah
+# Omnissiah: operator and agent manual
 
-A [clan](https://clan.lol) NixOS flake for the homelab: workstations, the home
-server, two VPSes and the `taghmata` RKE2 cluster. Everything is named after
-Warhammer 40,000's Adeptus Mechanicus; the lexicon below maps the names to
-what they do.
+The operator's and agents' manual for this
+[clan](https://clan.lol) NixOS flake (workstations, the home server, two VPSes
+and the `taghmata` RKE2 cluster): runbooks, procedures, per-host notes and the
+gotchas behind them. Code comments cite its sections as
+`docs/manual.md "<section>"`. For an overview of the repository, start with
+[README.md](../README.md); agents start with [AGENTS.md](../AGENTS.md).
+
+Everything is named after Warhammer 40,000's Adeptus Mechanicus; the lexicon
+below maps the names to what they do.
 
 ## Lexicon
 
@@ -3894,7 +3899,7 @@ review the entire workflow before approving a fork run.
    This permits GET `/user` and GET/POST/DELETE on `/user/actions/runners`
    and its subroutes as applicable; it is not runner-only authority (it can
    even add account SSH keys). See the
-   [trusted module header](modules/rites/_forgejo-ephemeral-trusted.nix) for
+   [trusted module header](../modules/rites/_forgejo-ephemeral-trusted.nix) for
    the exact authority. Specific-repo PATs cannot carry `write:user`.
 2. Configure the pool in the fleet module in
    `modules/rites/forgejo-runner-ephemeral.nix` (replace `9` only when
@@ -3938,9 +3943,9 @@ review the entire workflow before approving a fork run.
    sparse 50-GiB overlay and 20-GiB `/var` images. Review the `vm-eph-1` tap
    ACLs: public HTTPS and only Cerberus (`192.168.1.105`) on the LAN for
    DNS (TCP/UDP 53) and HTTPS (TCP 443). Ryza source-NATs the tap to the
-   dedicated `ryza-eph` address in the [network chart](modules/cartographa/_chart.nix).
+   dedicated `ryza-eph` address in the [network chart](../modules/cartographa/_chart.nix).
    The slot's size, tap number and SNAT address are data in
-   [`modules/rites/_ci-slots.nix`](modules/rites/_ci-slots.nix), which
+   [`modules/rites/_ci-slots.nix`](../modules/rites/_ci-slots.nix), which
    Cerberus's guard reads too.
    The shipped guest pins `forge.ugalabugala.org` and `ncps.noosphere.uk`
    to Cerberus. Guests with dynamic routing also pin `forge.noosphere.uk`.
@@ -4614,7 +4619,7 @@ Set `dispatcher.trustedJobs = false` without changing `dispatcher.remote`
 or `dispatcher.host`. If the Ryza takeover is on (it always takes `nix`
 since HOM-32 PR 16), set `untrustedTakeover = true` in the same commit. That
 is a data change in `_ci-slots.nix`, never a code edit, and the takeover
-stays (README "Ryza takeover"). Deploy both ends, check that
+stays (docs/manual.md "Ryza takeover"). Deploy both ends, check that
 `--trusted-jobs` and the share are gone, then unpause the same dispatcher.
 After verification, rotate the PATs to remove `read:repository`.
 
@@ -4837,7 +4842,7 @@ no address, no units, no NAT rule, no Caddy matcher or S3 site, no extra
 guest pins and no `--trusted-egress` flag.
 
 With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
-[network chart](modules/cartographa/_chart.nix)):
+[network chart](../modules/cartographa/_chart.nix)):
 
 - **Address.** The slot host carries the address as a /32 on its uplink,
   with `DuplicateAddressDetection=ipv4` and a 3 s probe window
@@ -5003,7 +5008,7 @@ router's DHCP pool**; do it as soon as someone has router access.
 **Rollback.** Pause on Cerberus and wait for every slot on the host to go
 idle. If the Ryza takeover is on (it always takes `nix` since HOM-32
 PR 16), set `untrustedTakeover = true` in the same commit that sets the gate to null.
-That's data in `_ci-slots.nix`, not a code edit (README "Ryza takeover").
+That's data in `_ci-slots.nix`, not a code edit (docs/manual.md "Ryza takeover").
 Then, **before** setting the gate to null, check on Ryza that no rule or
 flow is left (with the takeover's extra slots, check each
 `ryza-eph-<n>`):
@@ -5622,7 +5627,7 @@ The live starting point is PR 11's host runners and the PR 12 Ryza takeover
 (two std slots, `nix-vm` and `nix-eph`, trust and trusted egress initially
 off). The dispatcher and egress guard are both on Cerberus today, but are
 separate roles. Check `dispatcher.host` and `guard` in
-[`_ci-slots.nix`](modules/rites/_ci-slots.nix) before deploying.
+[`_ci-slots.nix`](../modules/rites/_ci-slots.nix) before deploying.
 
 | Node | Large slot | Guest / host slice memory | Untrusted / trusted SNAT |
 |---|---|---|---|

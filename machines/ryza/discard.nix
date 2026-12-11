@@ -21,7 +21,7 @@
 # around 30 MB/s, and mars stayed at <=8 ms; the CI windows at 16 ms peaked
 # at 14 MB/s or less, and the 32 ms ones had 110 MB/s and 1.5 GB/s.
 #
-# If the backlog keeps growing across jobs, the README runbook ("Disk limits
+# If the backlog keeps growing across jobs, the docs/manual.md runbook ("Disk limits
 # on pve2") decides which limit to raise: look at discardable_bytes /
 # discardable_extents first. If mars still spikes on discards, lower
 # kbps_limit to 10240.

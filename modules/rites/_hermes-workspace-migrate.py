@@ -167,7 +167,7 @@ def plan(home, companies):
     old_work = home / "work-devzero"
     for path in (new_work, new_personal, old_work):
         if path.is_symlink():
-            raise Refused(f"{path} is a symlink; resolve it by hand (README, Hermes workspaces on stygies)")
+            raise Refused(f"{path} is a symlink; resolve it by hand (docs/manual.md, Hermes workspaces on stygies)")
     markers = set(companies) | {".tasks"}
     work_state = classify_work(new_work, markers)
     move_personal = work_state == "personal"
@@ -266,7 +266,7 @@ def stamp(home, why):
     path = home / STAMP
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("migrated to ~/personal and ~/work\n", encoding="utf-8")
-    log(f"{why}; wrote {path}, so this never runs again (README, Hermes workspaces on stygies)")
+    log(f"{why}; wrote {path}, so this never runs again (docs/manual.md, Hermes workspaces on stygies)")
 
 
 def migrate(home, companies):
@@ -304,7 +304,7 @@ def migrate(home, companies):
         running = processes_in([work, old_work])
         if running:
             raise Refused("hermes processes have their working directory in a tree to move: "
-                          + "; ".join(running) + ". Stop them (README, deploy window), then run again")
+                          + "; ".join(running) + ". Stop them (docs/manual.md, deploy window), then run again")
         try:
             # Re-plan under the locks: a task command may have run between the first look and the lock.
             if plan(home, companies)[:2] != (move_personal, move_work):
@@ -317,7 +317,7 @@ def migrate(home, companies):
         running = processes_in([work, old_work, personal])
         if running:
             raise Refused("hermes processes have their working directory in a tree to move: "
-                          + "; ".join(running) + ". Stop them (README, deploy window), then run again")
+                          + "; ".join(running) + ". Stop them (docs/manual.md, deploy window), then run again")
 
         if move_personal:
             if personal.exists():
@@ -362,7 +362,7 @@ def main(argv):
         return migrate(home, companies)
     except Refused as reason:
         log(f"REFUSED, nothing changed: {reason}. The task commands refuse until the move is done; "
-            "see README, Hermes workspaces on stygies.")
+            "see docs/manual.md, Hermes workspaces on stygies.")
         return REFUSED
 
 

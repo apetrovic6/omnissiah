@@ -144,7 +144,7 @@ pkgs.testers.runNixOSTest {
                      f"echo '{root} wbps={rate * 1000000}' > /sys/fs/cgroup{cgroup}/io.max")
         status, output = luna.execute("slot-io-preflight 2>&1")
         assert status != 0 and f"no wbps for vdb ({disk})" in output, output
-        # The README's runtime fallback puts the configured limit back.
+        # docs/manual.md's runtime fallback puts the configured limit back.
         luna.succeed(f"echo '{root} wbps=max' > /sys/fs/cgroup{cgroup}/io.max",
                      f"systemctl set-property --runtime {slice} 'IOWriteBandwidthMax={sdir} {rate * 1000000}'")
         luna.succeed("slot-io-preflight")

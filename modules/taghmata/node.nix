@@ -198,7 +198,7 @@
       # With the automatic GC on (back since the host runners' storeCache
       # went, HOM-32 PR 13), it collects their targets, and a single dangling
       # manifest stalls the deploy controller for every bundled chart
-      # (README "Large slots on Luna, Sol and Terra"). Only removes links,
+      # (docs/manual.md "Large slots on Luna, Sol and Terra"). Only removes links,
       # never touches rke2-server; the controller picks up the next pass.
       systemd.services.${cleanup} = lib.mkIf config.nix.gc.automatic {
         description = "Remove dangling RKE2 links to collected Nix store paths";
@@ -231,7 +231,7 @@
       # No catch-up run when the timer returns at the stage switch: a stamp
       # left from before storeCache (2026-11-03) would start a full GC of
       # weeks of CI store on the etcd root disk right away. The first,
-      # chunked GC is the operator's (README step 4).
+      # chunked GC is the operator's (docs/manual.md "Large slots on Luna, Sol and Terra", step 4).
       nix.gc.persistent = lib.mkIf config.nix.gc.automatic false;
       networking.defaultGateway = {
         address = self.lib.lan.gateway;

@@ -23,7 +23,7 @@ let
   # var) and the service here logs in with it (the deployed `password` file).
   # One generator writes both from the same random value, so they can't drift.
   # tofunix keeps the account's password after creation (ignore_changes), so
-  # never regenerate this alone: README "Machines pull requests" has the rule.
+  # never regenerate this alone: docs/manual.md "Machines pull requests" has the rule.
   reviewBotBase =
     (self.lib.mkSopsGenerators pkgs {
       ocr-review-bot = {

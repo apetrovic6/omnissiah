@@ -19,7 +19,7 @@
   swapDevices = lib.mkForce [ ];
 
   # QEMU does not throttle discards. Trim apart from Stygies and Ryza,
-  # without catch-up after a reboot (README "Disk limits on pve2").
+  # without catch-up after a reboot (docs/manual.md "Disk limits on pve2").
   services.fstrim.interval = "Sun 04:30";
   systemd.timers.fstrim.timerConfig = {
     Persistent = false;

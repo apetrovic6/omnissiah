@@ -224,7 +224,7 @@
                 # trust only ncps' key. A CI key rotation therefore needs no
                 # overlap here and no client change: only the current key is
                 # listed, and paths signed by an older one keep substituting
-                # (README "Rotate the CI keys").
+                # (docs/manual.md "Rotate the CI keys").
                 requireTrustedSignature = true;
                 trustedUploadKeys = [
                   (lib.removeSuffix "\n" (builtins.readFile (vars.shared "nix-ci-signing-key" "key.pub")))

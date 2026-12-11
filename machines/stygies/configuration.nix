@@ -48,11 +48,11 @@ in
     self.nixosModules.openrig
   ];
 
-  # OpenRig's agent teams, one microVM each (README "OpenRig"). The list is
+  # OpenRig's agent teams, one microVM each (docs/manual.md "OpenRig"). The list is
   # shared with tofunix, which makes each instance its forge account.
   services.imperium.openrig.instances = import ../../modules/rites/_openrig-instances.nix;
 
-  # The agent vaults as folders under /srv/obsidian (HOM-53, README "Obsidian
+  # The agent vaults as folders under /srv/obsidian (HOM-53, docs/manual.md "Obsidian
   # sync"). A vault is enabled only once a device has initialised its remote
   # (the daemon refuses to start before that anyway). `work` stays off until
   # its agent runs as its own user here (HOM-53 PR 3); `members` (the agents
@@ -114,7 +114,7 @@ in
   ];
 
   # One-time move from the old layout (~/work personal, ~/work-devzero work),
-  # README "Hermes workspaces on stygies". Activation runs before tmpfiles on a
+  # docs/manual.md "Hermes workspaces on stygies". Activation runs before tmpfiles on a
   # switch and at boot (/home is on the root filesystem), and the script ignores
   # the empty skeleton tmpfiles leaves after a refused run. It acts only while
   # ~/work-devzero exists and stops for good after a success (a done-stamp). It

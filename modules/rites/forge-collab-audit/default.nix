@@ -1,4 +1,4 @@
-# Forge write-access audit (README "Forge write-access audit").
+# Forge write-access audit (docs/manual.md "Forge write-access audit").
 { ... }:
 {
   perSystem =

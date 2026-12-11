@@ -108,7 +108,7 @@ let
     rm -rf "$tmp"
   '';
 
-  # Phase 4 (README "OpenRig", rules).
+  # Phase 4 (docs/manual.md "OpenRig", rules).
   overlay = import ./_openrig/overlay.nix { inherit lib pkgs; };
   # The forge the guest's `fj` logs in to: the stub below, over https on
   # 443 as forge.test (fj trusts the system's CAs, here with the test's),
@@ -690,7 +690,7 @@ pkgs.testers.runNixOSTest {
           print(machine.succeed(f"${checkBackup} {B}/{up[0]}"))
           modes_ok("after the round trip")
 
-      # Phase 3 (README "OpenRig"): secrets, settings, people, excludes, tmux.
+      # Phase 3 (docs/manual.md "OpenRig"): secrets, settings, people, excludes, tmux.
       import json
 
       T = "/run/rig/forgejo-token"
@@ -911,7 +911,7 @@ pkgs.testers.runNixOSTest {
           ]
           modes_ok("after phase 3")
 
-      # Phase 4 (README "OpenRig", rules): the rules in the package, fj,
+      # Phase 4 (docs/manual.md "OpenRig", rules): the rules in the package, fj,
       # Claude Code's managed settings, the seats' tools.
       FJKEYS = "/home/rig/.local/share/forgejo-cli/keys.json"
       MS = "/etc/claude-code/managed-settings.json"
@@ -1250,7 +1250,7 @@ pkgs.testers.runNixOSTest {
           )
           modes_ok("after phase 4")
 
-      # Phase 5 (README "OpenRig", teams).
+      # Phase 5 (docs/manual.md "OpenRig", teams).
       SPECS = "${home}/specs"
       STAGING = "${home}/run/tmux-staging"
       PKG = "/etc/openrig/package"

@@ -1,4 +1,4 @@
-# @openrig/cli from its npm tarball (README "OpenRig"). The recipe follows
+# @openrig/cli from its npm tarball (docs/manual.md "OpenRig"). The recipe follows
 # nixpkgs PR #589554 (buildNpmPackage over the published tarball, a vendored
 # lockfile, no build step), with node 22 (what the guest runs, and the node
 # path OpenRig records) and one source patch, below.

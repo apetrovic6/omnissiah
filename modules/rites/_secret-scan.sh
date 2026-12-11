@@ -1,6 +1,6 @@
 # secret-scan: gitleaks plus the structural checks gitleaks cannot express.
 # Packaged by modules/rites/secret-scan.nix (writeShellApplication: strict mode,
-# gitleaks, git, jq and yq-go on PATH). README "Secret scanning".
+# gitleaks, git, jq and yq-go on PATH). docs/manual.md "Secret scanning".
 #
 #   secret-scan range <base> <head>      the commits in base..head (pull requests)
 #   secret-scan push-range <before> <after>

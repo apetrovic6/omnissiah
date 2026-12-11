@@ -1,4 +1,4 @@
-# Renders one declared OpenRig team (team.nix; README "OpenRig", teams):
+# Renders one declared OpenRig team (team.nix; docs/manual.md "OpenRig", teams):
 #   render-team.py <input.json> <out> <team-default.json>
 # writes <out>/spec (the team's folder: rig.yaml and its files) and
 # <out>/seats.json (each seat's session name, runtime, agent_ref and, for a

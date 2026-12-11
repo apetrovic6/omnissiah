@@ -1,4 +1,4 @@
-# Eval check for the Hermes delegation tiers guard rails (README "Hermes delegation tiers"). Runs as
+# Eval check for the Hermes delegation tiers guard rails (docs/manual.md "Hermes delegation tiers"). Runs as
 # the flake check checks.x86_64-linux.hermes-delegation-tiers; by hand:
 #   nix eval --impure --json .#nixosConfigurations.ryza --apply \
 #     'ryza: import ./modules/rites/_hermes-delegation-tiers-test.nix { inherit ryza; }'

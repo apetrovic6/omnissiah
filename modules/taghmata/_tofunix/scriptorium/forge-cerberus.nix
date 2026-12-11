@@ -94,7 +94,7 @@ let
   # password, and goes straight into the CI_PUSH_TOKEN secret.
   #
   # First apply: the provider logs in when it is configured, so create the
-  # account alone first (README, "Machines pull requests"):
+  # account alone first (docs/manual.md, "Machines pull requests"):
   #   nix run .#tofunix -- apply -target=gitea_user.ci-bot
   ciBot = "ci-bot";
   ciCredential = "tofunix-ci-bot-forgejo-password";
@@ -129,7 +129,7 @@ let
   # cross-repository (fork) pull requests. Upstream it only READS, like every
   # other bot here: a writer outside trust.users would make upstream runs
   # untrusted, and on Forgejo 15 a plain writer can even rename master
-  # through the API (README "Precondition for trust.repos").
+  # through the API (docs/manual.md "Precondition for trust.repos").
   # Its pull request runs upstream are fork runs: untrusted, and they wait for
   # an Approve click (restricted users are never trusted with PR runs).
   #
@@ -137,10 +137,10 @@ let
   # shared `renovate-bot` var that ryza also deploys) to make the forks; the
   # service on ryza mints a short-lived token per run with the same password.
   # The provider logs in on every plan, so never regenerate the var alone
-  # (README "Renovate"). First apply: create the account alone, like ci-bot:
+  # (docs/manual.md "Renovate"). First apply: create the account alone, like ci-bot:
   #   nix run .#tofunix -- apply -target=gitea_user.renovate-bot
   # gitea_fork has no Actions setting. For a newly applied omnissiah fork,
-  # disable Actions immediately, before the first sync (README "Omnissiah
+  # disable Actions immediately, before the first sync (docs/manual.md "Omnissiah
   # fork setup"); dry-run mode deliberately never calls prepare. Normal
   # renovate-mirror prepare enforces the fork's units before each sync.
   renovateBot = "renovate-bot";
@@ -158,7 +158,7 @@ let
   # forks: read is all AGit needs, as for ci-bot, and its pull request runs are
   # untrusted and wait for an Approve click. Its SSH key is the stygies Clan
   # var the guest receives; the password is generated and only lets tofunix
-  # make the account. An instance is managed once both exist (README
+  # make the account. An instance is managed once both exist (docs/manual.md
   # "OpenRig"); the names come from the same list stygies applies.
   rigInstances = builtins.attrNames (import ../../../rites/_openrig-instances.nix);
   rigAccount = name: "rig-${name}";
@@ -254,7 +254,7 @@ in
       };
     }
     # advisory-bot existed before tofunix managed it (made by hand, user id 3),
-    # so its first apply is an import, not a create (README "Advisory bot").
+    # so its first apply is an import, not a create (docs/manual.md "Advisory bot").
     # Unrestricted as it was made; it writes only its own fork, and its
     # template grant stays at read.
     // lib.optionalAttrs manageAdvisory {
@@ -360,7 +360,7 @@ in
         (lib.nameValuePair (rigRelic name) { generator = rigCredential name; })
       ]);
     }
-    # The instance's Forgejo token, for `fj` in the guest (README "OpenRig",
+    # The instance's Forgejo token, for `fj` in the guest (docs/manual.md "OpenRig",
     # Forgejo token). Minted logged in as the account (basic auth, its
     # generated password), like ci-bot's: the provider logs in on every plan,
     # so a new instance's account must exist first
@@ -374,7 +374,7 @@ in
     # GET /api/v1/user. The account bounds it (restricted, read grants only,
     # no repos or forks of its own, its runs wait for an Approve). tofunix
     # doesn't deliver it; export it into the stygies var, refusing an empty
-    # one (README "OpenRig", Forgejo token):
+    # one (docs/manual.md "OpenRig", Forgejo token):
     #   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
     #     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token
     # Rotate with `apply -replace=gitea_token.rig-<name>`, then the export
@@ -459,7 +459,7 @@ in
   # Logs in as advisory-bot (basic auth) to fork the template and to mint the
   # nightly's PAT. Like ci-bot's provider it logs in on every plan, so the
   # account's password must match the var: never regenerate the var alone
-  # (README "Machines pull requests", same rule).
+  # (docs/manual.md "Machines pull requests", same rule).
   reliquary.advisory_bot_password = lib.mkIf manageAdvisory {
     generator = advisoryCredential;
   };

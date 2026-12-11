@@ -5,7 +5,7 @@
 # generate_setup_uri.ts, on the Commonlib it resolves, 0.2.0), so the daemons
 # are compared with what the real devices got, not with themselves.
 #
-#   projects   The README's first device: the admin login rebuilds the remote
+#   projects   docs/manual.md's first device: the admin login rebuilds the remote
 #              from the device's notes, then the Job re-applies _security.
 #              Later the device rebuilds again under the running daemon, and
 #              the runbook (Job, livesync-refetch) is followed.
@@ -468,7 +468,7 @@ pkgs.testers.runNixOSTest {
         }
         for k, val in observed.items():
             print(f"OBSERVED {k}: {val!r}")
-        # What README "Agent vaults on stygies" says about a refetch:
+        # What docs/manual.md "Agent vaults on stygies" says about a refetch:
         # stygies' files go back to the remote (the agent's lockout writes,
         # and what the device deleted before rebuilding), and a file changed
         # on both sides keeps both revisions as a conflict.

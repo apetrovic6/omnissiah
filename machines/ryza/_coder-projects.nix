@@ -14,7 +14,7 @@ let
       host = "forge.${noosphere.domain}";
       gitBase = "https://${host}";
       tokenGenerator = "hermes-forgejo-noosphere-token";
-      # Needs the bot's account and runtime PAT (README, "Hermes on noosphere
+      # Needs the bot's account and runtime PAT (docs/manual.md, "Hermes on noosphere
       # Forgejo"). While false, no clan var is declared for it, so no deploy
       # prompts for the PAT, and no Hermes tooling touches this host.
       botEnabled = true;
@@ -98,7 +98,7 @@ let
     else if disabled == [ ] then
       projects
     else
-      throw "machines/ryza/_coder-projects.nix: project(s) ${builtins.concatStringsSep ", " disabled} use a forge with botEnabled = false. Finish the bot account and PAT steps in the README, then set botEnabled = true for that forge in the same commit as its PAT var.";
+      throw "machines/ryza/_coder-projects.nix: project(s) ${builtins.concatStringsSep ", " disabled} use a forge with botEnabled = false. Finish the bot account and PAT steps in docs/manual.md, then set botEnabled = true for that forge in the same commit as its PAT var.";
 in
 {
   inherit forges check;

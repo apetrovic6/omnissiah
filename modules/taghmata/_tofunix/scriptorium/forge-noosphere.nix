@@ -150,7 +150,7 @@ in
     };
 
   # The master rule the CI dispatcher requires before it trusts a repo's
-  # default-branch runs (README "Precondition for `trust.repos`"): merges and
+  # default-branch runs (docs/manual.md "Precondition for `trust.repos`"): merges and
   # pushes by manjo alone, no teams, no unprotected files. Keep this list
   # equal to the noosphere-user pool's trust.repos in
   # modules/rites/forgejo-runner-ephemeral.nix; a repo listed there without

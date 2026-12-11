@@ -1,4 +1,4 @@
-# Daily audit of who can write where on the forge (README "Forge write-access audit").
+# Daily audit of who can write where on the forge (docs/manual.md "Forge write-access audit").
 #
 # Forgejo 15 lets a plain code writer rename a protected default branch: the protection rule follows the
 # rename, the old name is free, and the writer can recreate it unprotected (reproduced live on 15.0.12,

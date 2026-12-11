@@ -4,7 +4,7 @@
 #
 # Editors load it from the repository root, where they start nixd:
 #   (import ./modules/manufactorum/_nixd.nix {}).options.nixos
-# .helix/languages.toml does that for helix; README "Editor: nixd" has the
+# .helix/languages.toml does that for helix; docs/manual.md "Editor: nixd" has the
 # rest. The `_` prefix keeps import-tree from reading it as a flake module.
 #
 # NixOS options are the union of every machine's. A module declares its

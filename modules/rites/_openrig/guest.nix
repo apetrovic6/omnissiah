@@ -1,4 +1,4 @@
-# The OpenRig part of a guest (README "OpenRig"): the rig user, its tools, the
+# The OpenRig part of a guest (docs/manual.md "OpenRig"): the rig user, its tools, the
 # store package, the daemon's user unit with what runs before it (version
 # gate, mode belt, `rig config` settings, git excludes) and after it (the
 # declared people), the secrets it gets from the VM's credentials, and tmux;
@@ -21,7 +21,7 @@ let
   system = pkgs.stdenv.hostPlatform.system;
   llm = self.inputs.magos.inputs.llm-agents.packages.${system};
   magos = self.inputs.magos.packages.${system};
-  # The live `starter` rig still names agent specs in the npm install (README
+  # The live `starter` rig still names agent specs in the npm install (docs/manual.md
   # "OpenRig", migration), so it stays on disk, behind the store package,
   # until `legacyNpmGlobal` is turned off.
   npmPrefix = "$HOME/.npm-global";
@@ -35,7 +35,7 @@ let
   # node + bin-wrapper.js path the daemon records.
   rigBin = "/etc/profiles/per-user/rig/bin/rig";
 
-  # rig-secrets writes it (README "OpenRig", Forgejo token): the instance
+  # rig-secrets writes it (docs/manual.md "OpenRig", Forgejo token): the instance
   # account's token, empty while it has none.
   forgejoToken = "${dirOf claudeEnv}/forgejo-token";
   # Where the units below keep what they need between starts.
@@ -66,7 +66,7 @@ let
   node = lib.getExe package.nodejs;
   rig = lib.getExe package;
 
-  # README "OpenRig", rules. What every Claude Code process in the guest
+  # docs/manual.md "OpenRig", rules. What every Claude Code process in the guest
   # reads as managed policy (2.1.334 reads /etc/claude-code on Linux; `claude
   # doctor` lists its rules as "managed policy settings"): the allowances
   # (the kernel's seats have no spec-level claude_permissions), the `gh`
@@ -125,7 +125,7 @@ let
     }
     // lib.optionalAttrs (deniedMcp != [ ]) { deniedMcpServers = deniedMcp; };
 
-  # The pull request commands the rules teach (README "OpenRig", rules), so
+  # The pull request commands the rules teach (docs/manual.md "OpenRig", rules), so
   # a seat runs one allowed command instead of a push whose `$(base64 …)`
   # or quoted multi-line text Claude Code can't check (and asks about).
   # Each takes named options only and refuses anything else, pushes exactly
@@ -267,7 +267,7 @@ let
     '';
   };
 
-  # Logs `fj` in as the instance's account (README "OpenRig", rules): the
+  # Logs `fj` in as the instance's account (docs/manual.md "OpenRig", rules): the
   # login fj 0.7.0 keeps in ~/.local/share/forgejo-cli/keys.json, written
   # here with jq, with no network and no logout window (`fj auth add-token`
   # keeps an existing login, and would fetch the alias below from the forge
@@ -314,7 +314,7 @@ let
     '';
   };
 
-  # README "OpenRig", teams: each declared team rendered (team.nix), and
+  # docs/manual.md "OpenRig", teams: each declared team rendered (team.nix), and
   # copied into OpenRig's spec library before every daemon start.
   teams = lib.mapAttrs (
     name: team:
@@ -390,7 +390,7 @@ let
   # After each daemon start (openrig-reconcile), per declared team. The
   # live rig counts as the Nix team's only when every seat present in both
   # names the agent the Nix spec names; otherwise it is reported and left
-  # alone (README "OpenRig", migration).
+  # alone (docs/manual.md "OpenRig", migration).
   reconcileTeams = lib.concatStrings (
     lib.mapAttrsToList (
       name: drv:
@@ -435,7 +435,7 @@ let
     touch $out
   '';
 
-  # ExecStartPre (README "OpenRig", settings): `rig config set` for each key
+  # ExecStartPre (docs/manual.md "OpenRig", settings): `rig config set` for each key
   # declared now, `rig config reset` for each one applied before and no
   # longer declared. The state file lists what Nix has set; it is written
   # before anything is touched with both lists, so a start that stops
@@ -557,7 +557,7 @@ let
     '';
   };
 
-  # After each daemon start (README "OpenRig", people): a declared person who
+  # After each daemon start (docs/manual.md "OpenRig", people): a declared person who
   # is missing is added; one who exists gets only display name and delivery
   # class set, so bindings, subscriptions and availability stay as made in
   # the guest. Never `human add --replace`, and nobody undeclared is touched.
@@ -635,7 +635,7 @@ let
         '') (lib.filterAttrs (_: h: h.default) cfg.humans)
       )}
 
-      # Teams (README "OpenRig", teams). Errors are collected; drift is
+      # Teams (docs/manual.md "OpenRig", teams). Errors are collected; drift is
       # only reported.
       errors=()
       tmp=$(mktemp -d)
@@ -701,7 +701,7 @@ let
           .[] | select($live[0][.seat] != null and $live[0][.seat].agentRef != .agentRef)
           | "\(.seat): \($live[0][.seat].agentRef) (Nix: \(.agentRef))"' "$seats")
         if [ -n "$foreign" ]; then
-          echo "$say: DRIFT, the rig doesn't run the Nix spec's agents (README \"OpenRig\", migration); its seats are left alone:"
+          echo "$say: DRIFT, the rig doesn't run the Nix spec's agents (docs/manual.md \"OpenRig\", migration); its seats are left alone:"
           printf '  %s\n' "$foreign"
           return
         fi
@@ -853,7 +853,7 @@ let
     });
   '';
 
-  # README "OpenRig", upgrades. Migrations only go forward, so an older
+  # docs/manual.md "OpenRig", upgrades. Migrations only go forward, so an older
   # package must not open a database a newer one has run on.
   versionGate = pkgs.writeShellApplication {
     name = "openrig-version-gate";
@@ -875,7 +875,7 @@ let
           cat >&2 <<EOF
       openrig-version-gate: refusing to start OpenRig $new: $home was last run by $old.
       Its database may carry migrations $new doesn't know. To go back on purpose
-      (README "OpenRig", rollback): set allowDowngradeFrom = "$old" for this
+      (docs/manual.md "OpenRig", rollback): set allowDowngradeFrom = "$old" for this
       instance and deploy; with the daemon stopped, copy the newest
       $home/backups/nix/$new-to-$old-*.sqlite over openrig.sqlite and delete its
       -wal and -shm; then restart the VM.
@@ -1006,7 +1006,7 @@ in
             team.runtime == "codex"
             || lib.any (pod: lib.any (s: s.runtime == "codex") (lib.attrValues pod)) (lib.attrValues team.seats)
           )
-          "openrigGuest: team ${name} has Codex seats; they need `codex login --device-auth` as rig in the guest (README \"OpenRig\", teams)."
+          "openrigGuest: team ${name} has Codex seats; they need `codex login --device-auth` as rig in the guest (docs/manual.md \"OpenRig\", teams)."
       ) cfg.teams
     );
 
@@ -1040,7 +1040,7 @@ in
         pkgs.gnumake
         pkgs.gcc
       ]
-      # The repositories' own check tools (README "OpenRig", seat tools).
+      # The repositories' own check tools (docs/manual.md "OpenRig", seat tools).
       ++ cfg.seatTools
       # The pull request commands the rules teach.
       ++ [
@@ -1174,7 +1174,7 @@ in
     };
 
     # The secrets the agents' tools read, rewritten from the VM's credentials
-    # at every boot (README "OpenRig"), on tmpfs, rig only. The Forgejo token
+    # at every boot (docs/manual.md "OpenRig"), on tmpfs, rig only. The Forgejo token
     # is the instance account's (tofunix mints it into the stygies var
     # openrig-<name>-forgejo-token). Missing or empty means no Forgejo login:
     # the file is empty and nothing fails. Anything but 40 hex digits leaves

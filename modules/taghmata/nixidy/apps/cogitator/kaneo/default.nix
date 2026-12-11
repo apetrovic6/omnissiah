@@ -1,5 +1,5 @@
 # Kaneo, the project/task tracker, from its official chart (usekaneo/kaneo).
-# The Cerberus deployment is retired. See README "Kaneo on the cluster".
+# The Cerberus deployment is retired. See docs/manual.md "Kaneo on the cluster".
 # PostgreSQL is CNPG pg-kaneo; the existing Better Auth and Garage upload
 # credentials stay in use. The old lab hostname remains an uncached 307.
 #
