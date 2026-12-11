@@ -36,6 +36,8 @@
       services.imperium.awscli = {
         enable = true;
         profiles.natl = "sso";
+        profiles.natl-ro = "sso";
+        profiles.natl-dev = "sso";
       };
 
       # ── Pi / OMP: declarative API key injection via sops ──────────
