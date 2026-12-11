@@ -2896,6 +2896,18 @@ resources by type and name, not by file, so declarations can move freely.
 `nix build .#tofunix.tfjson` builds the generated configuration: the same store
 path before and after a refactor means the plan cannot have changed.
 
+The cerberus forge is the one client outside the cluster with a secret, so its
+secret reaches cerberus through the clan var `cerberus/forgejo-oidc`, set from
+tofu (never typed in) and refusing an empty output:
+
+```sh
+t=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$t" ] \
+  && printf %s "$t" | clan vars set cerberus forgejo-oidc/client-secret; unset t
+```
+
+Then deploy cerberus: `forgejo-oidc-config.service` updates the existing
+"Pocket ID" login source (ID 2) in place.
+
 ### Disk limits on pve2
 
 mars (VM 100) is an etcd member. It was made by hand and is not in tofunix. Its
