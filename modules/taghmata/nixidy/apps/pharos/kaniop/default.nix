@@ -7,12 +7,13 @@ in
   nixidy.envs.prod.apps.kaniop =
     { charts, ... }:
     let
-      namespace = "default";
+      namespace = "kaniop";
       chart = charts.pando85.kaniop;
     in
     {
       applications.kaniop-crds = {
-        inherit namespace;
+        # Cluster-scoped CRDs: keep them where they are.
+        namespace = "default";
         annotations."argocd.argoproj.io/sync-wave" = "-20";
         syncPolicy = {
           # Pruning a CRD would also delete its custom resources.
@@ -24,6 +25,7 @@ in
 
       applications.kaniop = {
         inherit namespace;
+        createNamespace = true;
         annotations."argocd.argoproj.io/sync-wave" = "-10";
         # The root app does not wait for child health. Sync this app manually
         # after the CRDs are Established.

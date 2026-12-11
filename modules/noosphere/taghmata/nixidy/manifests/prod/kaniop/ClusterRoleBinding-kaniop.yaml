@@ -16,4 +16,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: kaniop
-    namespace: default
+    namespace: kaniop
