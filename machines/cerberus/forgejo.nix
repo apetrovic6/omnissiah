@@ -78,7 +78,7 @@ in
     };
 
     sso = {
-      enable = false;
+      enable = true;
       providerName = "Pocket ID";
       autoDiscoverUrl = "https://id.noosphere.uk/.well-known/openid-configuration";
     };
