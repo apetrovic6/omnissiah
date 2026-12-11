@@ -28,7 +28,6 @@ spec:
         - args:
             - --policy-config-file=/policy-dir/policy.yaml
             - --descheduling-interval=30m
-            - --dry-run=true
             - --v=3
           command:
             - /bin/descheduler

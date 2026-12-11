@@ -4,7 +4,9 @@
 # 2026-12-11 terra and sol were at 98% and 97% of their allocatable memory in
 # requests, luna at 65%.
 #
-# DRY RUN: `cmdOptions.dry-run` makes every run only log what it would evict.
+# LIVE since 2026-12-11 (dry-run plan: terra overutilized at 98% memory requests,
+# luna/sol targets). Every 30 min it evicts at most 3 pods per node, 5 per run.
+# Kill switch: scale the Deployment to 0, or set `cmdOptions.dry-run = true` again.
 # Read it with `kubectl --context default -n descheduler logs deploy/descheduler`.
 # Turning it on for real is deleting that one line; plan and expected moves in
 # ~/.herdr/notes/hom200-descheduler-plan.md.
@@ -93,12 +95,12 @@
           chart = charts.descheduler.descheduler;
 
           values = {
-            # A long-running Deployment, not a CronJob, while dry-run is on: in dry-run
+            # A long-running Deployment, not a CronJob. In dry-run
             # mode the first cycle of a process runs against a fake cache that has not
             # synced yet and sees no pods (kubernetes-sigs/descheduler#1943, fix #1949
             # unreleased), so every CronJob run reported zero usage. From the second
-            # cycle on, a Deployment sees the real cluster. Back to a CronJob once live
-            # or once a fixed release lands.
+            # cycle on, a Deployment sees the real cluster; kept live too (one small
+            # pod), so a dry-run can be switched back on at any time.
             kind = "Deployment";
             deschedulingInterval = "30m";
             # CronJob mode: off the hour and the half hour, when the other CronJobs start.
@@ -109,7 +111,6 @@
             failedJobsHistoryLimit = 3;
 
             cmdOptions = {
-              dry-run = true;
               v = 3;
             };
 
