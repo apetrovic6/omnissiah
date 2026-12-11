@@ -5,7 +5,7 @@
 # requests, luna at 65%.
 #
 # DRY RUN: `cmdOptions.dry-run` makes every run only log what it would evict.
-# Read a run with `kubectl --context default -n descheduler logs job/<name>`.
+# Read it with `kubectl --context default -n descheduler logs deploy/descheduler`.
 # Turning it on for real is deleting that one line; plan and expected moves in
 # ~/.herdr/notes/hom200-descheduler-plan.md.
 #
@@ -93,8 +93,15 @@
           chart = charts.descheduler.descheduler;
 
           values = {
-            kind = "CronJob";
-            # Off the hour and the half hour, when the other CronJobs start.
+            # A long-running Deployment, not a CronJob, while dry-run is on: in dry-run
+            # mode the first cycle of a process runs against a fake cache that has not
+            # synced yet and sees no pods (kubernetes-sigs/descheduler#1943, fix #1949
+            # unreleased), so every CronJob run reported zero usage. From the second
+            # cycle on, a Deployment sees the real cluster. Back to a CronJob once live
+            # or once a fixed release lands.
+            kind = "Deployment";
+            deschedulingInterval = "30m";
+            # CronJob mode: off the hour and the half hour, when the other CronJobs start.
             schedule = "7,37 * * * *";
             startingDeadlineSeconds = 300;
             activeDeadlineSeconds = 600;
