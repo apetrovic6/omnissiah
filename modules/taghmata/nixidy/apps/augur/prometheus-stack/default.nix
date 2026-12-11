@@ -33,14 +33,6 @@
         inherit namespace;
         createNamespace = true;
 
-        # HANDOVER GUARD (grafana split, 2026-12-11): the grafana objects this app
-        # used to render are adopted by the new `grafana` app via tracking-id. Until
-        # that adoption is verified live, automated pruning must be off, or this
-        # app's first sync after the merge could delete them before the new app
-        # applies them. Restore `prune = true` in a follow-up once every grafana
-        # object carries tracking-id `grafana:` (see the handover runbook).
-        syncPolicy.autoSync.prune = false;
-
         helm.releases = {
           kube-state-metrics = subchart "kube-state-metrics" {
             fullnameOverride = "kube-state-metrics";

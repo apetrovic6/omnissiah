@@ -36,7 +36,13 @@
         annotations = initialWave "0";
         # The root app orders Application creation, not readiness. Sync after
         # the kaniop Deployment is available; no existing Argo config changes.
-        syncPolicy.autoSync.enable = false;
+        # Manual sync, in order (CRDs → operator → Kanidm). pruneLast keeps the rendered
+        # syncPolicy non-empty: an empty `syncPolicy: {}` is dropped on apply and leaves the
+        # parent `apps` app permanently OutOfSync.
+        syncPolicy = {
+          autoSync.enable = false;
+          syncOptions.pruneLast = true;
+        };
 
         ingresses.${idm} = {
           inherit namespace tlsSecret;

@@ -29,7 +29,13 @@ in
         annotations."argocd.argoproj.io/sync-wave" = "-10";
         # The root app does not wait for child health. Sync this app manually
         # after the CRDs are Established.
-        syncPolicy.autoSync.enable = false;
+        # Manual sync, in order (CRDs → operator → Kanidm). pruneLast keeps the rendered
+        # syncPolicy non-empty: an empty `syncPolicy: {}` is dropped on apply and leaves the
+        # parent `apps` app permanently OutOfSync.
+        syncPolicy = {
+          autoSync.enable = false;
+          syncOptions.pruneLast = true;
+        };
 
         helm.releases.kaniop = {
           inherit chart;
