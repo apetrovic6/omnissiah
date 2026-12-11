@@ -10,7 +10,7 @@
     # removed, together with its `blocky_url` variable, since its buttons call
     # Blocky's API, which is deliberately not reachable from Grafana; the
     # neighbouring "Failed list downloads" stat widened into the gap.
-    applications.prometheus-grafana.resources.configMaps.blocky-grafana-dashboard = {
+    applications.grafana.resources.configMaps.blocky-grafana-dashboard = {
       metadata = {
         namespace = "observability";
         labels.grafana_dashboard = "1";

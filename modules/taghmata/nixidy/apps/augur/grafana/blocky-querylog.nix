@@ -44,7 +44,7 @@
       )) [ "__inputs" ];
     in
     {
-      applications.prometheus-grafana = {
+      applications.grafana = {
         yamls = lib.optionals datasourceReady [ (builtins.readFile datasourceSecretYaml) ];
 
         resources.configMaps.blocky-query-dashboard = {
