@@ -145,6 +145,19 @@
               # node instead of moving to the one standby.
               instances = 2;
 
+              # HOM-52: 7-day usage per instance (VictoriaMetrics): memory p95
+              # 130 Mi / max 146 Mi, CPU p90 0.043 cores. Request keeps the
+              # instances out of BestEffort and is >= shared_buffers (128 MB,
+              # the template default); the 1Gi limit bounds a runaway query.
+              # No CPU limit.
+              resources = {
+                requests = {
+                  cpu = "50m";
+                  memory = "160Mi";
+                };
+                limits.memory = "1Gi";
+              };
+
               storage.size = "50Gi";
               walStorage.size = "50Gi";
               plugins = [

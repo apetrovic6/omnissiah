@@ -28,6 +28,12 @@ spec:
       max_connections: "50"
       shared_buffers: 128MB
   primaryUpdateStrategy: unsupervised
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 20m
+      memory: 240Mi
   storage:
     size: 1Gi
     storageClass: local-path-cnpg
