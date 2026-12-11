@@ -1,0 +1,27 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: descheduler
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 30s
+      path: /metrics
+      port: http-metrics
+      relabelConfigs:
+        - action: replace
+          replacement: descheduler
+          targetLabel: job
+      scheme: https
+      scrapeTimeout: 10s
+      tlsConfig:
+        insecureSkipVerify: true
+  namespaceSelector:
+    matchNames:
+      - descheduler
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: descheduler
+      app.kubernetes.io/name: descheduler

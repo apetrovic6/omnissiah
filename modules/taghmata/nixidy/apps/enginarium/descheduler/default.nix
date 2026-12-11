@@ -102,6 +102,10 @@
             # cycle on, a Deployment sees the real cluster; kept live too (one small
             # pod), so a dry-run can be switched back on at any time.
             kind = "Deployment";
+            # The chart's metrics Service (headless, port http-metrics/10258,
+            # HTTPS with a self-signed cert). VMAgent scrapes it via the
+            # `descheduler` VMServiceScrape in apps/augur/victoria-metrics.
+            service.enabled = true;
             deschedulingInterval = "30m";
             # CronJob mode: off the hour and the half hour, when the other CronJobs start.
             schedule = "7,37 * * * *";

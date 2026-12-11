@@ -1,0 +1,40 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-descheduler
+  namespace: observability
+spec:
+  groups:
+    - name: descheduler.evictions
+      rules:
+        - alert: DeschedulerEvictionSpike
+          annotations:
+            description: 'sum(increase(descheduler_pods_evicted_total{result="success"}[1h])) is {{ $value }}. The descheduler runs every 30 minutes and is capped at 5 evictions per run (3 per node), so this means back-to-back saturated passes. Check `kubectl --context default -n descheduler logs deploy/descheduler | grep ''Evicted pods''` and node memory headroom (`kubectl --context default top nodes`). Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.'
+            summary: Descheduler evicted more than 10 pods in the last hour
+          expr: sum(increase(descheduler_pods_evicted_total{result="success"}[1h])) > 10
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: warning
+        - alert: DeschedulerEvictionFailures
+          annotations:
+            description: 'descheduler_pods_evicted_total{result="error"} increased by {{ $value }} in the last hour: the eviction API refused a pod the descheduler tried to move. Check `kubectl --context default -n descheduler logs deploy/descheduler | grep -i ''Error evicting''` for the per-pod reason (usually a PodDisruptionBudget or the eviction API). Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.'
+            summary: Descheduler failed to evict pods in the last hour
+          expr: sum(increase(descheduler_pods_evicted_total{result="error"}[1h])) > 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: warning
+    - name: descheduler.availability
+      rules:
+        - alert: DeschedulerNotRunning
+          annotations:
+            description: 'The descheduler target (job=descheduler, namespace descheduler) has been down or absent from VictoriaMetrics for over 15 minutes, so no eviction alerts can fire. Check `kubectl --context default -n descheduler get deploy,po descheduler` and `kubectl --context default -n descheduler logs deploy/descheduler`. Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.'
+            summary: Descheduler is not being scraped
+          expr: (up{job="descheduler"} == 0) or absent(up{job="descheduler"})
+          for: 15m
+          labels:
+            alert_source: vmalert
+            severity: warning

@@ -425,6 +425,36 @@ in
       };
     };
 
+    descheduler = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "descheduler" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/name" = "descheduler";
+          "app.kubernetes.io/instance" = "descheduler";
+        };
+        endpoints = [
+          {
+            port = "http-metrics";
+            path = "/metrics";
+            scheme = "https";
+            interval = "30s";
+            scrapeTimeout = "10s";
+            # The descheduler serves /metrics over HTTPS with a self-signed
+            # cert (same endpoint as its liveness probe).
+            tlsConfig.insecureSkipVerify = true;
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "descheduler";
+                targetLabel = "job";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
     longhorn = {
       metadata = meta;
       spec = {

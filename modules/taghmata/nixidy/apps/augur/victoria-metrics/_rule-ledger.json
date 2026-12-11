@@ -1,15 +1,15 @@
 {
   "source_chart": "kube-prometheus-stack-94.6.0",
-  "source_cr_count": 39,
+  "source_cr_count": 40,
   "summary": {
     "action:inapplicable": 13,
     "action:preserve": 187,
-    "action:preserve_custom": 46,
+    "action:preserve_custom": 49,
     "action:replace": 1,
     "action:rewrite": 28,
-    "alert": 189,
+    "alert": 192,
     "record": 86,
-    "total": 275
+    "total": 278
   },
   "entries": [
     {
@@ -361,6 +361,36 @@
       "action": "preserve",
       "target_cr": "cnpg",
       "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+    },
+    {
+      "cr": "descheduler",
+      "group": "descheduler.evictions",
+      "name": "DeschedulerEvictionSpike",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-descheduler",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "descheduler",
+      "group": "descheduler.evictions",
+      "name": "DeschedulerEvictionFailures",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-descheduler",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
+    },
+    {
+      "cr": "descheduler",
+      "group": "descheduler.availability",
+      "name": "DeschedulerNotRunning",
+      "occurrence": 0,
+      "kind": "alert",
+      "action": "preserve_custom",
+      "target_cr": "vm-descheduler",
+      "reason": "Defined natively in _custom-rules.nix from cartographa/inventory."
     },
     {
       "cr": "forge-collab-audit",
