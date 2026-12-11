@@ -68,6 +68,37 @@
       # crashes RS2014 at startup under Proton (only needed for >32 threads).
       cdlcDll = ../../relics/rocksmith/D3DX9_42.dll;
 
+      # RS Extended Range (7/8-string guitar, 5/6-string bass) — a
+      # dinput8.dll proxy. Upstream supports only the September 2022 build
+      # (crc 0xd1b38fcb) on Windows; Proton is untested upstream. The
+      # headstock models are built on first launch into rsxr/headstock in
+      # the game dir (game-derived, not shipped). Charts: *_rsxr_p.psarc.
+      # https://github.com/SomeeName/rs-extended-range
+      rsxr = pkgs.fetchzip {
+        url = "https://github.com/SomeeName/rs-extended-range/releases/download/v1.0.0-beta.6/rsxr-1.0.0-beta.6.zip";
+        hash = "sha256-qoKuUeyyS3a6mNqot8lX5WII6smqx93eqc6ga4UDMK4=";
+        stripRoot = false;
+      };
+
+      # The release dinput8.dll patches nothing under Proton's WoW64 mode
+      # (PROTON_USE_WOW64=1, needed by PipeASIO): a thread held in a syscall
+      # reports SegFs 0, the freeze refuses it as no-fs and the main batch is
+      # never written. This is 1.0.0-beta.6 plus the fix (TEB from
+      # ThreadBasicInformation), built with MSVC 14.52 under msvc-wine from
+      # branch fix/wow64-teb-fallback (commit a457645). Drop it and use the
+      # release DLL again once a release contains the fix.
+      rsxrDll = ../../relics/rocksmith/rsxr-dinput8-wow64-fix.dll;
+
+      # Copies the mod into the game dir. rsxr.ini is seeded only when
+      # missing, so edits made in the game or by hand survive redeploys.
+      installRsxr = gameDir: ''
+        install -m644 ${rsxrDll} "${gameDir}/dinput8.dll"
+        install -m644 -t "${gameDir}" ${rsxr}/bin/Release/rsxr_headstock*
+        install -d -m755 "${gameDir}/chord-diagrams"
+        install -m644 -t "${gameDir}/chord-diagrams" ${rsxr}/bin/Release/chord-diagrams/*
+        [ -e "${gameDir}/rsxr.ini" ] || install -m644 ${rsxr}/bin/Release/rsxr.ini "${gameDir}/rsxr.ini"
+      '';
+
       # Home Manager overrides on top of the nixos-rocksmith HM module:
       # PipeASIO with 2 input channels + Zen-Go RS_ASIO.ini channel map
       # + CDLC enabler DLL + repatch/sync helpers.
@@ -110,9 +141,13 @@
             if [ -d "${gameDir}" ]; then
               install -m644 ${iniFile} "${gameIni}"
               install -m644 ${cdlcDll} "${gameDir}/D3DX9_42.dll"
-              echo "rocksmith: wrote Zen-Go channel map + CDLC enabler to ${gameDir}"
+              ${installRsxr gameDir}
+              echo "rocksmith: wrote Zen-Go channel map + CDLC enabler + RS Extended Range to ${gameDir}"
             fi
           '';
+
+          # Wine prefers its builtin dinput8; load the mod's proxy instead.
+          programs.steam.config.apps."221680".dllOverrides.dinput8 = "n,b";
 
           # Fresh-install helper: after installing RS2014 in Steam and
           # launching it ONCE (creates the Proton prefix), run `rocksmith-patch`
@@ -138,6 +173,7 @@
                 /run/current-system/sw/bin/steam-run ${pkgs.patch-rocksmith}/bin/patch-rocksmith
                 install -m644 ${iniFile} "${gameIni}"
                 install -m644 ${cdlcDll} "${gameDir}/D3DX9_42.dll"
+                ${installRsxr gameDir}
                 echo "Done. Launch Rocksmith from Steam."
               '';
             })
