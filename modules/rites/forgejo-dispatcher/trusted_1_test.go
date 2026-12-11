@@ -623,7 +623,7 @@ func TestTrustedJob_org_trust_allowlist_and_schedule_identity(t *testing.T) {
 		t.Run(fmt.Sprintf("case_%d", i), func(t *testing.T) {
 			trust := map[string]any{
 				"repos": map[string]any{
-					strconv.FormatInt(testRepoID, 10): map[string]any{"owner": testOrg, "name": "inanna", "schedules": tc.schedules},
+					strconv.FormatInt(testRepoID, 10): map[string]any{"owner": testOrg, "name": "inanna", "schedules": tc.schedules, "pullRequests": false},
 				},
 				"users": []any{"manjo"},
 			}
@@ -684,12 +684,12 @@ func TestTrustedJob_untrusted_runs_get_nothing_and_keep_running(t *testing.T) {
 		fields map[string]any
 	}
 	cases := []rc{
-		{"fork or AGit pull request", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testHermesID}})},
-		{"fork or AGit pull request", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testOwnerID}})},
-		{"fork or AGit pull request", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testHermesID}, "approved_by": testOwnerID})},
+		{"pull request trust not enabled for this repository", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testHermesID}})},
+		{"pull request trust not enabled for this repository", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testOwnerID}})},
+		{"pull request trust not enabled for this repository", mergeMap(fork, map[string]any{"trigger_user": map[string]any{"id": testHermesID}, "approved_by": testOwnerID})},
 		{"awaiting approval", map[string]any{"need_approval": true}},
 		{"push user not in the trust allowlist", map[string]any{"trigger_user": map[string]any{"id": testHermesID, "login": "hermes"}}},
-		{"event is not push", map[string]any{"event": "pull_request", "trigger_event": "pull_request"}},
+		{"pull request trust not enabled for this repository", map[string]any{"event": "pull_request", "trigger_event": "pull_request"}},
 		{"event is not push", map[string]any{"event": "pull_request", "trigger_event": "pull_request_target"}},
 		{"event is not push", map[string]any{"event": "issue_comment", "trigger_event": "issue_comment"}},
 	}

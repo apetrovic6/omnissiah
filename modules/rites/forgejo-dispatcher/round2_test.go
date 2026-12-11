@@ -562,7 +562,7 @@ func TestInheritedGaps_ReviewRound2(t *testing.T) {
 		pm := pilotPoolMap(nil)
 		pm["trust"] = map[string]any{
 			"repos": map[string]any{
-				strconv.FormatInt(testRepoID, 10): map[string]any{"owner": "manjo", "name": testRepoName, "schedules": true},
+				strconv.FormatInt(testRepoID, 10): map[string]any{"owner": "manjo", "name": testRepoName, "schedules": true, "pullRequests": false},
 			},
 			"users": []any{"hermes"},
 		}

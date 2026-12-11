@@ -642,9 +642,10 @@ func decodeStrictOrderedObject(data []byte) ([]orderedEntry, error) {
 }
 
 type TrustRepo struct {
-	Owner     string
-	Name      string
-	Schedules bool
+	Owner        string
+	Name         string
+	Schedules    bool
+	PullRequests bool
 }
 
 // Pool holds trusted local config for one Forgejo owner queue.
@@ -819,22 +820,24 @@ func newPoolFromMap(name string, entry map[string]any) (*Pool, error) {
 			return nil, errors.New("invalid trust repo id")
 		}
 		repoMap, ok := rawRepo.(map[string]any)
-		if !ok || len(repoMap) != 3 {
+		if !ok || len(repoMap) != 4 {
 			return nil, errors.New("invalid trust repo entry")
 		}
 		rOwner, ok1 := matchesAny(loginNameRe, repoMap["owner"])
 		rName, ok2 := matchesAny(repoNameRe, repoMap["name"])
 		rSched, ok3 := repoMap["schedules"].(bool)
-		if !ok1 || !ok2 || !ok3 ||
+		rPR, ok4 := repoMap["pullRequests"].(bool)
+		if !ok1 || !ok2 || !ok3 || !ok4 ||
 			asciiLower(rOwner) != asciiLower(owner) ||
 			rName == "." || rName == ".." ||
 			(!dispatchOwner && !dispatchRepos[repoID]) {
 			return nil, errors.New("invalid trust repo metadata")
 		}
 		trustRepos[repoID] = TrustRepo{
-			Owner:     rOwner,
-			Name:      rName,
-			Schedules: rSched,
+			Owner:        rOwner,
+			Name:         rName,
+			Schedules:    rSched,
+			PullRequests: rPR,
 		}
 	}
 

@@ -292,7 +292,12 @@ in
                     # sccache key like a push. Safe under the trust precondition:
                     # master takes pushes and merges by manjo alone (tofunix
                     # forge-cerberus.nix `repos.rust-app-template`).
-                    "9" = repo "manjo" "rust-app-template" // lib.optionalAttrs largeActive { schedules = true; };
+                    "9" =
+                      repo "manjo" "rust-app-template"
+                      // {
+                        pullRequests = true;
+                      }
+                      // lib.optionalAttrs largeActive { schedules = true; };
                   }
                   // lib.optionalAttrs takeover {
                     "30" = repo "manjo" "pilot";
@@ -2274,6 +2279,29 @@ in
                             the trust.repos precondition holds and a schedule needs the cache.
                           '';
                         };
+                        pullRequests = mkOption {
+                          type = types.bool;
+                          default = false;
+                          description = ''
+                            Trust this repository's owner same-repo pull_request runs (branch flow AND
+                            AGit refs/for). A run qualifies only when its poster, sender and trigger user
+                            all equal the pinned trust user AND each other, the head and base repo equal
+                            this repo, the base is the default branch, the action is opened or
+                            synchronized, the flow matches is_fork_pull_request, head.sha equals the run
+                            commit, payload number equals pull_request.number, and a live re-read of the
+                            PR before delivery still shows it open with the same poster, flow, base,
+                            repo and head. Forgejo (v17) marks every AGit PR is_fork_pull_request=true,
+                            lets any read-only account push refs/for, and allows direct force-push of an
+                            AGit head refs/pull/N/head by code-write or the poster, so the identity pins
+                            plus WriterGap (no writer outside trust.users) and head.sha==commit_sha are
+                            the boundary, not the fork flag, head==base, or a branch-name prefix. Trusted
+                            PR runs deliver the ncps upload pair but NEVER the RW sccache key (they use
+                            the boot-staged read-only credential when sccache.readOnly is provisioned)
+                            and skip trusted egress (ncps and RO sccache reach their endpoints from the
+                            untrusted source). Owner accepts that PR outputs are signed before review.
+                            Enable only where the trust.repos precondition holds.
+                          '';
+                        };
                       };
                     }
                   );
@@ -2287,6 +2315,8 @@ in
                     teams and no unprotected file patterns, no write deploy key, and not a pull mirror.
                     The dispatcher checks these conditions for every resolution. trust.users filters who
                     triggers a run, never who wrote the code it runs (see _forgejo-ephemeral-trusted.nix).
+                    pullRequests additionally trusts the owner's own same-repo PR runs (see that option);
+                    such runs upload to ncps but get read-only, never read-write, sccache.
                   '';
                 };
                 trust.users = mkOption {

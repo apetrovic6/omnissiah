@@ -68,12 +68,13 @@
 #     prettyref, repository.default_branch.
 #   The run's repo ID and owner must match its trust.repos entry; for an org
 #   pool such as monolith-softworks, use the org as owner and list manjo in
-#   trust.users for push/dispatch. The run must not be a fork or AGit PR or
-#   await approval, and must be on the DEFAULT BRANCH ONLY (prettyref equals
+#   trust.users for push/dispatch. A push or dispatch must not be a fork or AGit
+#   PR or await approval, and must be on the DEFAULT BRANCH ONLY (prettyref equals
 #   repository.default_branch). Only a push or workflow_dispatch by someone
 #   in trust.users qualifies, or, where trust.repos.<id>.schedules is set, a
-#   schedule triggered by forgejo-actions (-2). trust.repos needs trust.users
-#   (asserted in Nix and in the dispatcher's Pool).
+#   schedule triggered by forgejo-actions (-2). Where trust.repos.<id>.pullRequests
+#   is set, the owner's own same-repo pull_request runs also qualify (see below).
+#   trust.repos needs trust.users (asserted in Nix and in the dispatcher's Pool).
 #   On the first idle poll with trust enabled, every configured trust user
 #   is pinned to its account ID (GET /user for the PAT account, otherwise
 #   GET /users/<login>, user scope). Pins are kept next to owner_id, shared
@@ -94,7 +95,50 @@
 #   lists them (GET /repos/<owner>/<repo>/keys, all pages) for every resolution;
 #   an unreadable list means untrusted.
 #   approved_by never grants trust, and a fork PR re-run by manjo stays a
-#   fork PR. Every pull_request* event is untrusted, same-repo ones included.
+#   fork PR. pull_request_target and every non-PR event other than push,
+#   schedule and dispatch stay untrusted.
+#   OWNER PRs (trust.repos.<id>.pullRequests): a pull_request run (event AND
+#   trigger_event exactly "pull_request") is trusted only when the repository
+#   opts in, need_approval is false and approved_by is 0, ScheduleID is 0, the
+#   trigger user is pinned, and the server-built event_payload proves it is the
+#   owner's own same-repo PR: action opened or synchronized (on synchronized the
+#   doer is the pusher of the new head; on opened the doer is the PR creator, who
+#   for a branch-flow UI/API open is not necessarily the account that pushed the
+#   head branch earlier — opened rests on the poster pin plus write access to the
+#   head branch; on reopened/labelled/closed/edited the doer is whoever clicked);
+#   pull_request.user (poster), sender and trigger_user all equal the pinned ID
+#   AND each other; head.repo_id == base.repo_id == repository.id == the job's
+#   repo; base.ref is the default branch; flow matches is_fork_pull_request
+#   (0/false branch flow, 1/true AGit); head.sha == commit_sha; payload number ==
+#   pull_request.number; prettyref == "#<number>"; and head.ref is
+#   refs/pull/<number>/head for AGit or the branch name for branch flow.
+#   Forgejo (cerberus 17.0.2, noosphere 17.0.3) marks EVERY AGit PR
+#   is_fork_pull_request=true (models/issues/pull.go) and lets any read-only
+#   account push refs/for (routers/private/serv.go), so the fork flag and
+#   head==base alone prove nothing. In v17 an AGit head refs/pull/<N>/head is
+#   DIRECTLY pushable, including force push, by anyone with code write OR the PR
+#   poster (services/agit/agit.go IsPull(), routers/private/hook_pre_receive.go
+#   preReceivePull); the v15 <login>/<topic> branch prefix is NOT the guarantee.
+#   The load-bearing guarantees are the trigger_user/sender pin, WriterGap (no
+#   writer outside trust.users, so only the owner has code write), the poster pin
+#   (only poster-or-writer can push the head), and head.sha == commit_sha plus the
+#   live re-read. Just before delivery the dispatcher re-reads
+#   GET /repos/<o>/<r>/pulls/<n> and requires it still open with the same poster,
+#   flow, base branch, repo and head SHA (a newer push fails this older run closed,
+#   including on restart revalidation). A trusted PR run delivers the ncps upload
+#   pair but NEVER the RW sccache key (unreviewed code could write the shared
+#   bucket); it uses the boot-staged read-only sccache credential when the pool
+#   provisions sccache.readOnly. It also skips trusted egress: ncps upload and RO
+#   sccache both reach their endpoints from the untrusted slot source (Caddy
+#   @blockedEphemeral allows ncps, and Garage S3 GET/HEAD with the RO key when
+#   sccacheCiRo is on), so PR runs never open the trusted source (Harbor/ntfy/RW
+#   Garage). Master push/schedule/dispatch runs keep RW sccache and trusted egress.
+#   ACCEPTED RISK (owner, 2026-12-11): a trusted PR signs and uploads its outputs
+#   before the owner has reviewed them, and a later master build reuses a path only
+#   by evaluating the identical derivation (an honest build of the same inputs).
+#   The boundary is "anything pushed with a manjo credential, pre-review"; no new
+#   actor is introduced, since a manjo-write-credential holder can already push
+#   master. The signing key stays root-only (job code cannot read it).
 #   Forge policy matters too: an auto-merge lands as a manjo push to the
 #   default branch. Don't schedule auto-merges on fork PRs in a repository
 #   with trust on, or require approvals with dismiss-stale-approvals.

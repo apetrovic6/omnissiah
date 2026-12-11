@@ -27,6 +27,7 @@ type trustVerdict struct {
 	Since       *float64
 	Pickup      bool
 	Unconfirmed bool
+	PullRequest bool // delivered run is an owner PR: no trusted egress (ncps + RO sccache use the untrusted source)
 }
 
 type egressTracker struct {
@@ -833,8 +834,8 @@ func (q *Queue) settleTrust(job JobRow, owner int64, account int64) error {
 		q.verdict = &trustVerdict{Name: active.Name, State: "pending"}
 	}
 	verdict := q.verdict
-	if verdict.State == "delivered" {
-		q.openEgress(active.Name) // Retries a pending egress on later polls.
+	if verdict.State == "delivered" && !verdict.PullRequest {
+		q.openEgress(active.Name) // Retries a pending egress on later polls (master runs only; PR runs skip it).
 	}
 	if verdict.State != "pending" {
 		return nil
@@ -949,6 +950,17 @@ func (q *Queue) settleTrust(job JobRow, owner int64, account int64) error {
 					return newAPIError("run changed before delivery")
 				}
 				reason = trustedRun(rerun, repoID, owner, q.Pool, trustIDs)
+				if reason == "" && isPullRequestRun(rerun) {
+					repoMeta, _ := rerun["repository"].(map[string]any)
+					defaultBranch, _ := repoMeta["default_branch"].(string)
+					prReason, perr := q.verifyPullRequestLive(rerun, path, repoID, defaultBranch, trustIDs)
+					if perr != nil {
+						return perr
+					}
+					reason = prReason
+				}
+				// Decide delivery (sccache RO/RW, egress) from the same revalidated object trust was decided on.
+				run = rerun
 				if q.Monotonic()-*verdict.Since >= trustDeadline || q.untilUntrustedLimit() <= 0 {
 					return newAPIError("trust lookup deadline reached")
 				}
@@ -971,7 +983,12 @@ func (q *Queue) settleTrust(job JobRow, owner int64, account int64) error {
 		return nil
 	}
 
-	secrets, err := q.Trust.Secrets(q.Pool.Sccache)
+	// Per-run sccache choice: a trusted PR run never receives the RW sccache key (unreviewed code could
+	// write the shared bucket); it uses the boot-staged read-only credential when the pool provisions it.
+	// Master push/schedule/dispatch runs keep the RW delivery unchanged.
+	prRun := isPullRequestRun(run)
+	sccacheRW := q.Pool.Sccache && !prRun
+	secrets, err := q.Trust.Secrets(sccacheRW)
 	if err != nil {
 		var credErr *TrustCredentialError
 		if errors.As(err, &credErr) {
@@ -1014,13 +1031,21 @@ func (q *Queue) settleTrust(job JobRow, owner int64, account int64) error {
 		return err
 	}
 	verdict.State = "delivered"
+	verdict.PullRequest = prRun
 	triggerEvent, _ := run["trigger_event"].(string)
 	extra := ""
-	if q.Pool.Sccache {
+	if sccacheRW {
 		extra = " and sccache credentials"
+	} else if prRun && q.Pool.SccacheRO {
+		extra = " (read-only sccache staged at boot)"
 	}
 	q.log(fmt.Sprintf("trusted: run #%d (%s); delivered CI upload credentials%s", runIndex, triggerEvent, extra))
-	q.openEgress(updated.Name)
+	// Owner PR runs need only ncps (upload) and, when provisioned, RO sccache; both are reachable from the
+	// untrusted slot source (Caddy @blockedEphemeral allows ncps, and Garage S3 GET/HEAD with the RO key when
+	// sccacheCiRo is on). They never need the trusted source (Harbor/ntfy/RW Garage), so skip trusted egress.
+	if !prRun {
+		q.openEgress(updated.Name)
+	}
 	return nil
 }
 
@@ -1233,6 +1258,65 @@ func (q *Queue) verifyRepoPolicy(repository map[string]any, branch string, path 
 	return protectionGap(rules, branch, q.Pool.TrustUsers)
 }
 
+// verifyPullRequestLive re-reads the PR just before credential delivery and returns "" when it still
+// matches the trusted run, else a fixed reason; an API failure returns an error (retried until the
+// trust deadline, then untrusted). This guards against trusting the parsed event_payload snapshot
+// alone: the PR must still be open, posted by the pinned trust user, the same flow, and pointing at
+// the exact head commit this run builds. A newer push advances the head and fails this older run
+// closed (the newer run is trusted). read:repository already covers the call.
+func (q *Queue) verifyPullRequestLive(run map[string]any, path string, repoID int64, defaultBranch string, trustIDs map[string]int64) (string, error) {
+	raw, _ := run["event_payload"].(string)
+	parsed, err := decodeStrictJSON([]byte(raw))
+	if err != nil {
+		return "invalid pull request payload", nil
+	}
+	payload, ok := parsed.(map[string]any)
+	if !ok {
+		return "invalid pull request payload", nil
+	}
+	number, ok := exactInt(payload["number"])
+	if !ok || number <= 0 {
+		return "invalid pull request payload", nil
+	}
+	pr, err := q.API.PullRequest(path, number)
+	if err != nil {
+		return "", err
+	}
+	if state, ok := pr["state"].(string); !ok || state != "open" {
+		return "pull request is not open", nil
+	}
+	poster, ok := pr["user"].(map[string]any)
+	if !ok {
+		return "invalid pull request metadata", nil
+	}
+	if reason := trustUserDenial(poster, trustIDs); reason != "" {
+		return "pull request poster " + reason, nil
+	}
+	flow, ok := exactInt(pr["flow"])
+	isFork, _ := run["is_fork_pull_request"].(bool)
+	if !ok || !((flow == 0 && !isFork) || (flow == 1 && isFork)) {
+		return "pull request flow changed since the run", nil
+	}
+	head, okHead := pr["head"].(map[string]any)
+	base, okBase := pr["base"].(map[string]any)
+	if !okHead || !okBase {
+		return "invalid pull request metadata", nil
+	}
+	headRepoID, ok1 := exactInt(head["repo_id"])
+	baseRepoID, ok2 := exactInt(base["repo_id"])
+	if !ok1 || !ok2 || headRepoID != repoID || baseRepoID != repoID {
+		return "pull request repository mismatch", nil
+	}
+	if baseRef, ok := base["ref"].(string); !ok || baseRef != defaultBranch {
+		return "pull request base is not the default branch", nil
+	}
+	commitSHA, _ := run["commit_sha"].(string)
+	if headSHA, ok := head["sha"].(string); !ok || headSHA != commitSHA {
+		return "pull request head changed since the run", nil
+	}
+	return "", nil
+}
+
 func (q *Queue) resolve(job JobRow, path string, owner int64, trustIDs map[string]int64) (string, map[string]any, error) {
 	repository, err := q.API.Repository(path, job.RepoID, owner)
 	if err != nil {
@@ -1343,6 +1427,12 @@ func (q *Queue) filterTrustedPreClaim(jobs []JobRow) []JobRow {
 		}
 		runID, okID := exactInt(run["id"])
 		if !okID || runID != job.RunID {
+			q.preClaimUntrusted[key] = true
+			continue
+		}
+		// Owner PR runs must run on std slots, never on a trusted-only workstation slot: exclude them from
+		// trusted-only pre-claim entirely (they are still trusted on std slots via settleTrust).
+		if isPullRequestRun(run) {
 			q.preClaimUntrusted[key] = true
 			continue
 		}
