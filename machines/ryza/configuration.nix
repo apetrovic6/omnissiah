@@ -11,6 +11,7 @@
     ./hermes.nix
     ./ocr-reviewer.nix
     ./renovate.nix
+    ./_renovate-omnissiah-dryrun.nix
   ];
 
   # A strict ephemeral root (disko.nix): only /nix and /persist survive a
