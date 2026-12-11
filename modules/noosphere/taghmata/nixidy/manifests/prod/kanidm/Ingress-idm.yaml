@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: idm
+  namespace: kanidm
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: idm.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: idm
+                port:
+                  name: https
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - idm.noosphere.uk
+      secretName: idm-tls

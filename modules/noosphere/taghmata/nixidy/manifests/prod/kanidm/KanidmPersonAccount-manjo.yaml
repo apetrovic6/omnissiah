@@ -1,0 +1,11 @@
+apiVersion: kaniop.rs/v1beta1
+kind: KanidmPersonAccount
+metadata:
+  name: manjo
+  namespace: kanidm
+spec:
+  credentialBootstrapDelivery: event
+  kanidmRef:
+    name: idm
+  personAttributes:
+    displayname: manjo

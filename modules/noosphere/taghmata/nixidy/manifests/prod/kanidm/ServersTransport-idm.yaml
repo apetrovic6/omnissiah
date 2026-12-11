@@ -1,0 +1,9 @@
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  annotations:
+    kubernetes.io/ingress.class: traefik
+  name: idm
+  namespace: kanidm
+spec:
+  serverName: idm.noosphere.uk

@@ -1,0 +1,150 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: oauth2-proxy
+    app.kubernetes.io/component: authentication-proxy
+    app.kubernetes.io/instance: sso-kanidm
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/part-of: oauth2-proxy
+    app.kubernetes.io/version: 7.15.6
+    helm.sh/chart: oauth2-proxy-10.7.4
+  name: sso-kanidm
+  namespace: kanidm
+spec:
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: sso-kanidm
+      app.kubernetes.io/name: oauth2-proxy
+  template:
+    metadata:
+      annotations:
+        checksum/config: 28e3829091da3fe6125d99dfde431c3353234c666d31cd81f2c333323f5683eb
+        checksum/google-secret: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        checksum/redis-secret: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
+        checksum/secret: 9eb46bbdefd5cf844a2c4965b1241a7177addaa7c07789e7873ccda6b0104111
+      labels:
+        app: oauth2-proxy
+        app.kubernetes.io/component: authentication-proxy
+        app.kubernetes.io/instance: sso-kanidm
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: oauth2-proxy
+        app.kubernetes.io/part-of: oauth2-proxy
+        app.kubernetes.io/version: 7.15.6
+        helm.sh/chart: oauth2-proxy-10.7.4
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
+      automountServiceAccountToken: true
+      containers:
+        - args:
+            - --http-address=0.0.0.0:4180
+            - --https-address=0.0.0.0:4443
+            - --metrics-address=0.0.0.0:44180
+            - --allowed-group=admin
+            - --code-challenge-method=S256
+            - --cookie-name=__Host-sso-kanidm
+            - --cookie-path=/
+            - --cookie-refresh=1m
+            - --cookie-samesite=lax
+            - --cookie-secure=true
+            - --insecure-oidc-skip-nonce=false
+            - --oidc-email-claim=preferred_username
+            - --oidc-groups-claim=pilot_roles
+            - --oidc-issuer-url=https://idm.noosphere.uk/oauth2/openid/sso-kanidm
+            - --pass-access-token=false
+            - --pass-authorization-header=false
+            - --pass-basic-auth=false
+            - --pass-user-headers=false
+            - --provider=oidc
+            - --provider-display-name=Kanidm
+            - --redirect-url=https://whoami-idm.noosphere.uk/oauth2/callback
+            - --request-logging=false
+            - --reverse-proxy=true
+            - --scope=openid profile
+            - --skip-provider-button=true
+            - --config=/etc/oauth2_proxy/oauth2_proxy.cfg
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: client-id
+                  name: sso-kanidm-kanidm-oauth2-credentials
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client-secret
+                  name: sso-kanidm-kanidm-oauth2-credentials
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: cookie-secret
+                  name: sso-kanidm-oauth2-proxy-cookie
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 0
+            timeoutSeconds: 1
+          name: oauth2-proxy
+          ports:
+            - containerPort: 4180
+              name: http
+              protocol: TCP
+            - containerPort: 44180
+              name: metrics
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 2000
+            runAsNonRoot: true
+            runAsUser: 2000
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /etc/oauth2_proxy/oauth2_proxy.cfg
+              name: configmain
+              subPath: oauth2_proxy.cfg
+      enableServiceLinks: true
+      serviceAccountName: sso-kanidm
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
+      volumes:
+        - configMap:
+            defaultMode: 420
+            name: sso-kanidm
+          name: configmain

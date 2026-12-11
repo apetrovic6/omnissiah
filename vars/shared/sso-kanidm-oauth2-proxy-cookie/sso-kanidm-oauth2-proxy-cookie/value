@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: sso-kanidm-oauth2-proxy-cookie
+    namespace: kanidm
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:LrPmX95HAztDWSGm9FRDFTn/IsqNhAi9+0vB3TxH,iv:Rq3ZitnVzVzBcuqxby9qTfI+W+UmAI+/E6ydLCATQh4=,tag:jdoUxPge8v5dmgBn/ATn6g==,type:str]
+          stringData:
+            cookie-secret: ENC[AES256_GCM,data:h0YkJdUY2JIbqrybeqwxRcbykVghZDdblV7XjNaIfzl711J6gsdNK4/havU=,iv:PjilRdq+tNnNz8AoP3S8DHKYRDUCk5ta+dO2JGHI3EE=,tag:5eZ9tozoEmb3Ea0nhlZf3A==,type:str]
+          type: ENC[AES256_GCM,data:LeAhHLAW,iv:yhXPRV47z702vmCBsPaEEbjzxCo6WtbP44qgZOOnn1U=,tag:FahQY1nIYoKPdY+7aPSr0A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmUkduVXp2Zk9LRnF1cVJx
+            eDNuYUZQYUttU28zRVB2YThPY2w4OUVYTm53ClU1ZkFTYldPQS9XMzhPWkhsRzRR
+            ZTU3eG9iWDNGR0hKRUxRQnlscjZmQVEKLS0tIFNmdFFiNUs5cXpkYXNmTXlPS1JP
+            QlAxZThqVTlqMW4raXNMQnlud21raWMKDcVxxpLe3W0vybRmxQoNTL41zh8V+3M1
+            oJzTJNuU3DuwWljHTncL+j5VQrvZjE4Ougqtjpwuk6B8lJUD0TcLNA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-11T12:31:00Z"
+    mac: ENC[AES256_GCM,data:GxDeXeqR/oQGwtQhTOfkUZUBXBLD9IL06o6GYIOxK9+fE2+IPHxx3V2iRGfxyGPHLmIMXRdMnjof7h5R8gZWFSDKp5SG5bbneIn7G0U9JR/tickKuscza4qNPaYOUlZHdEvixf14DOXCX6joeORXf1grZOtx+4rGC9uWPnr0I6M=,iv:lSoyF8PNF9ien8yeoA3sP48iu3aWLLEwax0s2Syrs9o=,tag:AqYsmHdX01/Ca/Ev+EJtQQ==,type:str]
+    version: 3.13.3

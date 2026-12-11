@@ -1,0 +1,66 @@
+{ self, ... }:
+let
+  crdFile = "crds/crds.yaml";
+  nixidy = self.inputs.nixidy;
+in
+{
+  nixidy.envs.prod.apps.kaniop =
+    { charts, ... }:
+    let
+      namespace = "default";
+      chart = charts.pando85.kaniop;
+    in
+    {
+      applications.kaniop-crds = {
+        inherit namespace;
+        annotations."argocd.argoproj.io/sync-wave" = "-20";
+        syncPolicy = {
+          # Pruning a CRD would also delete its custom resources.
+          finalSyncOpts = [ "Prune=false" ];
+          syncOptions.serverSideApply = true;
+        };
+        yamls = [ (builtins.readFile "${chart}/${crdFile}") ];
+      };
+
+      applications.kaniop = {
+        inherit namespace;
+        annotations."argocd.argoproj.io/sync-wave" = "-10";
+        # The root app does not wait for child health. Sync this app manually
+        # after the CRDs are Established.
+        syncPolicy.autoSync.enable = false;
+
+        helm.releases.kaniop = {
+          inherit chart;
+          includeCRDs = false;
+          values = {
+            inherit (import ../../_pve2-pool.nix) affinity tolerations;
+            crdApply.enabled = false;
+            webhook.enabled = false;
+          };
+        };
+      };
+    };
+
+  perSystem =
+    { pkgs, ... }:
+    let
+      nixidyLib = import "${nixidy}/lib" {
+        inherit pkgs;
+        kubelib = nixidy.inputs.nix-kube-generators;
+      };
+      chart = nixidyLib.helm.downloadHelmChart {
+        repo = "oci://ghcr.io/pando85/helm-charts";
+        chart = "kaniop";
+        version = "0.26.0";
+        # Recursive Nix hash of the unpacked chart, not the OCI layer digest.
+        chartHash = "sha256-1Ecz2jvxPoXT68xIteyX8piT4H4nry7ujLOdagihUHg=";
+      };
+    in
+    {
+      nixidy.charts."pando85/kaniop" = chart;
+      nixidy.crds.definitions.kaniop = {
+        src = chart;
+        crds = [ crdFile ];
+      };
+    };
+}

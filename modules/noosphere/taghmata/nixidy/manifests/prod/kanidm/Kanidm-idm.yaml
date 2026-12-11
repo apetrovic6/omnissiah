@@ -1,0 +1,48 @@
+apiVersion: kaniop.rs/v1beta1
+kind: Kanidm
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  name: idm
+  namespace: kanidm
+spec:
+  domain: idm.noosphere.uk
+  env:
+    - name: KANIDM_CONFIG
+      value: /etc/kanidm/pilot/server.toml
+  image: kanidm/server:1.12.3
+  origin: https://idm.noosphere.uk
+  podLabels:
+    app.kubernetes.io/part-of: kanidm-pilot
+  portName: https
+  replicaGroups:
+    - name: main
+      replicas: 1
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 10m
+          memory: 96Mi
+  service:
+    annotations:
+      traefik.ingress.kubernetes.io/service.serversscheme: https
+      traefik.ingress.kubernetes.io/service.serverstransport: kanidm-idm@kubernetescrd
+  storage:
+    volumeClaimTemplate:
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+        storageClassName: longhorn
+  tlsSecretName: idm-tls
+  volumeMounts:
+    - mountPath: /etc/kanidm/pilot
+      name: idm-server-config
+      readOnly: true
+  volumes:
+    - configMap:
+        name: idm-server-config
+      name: idm-server-config

@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: whoami-kanidm
+  namespace: kanidm
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: whoami-idm.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: sso-kanidm
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - whoami-idm.noosphere.uk
+      secretName: whoami-kanidm-tls
