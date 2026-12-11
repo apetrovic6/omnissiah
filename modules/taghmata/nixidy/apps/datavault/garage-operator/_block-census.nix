@@ -92,7 +92,9 @@ let
               cpu = "10m";
               memory = "32Mi";
             };
-            limits.memory = "128Mi";
+            # 128Mi OOM-killed garage-main's luna pod 55 times after the 2026-12-10 reboot
+            # (a cold pass charges the walked dentries and inodes to the pod).
+            limits.memory = "256Mi";
           };
           volumeMounts = [
             {
