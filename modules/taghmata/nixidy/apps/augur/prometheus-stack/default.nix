@@ -38,6 +38,30 @@
             fullnameOverride = "kube-state-metrics";
             releaseLabel = true;
             prometheusScrape = false;
+            # HOM-142: collect only the resource families actually consumed by
+            # VMRules/recording rules, Grafana dashboards and Glance. The chart
+            # default enables 28 collectors; the other 14 (certificatesigningrequests,
+            # configmaps, endpointslices, ingresses, leases, limitranges,
+            # mutatingwebhookconfigurations, networkpolicies, replicationcontrollers,
+            # secrets, services, storageclasses, validatingwebhookconfigurations,
+            # volumeattachments) emit series nothing queries. RBAC follows this list.
+            # kube_state_metrics_* self-metrics are unaffected (not a collector).
+            collectors = [
+              "cronjobs"
+              "daemonsets"
+              "deployments"
+              "horizontalpodautoscalers"
+              "jobs"
+              "namespaces"
+              "nodes"
+              "persistentvolumeclaims"
+              "persistentvolumes"
+              "poddisruptionbudgets"
+              "pods"
+              "replicasets"
+              "resourcequotas"
+              "statefulsets"
+            ];
             # 7-day usage: memory p95 233 Mi / max 253 Mi, CPU p90 0.013 cores.
             # Request keeps it out of BestEffort; no CPU limit.
             resources.requests = {
