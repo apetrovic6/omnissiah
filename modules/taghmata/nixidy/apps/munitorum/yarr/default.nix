@@ -130,6 +130,19 @@
               # stays on its node instead of moving to the one standby.
               instances = 2;
 
+              # HOM-52: 7-day usage per instance (VictoriaMetrics): memory p95
+              # 281 Mi / max 306 Mi, CPU p90 0.091 cores. Request keeps the
+              # instances out of BestEffort and is >= shared_buffers (128 MB,
+              # the template default); the 1Gi limit bounds a runaway query
+              # (an OOM kill of the primary is a failover). No CPU limit.
+              resources = {
+                requests = {
+                  cpu = "100m";
+                  memory = "336Mi";
+                };
+                limits.memory = "1Gi";
+              };
+
               # Previously unset, so these inherited the template's 1Gi default while
               # the live PVCs had been expanded to 10Gi out of band. Pinned to the
               # real sizes, with WAL raised to 20Gi: archiving to the dead `garage`

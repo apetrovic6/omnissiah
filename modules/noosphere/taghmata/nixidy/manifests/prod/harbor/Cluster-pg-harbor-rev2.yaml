@@ -38,6 +38,12 @@ spec:
       max_connections: "200"
       shared_buffers: 128MB
   primaryUpdateStrategy: unsupervised
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 40m
+      memory: 160Mi
   storage:
     size: 20Gi
     storageClass: longhorn-cnpg-strict-local

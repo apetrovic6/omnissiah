@@ -397,6 +397,19 @@
                 # it: containerd falls back to upstream when Harbor is down.)
                 instances = 2;
 
+                # HOM-52: 7-day usage per instance (VictoriaMetrics): memory p95
+                # 138 Mi / max 167 Mi, CPU p90 0.035 cores. Request keeps the
+                # instances out of BestEffort and is >= shared_buffers (128 MB,
+                # the template default); the 1Gi limit bounds a runaway query
+                # (an OOM kill of the primary is a failover). No CPU limit.
+                resources = {
+                  requests = {
+                    cpu = "40m";
+                    memory = "160Mi";
+                  };
+                  limits.memory = "1Gi";
+                };
+
                 storage = {
                   size = "20Gi";
                 };

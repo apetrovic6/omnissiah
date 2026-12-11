@@ -56,6 +56,17 @@
           cluster.spec = {
             # A canary with no real data: one instance, small buffers.
             instances = 1;
+            # HOM-52: 7-day usage (VictoriaMetrics): memory p95 206 Mi / max
+            # 211 Mi, CPU p90 0.016 cores. Request keeps it out of BestEffort
+            # and is >= shared_buffers (128 MB); the 1Gi limit bounds a runaway
+            # query. No CPU limit.
+            resources = {
+              requests = {
+                cpu = "20m";
+                memory = "240Mi";
+              };
+              limits.memory = "1Gi";
+            };
             postgresql.parameters = {
               shared_buffers = "128MB";
               max_connections = "50";
