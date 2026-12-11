@@ -1,6 +1,6 @@
 # Secret scanning rules for this repository: gitleaks' default rules, the
 # shapes they miss here, and allowlists for the encrypted or public material
-# this repository is full of. Run it through `nix run .#secret-scan` (README
+# this repository is full of. Run it through `nix run .#secret-scan` (docs/manual.md
 # "Secret scanning"; modules/rites/secret-scan.nix), which adds the structural
 # checks gitleaks cannot express (an unencrypted clan var, a plaintext
 # SopsSecret, an unreviewed rendered Secret).

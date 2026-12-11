@@ -13,7 +13,7 @@ let
   # so did 117); both 32 ms windows lined up with ryza discard bursts, which
   # QEMU throttling does not touch. So the first fix is the discard limit in
   # machines/ryza/discard.nix. Leave the caps off on ryza and stygies unless
-  # the README runbook ("Disk limits on pve2") calls for them.
+  # the docs/manual.md runbook ("Disk limits on pve2") calls for them.
   ladder = {
     A = {
       write = 40;

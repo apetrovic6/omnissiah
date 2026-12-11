@@ -2,13 +2,13 @@
 
 Installed into the patched Hermes package as ``gateway/nixos_review_loop.py`` (modules/rites/hermes.nix);
 ``gateway/nixos_review_runtime.py`` wires it to the gateway (webhook intake, Matrix, ntfy, ssh, LLM).
-README "Hermes review loop" describes the operation.
+docs/manual.md "Hermes review loop" describes the operation.
 
 Trust model (plan-v2 part A):
 
 * Every piece of loop state lives in one SQLite file in the gateway's home on ryza. The coder's
   terminal and file tools run on stygies, so it cannot edit this file; the default profile's local
-  terminal runs as the same UID and can (accepted residual risk, README).
+  terminal runs as the same UID and can (accepted residual risk, docs/manual.md).
 * A webhook delivery is only a *wake*: it names a registered PR. Review IDs, reviewers and reviewed
   commits come from the forge API afterwards (``reconcile``), and the API review ID is the permanent
   replay guard: a replayed or restamped body never yields a second plan, notification or round.
@@ -143,7 +143,7 @@ class Config:
         return f"https://{self.forges[forge]['host']}/{owner}/{repo}/pulls/{number}"
 
     def paused(self) -> bool:
-        """The operator switch (root-owned dir, README). Fails closed: only a definite "no such
+        """The operator switch (root-owned dir, docs/manual.md). Fails closed: only a definite "no such
         file" is not paused (Path.exists() would swallow EACCES and report False)."""
         try:
             os.stat(self.pause_file)
@@ -302,7 +302,7 @@ def counts_toward_size(name: str) -> bool:
 
 def expected_reviewers(cfg: Config, files: Optional[list[dict]], files_complete: bool,
                        posted_labels: Iterable[str]) -> list[str]:
-    """Which configured OCR reviewers will review this head (README "Hermes review loop")."""
+    """Which configured OCR reviewers will review this head (docs/manual.md "Hermes review loop")."""
     names = sorted(cfg.reviewers)
     if files is None or not files_complete:
         return names

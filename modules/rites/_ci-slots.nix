@@ -65,7 +65,7 @@
 #                     (requires Forgejo >= 16 run_id, trustedJobs, and
 #                     egress.trusted).
 #
-# The takeover (HOM-32 PR 12, operator flip; README "Ryza takeover"): the
+# The takeover (HOM-32 PR 12, operator flip; docs/manual.md "Ryza takeover"): the
 # arguments below. Flip them here, never per machine: dispatcher and slot
 # host must agree. Fixtures import this file with their own arguments.
 #   takeover          off: everything as before. On: the ugalabugala and
@@ -86,7 +86,7 @@
 #                     With 3, check host memory pressure under load.
 # The fleet module asserts the preconditions (forgejo-runner-ephemeral.nix).
 #
-# The three bare-metal nodes have independent operator gates (README "Large
+# The three bare-metal nodes have independent operator gates (docs/manual.md "Large
 # slots on Luna, Sol and Terra"). An unlisted node runs no CI: no slot, no SNAT
 # address. Its kubelet reservation (nodeMemory) stays either way.
 {
@@ -94,7 +94,7 @@
   untrustedTakeover ? false,
   ryzaSlots ? 2,
   ryzaMemory ? import ../taghmata/_tofunix/_ryza-memory.nix,
-  # PR 13 rollout (README "Large slots on Luna, Sol and Terra"), one node per
+  # PR 13 rollout (docs/manual.md "Large slots on Luna, Sol and Terra"), one node per
   # deploy: luna, sol and terra enabled (their large slots run CI).
   nodes ? {
     luna = {
@@ -110,7 +110,7 @@
       trustedEgress = true;
     };
   },
-  # Workstation trusted-only slot on phalanx (README "Trusted-only workstation
+  # Workstation trusted-only slot on phalanx (docs/manual.md "Trusted-only workstation
   # slot on Phalanx"). Gated off until Forgejo 16 is deployed on both forges.
   phalanx ? {
     slotsEnabled = false;
@@ -259,11 +259,11 @@ in
       ryza = {
         uplink = "ens18";
         egress.untrusted = "ryza-eph";
-        # Trusted runs SNAT to .240 (README "Trusted slot egress").
+        # Trusted runs SNAT to .240 (docs/manual.md "Trusted slot egress").
         egress.trusted = "ryza-eph-trusted";
         # The pre-HOM-29 single guest; its images may still be on disk. After
         # the takeover also the two retired `nix-vm` guests, until their state
-        # is removed by hand (README "Ryza takeover").
+        # is removed by hand (docs/manual.md "Ryza takeover").
         legacyVMs = [
           "ryza-ci"
         ]

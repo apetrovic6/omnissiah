@@ -203,7 +203,7 @@ jobs:
           # Without ci-bot's token nothing can open the pull request, so build
           # what is on master instead of a commit the forge never sees.
           if [ -z "${CI_PUSH_TOKEN:-}" ]; then
-            echo "::warning::CI_PUSH_TOKEN is not set (tofunix manages it, README \"Machines pull requests\"); no flake.lock pull request, building master's lock"
+            echo "::warning::CI_PUSH_TOKEN is not set (tofunix manages it, docs/manual.md \"Machines pull requests\"); no flake.lock pull request, building master's lock"
             echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi

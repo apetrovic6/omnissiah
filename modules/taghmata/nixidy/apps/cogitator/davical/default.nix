@@ -6,7 +6,7 @@
       namespace = "davical";
       host = "dav.${config.noosphere.domain}";
       port = 8080;
-      # 0 fences the HTTP writer and both maintenance writers (see the README cutover).
+      # 0 fences the HTTP writer and both maintenance writers (docs/manual.md "DAViCal cutover from Cerberus").
       replicas = 1; # live since 2026-12-08: restored from cerberus, parity identical (348 rows, fingerprint 0a158b6c)
       labels.app = "davical";
       # Replace only after pushing the Nix image. Use the registry manifest digest.

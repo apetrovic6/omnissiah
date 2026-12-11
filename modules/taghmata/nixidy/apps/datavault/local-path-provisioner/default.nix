@@ -55,7 +55,7 @@
         # Deleting a PVC (kubectl cnpg destroy, a scale-down) leaves a Released PV
         # and its directory under /mnt/storage/cnpg on the node: the teardown
         # script never runs for a Retain PV, so removing the directory is a manual
-        # step (README, "CNPG on local-path"). To switch to Delete, change it
+        # step (docs/manual.md, "CNPG on local-path"). To switch to Delete, change it
         # here; reclaimPolicy is immutable, so the class has to be deleted and
         # re-created, and PVs that already exist keep the policy they were
         # provisioned with (`kubectl patch pv` changes one).

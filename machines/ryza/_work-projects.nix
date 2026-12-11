@@ -3,7 +3,7 @@
 # modules/rites/hermes-work-coder.nix (stygies credentials, guard, task slots).
 #
 # A company stays `enabled = false` until its token and Git identity vars
-# exist (README, "Hermes work coder"). While off, neither var is declared, so
+# exist (docs/manual.md, "Hermes work coder"). While off, neither var is declared, so
 # no deploy prompts for them, and stygies gets no credentials, CLI or task slot
 # for it. Enable it in the same commit as its generated vars.
 #
@@ -159,7 +159,7 @@ let
       ) [ ] paths;
     in
     require (company.enabled || keys == [ ])
-      "${name} lists repos but has enabled = false. Finish its token and identity steps in the README, then set enabled = true in the same commit as its vars."
+      "${name} lists repos but has enabled = false. Finish its token and identity steps in docs/manual.md, then set enabled = true in the same commit as its vars."
     &&
       require (badKeys == [ ])
         "${name} repo key(s) ${concatStringsSep ", " badKeys} must be task project names (letters, digits, '.', '_', '-')."

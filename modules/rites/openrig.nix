@@ -1,4 +1,4 @@
-# OpenRig in microVMs (README "OpenRig"): one microVM per instance (personal,
+# OpenRig in microVMs (docs/manual.md "OpenRig"): one microVM per instance (personal,
 # later work), each with its own kernel, /home and provider logins. Its agents
 # run with full permissions, so nothing they can reach may matter: not Hermes's
 # tokens on the host, not the other instance, not the LAN.
@@ -16,12 +16,12 @@
 # owner can push past required checks and force-merge, so branch protection
 # only bounds a non-owner. The account's SSH key is a Clan var here on the
 # host, handed to the guest as a systemd credential; so is its Forgejo token,
-# which tofunix mints and the owner copies into a var (README "OpenRig").
+# which tofunix mints and the owner copies into a var (docs/manual.md "OpenRig").
 #
 # OpenRig runs from the store package (_openrig/package.nix); the rig user, its
 # tools and the daemon's unit are in _openrig/guest.nix. The trial's npm
 # install in ~/.npm-global stays on disk, behind it on PATH, until the live
-# `starter` rig no longer names it (README "OpenRig", migration).
+# `starter` rig no longer names it (docs/manual.md "OpenRig", migration).
 { self, ... }:
 {
   flake.nixosModules.openrig =
@@ -133,11 +133,11 @@
             # passed in over fw_cfg; it never sits on a shared directory.
             credentialFiles = {
               forgejo-ssh = hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
-              # The instance's `claude setup-token` token (README "OpenRig").
+              # The instance's `claude setup-token` token (docs/manual.md "OpenRig").
               claude-token = hostConfig.clan.core.vars.generators.${claudeGenerator name}.files.token.path;
             }
             // lib.optionalAttrs (tokenFile name != "/no-such-path") {
-              # The account's Forgejo token (README "OpenRig", Forgejo token).
+              # The account's Forgejo token (docs/manual.md "OpenRig", Forgejo token).
               # Only once the var exists: clan points a missing one at
               # /no-such-path, which QEMU can't open, so the VM wouldn't
               # start. Without it the guest has no Forgejo login.
@@ -326,7 +326,7 @@
                   type = types.package;
                   default = self.packages.${system}.openrig;
                   defaultText = lib.literalExpression "self.packages.\${system}.openrig";
-                  description = "The OpenRig package the guest runs (README \"OpenRig\", upgrades).";
+                  description = "The OpenRig package the guest runs (docs/manual.md \"OpenRig\", upgrades).";
                 };
                 allowDowngradeFrom = mkOption {
                   type = types.nullOr types.str;
@@ -334,7 +334,7 @@
                   example = "0.7.31";
                   description = ''
                     The newer version the guest last ran that `package` may
-                    replace: one rollback (README "OpenRig"), then drop it.
+                    replace: one rollback (docs/manual.md "OpenRig"), then drop it.
                     Without it the daemon refuses to start on an older package.
                   '';
                 };

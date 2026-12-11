@@ -39,7 +39,7 @@ in
     # 200 ms window; 3 s catches it. While another device holds the address,
     # networkd re-probes about twice a second and the link stays
     # `configuring` (routes and the other addresses are up); it takes the
-    # address back as soon as that device goes quiet (README "Trusted slot
+    # address back as soon as that device goes quiet (docs/manual.md "Trusted slot
     # egress"). Excluding .240-.247 from the router's DHCP is the real fix.
     addresses = lib.optional (enable && egressTrustedAddress != null) {
       Address = "${egressTrustedAddress}/32";

@@ -1,4 +1,4 @@
-# The Obsidian vaults synced by Self-hosted LiveSync (HOM-53; README "Obsidian
+# The Obsidian vaults synced by Self-hosted LiveSync (HOM-53; docs/manual.md "Obsidian
 # sync"). Plain data, read by the clan vars generators
 # (taghmata/reliquary/obsidian), the cluster app (nixidy apps/cogitator/obsidian)
 # and, later, the sync daemons on stygies and the Hermes profiles.

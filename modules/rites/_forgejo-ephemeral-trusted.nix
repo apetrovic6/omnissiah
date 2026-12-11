@@ -145,7 +145,7 @@
 #   (routers/api/v1/api.go:862, services/repository/branch.go RenameBranch)
 #   and moves the default branch and its exact-name rule with it, freeing the
 #   old name for an unprotected branch. One more reason no writer may be
-#   outside trust.users; bots get their own fork instead (README "Renovate").
+#   outside trust.users; bots get their own fork instead (docs/manual.md "Renovate").
 #   If the default branch ever changes name, treat a branch by the old name as
 #   hostile and compare SHAs before restoring anything.
 #   Site admins bypass everything.

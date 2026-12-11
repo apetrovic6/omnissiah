@@ -50,7 +50,7 @@ in
         type = lib.types.bool;
         # On once the var is generated and committed; an option only so checks can evaluate both states.
         default = builtins.pathExists ../../vars/per-machine/cerberus/ntfy-hermes-review-server/server.env/secret;
-        description = "Compose the ntfy-hermes-review-server accounts into ntfy's auth (README \"Hermes review loop\").";
+        description = "Compose the ntfy-hermes-review-server accounts into ntfy's auth (docs/manual.md \"Hermes review loop\").";
       };
     }
   ];

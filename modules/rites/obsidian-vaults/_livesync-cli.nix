@@ -1,6 +1,6 @@
 # livesync-cli: Self-hosted LiveSync's headless client (src/apps/cli in the
 # plugin repository), released in lockstep with the plugin as `<version>-cli`.
-# Pin the tag that matches the plugin on the devices (README "Obsidian sync").
+# Pin the tag that matches the plugin on the devices (docs/manual.md "Obsidian sync").
 #
 # Built the way upstream's Dockerfile builds it: `npm install` over the root
 # workspace's lockfile, then `vite build` in src/apps/cli, giving one bundle

@@ -159,7 +159,7 @@ in
   # The cerberus forge reads its secret from the clan var cerberus/forgejo-oidc, not
   # from a Kubernetes Secret. Export it so the var is set from tofu instead of
   # being typed in: a hand-copied value that never matched Pocket ID broke the
-  # cerberus SSO (found 2026-12-11). README "Pocket ID" has the command.
+  # cerberus SSO (found 2026-12-11). docs/manual.md "Pocket ID" has the command.
   output.forgejo_nix_client_secret = {
     value = "\${pocketid_client.forgejo_nix.client_secret}";
     sensitive = true;

@@ -1,5 +1,5 @@
 # A per-instance copy of the OpenRig package with some of its shipped files
-# changed (README "OpenRig", rules; OpenRig plan §3.4):
+# changed (docs/manual.md "OpenRig", rules; OpenRig plan §3.4):
 #
 # - daemon/dist/adapters/tmux.js, always: the scripts it stages for a seat's
 #   tmux pane (~/.openrig/run/tmux-staging/) delete themselves with

@@ -1,5 +1,5 @@
 # Obsidian sync (HOM-53): the CouchDB that Self-hosted LiveSync on every
-# device syncs with, from the official chart (apache/couchdb-helm). README
+# device syncs with, from the official chart (apache/couchdb-helm). docs/manual.md
 # "Obsidian sync" has the onboarding and the operator steps.
 #
 # - One node, not a CouchDB cluster: Longhorn keeps two replicas and a daily
@@ -13,11 +13,11 @@
 #   `noosphere` (machines/cerberus/newt.nix) carries *.noosphere.uk over the
 #   VPN. Public DNS answers the name too (the Cloudflare wildcard points at
 #   cypramundi), but Pangolin has no public resource for it, so the VPS answers
-#   404. The README check tests exactly that.
+#   404. The docs/manual.md check tests exactly that.
 # - The Ingress publishes only what LiveSync uses: `/` (server info), `/_up`,
 #   `/_session` and each vault's database. The admin surface (`/_utils`,
 #   `/_node`, `/_config`, `/_users`, `/_all_dbs`, `/_replicate`, ...) is not
-#   routed; reach Fauxton with `kubectl port-forward` (README). `/_replicate`
+#   routed; reach Fauxton with `kubectl port-forward` (docs/manual.md). `/_replicate`
 #   in particular would let any vault login make CouchDB fetch URLs inside the
 #   cluster.
 # - One database and user per vault (cartographa/_obsidian.nix), created by
@@ -132,7 +132,7 @@
         # Wave -1, before the StatefulSet (wave 0), so a rotated admin
         # password is in the Secret before the checksum restarts the pod. ArgoCD
         # has no health check for SopsSecret, so this orders the apply but does
-        # not wait for the operator; README "Rotating" has the fallback. The
+        # not wait for the operator; docs/manual.md "Rotating" has the fallback. The
         # operator ignores annotations (the tracking-id one is already there).
         resources.sopsSecrets =
           lib.genAttrs ([ adminSecret ] ++ map vaultSecret (lib.attrNames vaults))

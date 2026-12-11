@@ -5,7 +5,7 @@ per state dir. The launcher holds .task-lock for this entire process.
 
 Worktree mode (HERMES_TASK_MODE=worktrees; the personal coder): no slot, no queue. Every live
 task has its own record and, once it records a branch, its own git worktree beside the base
-clone. This process takes .task-lock itself (README, "Hermes task worktrees").
+clone. This process takes .task-lock itself (docs/manual.md, "Hermes task worktrees").
 """
 
 import argparse

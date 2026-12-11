@@ -1,4 +1,4 @@
-# Clan vars for Hermes' review approval notices (HOM-64, README "Hermes review loop"): a dedicated
+# Clan vars for Hermes' review approval notices (HOM-64, docs/manual.md "Hermes review loop"): a dedicated
 # publish-only ntfy account, separate from `ntfy-access` (Alertmanager + phone), so neither rotation
 # touches the other.
 #

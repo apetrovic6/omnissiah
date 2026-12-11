@@ -14,7 +14,7 @@
 #   API keys         `apiKeys` (the shared pi-api-keys) and `secrets`; llama-swap
 #                    on phalanx as a custom OpenAI-compatible provider
 #   Subagents        `profiles.<name>.delegation`: per-task tiers on an allowlist of
-#                    the above (the bundled `tiers` backend, README "Hermes delegation tiers")
+#                    the above (the bundled `tiers` backend, docs/manual.md "Hermes delegation tiers")
 #
 # Everything Hermes learns lives in its home: ~/.hermes (config.yaml,
 # MEMORY.md, USER.md, skills, sessions, auth.json), ~/.claude and ~/.codex.
@@ -182,7 +182,7 @@
       cronPolicy = pkgs.writeText "hermes-cron-policy.json" (builtins.toJSON cronPolicyHomes) // {
         homes = cronPolicyHomes;
       };
-      # HOM-64 review loop (README "Hermes review loop"): the loop profile's plugin, the managed
+      # HOM-64 review loop (docs/manual.md "Hermes review loop"): the loop profile's plugin, the managed
       # webhook listener on the default profile, and the store config the gateway reads.
       rl = cfg.reviewLoop;
       rlOn = cfg.enable && rl.enable;
@@ -580,7 +580,7 @@
                 substituteInPlace tools/terminal_tool.py \
                   --replace-fail 'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type)' \
                     'return coerce_ssh_remote_cwd(_container_visible_cwd(workdir, env_type, env), env_type, host_guard=False)'
-                # HOM-64 review loop (_hermes-review-loop, README "Hermes review loop"): its ledger and
+                # HOM-64 review loop (_hermes-review-loop, docs/manual.md "Hermes review loop"): its ledger and
                 # runtime as gateway modules, plus four narrow seams (webhook adapter, worker lifecycle,
                 # admission hook snapshot, `webhook subscribe`). Inert without HERMES_REVIEW_LOOP_CONFIG
                 # and a webhook listener marked `nixos_review_loop`. Each anchor must match exactly once.
@@ -724,7 +724,7 @@
                   };
                   description = "Matrix rooms routed to this profile by the default bot, by a short name (used in the route name). Each room is its own conversation.";
                 };
-                # Rendered into settings.delegation by `delegationSettings` (README "Hermes delegation tiers").
+                # Rendered into settings.delegation by `delegationSettings` (docs/manual.md "Hermes delegation tiers").
                 delegation = {
                   tiers = mkOption {
                     type = types.listOf (
@@ -910,7 +910,7 @@
           };
         };
 
-        # HOM-64 (README "Hermes review loop"): signed Forgejo reviews of the coder's PRs wake the
+        # HOM-64 (docs/manual.md "Hermes review loop"): signed Forgejo reviews of the coder's PRs wake the
         # PR's own Matrix thread with a plan; nothing is implemented before manjo's `go` there.
         reviewLoop = {
           enable = mkEnableOption "the review loop: its ledger and worker, the coder plugin (registration, `go`, round claim) and ntfy approval notices";
@@ -1118,7 +1118,7 @@
           profileSettings = reviewPluginSettings rl.profile;
         };
 
-        # The pause switch: root owns the directory, the gateway can only look (README).
+        # The pause switch: root owns the directory, the gateway can only look (docs/manual.md).
         systemd.tmpfiles.settings.hermes-review-loop = mkIf rlOn {
           ${rl.pauseDir}.d = {
             user = "root";

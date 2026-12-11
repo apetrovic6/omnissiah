@@ -93,7 +93,7 @@
       ''
       + ''
         # One git worktree per task beside the base clones, no slot or queue
-        # (README, "Hermes task worktrees"). The script takes .task-lock itself.
+        # (docs/manual.md, "Hermes task worktrees"). The script takes .task-lock itself.
         export HERMES_TASK_MODE=worktrees
         # Never an inherited slot or allowlist: a status call may migrate the state dir it is given.
         export HERMES_TASK_STATE_DIR="$HOME/personal"
@@ -108,7 +108,7 @@
         for old in .current-task .task-queue .task-lock; do
           if [ -e "$HOME/work/$old" ]; then
             printf '%s\n' "workspace migration pending: ~/work/$old is a personal task slot file in the company tree." \
-              "If the migration has not run, see README, Hermes workspaces on stygies. If it has (~/personal holds the slot)," \
+              "If the migration has not run, see docs/manual.md, Hermes workspaces on stygies. If it has (~/personal holds the slot)," \
               "it is a stray. Don't touch it: stop and ask manjo to check it for a live task and remove it." >&2
             exit 2
           fi
@@ -122,7 +122,7 @@
         exit "$status"
       '';
       taskCommand = pkgs.writeShellScript "hermes-task" taskCommandText;
-      # HOM-64 review loop: ryza's gateway worker reads PR state through this (README "Hermes review
+      # HOM-64 review loop: ryza's gateway worker reads PR state through this (docs/manual.md "Hermes review
       # loop"). GET-only with the runtime PATs above, on the Matrix-origin upstream repos only; the
       # loop's state stays on ryza.
       roomProjects = lib.filterAttrs (_: project: project.room or null != null) projects;

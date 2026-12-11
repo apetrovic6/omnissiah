@@ -39,7 +39,7 @@ let
     lib.findFirst (lib.hasInfix "shape-preflight") (throw "microvm@luna-eph-1 has no shape preflight")
       luna.config.systemd.services."microvm@luna-eph-1".serviceConfig.ExecStartPre
   );
-  # Every slot host (2026-11-30, README "Lessons from the luna canary"):
+  # Every slot host (2026-11-30, docs/manual.md "Lessons from the luna canary"):
   # forgejo.slice, the slot slices' parent, has CPUWeight 20 against
   # kubepods/system at the cgroup root; each tap-up shapes its tap at the
   # class rate (large 30, std 20 MB/s) and the VM's root preflight checks it;

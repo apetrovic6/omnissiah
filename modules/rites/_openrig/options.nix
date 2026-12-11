@@ -1,6 +1,6 @@
 # The OpenRig options an instance (openrig.nix, `instances.<name>.openrig`)
 # and the guest module (guest.nix, `services.imperium.openrigGuest`) share;
-# openrig.nix hands them through unchanged. README "OpenRig", settings and
+# openrig.nix hands them through unchanged. docs/manual.md "OpenRig", settings and
 # rules.
 { lib, pkgs }:
 let
@@ -349,7 +349,7 @@ in
     );
     default = { };
     description = ''
-      Teams (rigs) declared in Nix (README "OpenRig", teams). Each is
+      Teams (rigs) declared in Nix (docs/manual.md "OpenRig", teams). Each is
       rendered at build time into ~/.openrig/specs/<team>/ (a real copy,
       replaced before every daemon start where it carries Nix's
       `.nix-owned` marker), with its agents referenced through
@@ -368,7 +368,7 @@ in
     description = ''
       Keep the trial's npm install (~/.npm-global) on rig's PATH, after the
       store package, and as npm's prefix. Turn off once nothing names it
-      (README "OpenRig", migration) and `npm rm -g @openrig/cli` is done.
+      (docs/manual.md "OpenRig", migration) and `npm rm -g @openrig/cli` is done.
     '';
   };
   gitExcludes = mkOption {

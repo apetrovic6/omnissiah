@@ -1,4 +1,4 @@
-# One declared team (`teams.<name>`, README "OpenRig", teams), rendered at
+# One declared team (`teams.<name>`, docs/manual.md "OpenRig", teams), rendered at
 # build time, no IFD (render-team.py does the work):
 #
 #   $out/spec/       the team's folder, copied to ~/.openrig/specs/<name>/

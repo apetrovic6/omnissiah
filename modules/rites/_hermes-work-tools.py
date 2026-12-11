@@ -4,7 +4,7 @@ Usage: _hermes-work-tools.py CONFIG.json (credential COMPANY OP | pre-push REMOT
 
 CONFIG holds hosts, repo paths and token *paths*, never a token. These are
 guard rails against mistakes, not a sandbox: the agent runs as the same user
-that can read the token files (README, "Hermes work coder").
+that can read the token files (docs/manual.md, "Hermes work coder").
 """
 
 import json
@@ -441,7 +441,7 @@ def cli(config, company_name, args):
     check_cli(config, kind, company, args)
     token = read_token(company)
     if token is None:
-        fail(f"{company_name}: token file missing or empty; see the README", 1)
+        fail(f"{company_name}: token file missing or empty; see docs/manual.md", 1)
     env = {key: value for key, value in os.environ.items() if not key.startswith(SCRUB)}
     env["DO_NOT_TRACK"] = "1"
     if kind == "github":

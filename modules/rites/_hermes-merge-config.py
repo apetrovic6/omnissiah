@@ -93,7 +93,7 @@ def apply_managed_plugins(path, config, desired):
 def apply_review_webhook(path, config, desired):
     """Install, update or retire the managed review listener; other platforms are untouched. Routes
     configured by hand on the same listener are kept, and the listener's guard refuses to start with
-    them (README "Hermes review loop")."""
+    them (docs/manual.md "Hermes review loop")."""
     platforms = config.get("platforms")
     if platforms is not None and not isinstance(platforms, MutableMapping):
         raise ValueError(f"{path}: platforms must be a mapping")
@@ -357,7 +357,7 @@ def check(home, overlay, *claude_token_files):
     for problem in problems:
         warn(f"token problem: {problem}")
     if problems:
-        warn("see README: Hermes work profile (renewal and root credential pool)")
+        warn("see docs/manual.md: Hermes work profile (renewal and root credential pool)")
         sys.exit(1)
 
 

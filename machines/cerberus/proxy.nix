@@ -27,7 +27,7 @@ let
       or (if builtins.pathExists roKeyIdPath then lib.trim (builtins.readFile roKeyIdPath) else null);
   roRequested = (fleet.sccacheCiRo or false) && (fleet.sccacheCi or false);
   roEnabled = roRequested && roKeyId != null && trustedSources != [ ];
-  # Trusted runs only (README "Trusted slot egress"): the untrusted names
+  # Trusted runs only (docs/manual.md "Trusted slot egress"): the untrusted names
   # plus Garage S3 (path style), Harbor and ntfy.
   # Empty without trusted sources, so the snippet stays byte-identical.
   trustedMatcher = lib.optionalString (trustedSources != [ ]) (
@@ -102,7 +102,7 @@ in
     # NAR transfer while its store writer drains the download buffer, and a
     # slot guest's writer can stall longer than a minute (write-capped volume,
     # host CPU at ~99 %); ncps has no Range support, so a cut NAR fails the job
-    # (README "Lessons from the luna canary", slow readers). 30 minutes
+    # (docs/manual.md "Lessons from the luna canary", slow readers). 30 minutes
     # outlasts any stall a job survives anyway, and still frees connections
     # whose client is gone. Server-wide: Caddy has one server (:443) for every
     # vhost, so a per-listener `servers :443` would cover the same set. The
@@ -196,7 +196,7 @@ in
     };
   };
 
-  # Garage S3 for nix-eph runs (README "Trusted slot egress" / HOM-65 step 3).
+  # Garage S3 for nix-eph runs (docs/manual.md "Trusted slot egress" / HOM-65 step 3).
   # Four labels, so `*.noosphere.uk` (one label) never matched it; LAN clients
   # resolve it straight to the VIP. Trusted slot sources get full path-style S3;
   # with sccacheCiRo enabled, untrusted slot sources get ONLY GET/HEAD on

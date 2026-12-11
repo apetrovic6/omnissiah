@@ -1,0 +1,7230 @@
+# Omnissiah: operator and agent manual
+
+The operator's and agents' manual for this
+[clan](https://clan.lol) NixOS flake (workstations, the home server, two VPSes
+and the `taghmata` RKE2 cluster): runbooks, procedures, per-host notes and the
+gotchas behind them. Code comments cite its sections as
+`docs/manual.md "<section>"`. For an overview of the repository, start with
+[README.md](../README.md); agents start with [AGENTS.md](../AGENTS.md).
+
+Everything is named after Warhammer 40,000's Adeptus Mechanicus; the lexicon
+below maps the names to what they do.
+
+## Lexicon
+
+### Directories
+
+| Name | Meaning here |
+|---|---|
+| `machines/` | One directory per host: its own configuration, disk layout and hardware report |
+| `stc/` | Standard Template Constructs: clan services used as roles, attached to machines by tag in `inventory/machines.nix` and registered as `@imperium/<role>` in `clan.nix` |
+| `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
+| `modules/litanies/` | `flake.lib` helper functions |
+| `modules/noosphere/` | Self-hosted services, grouped by domain (below) |
+| `modules/taghmata/` | The Kubernetes cluster: RKE2 node modules (`rke2/`), secret generators (`reliquary/`), nixidy apps (`nixidy/`), OpenTofu config (`_tofunix/`). Its rendered manifests are the one thing left under `modules/noosphere/taghmata/`, where ArgoCD reads them |
+| `modules/manufactorum/` | What the flake builds for itself: checks, packages, the dev shell and formatter |
+| `modules/cartographa/` | The chart of the estate: host and network addresses (`_chart.nix`), flake-wide values such as the domain and SSO provider, paths into the vars store, and shared clan vars |
+| `overlays/` | Nixpkgs overlays, exported as `overlays.<name>` |
+| `services/` | Packages built from source in this repo |
+| `users/` | Home Manager configuration |
+| `relics/` | Vendored binary assets: wallpapers, the Rocksmith DLL |
+| `rituals/` | Operational scripts run by hand |
+| `vars/`, `sops/` | Clan-managed secrets and generated values; do not edit by hand |
+
+Everything under `modules/` and `overlays/` is loaded automatically by
+`import-tree` as a flake-parts module. Files and directories whose name starts
+with `_` are skipped and must be imported explicitly.
+
+### Noosphere domains
+
+| Name | Holds |
+|---|---|
+| `pharos` | Edge and access: Caddy, Pangolin, CrowdSec, Vaultwarden |
+| `librarium` | Media libraries: Plex, Tautulli, Immich, Navidrome, Audiobookshelf |
+| `munitorum` | Acquisition: SABnzbd, NZBHydra |
+| `lexicanum` | Search: SearXNG |
+| `scriptorium` | Code hosting: Forgejo |
+| `vox` | Messaging: Matrix, ntfy |
+
+### Machines
+
+| Name | What it is |
+|---|---|
+| `phalanx` | Desktop workstation, also runs local LLM inference |
+| `enginseer` | Laptop workstation |
+| `genetor` | macOS machine (nix-darwin) |
+| `cerberus` | Home server: DNS, reverse proxy, Forgejo, PostgreSQL, media, Home Assistant |
+| `cypramundi` | VPS running the Pangolin reverse proxy and Matrix |
+| `alfrost` | VPS |
+| `terra`, `luna`, `sol` | Bare-metal `taghmata` nodes: control plane and workloads. terra founded the cluster |
+| `mars` | `taghmata` control-plane node (Proxmox VM) that takes no workloads |
+| `lucius` | Opt-in `taghmata` worker on pve2; no CI slot, Longhorn storage or VIP announcements |
+| `servitor` | Banana Pi BPI-M5 single-board computer; not part of the cluster |
+| `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
+| `stygies` | Persistent Proxmox dev VM for the operator and the unprivileged Hermes SSH user |
+
+### Home Assistant recorder retention
+
+Cerberus keeps seven days of raw recorder history; long-term statistics
+are not affected. Wait for HA's automatic purge, then compare `hass` size
+before and after ordinary `VACUUM (ANALYZE)`. Ordinary vacuum makes space
+reusable and may not return it to the filesystem. At 967 MB a manual
+`VACUUM FULL` is not part of the rollout. Consider one only if measured
+reclaim and filesystem pressure justify an exclusive-lock maintenance
+window and space for a table rewrite.
+
+### The taghmata cluster roles
+
+`stc/taghmata.nix` is one clan service with two roles, assigned by the machine
+tags of the same name in `inventory/machines.nix`. The `taghmata` tag
+selects every node; `fabricator` selects the control plane. Neither is a
+safe deployment batch: deploy Kubernetes nodes one at a time and wait for
+recovery before the next. A machine may hold either role or both:
+
+| Roles held | What the machine runs |
+|---|---|
+| `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra, luna, sol) |
+| `fabricator` | RKE2 server, tainted so only the control plane runs there (mars) |
+| `skitarii` | RKE2 agent (lucius) |
+
+`fabricator` is the control plane: etcd, the ArgoCD chart, the cluster's secret
+generators. `skitarii` brings iSCSI and NFS helpers for workloads. The
+bare-metal workers also use a swap file on their storage drive. Nodes
+register with the founder (terra) unless `roles.fabricator.settings.joinAddress`
+is set.
+
+To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
+`NoSchedule` toleration. Do not select it for workloads that need Longhorn
+PVCs. Only Luna, Sol and Terra may announce MetalLB's LAN VIPs.
+
+### Off-site metrics (HOM-11)
+
+Prometheus pulls Cypramundi and Alfrost over a separate Clan WireGuard
+instance, `offsite-mon`. Servitor is the only home peer. The scrape jobs use
+literal IPv6 overlay targets and an IPv4 HTTP proxy on `192.168.1.13:9310`;
+the proxy only allows the cluster node IPs to fetch the enrolled exporters'
+`/metrics`. There is no home WAN forward, cluster networking change, or
+dependency on Pangolin/Newt. The overlay uses networkd and reserves UDP
+51821 on the VPSes and 51822 on Servitor; Newt keeps 51820, including after
+the move to Servitor. Do not forward 51822 or open it in the home firewall.
+
+**Home IP changes.** If the home public IP changes, the router's NAT conntrack
+entry for Servitor's WireGuard flow can keep the old SNAT address: the 25 s
+keepalives refresh it forever, so handshakes to both VPSes go stale while
+VPS↔VPS stays fine. Taking the link down does not expire the entry. A new
+source port is a new 5-tuple, so the router builds a fresh NAT entry with the
+new address. A gateway-only watchdog (`offsite-tunnel-watchdog.timer`, every
+2 min) rotates Servitor's `offsite-mon` listen port between 51822 and 51823
+when every peer's last handshake is older than 5 min (or never handshaked)
+and the default route is up, debounced to one rotation per 5 min (state in
+`/run`). It logs one journal line (old/new port, handshake ages; no keys) and
+never runs on the VPSes. After a rotation that restores a handshake the port
+is left as is; a later deploy of Servitor resets it to 51822, which is fine
+once the stale NAT entry has expired. The alternate source port 51823 needs
+no firewall change: the isolation firewall only filters IPv6 on the overlay
+and the host firewall allows outbound UDP plus its established replies; Newt
+keeps 51820. Manual fallback: `wg set offsite-mon listen-port 51823` on
+Servitor.
+
+**Operator rollout.** Both `inventory/offsite-hosts.nix` and
+`inventory/offsite-scrapes.nix` ship `false`. With hosts disabled the Clan
+instances and their generators are absent; routine updates cannot enroll
+hosts or activate the overlay, even if the vars already exist.
+
+1. On both VPSes, record listen ports and IPv4/IPv6 routes; on Cypramundi
+   also record `wg0` and the existing Pangolin listeners. Confirm UDP 51821
+   is unused on the VPSes and UDP 51822 is unused on Servitor. Check time
+   sync on all three and the cluster. Keep Cypramundi's ntpd workaround
+   and existing provider rules.
+2. On the approved rollout branch, set `inventory/offsite-hosts.nix` to
+   `true`. Leave `inventory/offsite-scrapes.nix` false. Generate only the
+   two new Clan generators for `alfrost`, `cypramundi` and `servitor`
+   (from the dev shell):
+
+   ```sh
+   for machine in alfrost cypramundi servitor; do
+     CLAN_NO_COMMIT=1 clan vars generate "$machine" --generator wireguard-network-offsite-mon
+     CLAN_NO_COMMIT=1 clan vars generate "$machine" --generator wireguard-keys-offsite-mon
+   done
+   ```
+
+   Verify distinct controller `/56`s in the same `/40`, no existing ULA
+   overlap, and each participant's encrypted private-key access. Never
+   print private keys. Commit the required public vars and encrypted keys
+   together with the host switch **on the rollout branch**. An enabled host
+   cannot build until the vars are present. Don't merge or deploy that branch
+   with partial provisioning. Build all three configs from it before switching.
+3. Allow only the new UDP 51821 on each VPS provider firewall. It is
+   stateless: check inbound destination 51821 and outbound access to the
+   home NAT source port and to the other VPS's 51821. Restrict the source
+   to the home egress IPv4 and other VPS where the provider supports it
+   and the home egress address is stable. Don't open TCP 9100 or change
+   any Newt, Pangolin, SSH or NTP rules.
+4. Deploy Alfrost and Servitor from that branch first, then Cypramundi
+   with console access available: the first netdev can restart networkd.
+   Check `systemctl is-active offsite-monitoring-firewall` before testing
+   the tunnel and `networkctl status offsite-mon` for the configured link.
+   Networkd manages the physical uplinks independently; a failed isolation
+   service leaves only `offsite-mon` down. After correcting the error,
+   start `offsite-monitoring-firewall.service` to activate the overlay.
+   Also start it explicitly after a re-enable if the old down netdev was
+   retained; the device event only starts the service for a new link.
+   Check `wg show offsite-mon latest-handshakes` and
+   `ip -6 route get <controller-ULA>`. Use `ss -lnt` to confirm each
+   exporter binds precisely its bracketed ULA; verify TCP 9100 is closed
+   on public addresses and the proxy rejects non-cluster sources.
+   Compare uplink routes, existing Newt/Pangolin bindings, `wg0` and
+   external access with the baseline.
+5. From the Prometheus pod/network, prove complete `/metrics` pulls via
+   the proxy, including after placement on any workload node. Check that
+   Kubernetes InternalIPs, Calico IPv4 annotations and existing pod
+   readiness are unchanged. Use `kubectl --context default` explicitly.
+   Only then set `inventory/offsite-scrapes.nix` to `true`, run
+   `nix run .#render-prod`, review the new `ScrapeConfig`s and `clan-nodes`
+   rules, and run `nix build .#nixidyChecks.x86_64-linux.prod`. Commit the
+   switch and rendered manifests together and merge the reviewed branch:
+   ArgoCD applies scrapes and alerts as soon as it sees that merge.
+   Check `up{job=~"alfrost-node|cypramundi-node"} == 1` for both.
+6. In an approved drill, interrupt only one exporter/tunnel path. After
+   five minutes of failed scrapes expect `ClanNodeTargetDown`; a missing
+   scrape target instead triggers `ClanNodeTargetAbsent` after five
+   minutes of absence. Verify recovery and that the other VPS stayed up.
+   If Servitor fails, its own availability alert takes precedence; if
+   Servitor answers but the proxy is inactive or missing, expect
+   `ClanOffsiteScrapeProxyDown` instead of two VPS-down alerts. A two-minute
+   gateway lookback keeps a single missed scrape from clearing a VPS alert.
+   Alertmanager publishes to Cerberus ntfy over LAN even without Pangolin.
+   An off-LAN phone still needs Pangolin to fetch the message; verify LAN
+   and off-LAN receipt separately. Reliable off-LAN paging during a
+   Cypramundi outage requires a separately approved independent recipient.
+
+**Rollback.** For a full rollback, set the scrape switch back to `false`,
+render, and roll out that manifest change before setting the host switch to
+`false` and redeploying the three hosts. Stopping the isolation service
+brings the overlay link down and removes its dedicated IPv6 firewall rules;
+no reboot is required. If networkd retains the down `offsite-mon` device,
+it can be deleted after redeploying with the host switch off. Close only
+the two new provider UDP allowances.
+For one controller, remove its `offsite` tag, re-render and
+merge the affected scrape/rule changes before switching hosts to the
+updated peers and ACLs. Servitor's default hostname subnet follows the
+remaining controller; each scrape still targets its own controller.
+Revoke any suspect WireGuard key at all counterparts. Recheck LAN scrapes,
+Pangolin access, and the saved IPv4/IPv6 route and socket baselines. No
+phone, laptop or Newt changes are part of this procedure.
+
+### Modules
+
+Each noosphere domain is one NixOS module, `nixosModules.<domain>`, holding
+option-gated wrappers: importing it declares `services.imperium.*` options and
+enables nothing. Three exports are different:
+
+| Module | What it is |
+|---|---|
+| `noosphere` | Only the `noosphere.*` options (domain, SSO, age key) |
+| `taghmata` | The RKE2 server/agent wrappers, the node token and the registry cache |
+| `impermanence` | An ephemeral root: `services.imperium.impermanence` takes the system and per-user paths that survive a reboot and resets the root from a blank btrfs snapshot in the initrd. It can be imported from several modules at once, so a module that keeps state imports it and declares its own paths (`strata`, `awscli`, `proaudio`). apetrovic's personal list is `users/apetrovic/persistence.nix` |
+| `workstation-host` | What phalanx and enginseer share as hosts: encrypted btrfs root, secure boot, impermanence, NVIDIA settings, NAS shares. The desktop and tooling come from the `workstation` role |
+| `taghmata-node` | What the bare-metal cluster machines share as hosts: static address, CI runner. `machines/{terra,luna,sol}` set only what differs; their disk layout is `taghmata/_node-disko.nix` |
+| `reliquary` | Generators for secrets that only the cluster consumes. Imported by the `taghmata` servers, so `clan vars generate terra` creates them |
+| `reliquary-memos`, `-ntfy`, `-ncps`, `-obsidian` | Generators for secrets shared between the cluster and a host. Each is imported by the module that consumes it on the host side |
+| `reliquary/kaneo` | Generators for Kaneo's existing cluster authentication and Garage import secrets |
+| `vox-matrix` | The Matrix homeserver. Not option-gated: importing it runs Synapse |
+
+### Litanies
+
+Helpers under `self.lib` (`modules/litanies`):
+
+| Helper | Use |
+|---|---|
+| `mkSopsGenerators pkgs { <name> = {...}; }` | Clan vars generators that produce one sops-encrypted document: a `SopsSecret` for the cluster when `namespace` is set, a plain document for OpenTofu otherwise. Values come from `random`, `prompts` or a `setup` script. Documented in `_sops-generators.nix` |
+| `mkImperiumService { inherit lib pkgs; name = "..."; }` | The options every `services.imperium.<name>` wrapper shares |
+| `mkDomain`, `mkRevProxyVHost` | A Caddy virtual host on the lab domain |
+| `hosts`, `lan`, `vips`, `vars` | The network chart and vars paths (below) |
+
+### Option namespaces
+
+- `services.imperium.<name>`: this repo's own service wrappers.
+- `noosphere.*`: flake-wide values such as the base domain and SSO provider.
+
+## Working with it
+
+```sh
+clan machines update <machine>          # deploy
+clan vars generate <machine>            # create missing secrets
+nix build .#checks.x86_64-linux.<machine>
+nix fmt
+```
+
+`checks` contains every NixOS machine for the system, so new machines are
+built by CI without being listed anywhere.
+
+### Editor: nixd
+
+nixd evaluates this flake and offers completion, hover docs and
+go-to-definition for nixpkgs and for the NixOS, Home Manager and flake-parts
+options, ours included (`services.imperium.*`, `noosphere.*`, `magos.*`).
+The option sets come from `modules/manufactorum/_nixd.nix`:
+
+- **NixOS:** every machine's options merged, since each module declares its
+  options only on the machines that import it.
+- **Home Manager:** every user's options on every machine.
+- **flake-parts:** the `debug` output (`debug = true` in `flake.nix`).
+
+helix picks it up from `.helix/languages.toml`. Its nixd comes from the magos
+helix wrapper, or from the dev shell. Any other editor gives nixd the same
+`nixd` settings, with the expressions evaluated from the repository root.
+
+- **First completion is slow:** the evaluation takes a few seconds and about
+  900 MB. Restart the server (`:lsp-restart` in helix) after changing an
+  option declaration.
+- **Where go-to-definition lands:** our own options jump into this checkout.
+  magos and other inputs jump to their locked copy in `/nix/store`.
+  Options inside a submodule (`profiles.<name>.*`) also jump to the store
+  copy.
+- **Fallback:** `nix repl`, `:lf .`, then tab-complete
+  `nixosConfigurations.<machine>.config.`.
+
+### Local inference (Strata)
+
+`nixosModules.strata` (`modules/rites/strata/default.nix`) exposes
+`services.imperium.strata`. It builds the pinned CUDA engine and Python API
+server once per CUDA target and runs a `strata.service` user unit, restricted
+to the configured account. Importing the module alone enables nothing.
+
+| Host | Model | GPU | CUDA target | Context | Idle unload |
+|---|---|---|---|---|---|
+| `phalanx` | Flash-Next IQ3_XXS | 1 | 8.6 | 262144 | 3600 seconds |
+| `enginseer` | Flash-Next Coder IQ1_M | 0 | 8.9 | 32768 | 900 seconds |
+
+Host choices live in `machines/<host>/strata.nix`. Phalanx retains its existing
+model ID, paths and measured tuning. Enginseer's Coder configuration is a
+starting point, not a measured performance or memory-fit guarantee.
+
+```nix
+imports = [self.nixosModules.strata];
+nixpkgs.config.cudaCapabilities = ["8.9"];
+services.imperium.strata = {
+  enable = true;
+  user = "apetrovic";
+  family = "coder"; # defaults to IQ1_M; qwen defaults to IQ3_XXS
+  gpu = 0;
+  maxContext = 32768;
+  idleUnload = 900;
+};
+```
+
+Other knobs include `quant`, `modelName`, `port`, `dataDir`, `pack`, `native`,
+`ple`, `mtp`, `expertProfile`, `kvResident`, `kvType`, `prefill`, `specTokens`,
+`lazy`, `minFreeVramMiB` and `extraArgs`. Coder selects its own expert profile;
+the full-model profile must not be reused for its pruned expert layout.
+
+**Prepare model data before deploying to a new host.** Nix does not download
+weights or prepare packs. Use a writable checkout of the Strata version pinned
+in `flake.nix`, following its source-install instructions. For enginseer,
+run its setup as `apetrovic` with:
+
+```sh
+./setup.sh --setup --family coder --model IQ1_M \
+  --data-dir /home/apetrovic/models/strata-data \
+  --context 32768 --vision no --no-start
+```
+
+The expected data layout is `packs/coder-iq1_m/` (including `tokenizer/`),
+`models/coder-IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-0000{1,2}-of-00002.gguf`,
+and `mtp/rt/` beneath that data directory. Setup may reuse files elsewhere;
+override the module's paths if its prepared files are not in this layout.
+Upstream setup pins model revisions independently of the engine release;
+its Coder weights may predate the latest model-card benchmark.
+
+After preparation, deploy with `clan machines update <host>`. The user service
+uses Nix-built binaries, not setup's generated launch script. Its lazy API is
+at `http://127.0.0.1:8000/v1`; no firewall port is opened. Configure clients
+with the advertised ID: `qwen3.8-flash-next-iq3_xxs` on phalanx or
+`qwen3.8-flash-next-coder-iq1_m` on enginseer.
+
+As the configured user:
+
+```sh
+systemctl --user status strata
+journalctl --user -u strata
+curl http://127.0.0.1:8000/v1/models
+```
+
+The generated config is linked into `~/.local/state/strata`, where the server
+also writes settings and logs. On a machine with an ephemeral root the module
+persists `.config/strata` and `.local/state/strata` for the configured user.
+The model data is not the module's to keep: `models` is persisted for
+`apetrovic` by `users/apetrovic/persistence.nix`, and another user or a custom
+`dataDir` needs its own entry. To update the
+engine, change the Strata input and its matching llama.cpp pin together.
+
+### Hermes coder profile (ryza → stygies)
+
+The ryza gateway serves `coder` only after a host key is pinned. Its terminal
+tools run over SSH as `hermes` in `~/personal` on stygies (layout and its
+one-time migration: [Hermes workspaces on stygies](#hermes-workspaces-on-stygies)).
+The `coder` profile can schedule prompt jobs using those same terminal tools.
+Cron cannot run scripts, poll monitor URLs, or set a job workdir on ryza.
+Results and failure notices stay local or return to the job's origin: a local
+chat in `coder` or its routed Matrix room. An origin-less job saves its
+output locally; cron never falls back to another room or profile.
+
+1. Generate `hermes-stygies-ssh` on ryza with
+   `clan vars generate ryza --generator hermes-stygies-ssh`. Stygies needs only
+   the generated public half.
+2. Install stygies. ryza pins its host key automatically from stygies's
+   `openssh` clan var (`services.imperium.hermes.stygies.knownHosts`). Until
+   that var exists the pin is empty, which leaves the private key root-only
+   and disables the coder profile and its Matrix routes without deleting
+   existing profile data.
+3. Create one Matrix room per project and invite the existing bot. Under
+   `projects` in `machines/ryza/_coder-projects.nix`, add the repo basename
+   with `forge = "cerberus"` or `forge = "noosphere"` and `room = "!…"`, using
+   the room's internal ID, not an alias. For a repo not owned by `manjo`, add
+   `owner = "<user or org>"`; Hermes forks it to `hermes/<repo>` and opens PRs
+   into `<owner>/<repo>`. A `noosphere` project is a Nix
+   evaluation error until `forges.noosphere.botEnabled` is `true` (see
+   [Hermes on noosphere Forgejo](#hermes-on-noosphere-forgejo)). Ryza uses this map for Matrix routing
+   and the coder prompt; Stygies uses its keys to validate app claims.
+   Each room is its own conversation; start a thread per task for a fresh one.
+   Two projects can't share a room, and `room = ""` is an evaluation error.
+4. For an app-only project (reachable from Hermes Mobile and the desktop app,
+   never from Matrix), skip the room: add the entry with `forge` (and `owner`)
+   but no `room`, or `room = null`. It gets no Matrix route, the coder prompt
+   lists its room as "app only", and stygies's task tools refuse a Matrix
+   claim for it (`HERMES_TASK_APP_ONLY_PROJECTS`); Hermes asks you to use the
+   app instead. To move it to Matrix later, create the room and add `room`.
+
+In Hermes Mobile, pick `coder`, open one chat per task, and name the exact repo
+from the coder project map. Each app chat or Matrix thread is its own task with
+its own git worktree, so tasks run in parallel, several on one repo too
+([Hermes task worktrees](#hermes-task-worktrees)); each needs explicit plan
+approval. At the cap (`services.imperium.hermesGit.maxLiveTasks`, default 3) a
+new claim is refused as `busy`, not queued: finish or clear a task first. To
+release a task, say `clear task` (or `drop task`) in its chat or thread; from
+anywhere else, say `clear task <task_id>` with the ID from `task-status --all`.
+That is also the way out when an app task ID is lost.
+
+On ryza as `hermes`, use `hermes -p coder model` to select a provider and
+`hermes -p coder --tui` to start a session. `hermes -p coder webapp` selects the
+same profile if the gateway's Webapp listener is enabled. Interactive config
+changes outside Nix-managed settings survive activation.
+The coder's `SOUL.md` is managed by Nix; a switch or gateway restart
+overwrites edits to that file. **Deploy stygies before ryza.** On stygies as
+`hermes`, first check that `task-status -- '!x:y' '$z'` succeeds. Existing chats
+and threads pick up a changed SOUL or profile setting on their next turn,
+history kept: the `hermes-refresh-prompts` unit runs
+`hermes -p <profile> sessions refresh-prompts` once for each managed profile
+(`coder`, `work`) whose SOUL or Nix settings changed, after the new file is in
+place. A failure doesn't fail the deploy; it is logged
+(`journalctl -u hermes-refresh-prompts`) and retried on the next switch or
+gateway start. Don't reset a chat with a live task to pick up the prompt.
+
+**App projects** need stygies paths: create them in the app with an absolute
+`/home/hermes/personal/<repo>` path. Hermes resolves `~` and relative paths on ryza
+(`~/personal/x` becomes `/var/lib/hermes/personal/x`), which doesn't exist on stygies.
+A patched Hermes (`services.imperium.hermes.sshHostOnlyPaths`, default
+`/var/lib/hermes`) runs such a project's commands in the profile's
+`terminal.cwd` (`~/personal`) instead of failing every one, and logs
+`ssh working directory … exists only on the Hermes host` in `agent.log`. Fix the
+project's path rather than relying on that. The project path stays the base
+clone; the SOUL runs a task's commands in that task's worktree
+(`/home/hermes/personal/.worktrees/<repo>/<task_id>`, which the guard leaves
+alone, as it does every path outside `sshHostOnlyPaths`).
+
+Before rolling stygies back past the task worktrees change, see
+[Hermes task worktrees](#hermes-task-worktrees), "Rollback".
+
+**Kaneo login:** Use a Kaneo account with access to the project workspace.
+A separate workspace member for Hermes is recommended so its edits are
+attributable; an existing member account works too. From phalanx, open a
+tunnel and keep the SSH session open:
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 28431:127.0.0.1:28431 root@192.168.1.45
+```
+
+On ryza, run the login as `hermes`:
+
+```sh
+sudo -iu hermes hermes -p coder mcp login kaneo --flow browser
+```
+
+Open the printed URL in a browser on phalanx and approve access. If the
+tunnel is unavailable, paste the final browser redirect URL into the Hermes
+login prompt. Restart `hermes-gateway` only if the tools don't appear within a
+minute after login.
+
+[Kaneo issues a 30-day access token](https://github.com/usekaneo/kaneo/blob/v2.48.0/apps/api/src/mcp/oauth.ts#L151-L161)
+without a refresh token. Check `expires_at` in `mcp-tokens/kaneo.json` under the
+persisted coder profile. Repeat the browser login when it expires. Until
+reauthorized, Hermes tells the task's chat or thread that the board is
+unreachable and keeps working without Kaneo.
+
+**Emergency stop:** Send `/pause` in the default bot DM to hold new work
+across profiles; `/pause off` resumes. Existing work is not killed. For a hard
+stop, pause first, stop `hermes-gateway` on ryza, and kill the remote `hermes`
+processes using the same SSH identity. Set `key` to the `terminal.ssh_key` path
+from `/var/lib/hermes/.hermes/profiles/coder/config.yaml`:
+
+```sh
+sudo systemctl stop hermes-gateway
+sudo -u hermes -H ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -i "$key" hermes@192.168.1.248 'exec pkill -KILL -u hermes'
+```
+
+The hard stop affects every process owned by `hermes` on stygies; the SSH
+connection may drop. If SSH itself is unavailable, use the stygies console.
+Restart the gateway and lift the pause when ready.
+
+### Hermes task worktrees
+
+The personal coder runs every task (one Matrix thread or one app chat) in its
+own git worktree, on its own branch, with no slot or queue
+(`modules/rites/_hermes-task.py` in worktree mode, launched by
+`modules/rites/hermes-forgejo-bot.nix`). The work coder still uses its
+per-company slots for now.
+
+| Path on stygies | What |
+| --- | --- |
+| `~/personal/<repo>` | Base clone: `origin` (the `hermes/<repo>` fork) and `upstream`. App projects point here; tasks never work in it. |
+| `~/personal/.worktrees/<repo>/<task_id>` | A task's worktree, created by `task-branch`, removed by `task-done` |
+| `~/personal/.worktrees/.trash` | Removed worktrees on their way out, deleted after each command (outside the lock) |
+| `~/personal/.worktrees/.kept` | Trees the tools would not delete, kept for you (listed by `task-status --all`) |
+| `~/personal/.task-state.json` | Live tasks (JSON, replaced atomically), with `.task-lock` |
+
+Worktrees sit beside the base clones, not inside them, so a `git clean`, a
+search or a `path:` flake copy in a base clone never reaches a task.
+
+Commands (`--follow-up` and other flags go before the origin):
+
+- `task-claim`: `claimed`, `active` (this conversation already has a task), or
+  `busy` (live tasks are at `maxLiveTasks`; nothing is written).
+- `task-status <origin>`: the conversation's own task (`owned`, `worktree`,
+  `idle_seconds`, `possibly_stale` after 12 idle hours). `task-status --all`
+  lists every live task by `task_id`, project, branch, idle time and summary,
+  plus `orphans` (worktree directories without a task), `kept` and `wip_refs`.
+  It never shows Matrix or app IDs.
+- `task-branch <origin> <started_at> <branch>` creates the worktree: a new
+  branch from `upstream/HEAD` without upstream tracking, or with `--follow-up`
+  the existing PR branch from `origin`, fast-forward only. Branches are
+  `hermes/<slug>`, and two live tasks never share one. The lock is released
+  while Git checks out, so big checkouts don't stall other tasks. A checkout
+  that dies is recovered by the next `task-branch` for that task after 10
+  minutes (the branch it left is deleted); one killed outright (SIGKILL, OOM)
+  leaves Git's `initializing` lock, recovered after an hour. A failing
+  post-checkout hook (e.g. git-lfs not installed) is reported as a warning.
+- `task-done` removes the worktree and deletes the local branch if `origin` has
+  exactly it, checked with `git ls-remote` (a stale remote-tracking ref or an
+  unreachable remote keeps it). Commits only the worktree's HEAD reflog names
+  (an amend, a detached commit left behind) are saved to
+  `refs/hermes/wip/<task_id>` first. It refuses while anything would be lost:
+  uncommitted changes, a detached HEAD, a rebase/merge/cherry-pick/revert/bisect
+  in progress, commits no branch, remote or tag holds, or initialised
+  submodules (their objects live in the worktree's admin dir; a submodule never
+  checked out doesn't count).
+- `task-clear <origin>`, `task-clear --id <task_id | repo/dir>` (only on your
+  explicit `clear task`): saves uncommitted work, and commits only the
+  worktree's HEAD holds, to `refs/hermes/wip/<task_id>` in the repo (never
+  replacing an existing ref), then removes the worktree. `task-clear --repair`
+  moves invalid state aside; the SOUL runs it on your `clear task` when a
+  command reported invalid state.
+
+The tools only ever delete a linked worktree of the task's own base clone.
+Anything else at a worktree path (another clone, a plain directory), and any
+worktree a snapshot can't hold (submodules, a nested repository, edits hidden
+by skip-worktree or assume-unchanged, a tree Git can't read) is moved to
+`.kept` instead; a kept linked worktree stays registered and locked, so look at
+it and remove it with `git worktree unlock` + `git worktree remove`. Its
+submodules still name their old place (`core.worktree`), so reach one with
+`git --git-dir ~/personal/<repo>/.git/worktrees/<task_id>/modules/<sub> --work-tree <kept>/<sub> …`.
+If Git can't lock a worktree, nothing is moved and the command refuses. Locked
+worktrees are never touched. **Ignored files** (build output, `.env`, local
+notes) are not kept: done and clear delete them with the worktree.
+
+To look at saved work: `git -C ~/personal/<repo> show refs/hermes/wip/<task_id>`,
+or check it out somewhere with `git worktree add`. Delete the ref when done
+(`git update-ref -d`).
+
+**Migration.** The first task command after the deploy turns the old slot into
+live tasks: the active task keeps its branch and finishes in its base clone
+(`legacy`), and queued tasks become pending tasks that start at their next
+`continue`. The old files are renamed `.current-task.migrated-<time>` and
+`.task-queue.migrated-<time>`.
+
+Deploy stygies, then ryza, back to back, while no personal task is between its
+claim and step 3 (setting up the workspace): an old-SOUL task in that window
+creates its branch in the base clone, and the new `task-branch` then refuses it
+("already exists locally"). Tasks past step 3 migrate cleanly (`legacy`).
+Don't start a task between the two deploys.
+
+**Rollback.** Older tools ignore `.task-state.json`. Before rolling stygies
+back, run `task-status --all` as `hermes` and finish or clear what's live, then
+remove `.task-state.json`. Don't rename the `.migrated-*` files back: they hold
+every row from deploy time, including tasks finished since. If a task must go
+on in the old slot, write a fresh `.current-task` with only its row (six
+tab-separated fields: `started_at`, room, thread, project, branch, summary).
+Leftover worktrees are plain git worktrees:
+`git -C ~/personal/<repo> worktree remove <path>`.
+
+### Hermes delegation tiers
+
+`coder` hands sub-tasks to subagents (`delegate_task`) on a model picked by
+**tier**. The coder SOUL's "Delegation" section says when to use which.
+`work` has the same tiers on the DevZero token only, switched off for now
+(`workTiersEnabled` in `machines/ryza/hermes.nix`).
+
+| Tier | Model (effort) | Fallback, in order |
+| --- | --- | --- |
+| `plan` | claude-opus-5-5 (high) | gpt-6.2-sol |
+| `critical` | claude-fable-5-2 (high) | claude-opus-5-5 |
+| `implement` (default) | claude-sonnet-5-5 (medium) | gpt-6.2-sol, gpt-6.1-terra |
+| `review` | claude-opus-5-5 (high) | gpt-6.2-sol |
+| `quick` | claude-haiku-5-5 (low) | gpt-6-luna, deepseek-flash |
+| `bulk` | deepseek-v4-pro (high) | qwen3.8-max (Token Plan) |
+
+- **Accounts:**
+  - Claude models use the hermes user's Claude Code login (Max).
+  - GPT models use the ChatGPT Plus device login.
+  - DeepSeek and Qwen use the `pi-api-keys` keys.
+- **Fallback effort:** a fallback runs at its tier's effort, because Hermes fallback entries are only a provider and a model.
+- **Data leaving the subscriptions:** `bulk` sends repo content and logs to DeepSeek (falling back to Alibaba's Token Plan), and so does `quick` when it reaches its last fallback (DeepSeek). Every other tier stays on Anthropic or OpenAI.
+
+How it works:
+- A small delegation backend of ours, `tiers` (`modules/rites/_hermes-delegation-tiers`), is bundled into the Hermes package. Its smoke test runs at build time, so a Hermes bump that breaks it fails the build.
+- `services.imperium.hermes.profiles.<name>.delegation` renders the profile's `delegation` settings on every activation, tiers on or off. It pins:
+  - `max_concurrent_children = 2`. This is not a cap on subagents overall: it limits the children of one `delegate_task` call, and separately the background calls running at once. The background pool is shared by every profile in the gateway, and a call that finds it full runs inline instead of being refused, so one profile can still have several calls' worth of children at once. The SOUL's "at most two" is the rule the agent follows.
+  - no nested delegation, no auto-approval, no inherited fallback
+  - the core route keys (`delegation.provider`, `model`, `base_url`, `api_key`, `profile`, ...) empty, meaning "the parent's". Hermes' default backend routes every child by these, and the `hermes model` menu can write them; activation resets them. `settings.delegation` may not set them (assertion).
+- Only tier names and descriptions reach the model.
+- Coder's `auxiliary.review` is pinned to Opus 5.5, so core `/review` doesn't run on the `implement` tier.
+
+**Guard rails.** Each provider a tier or fallback names must be in the profile's `allowedProviders`. This is checked by a Nix assertion and again by the backend on every task. At runtime the allowlist is the intersection of config.yaml's and a read-only copy in the Nix store (`HERMES_DELEGATION_TIERS_ALLOWLIST`, set for the gateway and the `hermes` wrapper), so a hand edit of config.yaml can narrow it, never widen it. The backend also refuses:
+- provider aliases, and meta ids such as `auto` and `custom` (they pick whatever login or endpoint is present)
+- endpoints and keys
+- profile routes
+- fast tiers
+- unknown tiers: they fail with a message instead of running elsewhere
+
+`work` must keep `allowedProviders = []`, tiers without a provider, and no `settings.delegation`; an assertion enforces all three. A profile with an empty allowlist always runs the `tiers` backend, even with no tiers, so every subagent keeps the parent's exact credentials, the DevZero token, whatever `delegation.*` says. This matters because a profile with no ChatGPT grant of its own borrows the default profile's, whatever `auth.adopt_external_logins` says.
+
+Never install NousResearch's `advanced-delegation` plugin here: its `/delegation` command and `hermes delegation config` editor write `delegation.backend` and the same keys Nix owns.
+
+Subagents never see SOUL.md, and they get the parent's full tools, including the stygies terminal, Kaneo and the shared working copy. That is why the coder SOUL tells the parent to put the rules into each task's context, keeps every tier but `implement` read-only, runs one `implement` at a time, and leaves every commit, push, PR, task-slot and Kaneo action to the parent.
+
+After deploying ryza:
+1. **ChatGPT login (already done).** Codex refresh tokens rotate on every use, so the login can't be a clan var. It lives in the persisted `/var/lib/hermes/.hermes/auth.json`, and `coder` reads it from there. Check it:
+   ```sh
+   sudo -iu hermes hermes -p coder auth list openai-codex
+   ```
+   This should show one device-code OAuth credential. If it ever shows none, sign in again with `sudo -iu hermes hermes auth`, pick OpenAI Codex, and finish the device code in a browser.
+2. **Rendered settings.** Check `delegation.backend: tiers` and the five options:
+   ```sh
+   sudo -u hermes sed -n '/^delegation:/,/^[a-z]/p' /var/lib/hermes/.hermes/profiles/coder/config.yaml
+   ```
+3. **New sessions.** Send `/new` in each coder room and app chat. A session keeps the `delegate_task` it started with, so older sessions run with no tiers.
+4. **Smoke test.** In a coder thread, ask: "Delegate one `quick` task: run `uname -n` and report it." The result's route should read `quick · claude-haiku-5-5`, and its `model` names the model that actually ran.
+5. **Qwen Token Plan region.** Check which endpoint the key works on. This lists models only, so it starts no paid call. The key is never printed: curl reads the header from stdin, so it is never in a process's arguments either.
+   ```sh
+   sudo -iu hermes bash -c 'key="$(tr -d "\n" < /run/secrets/vars/shared/pi-api-keys/qwen-api-key)"
+   for host in token-plan.ap-southeast-1 token-plan.cn-beijing; do
+     printf "%s: " "$host"
+     printf "Authorization: Bearer %s\n" "$key" |
+       curl -s -o /dev/null -w "%{http_code}\n" -H @- "https://$host.maas.aliyuncs.com/compatible-mode/v1/models"
+   done'
+   ```
+   - `200` on `cn-beijing` only: set `qwenTokenPlanProvider = "alibaba-token-plan-cn"` in `machines/ryza/hermes.nix`.
+   - `401` on both: the plan's API may not serve `/models`, so check the key's region in the Model Studio console instead.
+6. **Watch usage for a week:** the Claude weekly limits (Fable has its own), the ChatGPT Plus 5-hour and weekly windows, and DeepSeek spend.
+
+**To enable `work` tiers:**
+1. Set `workTiersEnabled = true`, deploy, and send `/new` in the work rooms.
+2. Repeat the billing comparison from [Hermes work profile](#hermes-work-profile-ryza--stygies) step 4 with a delegated `quick` task. Only DevZero usage should move.
+
+### Hermes review loop
+
+HOM-64. A signed Forgejo review of one of the coder's PRs from a Matrix task wakes that task's own thread. Hermes posts a plan there (`fix` / `decline` / `ask` per finding and the posted review-cost estimate), and an ntfy notice links to the thread. Nothing is implemented until manjo replies `go` in that thread. Then the coder claims the round, works on the PR branch in a fresh task, pushes to its fork only, replies on the PR and runs `task-done`. There is no auto approval (`reviewLoop.autoApprove` must stay `false`), no merge and no app origins.
+
+**Parts** (`services.imperium.hermes.reviewLoop`, set in `machines/ryza/hermes.nix`):
+- **Ledger, on ryza:** `/var/lib/hermes/review-loop/state.sqlite3` (`0700` dir, `0600` file). It holds the PR → thread bindings, deliveries, seen review IDs, bot batches, plans, approvals, round counts and notifications. The coder's tools run on stygies and can't reach it.
+- **Listener:** the default profile's webhook platform on `192.168.1.45:8644`, marked `nixos_review_loop`, with two static routes `/p/coder/webhooks/nixos-review-{cerberus,noosphere}`. Each route has its own HMAC secret file. The patched adapter (`modules/rites/_hermes-review-loop/patch.py`) refuses to start the listener on a missing, short, shared or literal secret, a wildcard bind, or any other route. It never loads `webhook_subscriptions.json`, refuses `hermes webhook subscribe`, serves no `/p/<profile>/<tail>` ingress and never runs the agent for a delivery. A delivery only queues a ledger row; the answer is 2xx once recorded, `503` otherwise (redeliver from the hook's Recent Deliveries). Only `terra`, `luna`, `sol`, `mars` and `cerberus` may connect. **Off until the hooks PR** provides the secrets and Forgejo hooks.
+- **Worker,** in the gateway after the adapters start. It reads PR state through `task-round-findings` on stygies over the coder's pinned ssh key: GET only with the bot PATs, filtered to submitted reviews by `review-bot` and `manjo` on the current head, with bodies truncated. Review IDs from the API are the replay guard, so a replayed or restamped delivery never yields a second plan, notice or round.
+  - Bot reviews of a head are planned once both expected OCR reviewers have posted, or 30 minutes after the first, naming the missing one.
+  - Which reviewers to expect comes from OCR's gate config: Claude if it posted on the PR before, the diff has ≥ `minChangedLines` (lock and generated files don't count, as in OCR), or a gate path matches. What the loop can't see (Claude's monthly budget, the daily cap, Qwen's failure fallback) only makes it wait the full 30 minutes, never plan early. The plan then says "no review within 30 min; its gate may have skipped it".
+  - A new review by manjo wakes a plan at once. On an older head it only gets a notice. Bot reviews already on that head go into manjo's plan; bot reviews posted after it are not planned separately (they stay on the forge).
+  - After 3 granted rounds a PR gets a notice instead of a plan.
+  - A plan nobody answers expires after 72 h with a notice. A plan is also withdrawn, with a notice, when the PR moves to a new head, or once the plan for a newer manjo review on the same head is posted; that newer plan covers the earlier reviews too. A waiting plan never blocks the thread for good.
+  - If planning keeps failing (5 attempts), the thread gets one notice. A redelivery of that review webhook from Forgejo, or any new delivery for the PR, retries it. stygies, forge or Matrix outages only delay the plan; they never count towards those attempts.
+  - Helper answers are only as trustworthy as the `hermes` account on stygies. An injected coder could forge them, for example to post plans in its own thread. That never approves anything, adds rounds or widens the room's project. The answer size is capped while reading.
+  - Finding text stays as written (links become `[link]`; a location must be exactly `path:line` or is left out). Only the Matrix rendering escapes it: paths and identifiers are code spans, mentions are defused. The coder gets the same unescaped text manjo approved.
+- **Plans** come from the coder's `review` auxiliary model with no tools, transcript or delegation. Review text is data. The plan is rendered from validated fields only, without links, mentions or markup.
+- **Approval:** only `go` from `@kumamte` approves the single open plan, once per Matrix event, and never twice with the same event. Two forms count:
+  - a reply to the plan message, which always counts;
+  - a plain `go` in the thread, which counts only until manjo has written anything else there (after the plan, or while it was being prepared), or the loop has found a competing task. After that a plain `go` goes to the coder, so it can answer the coder's own plan.
+
+  If the ledger can't be read, a `go` is answered "couldn't record, say go again" and never reaches the coder. A long plan can be split into several Matrix messages; reply to the last one. The worker re-checks pause, the round cap, an idle thread and task, and the PR head, then injects a `[review-loop]` message with a one-time handle. The coder must claim it with `claim_review_round` (SOUL step 8).
+- **ntfy:** after the plan is confirmed in Matrix, one notice to `hermes-review-approvals`. The title is fixed ("Hermes review needs approval"). The body is the PR URL and the `matrix.to` thread link, and tapping opens the thread. A lost HTTP acknowledgement can repeat a notice; ntfy never approves anything.
+  - Ryza publishes with the shared var `ntfy-hermes-review`, which holds only the token and is identical on every machine; clan refuses shared vars that differ.
+  - Cerberus derives its accounts in `ntfy-hermes-review-server`. Once that var is committed, `ntfy-auth-compose.service` joins them with `ntfy-access`'s.
+  - `ntfy-access` is mandatory. If the review var is missing or unusable, ntfy gets `ntfy-access`'s file unchanged and the journal says `extra accounts are OFF`. Alerts never depend on the review account.
+
+**Pause without a deploy** (checked on every delivery, before every plan, notice and dispatch, and on `go`):
+
+```sh
+sudo touch /run/hermes-review-loop/pause   # deliveries are ignored (200 "paused"), queued work waits
+sudo rm /run/hermes-review-loop/pause      # resume
+```
+
+`/run` does not survive a reboot. For a lasting stop, set `reviewLoop.receiver.enable = false` (the merge sets the listener `enabled: false`), or set the Forgejo hooks `active = false`. Pausing does not stop a round already running: use `/stop` in its thread. Deliveries that arrived while paused are not replayed. After resuming, the next review on that PR, or a redelivery from Forgejo, picks up everything, because the worker reconciles against the API.
+
+**What manjo does** (generators run by hand; never paste the values anywhere):
+1. `clan vars generate cerberus --generator ntfy-hermes-review-server` (it first generates the shared token var `ntfy-hermes-review`). Commit `vars/`: composition on cerberus turns on with it.
+2. Deploy stygies first (`task-round-findings`, `task-origin-idle`), then cerberus (ntfy accounts; check that `homelab-alerts` still works from Alertmanager and the phone), then ryza.
+3. On the phone, subscribe the ntfy app (existing `apetrovic` login) to `hermes-review-approvals` and check that a notice opens the Matrix thread.
+4. Before the canary (hooks PR): generate the two route secrets, set `receiver.enable`, deploy ryza, apply the hooks for one Matrix-origin PR per forge, and check that a real review produces a plan, a notice and, after `go`, a fork-only push.
+
+**Accepted residual risks** (manjo, 2026-12-05):
+- After `go`, the coder runs as the same UID `hermes` on stygies as the work profile. It can reach `~/work` tokens and repos, both forge PATs and `fj` logins (public PR comments), Kaneo, and delegation spend. The SOUL's rules are not OS isolation; separate stygies UIDs would be the real boundary.
+- On ryza the default profile's local terminal runs as `hermes` too. It can read the ledger, the route secrets and the ntfy token, and could edit the ledger. This is **not a sandbox**.
+- Deliveries are plain HTTP with an HMAC over the body only. The LAN can see payloads and replay them; the review-ID ledger stops replays from doing anything new. Internal HTTPS is HOM-66.
+- `ALLOWED_HOST_LIST` on the forges is per host, not per port. HMAC stays mandatory, and other workloads on the nodes share the allowed source addresses.
+- PR URLs show in phone notification previews and the ntfy cache (24 h).
+
+### Hermes workspaces on stygies
+
+Both profiles run as `hermes` on stygies (home `/home/hermes`), in separate
+trees. Each SOUL forbids the other's tree.
+
+| Profile | Terminal cwd | Repos | Task slot |
+| --- | --- | --- | --- |
+| `coder` | `~/personal` | `~/personal/<repo>`, task worktrees in `~/personal/.worktrees/<repo>/<task_id>` | `~/personal/.task-state.json`, `.task-lock` |
+| `work` | `~/work` | `~/work/<company>/<repo key>` | `~/work/.tasks/<company>/` |
+
+Before 2026-11-25 the coder used `~/work` and the work profile `~/work-devzero`.
+Stygies's activation moves the old layout
+(`modules/rites/_hermes-workspace-migrate.py`, run as `hermes`, before
+tmpfiles): `~/work` → `~/personal`, then `~/work-devzero` → `~/work`. It acts
+only on evidence of the old layout: `~/work-devzero`, which every old
+generation created. Without it, or once the done-stamp
+`~/.local/state/hermes-workspace-migrate.done` exists, it does nothing. The
+stamp is written, with a log line, only once `~/work-devzero` is gone: after a
+success, or on first sight of a home without it. Linked Git worktrees are repointed: their `.git` files inside
+the moved trees, the repos' `worktrees/*/gitdir` back-pointers, and the `.git`
+file of a worktree outside the trees that a back-pointer names. A worktree
+outside the trees that no back-pointer names needs
+`git -C <repo> worktree repair <worktree path>`. Remotes, the `includeIf` rules
+(URL-based) and the slot files hold no paths. Python virtualenvs (absolute
+shebangs and `activate`) must be recreated, and each `.envrc` needs
+`direnv allow` again (direnv keys its allow list by path). Nix gcroots
+(`result`, `.direnv`, `.devenv`) dangle until rebuilt, so GC may collect their
+closures. None of this loses data. If the script is killed between the renames
+and the Git rewrites (a window of milliseconds), the rerun has nothing to move,
+so a linked worktree keeps a stale link. Fix that one with
+`git -C <repo> worktree repair <worktree path>`.
+
+It **refuses and changes nothing** when:
+
+- a slot it would move has an active task, or a task command holds its lock;
+- a `hermes` process has its working directory in `~/work` or `~/work-devzero`
+  (it lists them);
+- old and new trees both hold content (an empty-directory skeleton left by
+  tmpfiles doesn't count), or `~/work` mixes personal repos with company
+  directories;
+- any of the three directories is a symlink, or a directory can't be read;
+- there is no `~/work-devzero`, but `~/work` has the old personal slot files
+  (`.task-lock`, `.task-queue`, `.current-task`). That is the old layout with its
+  evidence missing. If `~/work` is the old personal tree, create an empty
+  `~/work-devzero` as `hermes` and run `sudo hermes-workspace-migrate`.
+
+A `hermes` process is checked for once more right before the renames, with
+`~/personal` included.
+
+A refusal never fails the deploy. It is printed in the deploy output and
+logged: `journalctl -t hermes-workspace-migrate`. Until the move is done the
+task commands refuse with `workspace migration pending`, so a stale slot can't
+hide a task.
+
+**Deploy window (one time).** `/pause` doesn't stop running work, so use the
+hard stop:
+
+1. On stygies, check both slots are idle, as `hermes`: `~hermes` is mode 700,
+   so a check as another user sees nothing and looks idle. Use
+   `sudo -iu hermes task-status --queue` and
+   `sudo -iu hermes <company>-task-status --queue` (the old commands, before
+   this change), or the loop under the manual fallback. Also check
+   `sudo ls -A ~hermes/work-devzero` lists something. That is the evidence the
+   migration needs; if it lists nothing, stop and look before deploying.
+2. On ryza: `sudo systemctl stop hermes-gateway hermes-dashboard`.
+3. On stygies: `pgrep -u hermes -a` shows nothing, or only `sshd` sessions.
+   Kill leftovers as in the emergency stop above.
+4. `clan machines update stygies` on its own. Check the output (or
+   `journalctl -t hermes-workspace-migrate`) for `moved … -> …` and the
+   done-stamp line, and check that `sudo ls -A ~hermes` shows `personal` and
+   `work` but no `work-devzero`.
+5. `clan machines update ryza`, as a separate run. Until ryza switches, its
+   old coder cwd `~/work` is the company tree and its old work cwd
+   `~/work-devzero` is gone. Never deploy ryza first: its new work cwd `~/work`
+   would be the personal tree.
+6. On ryza: `sudo systemctl start hermes-gateway hermes-dashboard`. The deploy
+   may already have started them.
+
+A task active during the switch makes the migration refuse, by design. Its
+agent may be mid-command in the repo, and its absolute paths would break
+underneath it. Either roll stygies back to the previous generation, finish or
+clear the task there, and deploy again, or clear it by hand once manjo has
+confirmed it can go.
+
+**Manual fallback:** fix the cause the refusal names, then run the migration
+again by hand on stygies, with the gateway stopped:
+
+```sh
+sudo hermes-workspace-migrate
+```
+
+`hermes-workspace-migrate` is the exact script and arguments activation uses,
+run as `hermes`. It prints what it moved, or why it refuses again; exit 0 means
+done or nothing to do. To check that the slots are idle, run this as `hermes`.
+It prints nothing when they are (an idle slot has no `.current-task`). For the
+old layout:
+
+```sh
+sudo -u hermes sh -c 'for f in /home/hermes/work/.current-task /home/hermes/work-devzero/.tasks/*/.current-task; do
+  [ -s "$f" ] && echo "active: $f"; done; true'
+```
+
+For the new layout (before a rollback):
+
+```sh
+sudo -u hermes sh -c 'for f in /home/hermes/personal/.current-task /home/hermes/work/.tasks/*/.current-task; do
+  [ -s "$f" ] && echo "active: $f"; done; true'
+```
+
+Don't move the trees with `mv` or prune them with `find … -delete`. `mv` into
+an existing directory nests the tree, and pruning empty directories can delete
+an empty `.git/refs` and break a repo.
+
+**Rollback past this change is one-way.** The old generation recreates
+`~/work-devzero` empty. Its personal launcher writes its slot into `~/work`
+(the company tree), and its company launchers see idle slots. So before rolling
+stygies back, with the gateway stopped and both slots idle (the new-layout
+check above), reverse the move by hand on stygies as `hermes`:
+
+```sh
+set -eu
+cd ~
+# First: if a step below fails, the next roll-forward still migrates.
+rm -f ~/.local/state/hermes-workspace-migrate.done
+[ ! -e work-devzero ] || rmdir work-devzero   # fails, and stops, if not empty
+mv -T work work-devzero
+mv -T personal work
+```
+
+If it stops halfway, `sudo hermes-workspace-migrate` is safe in any partial
+state. It moves the trees forward to the new layout again, or refuses on
+anything ambiguous. Fix the cause, then start the rollback over.
+
+Then run `git -C <repo> worktree repair <worktree paths>` for repos with linked
+worktrees. Rolling forward again migrates afresh. A stray old-slot file the new
+launchers report (`~/work/.task-lock`, or files under `~/work-devzero`) is named
+in the message: check it holds no live task, then remove it.
+
+**After ryza is deployed:**
+
+- App projects and sessions that point at `/home/hermes/work/<repo>` (coder) or
+  `/home/hermes/work-devzero/...` (work) fail their `cd` instead of reaching the
+  other tree, because those paths no longer exist. On ryza as `hermes`, run
+  `hermes -p coder projects list --all`, archive those, and recreate them with
+  `/home/hermes/personal/<repo>`. Do the same for `work` with
+  `/home/hermes/work/<company>/<repo key>`. The one path that would still `cd`
+  is a coder project at `/home/hermes/work` itself, so check for it.
+- Memories and the skills the agents wrote are part of their system prompts
+  and may still name the old paths:
+  `grep -rn 'work-devzero\|~/work\|/home/hermes/work' ~/.hermes/profiles/{coder,work}/{memories,skills}`.
+  Edit the hits: coder's `~/work` becomes `~/personal`, and work's
+  `~/work-devzero` becomes `~/work`.
+- A cron job's workdir becomes its session cwd. Check `hermes -p coder cron list`
+  for workdirs under `/home/hermes/work`. The cron tool is disabled for `work`.
+- Matrix threads start in the new cwd after the gateway restart.
+
+### Hermes work profile (ryza → stygies)
+
+`work` uses Anthropic Claude Opus 5.5 with the DevZero account in both the
+DevZero and Codilas rooms, and in Hermes Mobile. Its terminal runs on stygies
+as `hermes` in `~/work`. It needs the same stygies host pin as `coder`
+for that terminal, but does not use the personal task queue or the personal
+Claude Code login; its coding tasks use per-company slots (see
+[Hermes work coder](#hermes-work-coder-github--gitlab)). The profile and its room routes exist with or without the
+pin; without it the terminal, file and code tools are disabled
+(`agent.disabled_toolsets`, which always includes `cronjob`), because a room
+without a route would be answered by `default` on the personal login.
+Prompt refreshes after a SOUL change and app project paths work as for `coder`
+(see [Hermes coder profile](#hermes-coder-profile-ryza--stygies)); work's
+fallback directory is `~/work`, and app projects use
+`/home/hermes/work/<company>/<repo key>`.
+
+1. On your PC, confirm the DevZero account and run
+   `claude-as devzero setup-token`. Run
+   `clan vars generate ryza --generator hermes-work-claude-token` and paste
+   only the token at the hidden prompt. Never put it in shell arguments,
+   logs, or chat. The token starts with `sk-ant-oat01-` and is about 108
+   characters; the check unit rejects anything without that prefix. If the
+   hidden prompt mangles the paste (it did on 2026-11-24), copy the token and
+   set it from the clipboard instead:
+   `wl-paste | tr -d '\n ' | clan vars set ryza hermes-work-claude-token/token`.
+2. Deploy stygies first, then ryza. Invite the existing `@hermes` bot to both
+   rooms. Refresh the mobile profile picker, select `work`, and start a new
+   chat. Use `/new` in either Matrix room if it has earlier context.
+3. On ryza, as `hermes`, check both credential pools:
+   - `hermes -p work auth list anthropic`: the setup-token env source is
+     selected and nothing else is usable.
+   - `hermes -p default auth list anthropic`: only the Claude Code source. A
+     `manual` or `hermes_pkce` row (from `hermes auth add anthropic` or a
+     Hermes OAuth login) would be borrowed by `work`, which has no rows of its
+     own, and would outrank its token. Repeat this check after any
+     `hermes auth add`.
+   - `-p coder` shows the personal Claude Code source, not the work token.
+   - `pwd` in the work terminal returns `/home/hermes/work`.
+4. Confirm Anthropic and DevZero permit this use. Compare account usage and
+   extra usage in the DevZero and personal Claude accounts before and after
+   timestamped Claude turns from the work app and both rooms, then from
+   `default` and `coder`. Work should affect only DevZero; the controls
+   should affect only personal. A successful reply or a listed OAuth source
+   does not prove the billed account or that usage was included in the plan.
+
+#### A missing or bad token fails soft, and alerts
+
+A token that is missing, unreadable, empty or malformed does not stop the
+gateway: `default`, `coder`, the Matrix DM and the app keep working. The work
+rooms stay routed to `work` and answer with an auth error, never as `default`.
+Config and SOUL still apply (they carry `auth.adopt_external_logins: false`).
+The dotenv rule: a **missing** file removes the token from work's `.env` (the
+var was removed on purpose); any other problem keeps the last good token and
+logs the reason (never the token) to the journal of the unit that ran it. A
+valid new token is always written, whatever the root pool holds.
+
+`hermes-work-token.service` on ryza is the loud half. It fails when the token
+file is missing or invalid, when work's `.env` is not a regular file or does
+not hold exactly the provisioned token (the write failed), or when the root
+`auth.json` has Anthropic sources other than `claude_code` and `env:*`. It
+runs after the gateway starts, at boot, on each switch, and every 15 minutes;
+nothing depends on it. When it has been failed for 10 minutes, the
+`HermesWorkTokenUnitFailed` alert reaches the phone through Alertmanager and
+ntfy. A first deploy before the var exists therefore alerts and makes the
+switch report that unit as failed, which is expected until the var is
+generated. The alert is in
+`modules/taghmata/nixidy/apps/augur/prometheus-stack/hermes-alerts.nix`; it
+needs `nix run .#render-prod`, the rendered `PrometheusRule-hermes.yaml`
+committed (`nixidyChecks` fails otherwise), and ArgoCD to sync it before it can
+fire. To see the state: `systemctl status hermes-work-token`,
+`journalctl -u hermes-work-token`. The message tells you which of two cases it
+is:
+
+- **Token, or dotenv mismatch** ("work rooms answer with an auth error"): work
+  has no working credential. Run `setup-token`, regenerate the var, deploy
+  ryza, restart `hermes-gateway` and `hermes-dashboard`.
+- **Root credential pool** ("work is BILLING A PERSONAL CREDENTIAL"): a source
+  such as `manual` or `hermes_pkce` in the root `auth.json` is borrowed by
+  `work` and outranks its token, so work keeps answering, billed to that
+  personal credential, right now. A new token does not help. Remove the row
+  (`sudo -iu hermes hermes -p default auth list anthropic`, then
+  `hermes -p default auth remove anthropic <id>`) or stop the work rooms. This
+  is detection only; nothing prevents the borrow.
+
+#### Renewal
+
+Renew ~11 months after creating the token: repeat `setup-token` in the
+DevZero account, run the same generator with `--regenerate`, and deploy the
+new var to ryza. **A deploy rewrites the dotenv but never restarts the
+units**, and built agents keep their credential pool: always run
+`systemctl restart hermes-gateway hermes-dashboard` afterwards, then
+`systemctl start hermes-work-token` to clear a failed state. Open fresh work
+chats and repeat the billing check.
+
+#### Jira and Opsee (MCP)
+
+`work` has two remote MCP servers with browser OAuth: `atlassian`
+(`https://mcp.atlassian.com/v2/mcp`, Jira and Confluence for every site the
+signed-in account can see) and `opsee` (`https://mcp.api.opsee.ai/mcp`).
+Nothing secret is in Nix; the tokens live in the work profile's
+`mcp-tokens/`. Both rooms share the one login per server. After deploying
+ryza, sign in once with the **work** accounts. From phalanx, tunnel the fixed
+callback ports:
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 28432:127.0.0.1:28432 -L 28433:127.0.0.1:28433 root@192.168.1.45
+```
+
+and in that session:
+
+```sh
+sudo -iu hermes hermes -p work mcp login atlassian --flow browser
+sudo -iu hermes hermes -p work mcp login opsee --flow browser
+```
+
+Open each printed URL in the browser on phalanx and approve. Without the
+tunnel, paste the final redirect URL into the prompt. Restart
+`hermes-gateway` only if the tools don't appear within a minute. A
+permission error from Atlassian usually means the org admin hasn't allowed
+the Atlassian remote MCP server or third-party OAuth apps. If a server stops
+issuing refresh tokens, its tools go missing until you repeat its login.
+
+#### Limits to know
+
+- Never `/model` or configure `work` onto another provider: a provider logged
+  in under `default` would be borrowed from the root `auth.json` and bill the
+  personal account. All `auxiliary.*` slots are pinned to Anthropic Opus 5.5
+  for the same reason.
+- The cron tool stays disabled for `work` (`cronjob` in `agent.disabled_toolsets`).
+  Jobs added through the CLI or dashboard are subject to the same cron
+  restrictions as `coder`.
+- The dashboard's environment page can reveal the work token (`POST
+  /api/env/reveal?profile=work`) to any authenticated admin session.
+- The work terminal logs in to stygies as the same `hermes` user as `coder`.
+  That user has the task tools, the `fj` login and the Forgejo key, and can
+  read `~/personal`, and coder can read `~/work`. The SOULs are the only guard
+  (each forbids the other's directory); isolating them (a second user and
+  key) was explicitly not a goal.
+
+### Hermes work coder (GitHub / GitLab)
+
+From the DevZero and Codilas rooms, or the app with `work` selected, `work`
+can take a task such as "fetch DEV-123 from Jira and work on it in `api`"
+(the repo key is required unless the company lists only one repo). It plans,
+waits for explicit approval, implements on stygies, pushes a branch straight
+to the company repo (no forks) and opens a PR (GitHub) or MR (GitLab). It
+pushes and posts as **your own accounts**, with narrow tokens.
+
+Companies, their rooms, Jira projects and repo allowlists are in
+`machines/ryza/_work-projects.nix`. Both companies start with
+`enabled = false`. While a company is off, no Clan var is declared for it (so no
+deploy prompts), stygies gets no credentials, CLI wrapper or task commands for
+it, and the SOUL says coding isn't set up there. A disabled company that lists
+repos fails evaluation.
+
+**What stygies gets per enabled company** (`modules/rites/hermes-work-coder.nix`):
+
+- Two secret vars, owned by `hermes`, mode 0400:
+  - `hermes-work-<company>-{github,gitlab}-token` holds the token.
+  - `hermes-work-<company>-git-identity` holds your commit `user.name` and
+    `user.email` as a Git config fragment. The values never appear in Nix.
+- Task commands `<company>-task-{status,claim,branch,done,clear,drop}`. They are
+  the personal coder's script with its own slot in
+  `~/work/.tasks/<company>`, the company's room and repo keys as
+  allowlists, and branch names checked by `<company>-task-branch`.
+- Branch names follow `<type>/<JIRA-KEY>-<slug>`, with `type` one of
+  `feature`, `fix` or `chore`. Example: `feature/DEV-123-fix-login`.
+- A CLI wrapper: `devzero-gh` or `codilas-glab`.
+  - It reads the token from the var for each call and passes it only to that
+    child process (`GH_TOKEN`, or `GITLAB_TOKEN` + `GITLAB_HOST`). It also
+    turns off telemetry, update checks and prompts.
+  - It allows a fixed list of subcommands, and for each a fixed list of flags
+    with their arity, parsed the way gh and glab (pflag) parse them. Any other
+    subcommand or flag is refused, as are short-flag bundles, attached short
+    values, repeated flags and any bare `--`.
+  - Allowed: PR/MR create, view, list, diff, checks; top-level comment
+    (`pr comment` / `mr note create`); title/body edits and ready; CI reads;
+    and `api` as GET only, under a listed repo (`repos/<owner>/<name>/…` or
+    `projects/<url-encoded path>/…`) or exactly `api user`.
+  - Refused: merge, approve, close, auto-merge, retargeting (`--base`,
+    `--target-branch`), inline replies, resolve/edit/delete of notes,
+    absolute or `/`-rooted API URLs, GraphQL, and `--jq` that reads the
+    environment.
+  - Read selectors (`pr view 12`, `mr diff <branch>`, …) must be a number or
+    a branch name: a PR/MR URL would override `--repo`. Body files
+    (`--body-file`, `--description-file`) must not be or link to a token,
+    identity or other secret file.
+  - `--repo` must be a listed repo. Every write (create, comment/note,
+    edit/update, ready) needs an active task for that repo, and must name the
+    task's recorded branch as `--head`/`--source-branch` or as the PR/MR
+    selector.
+  - The flag list is checked against the real binaries by
+    `tests/test_hermes_work_cli_arity.py`; rerun it whenever gh or glab
+    changes in nixpkgs.
+- Entries in the `hermes` Git config, all read-only:
+  - A credential helper per listed repo URL: exact host, `get` only, with the
+    path checked against the allowlist.
+  - An `includeIf` per repo for the identity file and `push.default = nothing`.
+  - `http.followRedirects = false`, so a redirect can't carry a company token
+    to a URL the guard never judged.
+  - A global `pre-push` hook (`hook.hermes-work-guard`) that refuses any push
+    to a company host except one that meets all of these:
+    - it uses exactly `https://<host>/<path>.git` or `https://<host>/<path>`
+      for a listed repo (the forms the `includeIf` matches);
+    - it pushes the branch recorded for that company's active task, for that
+      repo;
+    - that branch is not the default branch (needs
+      `git remote set-head origin --auto`);
+    - it is fast-forward only: no deletes, tags or force-pushes;
+    - every pushed commit that isn't already on the remote has an author
+      and committer email equal to the identity file's (empty emails
+      refused). Merging the default branch is fine: its commits are on the
+      remote already. A missing identity var refuses the push.
+
+  It also refuses HTTP(S) pushes to any host that is neither a company host
+  nor one of the personal forges in `_coder-projects.nix`. Pushes to the
+  personal forges, SSH hosts other than the companies', and local paths
+  pass, so the personal coder's Forgejo pushes are unaffected.
+
+**Limits.** These are guard rails against mistakes, not a sandbox. The agent
+runs as `hermes`, which can read the token files, call the store `gh`/`glab`
+directly, or skip the guard with `--no-verify`, `hook.pre-push.enabled=false`,
+`hook.hermes-work-guard.enabled=false` or
+`git -c hook.hermes-work-guard.command=true`. The SOUL forbids all of these.
+glab also still reads hermes's `~/.config/glab-cli/config.yml` (aliases, debug,
+per-host `api_protocol`): glab 1.130 has no config-dir variable, and moving
+`XDG_CONFIG_HOME` would hide Hermes's Git config from the Git that glab runs.
+Only a deliberately pre-seeded file there matters. **Company
+branch protection is the backstop**: confirm the default branch of every listed
+repo is protected (GitHub ruleset or branch protection; GitLab protected
+branch) before enabling. A GitHub fine-grained PAT with Contents write can merge
+PRs, and a GitLab `api` token can do anything your account can.
+
+#### Enabling a company (runbook)
+
+1. **Create the token** with your own account.
+   - **DevZero (GitHub):**
+     1. Go to Settings → Developer settings → Fine-grained tokens. Set
+        resource owner **DevZero**.
+     2. Choose *Only select repositories* and pick the repos you will list.
+     3. Set repository permissions **Contents: Read and write** and **Pull
+        requests: Read and write** (Metadata: Read is added automatically).
+     4. Set expiry within the org's policy.
+     5. If the org requires approval, the token stays *pending*, reading
+        public data only, until an org owner approves it.
+   - **Codilas (GitLab, gitlab.codilas.com):** check the version under
+     **Help → Help**. Use a **fine-grained token** if the instance supports
+     them: beta from GitLab 18.10, GA in 19.2. A supporting instance offers
+     **Fine-grained token** in the **Generate token** menu under Edit profile
+     → Access → Personal access tokens.
+     1. Under **Group and project access**, add only the listed projects.
+     2. Give each one these permissions:
+        - **Code: Download**
+        - **Code: Push**
+        - **Project: Read** (`glab mr create` reads the project first)
+        - **Merge Request: Create, Read, Update**: never Merge or Approve.
+        - **Work Item: Create, Read**: top-level MR notes
+          (`POST …/merge_requests/:iid/notes`).
+        - **Pipeline: Read**
+        - **Job: Read**
+     3. Add **User: Read**, for the `codilas-glab api user` login check.
+     4. If `codilas-glab` gets a 403 on a read it needs, add that permission.
+
+     As of 2026-11-24, gitlab.codilas.com offers only classic PATs. Use one with
+     scopes `api`, `read_repository` and `write_repository`. Expiry is at most
+     365 days unless the admin changed it.
+2. **List the repos.** In `_work-projects.nix`, add
+   `repos.<key> = { path = "<owner>/<name>"; };` or the GitLab
+   `group/sub/project` path. Also add the company's Jira project keys to
+   `jiraProjects`, then set `enabled = true`.
+3. **Generate the vars** without Clan's automatic commits, then make one
+   commit:
+
+   ```sh
+   CLAN_NO_COMMIT=1 clan vars generate stygies --generator hermes-work-devzero-github-token
+   CLAN_NO_COMMIT=1 clan vars generate stygies --generator hermes-work-devzero-git-identity
+   # Codilas: hermes-work-codilas-gitlab-token, hermes-work-codilas-git-identity
+   git add machines/ryza/_work-projects.nix vars/per-machine/stygies/hermes-work-devzero-github-token \
+     vars/per-machine/stygies/hermes-work-devzero-git-identity
+   git commit -m "feat(hermes): enable devzero work coder"
+   ```
+
+   Add anything else `git status` shows under `vars/` or `sops/` for these
+   generators. Clan normally commits each generator's files on its own, which
+   would leave the vars committed without the registry change that enables
+   them. The generators exist only once step 2 sets `enabled = true`.
+
+   Paste only the token at its hidden prompt. The identity generator asks for
+   the name and email your commits for that company should carry. Both values
+   must be one line. The email must have exactly one `@`. Neither may contain
+   `[`, `]`, `\` or `"`.
+4. **Deploy stygies first** (commands, guard, credentials), **then ryza**
+   (the SOUL that names them).
+5. **Check** as `hermes` on stygies (`sudo -iu hermes`):
+   - Egress works: `curl -sSI https://github.com` and
+     `curl -sSI https://gitlab.codilas.com`. The hermes uid may reach public
+     IPv4 (`machines/stygies/network.nix`). If the GitLab host resolved to a
+     private address it would be dropped.
+   - `devzero-gh api user --jq .login` / `codilas-glab api user` shows your
+     account. glab's `auth status` can't pass: the wrapper uses no stored
+     login.
+   - The credential helper works for listed repos: `git ls-remote
+     https://github.com/<owner>/<name>.git` lists refs. For a non-listed repo,
+     check only the exit status, so no token is printed:
+     `printf 'url=https://github.com/<other>/<repo>.git\n\n' | git credential fill >/dev/null 2>&1; echo $?`
+     prints a non-zero status, without prompting.
+   - In a clone of a listed repo:
+     - `git config --show-origin user.email` comes from the identity file.
+     - `git push --dry-run origin HEAD:refs/heads/main` is refused by the
+       Hermes push guard. `--dry-run` still runs pre-push.
+   - `devzero-task-status --` is idle, and `~/personal/.current-task` is unchanged.
+   - Trial run: in the company room, ask for a small Jira ticket, naming the
+     repo key. You should
+     see a claim, a plan, then a wait for your `go`. After that it records the
+     branch, pushes, and posts the PR/MR link. Repeat once from the app.
+
+Company CI runs on the company's own runners when the PR/MR opens. Nothing
+runs on ours; Hermes only reads its status.
+
+#### Adding a repo later
+
+Add it to the company's `repos` in `_work-projects.nix`. For GitHub, also add
+it to the fine-grained PAT's selected repositories; for a GitLab fine-grained
+token, add the project to the token. Then deploy stygies, then ryza. The key
+is the name used in task claims, and must be unique within the company.
+
+#### Token renewal
+
+| Token | Lifetime | Renew |
+| --- | --- | --- |
+| DevZero GitHub fine-grained PAT | org policy; prefill allows up to 366 days | regenerate on GitHub with the same repos and permissions |
+| Codilas GitLab token | ≤365 days by default | create a new one with the same permissions |
+
+Run `clan vars generate stygies --generator <name> --regenerate`, then deploy
+stygies. Clan commits the regenerated var by default; that is fine for a
+renewal, since nothing else changes with it. The helper and wrappers read the file for each call, so no
+restart is needed. An expired token shows up as a Git `Authentication failed`
+or a 401 from the wrapper. The identity var changes only if your name or email
+does.
+
+### OpenRig
+
+[OpenRig](https://github.com/mvschwarz/openrig) runs teams of coding agents
+(Claude Code, Codex, pi, omp) in tmux, managed by a daemon. Each instance is a
+microVM on stygies (`modules/rites/openrig.nix`), so its full-permission agents
+share no kernel with Hermes or with the other instance. Trial since 2026-12-09.
+
+| Instance | VM | Guest address | Accounts |
+| --- | --- | --- | --- |
+| `personal` | `rig-personal` | `10.98.1.2` | personal Claude and ChatGPT |
+| `work` (planned) | `rig-work` | `10.98.2.2` | DevZero Claude |
+
+**Isolation.** Agents run as `rig` (not in wheel). The VM gets its own
+`/home` (50 GiB), `/var` (10 GiB) and a writable store overlay that is emptied
+at every start; images live in `/var/lib/microvms/rig-<name>/`. Stygies
+forwards the guest with Hermes's egress policy: DNS to the LAN resolvers,
+Cerberus 443/2222 and the internet. The rest of the LAN, the other instance,
+IPv6 and stygies itself are closed. Guests default to 6 GiB: stygies has
+15 GiB for Hermes, its builds and every guest, and QEMU keeps what a guest has
+touched. If the host still runs out, the OOM killer prefers a build to a guest
+(`OOMScoreAdjust=-500` on `microvm@rig-<name>`).
+
+**Forge identity.** Each instance pushes as its own restricted account,
+`rig-<name>` on the cerberus forge, never with the owner's key or token. On
+Forgejo 15 the owner can push past required checks and force-merge, so branch
+protection bounds only a non-owner. The account reads the repos Hermes works on
+(`repos` in `forge-cerberus.nix`), opens pull requests by AGit push
+(`git push origin HEAD:refs/for/master -o topic=<topic>`), and its pull request
+runs wait for an Approve click. Its SSH key is the stygies Clan var
+`openrig-<name>-forgejo-ssh`; QEMU passes it to the guest as a systemd
+credential, which lands in `~rig/.ssh/forgejo_ed25519` at every boot, and the
+guest pins the forge's host key. Git in the guest commits as `rig-<name>` and
+sends `https://forge.<domain>/` remotes over SSH. Instances are listed once, in
+`modules/rites/_openrig-instances.nix`.
+
+Enrol a new instance (before or after its first deploy):
+1. `clan vars generate terra --generator tofunix-rig-<name>-forgejo-password`
+   and `clan vars generate stygies --generator openrig-<name>-forgejo-ssh`.
+2. Commit the vars, then `nix run .#tofunix -- apply -target=gitea_user.rig-<name>`
+   (the account alone: the token's provider logs in as it), then
+   `nix run .#tofunix -- apply` (the key, the read grants and the token).
+3. Set the Forgejo token var (below), deploy stygies and restart the VM if it
+   was already running.
+
+**Deploys don't restart the VM** (overnight agents would die). Apply guest
+changes with `systemctl restart microvm@rig-personal` on stygies when the
+agents are idle (`rig down` first).
+
+**Access.** `ssh -J root@stygies rig@10.98.1.2` (the same keys as stygies's
+root). Those are your login keys; the agents never get them. From the phone, use an SSH client with stygies as the jump host.
+
+**Claude login.** Each instance gets a `claude setup-token` token (valid about
+a year) from a Clan var, not an interactive login. On the PC, signed into the
+instance's account (personal: your own; work: DevZero, a token of its own, not
+Hermes's):
+1. `claude setup-token`, copy the `sk-ant-oat01-…` token, then
+   `wl-paste | clan vars set stygies openrig-<name>-claude-token/token` (the
+   hidden prompt has mangled long tokens). Commit the var.
+2. Deploy stygies, then `systemctl restart microvm@rig-<name>` (deploys don't
+   restart the VM).
+
+QEMU passes it in as a credential; `rig-claude-token.service` writes
+`/run/rig/claude.env` (tmpfs, rig only) at every boot, and the daemon, its tmux
+seats and SSH logins export `CLAUDE_CODE_OAUTH_TOKEN` from it. Rotate it the
+same way; revoke it at claude.ai (Settings → Claude Code). Codex has no such
+token: its ChatGPT login rotates its refresh token, so it stays a device login
+in the guest.
+
+**Forgejo token.** tofunix mints each enrolled account a token
+(`gitea_token.rig-<name>`, named `openrig-<name>-seats`), logged in as the
+account with its generated password, like ci-bot's. The guest pushes over SSH
+with its key; the token is for the API: `write:repository` (editing its pull
+requests' title and description), `write:issue` (comments on them) and
+`read:user`. The account's read grants bound it. If the account's password and
+its var ever differ, every tofunix plan fails at this provider's login: reset
+the password on the forge to the var (`forgejo admin user change-password`)
+rather than regenerating the var. The token goes to the guest through the
+stygies var `openrig-<name>-forgejo-token`, which is set from tofu's output,
+not generated:
+1. `nix run .#tofunix -- apply` (a new instance: create the account alone
+   first, `apply -target=gitea_user.rig-<name>`, since the token's provider
+   logs in as it on every plan).
+2. Export it without printing it, refusing an empty output (a failed
+   `output` would otherwise store an empty token):
+   ```sh
+   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
+     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token; unset t
+   ```
+   (`clan vars set` stores stdin as it is, and commits the var.)
+3. Deploy stygies, then `systemctl restart microvm@rig-<name>`.
+
+QEMU passes it in like the other credentials, once the var exists (until
+then stygies passes no credential and the VM starts without one);
+`rig-secrets.service` writes `/run/rig/forgejo-token` (tmpfs, `0600 rig`) at
+every boot. A deploy that runs the generators asks for the var once: an empty
+answer means no token yet, and the file is then empty (no Forgejo login,
+nothing fails). Anything but 40 hex digits leaves it empty too and fails
+`rig-secrets`. `rig-fj-login` then logs `fj` in with it (below). Rotate with
+`nix run .#tofunix -- apply -replace=gitea_token.rig-<name>` (the old token is
+deleted on the forge at once), then steps 2-3.
+
+**Declared settings, people, tmux and git excludes.** Per instance in
+`_openrig-instances.nix`, under `openrig.` (`modules/rites/_openrig/options.nix`):
+- `settings` (dotted `rig config` keys), `providers` (`provider.selected`,
+  default `[ "claude" ]`: what a new kernel boots with; `personal` declares
+  `claude` and `codex`, as the trial set it) and `routerLine`
+  (`skills.router_line.enabled`, null = the guest's). Before every daemon
+  start the unit runs `rig config set` for each and `rig config reset` (to
+  OpenRig's default) for a key it set before that is no longer declared
+  (`~/.local/state/openrig-nix/config-keys`). Keys set by hand in the guest
+  and not declared stay. The build sets each key in a throwaway home, so a
+  typo fails the build. A set or reset that the guest's own `config.json`
+  makes fail never keeps the daemon down: it is logged, written to
+  `~/.local/state/openrig-nix/config-failed`, and `openrig-reconcile` fails
+  (`systemctl --user --failed`); the next start tries again. Check with
+  `rig config --with-source` (declared keys read `file`).
+- `humans.<id> = { displayName; deliveryClass ? "B"; default ? false; }`.
+  After each daemon start `openrig-reconcile` (a user unit) adds a missing
+  person, sets only display name and delivery class on an existing one
+  (bindings, subscriptions and availability stay; it logs the old value),
+  and makes the declared default the default. It never removes anyone;
+  `journalctl --user -u openrig-reconcile`.
+- `gitExcludes`: lines merged into `~/.config/git/ignore` before every start,
+  where missing (OpenRig's projection files: `.mcp.json`, `.openrig/`,
+  `.claude/…`, `.codex/`). Nothing is removed, so lines Claude Code or the
+  agents add stay. No `core.excludesFile` is set (it would replace that
+  file; if one is set by hand in `~/.gitconfig`, these lines do nothing).
+- tmux comes from `programs.tmux` (`/etc/tmux.conf`): what `rig setup`'s
+  `~/.tmux.conf` block set (mouse on, `terminal.history_limit` rows, 10000
+  unless declared), otherwise tmux's own defaults, and the socket stays in
+  `/tmp/tmux-<uid>` (no `TMUX_TMPDIR`), where the daemon's server is, so
+  `tmux attach`, `rig tui` and `rig terminal open` from a login find it.
+  `rig setup` isn't run here, so nothing rewrites the old block; on
+  `rig-personal` it can go.
+
+**Forgejo rules, Claude Code policy, `fj` and seat tools.** Also per instance
+under `openrig.` (`modules/rites/_openrig/options.nix`):
+- `forgejo.rules` (default on): the guest runs a copy of the package
+  (`_openrig/overlay.nix`) whose `CULTURE-default.md` ends with the Forgejo
+  rules (`_openrig/rules.nix`). OpenRig merges that file into every seat's
+  CLAUDE.md (AGENTS.md for Codex) as a managed block, the kernel's seats
+  included, at the seat's next launch (a VM restart relaunches them all).
+  The rules teach: pull requests only through `rig-pr-open --topic <t>
+  --title <t> --description-file <f>` (the one push that sets title and
+  description, since Forgejo ignores them on later pushes),
+  `rig-pr-update --topic <t>` and `rig-pr-edit --pr <n> …`; comments and
+  reads with `fj pr comment <n> --body-file <f>` / `fj pr view` (always with
+  the text, or fj opens an editor); explicit staging, no OpenRig projection
+  files in commits; git and fj as bare commands from the checkout's root
+  (`cd … &&`, `git -C` and `VAR=` prefixes don't match the allowances);
+  never `gh`; `claude auth status` lying inside a seat; never `exit` a
+  seat's pane. `culture.extra` appends more text after the rules. The
+  shipped file must match its sha256 in `_openrig/pins.json`, so a release
+  that changes it fails the build; `nix run .#openrig-bump` re-pins and
+  prints what moved, and that list belongs in the bump PR's description.
+- The `rig-pr-*` helpers (always on the seats' PATH) take named options
+  only and refuse anything else (unknown arguments, a topic other than
+  letters, digits, `.`, `_`, `-`, a multi-line title, a missing or
+  over-64-KiB description file). They push exactly one refspec,
+  `HEAD:refs/for/<forgejo.integrationRef>` (default `master`), to origin,
+  never forced, with `-o topic=`, `-o title=` and
+  `-o description={base64}…` built inside; `rig-pr-edit` runs
+  `fj pr edit <n> title|body` with the file's text. No other push is
+  allowed without asking; the forge account's read-only grants are the
+  real bound either way.
+- `mcpServers` (default null: OpenRig's own, exa and context7): set to
+  `{ <id> = "<url>"; }`, the same copy carries these in the MCP fragments
+  OpenRig projects into every Claude and Codex seat (also pinned), and
+  Claude Code's managed settings deny the shipped servers left out.
+- Claude Code managed settings, `/etc/claude-code/managed-settings.json` (a
+  root-owned file; Claude Code 2.1.334 reads it on Linux, and
+  `claude doctor` names its rules "managed policy settings"). They apply to
+  every Claude process in the guest, the kernel's seats too (those have no
+  spec-level rules); Codex seats get the rules text but no policy (no `gh`
+  deny, no allowances). `permissions.allow`:
+  `allowances.rosters` (edits under `~/.openrig/workspace/rosters/`, so a new
+  team's first start doesn't stall on a prompt); `allowances.forgejoGit`
+  (`git switch/add/commit *`, `git fetch`, `git fetch origin`,
+  `git fetch origin <ref>` exactly (git takes abbreviated options, so
+  `git fetch *` would admit `--upload-pack`, a shell command), the three
+  helpers, `fj whoami` and `fj pr view/status/search/comment *`, not merge or
+  close); `allowances.extra` (`just --list`, `typos`, `typos -w`: the
+  current directory only). Git's read commands (status, diff, log, show) need
+  no rule: Claude Code runs them by itself and asks for `--output=`.
+  `permissions.deny`: `gh` (`forgejo.denyGh`); it holds across scopes and
+  in bypass mode.
+- `forgejo.cli` (default on): `rig-fj-login.service` (as rig, after
+  `rig-secrets`, before the seats start, at most 30 s) writes fj's login,
+  `~/.local/share/forgejo-cli/keys.json` (0600), with jq from
+  `/run/rig/forgejo-token`: the forge's host, and the alias
+  `<host>:2222 → <host>` that sends a checkout's `ssh://…:2222/…` remote to
+  the forge's API (fj 0.7.0 would otherwise call `https://<host>:2222/`, and
+  `fj auth add-token` only writes that alias if the forge answers at that
+  moment). No network, no logout: other logins in the file stay, the new
+  file replaces the old in one rename, a rotated token lands at the next
+  boot. No token: it logs that and leaves fj as it is.
+- `seatTools` (default `just`, `typos`, `jq`, `forgejo-cli`) are on the
+  seats' PATH; `devenv = true` adds devenv (off by default: about 290 MiB
+  more closure, its own Nix libraries; `nix develop` works without it).
+
+`checks.x86_64-linux.openrig-guest` covers these too: the rules once after
+the pristine text (a stale pin fails the overlay's build); fj's login
+written offline with the alias, other logins kept, a rotated token replacing
+the old, none printed; `fj pr view 1 comments`, `fj pr comment` and
+`rig-pr-edit` from a checkout whose origin is `ssh://forgejo@forge.test:2222/o/r.git`
+reaching a stub Forgejo over https with the token (and failing without the
+alias); `claude doctor` reading the managed file; and `claude -p` in the
+seats' mode (`--permission-mode acceptEdits`) against a stub Messages API:
+`gh` denied; `git add`, `git commit`, `git fetch origin`, `rig-pr-open`
+(one `refs/for/master` push with topic, title and base64 description) and
+`rig-pr-update` run without asking; a bad topic or an extra refspec refused
+by the helper; a raw AGit push, a second refspec, `--force`,
+`git fetch --upload-pack=…` (also abbreviated), `git diff/log --output=` and
+`curl` refused; a roster write allowed and one beside it refused. Also the
+git excludes in a checkout, a seat (OpenRig's `stub` runtime) getting the
+rules in its managed culture block again after a relaunch, and the MCP
+overlay's files.
+
+**Teams.** `openrig.teams.<team>` (`_openrig/options.nix`) declares a rig.
+`from = "starter"` starts from a team OpenRig ships (its `rig.yaml`, pinned
+in `_openrig/pins.json` like the culture file, plus its culture and
+guidance files); `spec` lays keys over it (lists such as `pods` replace the
+shipped one whole) or is the whole spec without `from`. Every agent seat
+runs `runtime` (default `claude-code`; the shipped starter's Codex reviewer
+too, and it loses the Codex model) unless `seats.<pod>.<member>.runtime`
+says otherwise; `seats.…` also takes `model`, `keepAlive` and
+`claudeAllow`. `cwd` is the folder members with cwd `.` work in; every
+member must end up with an absolute cwd (the build fails otherwise: `.`
+would be the team's spec folder, which is replaced at every start).
+Generated specs get `keep_alive: true` (`keepAlive`) and
+`permission_policy: builtin:standard` (`permissionPolicy`: one of OpenRig's
+built-ins or `none`; null keeps the spec's, the way to a custom policy
+file; `builtin:yolo` anywhere in the team needs `allowYolo = true`).
+Claude Code seats record no rules of their own, so they keep OpenRig's
+team default for `builtin:standard`/`open` (an allow list with
+`Bash(rig:*)`, `ls`/`cat`/`grep`, test runners; asks for rig lifecycle
+verbs; a PreToolUse hook); the instance's allowances reach them through the
+managed settings. A seat with `claudeAllow` (or `claude_permissions` in
+`spec`, whose `ask`/`deny` are kept) records rules, which switches the team
+default off for it: its rules then start with the default's allow and ask
+lists (read from the package at build time), and only the hook is lost.
+Codex and terminal members get none. Agents are named
+`path:/etc/openrig/package/daemon/specs/agents/…`, a link to the running
+package, so a bump changes no spec; the build fails if one doesn't exist in
+the package, if `seats` names no member, or if an agent ref or cwd names a
+store or npm path, and runs OpenRig's `rig spec validate` on it.
+- Before every daemon start, `~/.openrig/specs/<team>/` (OpenRig's user spec
+  library) is replaced by the rendered folder when it carries Nix's
+  `.nix-owned` marker or doesn't exist. A folder made in the guest under a
+  declared name is never overwritten: the daemon's log says so and
+  `openrig-reconcile` fails. A Nix folder for a team no longer declared is
+  left in place (logged); remove it once no rig uses it.
+- After every start, `openrig-reconcile` (`journalctl --user -u
+  openrig-reconcile`; `PartOf` the daemon, so a daemon restart stops a run
+  and starts a fresh one; its time budget grows with the teams), per team: with `autoUp = true` and no rig of that
+  name, `rig up ~/.openrig/specs/<team>/rig.yaml`. A rig that exists is never
+  started or stopped, also when it is down (`rig down` is deliberate; bring
+  it back with `rig up <team> --existing`). Default `autoUp = false`: the
+  owner starts the team (to turn it on, set `openrig.teams.<team>.autoUp =
+  true` and deploy; it takes effect at the next daemon start). Right after
+  that `rig up`, and whenever a running team has none, it takes a snapshot:
+  keep_alive relaunches a fallen seat from one ("No usable snapshot"
+  otherwise), and OpenRig's periodic one comes only after 5 minutes. A
+  `rig up` cut off half-way (the daemon restarted meanwhile) leaves a
+  stopped rig, which autoUp then leaves alone; the log says so (`none of its
+  seats was stopped on purpose`): `rig up <team> --existing`, or
+  `rig down <team> --delete` and restart the daemon. For a team
+  that exists: if any seat names another agent than the Nix spec (a rig
+  made from an older or hand-adapted spec), `DRIFT, the rig doesn't run the
+  Nix spec's agents` with the seats, and nothing else is touched (the
+  folder must also be this build's: `.nix-owned` names it). Otherwise
+  `rig doctor --spec` compares pod and seat ids (`pods and seats: Spec
+  matches…` or `DRIFT (warn): …`), runtimes are compared seat by seat, and
+  from `rig export <team>`: the rig's `permission_policy` and each seat's
+  `cwd`, `model`, `keep_alive`, `profile`, `permission_policy` and startup
+  files (`DRIFT: <seat> <key> is …, Nix says …`). A Claude Code seat with
+  declared rules whose recorded ones differ gets them with `rig seat
+  set-permissions <seat> --rules … --reason nix --operator
+  openrig-reconcile@nix`, for its next launch (nothing restarts); one that
+  records rules Nix doesn't declare is only reported (no command takes them
+  back; rebuild the seat). A changed spec reaches a
+  running team only by hand: `rig snapshot <team>`, `rig down <team>
+  --delete`, `rig up ~/.openrig/specs/<team>/rig.yaml` (a new team in its
+  place; conversations start over). It also warns about specs in
+  `~/.openrig/workspace/adapted/` (and guest-made ones in `specs/`) that name
+  `npm-global` or `/nix/store/`.
+- A Codex seat needs `codex login --device-auth` as rig once (eval warns).
+- Launch a declared team by its path, not its name: OpenRig also ships a
+  `starter`, and `rig up starter` is ambiguous while a rig of that name
+  exists.
+- The package copy also fixes OpenRig's tmux staging scripts
+  (`daemon/dist/adapters/tmux.js`, pinned): they deleted themselves with
+  `/bin/rm`, which NixOS lacks, so every seat launch printed
+  `/bin/rm: No such file or directory` in its pane and left its script (the
+  seat's exported environment) in `~/.openrig/run/tmux-staging/`. They now
+  call the store's `rm`. Before every daemon start, scripts there older than
+  an hour (`openrig-tmux-send-*.txt` only) are removed.
+
+`checks.x86_64-linux.openrig-guest` covers teams too: the rendered `starter`
+(all Claude Code, keep_alive, builtin:standard, agents that exist, no store
+or npm path, no rules on the reviewer, the team default's lists plus its own
+rule on the builder) and a mixed team (a Codex seat without rules, its model
+kept); folders put back, a guest-made one left; a terminal team with
+`autoUp` up at boot, a `tmux kill-session` of its seat relaunched by
+keep_alive, a stopped rig left down and a deleted one brought back; a send
+that leaves no staging script and no `/bin/rm` error, old scripts cleaned at
+a start; drift reported for a `starter` made from another spec (left alone)
+and for one with a seat missing and a builder in another cwd; on the Nix
+spec's own rig, OpenRig's own launch code (run over the daemon's database)
+gives the reviewer the team default with `Bash(rig:*)` and the hook, a real
+Claude Code launch of it carries them in its argv and leaves no staging
+script (the second patched site), the fields match, and changed rules are
+put back once (declared) or reported (undeclared).
+
+**First run** (in the guest, as `rig`):
+1. `codex login --device-auth` (it stays in `/home`). `claude` is already
+   logged in from the token; check with `claude -p "say hi"`.
+2. The daemon (`openrig-daemon`, a user unit) starts at boot from the store
+   package. Don't also run `rig daemon start`; restart through systemd
+   (`systemctl --user restart openrig-daemon`).
+3. `rig terminal open saved:kernel` (or `rig tui`) and talk to the operator.
+
+**Package.** `packages.x86_64-linux.openrig` builds `@openrig/cli` from its npm
+tarball (`modules/rites/_openrig/`, wired in `modules/rites/openrig-package.nix`)
+on node 22 with a generated `package-lock.json`. The guests run it
+(`modules/rites/_openrig/guest.nix`): `rig` is the rig user's profile's, the
+daemon is `node <package>/…/daemon/dist/index.js`, and `OPENRIG_RIG_BIN`
+points seat hooks at `/etc/profiles/per-user/rig/bin/rig`. It carries one
+patch: OpenRig copies files out of its install dir with their modes, which from the read-only store leaves rig-owned copies without the
+write bit, so a later rewrite fails silently; six sites are patched, each
+count-checked before and after, so a release that moves one fails the build.
+The build runs `rig --version` and opens an in-memory SQLite database with the
+packaged better-sqlite3; `checks.x86_64-linux.openrig-doctor` runs
+`rig doctor --json` in a throwaway home and requires `daemon_dist` and
+`ui_dist` to pass (the other rows describe the machine). Before the daemon
+starts, its unit makes sure the copies in `~/.openrig/{plugins,runtime,reference}`
+keep the owner's write bit (not `reference/policies/builtin/`, 0444 on purpose,
+nor `~/.claude/skills` and `~/.agents/skills`, whose digests include modes).
+`checks.x86_64-linux.openrig-guest` (a VM test, run it locally) boots the guest
+part without the microVM: two daemon starts, `rig doctor`, and the version gate.
+
+Bump it on purpose, after reading the release's `CHANGELOG.md`:
+`nix run .#openrig-bump -- <version>` rewrites `source.json` (version and
+hashes) and `package-lock.json`, then builds the package and the doctor check.
+If a patched site moved, re-read it and update `modePatch` in
+`_openrig/package.nix`.
+
+**Versions and backups.** Before each start the unit compares the package's
+version with `~/.openrig/nix-version`. On a change (or with no record yet) it
+backs up `openrig.sqlite` online with the package's better-sqlite3 to
+`~/.openrig/backups/nix/<from>-to-<to>-<time>.sqlite` (`unrecorded` when there
+was no record), keeping the newest backup of each of the last five
+from-versions, then records the new version. An older package than the
+recorded one is refused (OpenRig's migrations only go forward): the unit
+fails (after systemd's few retries, each refused without touching anything)
+and says why in `journalctl --user -u openrig-daemon`.
+
+Roll back on purpose:
+1. Revert the bump and set `openrig.allowDowngradeFrom = "<newer>";` on the
+   instance (`_openrig-instances.nix`); deploy stygies.
+2. In the guest: `systemctl --user stop openrig-daemon`, copy the newest
+   `~/.openrig/backups/nix/<older>-to-<newer>-*.sqlite` over
+   `~/.openrig/openrig.sqlite`, delete `openrig.sqlite-wal` and `-shm`.
+3. `systemctl restart microvm@rig-<name>` on stygies. Drop
+   `allowDowngradeFrom` in the next change.
+
+Upgrades: bump, deploy, then when the agents are idle `rig snapshot <team>`
+and restart the VM; the gate backs up the database first. The kernel comes
+back by itself; rigs that were up need `rig up <team> --existing`.
+
+**Migrating `rig-personal` off the npm install.** The trial installed OpenRig
+with `npm install -g` into `~/.npm-global`, and its `starter` rig
+(`~/.openrig/workspace/adapted/starter/rig.yaml`) names agent specs inside it,
+so that install stays on disk for now, behind the profile on `PATH`.
+1. Before the deploy, in the guest: `rig ps --nodes -A`; let `starter` finish
+   its task, then `rig snapshot starter`.
+2. Deploy stygies, then on stygies `systemctl restart microvm@rig-personal`.
+3. After the boot: the gate has made the first backup
+   (`ls ~/.openrig/backups/nix/unrecorded-to-*`) and recorded the version; the
+   kernel restores itself; `starter` stays down (its seats fell with the VM),
+   `rig up starter --existing` brings it back. Check that `command -v rig` is
+   `/etc/profiles/per-user/rig/bin/rig`, that
+   `jq .rigCommand ~/.openrig/activity-endpoint.json` names the store package,
+   and that `rig doctor --json` is green.
+4. Move `starter` to its Nix spec (`openrig.teams.starter` in
+   `_openrig-instances.nix`: both seats on Claude Code in `/home/rig/pilot`,
+   as the hand-adapted spec, plus keep_alive and builtin:standard, which
+   keeps OpenRig's team default permissions as the adapted spec has them;
+   autoUp off). `starter` is running on rig-personal (both seats, read
+   2026-12-09 ~20:00), so the VM restart of the rollout ends its two
+   sessions with the kernel's: `rig snapshot starter` first; afterwards
+   `rig up starter --existing` brings it back on the adapted spec. After the
+   deploy and VM restart that bring it,
+   `~/.openrig/specs/starter/` exists and `openrig-reconcile` reports
+   `team starter: DRIFT, the rig doesn't run the Nix spec's agents`, listing
+   the `~/.npm-global` agent refs, plus the `adapted/starter/rig.yaml`
+   warning; nothing is changed. When `starter` is idle, as rig:
+   1. `rig ps --nodes --rig starter`; let it finish; `rig snapshot starter`.
+      Keep anything you want from its conversations: the new team starts
+      fresh.
+   2. `rig down starter --delete` (stops its seats and removes the rig
+      record; the roster `~/.openrig/workspace/rosters/starter.json` stays).
+   3. `rig up ~/.openrig/specs/starter/rig.yaml` (the path: `rig up starter`
+      is ambiguous with the shipped spec).
+   4. Check: `rig ps --nodes --rig starter --full --json | jq '.[] |
+      {canonicalSessionName, runtime, agentRef}'` names
+      `path:/etc/openrig/package/…` and `claude-code` for both seats;
+      `systemctl --user restart openrig-daemon` (seats keep running), then
+      `journalctl --user -u openrig-reconcile -n 20` shows `team starter: pods and seats: Spec
+      matches the running rig 'starter'` and no DRIFT or `recording` line;
+      `rig doctor --spec ~/.openrig/specs/starter/rig.yaml`. In a seat's
+      pane, its first Bash `rig …` read (say `rig whoami`) runs without a
+      prompt (the team default reached it).
+   5. Once it has done real work: `rm -r ~/.openrig/workspace/adapted/starter`
+      (or keep it aside; reconcile warns while it names `npm-global`).
+5. Remove the npm install, once nothing names it:
+   `grep -rl npm-global ~/.openrig/workspace/adapted ~/.openrig/specs` prints
+   nothing and `rig ps --nodes -A --full --json | grep -c npm-global` is 0.
+   Then as rig `npm rm -g @openrig/cli` (and `rm -r ~/.npm-global` if
+   nothing else is in it), and in a follow-up change set
+   `openrig.legacyNpmGlobal = false;` for the instance (drops `~/.npm-global`
+   from rig's PATH and `NPM_CONFIG_PREFIX`), deploy and restart the VM.
+
+Declared settings and people on `rig-personal`. Before the VM restart, read
+only, in the guest; each must match what `_openrig-instances.nix` declares, or
+the first boot changes it (as read on 2026-12-09, it matches):
+- `rig gateway human list --json`: `manjo`, display name `manjo`, class `B`,
+  and nobody else meant to be the owner (another id for you would get `manjo`
+  added beside it and made the default);
+- `rig gateway default`: `manjo`;
+- `rig config get provider.selected --json`: `claude,codex`, source `file`;
+- `git config --global --get core.excludesFile` prints nothing (else the
+  merged `~/.config/git/ignore` does nothing).
+
+After the Forgejo token steps above and the VM restart:
+1. `journalctl --user -u openrig-reconcile`: no `adding …`, `display-name …`
+   or `delivery-class …` lines (they name the old value if the live record
+   differed); `systemctl --user --failed` is empty.
+2. `rig config --with-source`: `provider.selected` reads
+   `claude,codex (source: file)`.
+3. `stat -c '%a %U %s' /run/rig/forgejo-token` is `600 rig 40`.
+4. `echo ${TMUX_TMPDIR:-unset}` is `unset` and `tmux ls` lists the seats'
+   sessions; `tmux show -gv mouse` is `on`; the `# OpenRig managed block` in
+   `~/.tmux.conf` can be deleted (it sets the same).
+
+Rolling out the Forgejo rules, policy and `fj` (no var or tofunix change):
+deploy stygies; when the agents are idle (`rig ps --nodes -A`, then
+`rig snapshot <team>` for each team that is up),
+`systemctl restart microvm@rig-<name>`. The kernel restores itself; its seats
+relaunch with the rules in their CLAUDE.md. Then, as `rig`:
+1. `fj -H forge.ugalabugala.org whoami` names `rig-personal`;
+   `jq .aliases ~/.local/share/forgejo-cli/keys.json` has
+   `"forge.ugalabugala.org:2222": "forge.ugalabugala.org"`;
+   `systemctl status rig-fj-login` is active and its log names no token.
+   In a checkout of a repository with an open pull request,
+   `fj pr view <n>` shows it.
+2. `find ~ -name CLAUDE.md -not -path '*/node_modules/*' -exec grep -cH 'Forge: Forgejo, not GitHub' {} +`
+   shows 1 for each relaunched seat's CLAUDE.md (the kernel's included).
+3. `claude doctor` lists no "Permission rules that may not work as written"
+   and `jq .permissions.deny /etc/claude-code/managed-settings.json` shows
+   `gh`. Look at the operator's pane once for an unexpected prompt.
+4. `command -v just typos jq fj rig-pr-open rig-pr-update rig-pr-edit` all
+   resolve under `/etc/profiles/per-user/rig/bin`.
+5. Phase 3's checks above still hold (`systemctl --user --failed` empty,
+   `rig config --with-source`, the people, `~/.config/git/ignore` kept its
+   own lines).
+6. The first pull request a seat opens has its title and description.
+
+## Cluster applications
+
+The applications on taghmata are under `modules/taghmata/nixidy/apps`. Each is
+a flake-parts module that declares itself, so adding a file adds an
+application:
+
+```nix
+{self, ...}: {
+  nixidy.envs.prod.apps.example = {charts, config, ...}: {
+    applications.example = { ... };       # an ordinary nixidy module
+  };
+
+  # Only if the application needs them: a chart nixhelm does not have, and
+  # typed options for the chart's custom resources.
+  perSystem = {pkgs, ...}: {
+    nixidy.charts."vendor/example" = ./chart;
+    nixidy.crds.definitions.example.chart = ./chart;
+  };
+}
+```
+
+`default.nix` is the entry of an application's directory; files it imports
+are prefixed with `_` so they are not loaded as flake-parts modules.
+`nixidy.envs.prod.disabledApps = ["example"]` leaves one out. The flake-parts
+support itself is `nixidy/flake-module.nix`, and what is specific to this
+cluster is `nixidy/taghmata.nix`.
+
+They are grouped like the noosphere domains, with three groups that exist
+only in the cluster: `enginarium` (what the cluster runs on), `datavault`
+(storage) and `augur` (observability), plus `cogitator` (everyday tools) and
+`fabricata` (products built from rust-app-template).
+Besides nixidy's own options, an application can use:
+
+| Option | For |
+|---|---|
+| `sopsSecrets = ["name"]` | Shipping a cluster secret generated in `taghmata/reliquary` |
+| `ingresses.<name>` | A single-host Traefik ingress with a certificate and Glance dashboard entry. `ingressAnnotations` builds the same annotations for charts that render their own Ingress |
+| `garage.keys.<name>` (beside `applications`, not inside it) | An S3 key and its buckets on `garage-main` or `garage-backup`, with the credentials reflected into the application's namespace |
+| `templates.cnpg-database-cluster`, `templates.garageObjectStore`, `templates.rust-service` | A PostgreSQL cluster, its backup object store, a rust-app-template service |
+
+`nix run .#render-prod` renders the manifests into
+`modules/noosphere/taghmata/nixidy/manifests/prod`; what ArgoCD applies is that
+committed copy. `nix build .#nixidyChecks.x86_64-linux.prod` fails, listing the
+files, when that copy is not what the sources render: after a flake update
+that moved a chart, or a change nobody rendered. `nix run .#gen-crd`
+regenerates the CRD option modules.
+
+After each scheduled input update, the Machines workflow re-renders and opens
+a pull request titled "render manifests", one commit per application
+(`rituals/render-manifests-pr.sh`). Merging it is the deploy. The script also
+runs by hand; `--no-push` only makes the commits.
+
+### Kaneo on the cluster
+
+Kaneo runs at `https://kaneo.noosphere.uk` on taghmata (LAN/VPN only), with
+CNPG `pg-kaneo` and the existing attachments bucket and imported key on
+garage-main. The cluster's PostSync Job manages the serving origin's CORS
+policy. The old `https://kaneo.ugalabugala.org` still sends an uncached 307
+that preserves the path and query.
+
+The user confirmed the migration on 2026-12-08. Before deploying Cerberus
+without the old container and nightly backup, take a final custom-format
+`pg_dump -Fc kaneo` as the local Postgres administrator onto
+`/mnt/nas/postgres_backup/manjo`. Verify the NAS mount, archive and checksum;
+rehearse a scratch restore before retiring the database.
+
+After Cerberus deploys, verify the old container and backup timer are gone,
+the redirect works, and the cluster UI can upload and download an attachment.
+NixOS does not drop the old database or role. With explicit retirement
+approval and no remaining sessions or role dependencies, drop `kaneo` from
+**Cerberus's local PostgreSQL only**, then drop the local `kaneo` role.
+Do not touch CNPG, the Garage bucket or the cluster's authentication secret.
+
+### Redis (OT redis-operator)
+
+`apps/enginarium/redis-operator` runs the OT-CONTAINER-KIT redis-operator
+(nixhelm's `ot-container-kit/redis-operator` chart 0.27.0, which also feeds the
+generated CRD options). The chart installs its four CRDs, with
+server-side apply because each is over the 256 KiB client-side limit. Each
+application declares its own `RedisReplication`. The operator builds the Redis
+and Sentinel StatefulSets, plus a `<name>-master` Service. Clients don't use
+that Service; they go through HAProxy (below). The operator relabels the master
+only once both StatefulSets are fully Ready, so with a node down and a Redis pod
+Pending, `-master` keeps pointing at the dead pod.
+
+The first instance is `ncps-redis` in the ncps app
+(`apps/scriptorium/ncps/_redis.nix`). It runs three Redis pods (a master and
+two replicas) and three Sentinels, one of each per node, with 1Gi Longhorn
+volumes and the exporter. ncps uses it for its locks (below). A `storage`
+block turns on AOF and RDB in the OT image. ncps does not need that;
+Forgejo's instance will. `storage.keepAfterDelete` keeps the PVCs when the RedisReplication is deleted
+(otherwise the operator's finalizer removes them). `maxmemory` (about 70% of the
+container limit, `noeviction`) comes from a ConfigMap, because in v0.27.0
+`maxMemoryPercentOfLimit` does nothing unless the init-container config feature
+gate is on. Redis and Sentinel share one password secret.
+
+Clients use `ncps-redis-haproxy.ncps:6379` (`apps/scriptorium/ncps/_redis-haproxy.nix`,
+nixhelm's haproxytech/haproxy chart 1.31.2).
+It runs two HAProxy pods that check each Redis by its pod DNS name. The check
+sends AUTH and PING, then INFO and QUIT in one send, and routes only to the
+Redis whose reply matches `role:master … connected_slaves:[1-9]`. ncps reaches
+it as `ncps-redis-haproxy:6379` with the password from `ncps-redis-password`.
+HAProxy has its own exporter on :8404 (ServiceMonitor from the chart). The config and its check semantics were proven against the
+real image in a NixOS VM test (HOM-45).
+
+Split brain: a master that crashes comes back from its AOF as a master, and
+stays one until Sentinel demotes it. Checking `role:master` alone would let
+HAProxy send new connections to it as well. The writes that land there are lost
+when it resyncs. Requiring a connected replica keeps it out, since a rebooted
+ex-master has none. `on-marked-down shutdown-sessions` cuts open sessions to a
+server that goes down, so pooled clients reconnect to the current master. The
+cost: a few seconds after each promotion until Sentinel re-points a replica, and
+nothing is served if the master loses both replicas (two nodes down, which also
+loses Sentinel quorum). `min-replicas-to-write` would also cover a network
+partition. It is left for Forgejo's instance.
+
+Redis keeps required anti-affinity (one per node). With HAProxy in front, a
+Pending pod no longer freezes routing. The operator still stalls while any pod
+is Pending, so during a node outage a Sentinel that restarts is never pointed
+back at the master. Quorum then rests on the two that did not restart.
+
+One-time setup, before the first render that includes it:
+
+```bash
+clan vars generate terra --generator ncps-redis-password
+```
+
+Sync order: `redis-operator` first (CRDs and the operator), then `ncps`. The
+RedisReplication carries `SkipDryRunOnMissingResource=true`, which only skips
+the dry run. If ncps syncs before the CRDs exist, applying that resource still
+fails with "no matches for kind". The ncps Application retries a failed sync
+five times over about 12 minutes (`syncPolicy.retry`). If `redis-operator` is
+still not synced after that, sync ncps by hand once it is.
+
+The chart's ClusterRole is broad: create/delete/patch on secrets, pods,
+pods/exec, services, configmaps, PVCs and namespaces, in every namespace. The
+operator needs most of that to manage CRs in application namespaces, but it is
+cluster-wide access to every Secret and `exec` into every pod.
+
+A Sentinel that restarts boots with the image's defaults (`sentinel monitor
+mymaster 0.0.0.0`, down-after 30000, failover-timeout 180000, from
+`entrypoint-sentinel.sh`). It only gets the real master and the configured
+timings at the operator's next full reconcile. Until then it cannot vote usefully.
+
+#### ncps on Redis
+
+ncps (chart and image v0.10.0-rc18) keeps its locks in `ncps-redis` and still
+runs one replica. The locks are:
+
+- download locks, so one request fetches a NAR from upstream;
+- read/write locks around every NAR read, NAR upload and narinfo write;
+- try-locks for the LRU and CDC background jobs.
+
+Download locks expire after 5 minutes (`lock.downloadTTL`), and the ncps
+process extends them at two thirds of that while a long download runs. The
+chart sets `CACHE_REDIS_PASSWORD` from the `password` key of `existingSecret`
+on the StatefulSet, the fsck CronJob and the migrate jobs.
+
+Without degraded mode, ncps stops working when Redis goes away:
+
+- At startup it PINGs Redis. If that fails, `ncps serve` exits and the pod
+  crash-loops.
+- At runtime, each locker has a circuit breaker. Five connection errors
+  (refused, reset, i/o timeout, no such host; EOF does not count) open it for
+  one minute, then one probe a minute until a probe succeeds.
+- While the breaker is open, every lock call fails. NAR reads take a read
+  lock, so cache hits fail too, and so does every `/upload`. A failover of a
+  few seconds can grow into a minute or more of substituter errors.
+
+`lock.allowDegradedMode = true` is set because there is one replica. ncps then
+starts without Redis, and while the breaker is open it falls back to in-process
+locks, which is what it ran before. It returns to Redis on the next successful
+probe. What this hides: a Redis outage no longer shows up as failed requests,
+only as `circuit breaker open` warnings in the ncps log and as
+`ncps_lock_failures_total{reason="circuit_breaker"}`. Watch that metric.
+
+On a Redis failover, keys that had not reached a replica are lost, locks
+included. With one ncps replica that costs nothing. With more, it means at
+worst one duplicate upstream download.
+
+The failover tests below were run on the live `ncps-redis` on 2026-11-29 (HOM-45).
+The writer went through `ncps-redis-haproxy`, writing every 0.2 s with a 1 s
+client timeout. Measured write gaps:
+
+| Test | Write gap | What happened |
+|---|---|---|
+| Planned (`kubectl delete pod` on the master) | ~0.9 s (two gaps of 0.44 s) | The preStop `SENTINEL FAILOVER` promoted a replica, and HAProxy moved to it. During the failover the operator's `redis-role=master` label matched no pod, which is why clients must not use `ncps-redis-master` |
+| Crash (SIGKILL `redis-server` via crictl) | ~2.2 s (1.57 + 0.63 s) | No failover. The kubelet restarted the container in under 5 s, below Sentinel's `down-after-milliseconds` of 5000, and it came back from its AOF as master |
+| Hang (`CLIENT PAUSE 30000 ALL` on the master) | 7.85 s | HAProxy marked the master DOWN at ~6 s and the new master UP at ~8 s. After 30 s the old master answered again as a master with no replicas. HAProxy never marked it UP, which confirms the split-brain guard. Sentinel then demoted it |
+
+For ncps, the hang case means about 8 s of i/o timeouts. That is enough to
+trip the circuit breaker (5 connection errors) for a minute. With
+`allowDegradedMode = true`, ncps runs on local locks for that minute and
+clients see no errors. The planned and crash gaps are probably short enough to
+stay under the breaker threshold.
+
+Applying this restarts the single ncps pod, because the ConfigMap checksum on
+the StatefulSet changes, and ncps is down until the new pod is Ready. Sync it
+when no CI job is substituting from ncps or uploading to it.
+
+"CDC" in ncps is Content-Defined Chunking of NARs. It is not Postgres change
+data capture and needs nothing from CNPG. Going past `replicaCount = 1`
+(a separate change) also needs:
+
+- `config.inflightStaging.enabled` (or CDC). The chart refuses
+  `replicaCount > 1` without one of them (kalbasit/ncps#660).
+- `migration.mode = "job"` or `"argocd"`. The chart refuses the init container
+  with several replicas. The `CACHE_DATABASE_URL` override moves with it.
+- `podDisruptionBudget.enabled` and preferred anti-affinity by hostname.
+- A new decision on `allowDegradedMode`. With several replicas, local locks
+  allow duplicate downloads and per-pod narinfo locks.
+
+Storage (S3) and the database (CNPG) are already shared. The only per-pod state
+is the `/tmp/ncps` emptyDir. There is no leader election: the background jobs
+coordinate through the try-locks.
+
+#### Failover tests
+
+1. Start a writer and log every write with a timestamp. The password comes in
+   through a `secretKeyRef`, so it never lands in the pod spec:
+   ```bash
+   kubectl --context default -n ncps run redis-probe --rm -it --restart=Never \
+     --image=quay.io/opstree/redis:v8.10.1 --overrides='{
+       "spec": {"containers": [{
+         "name": "redis-probe", "image": "quay.io/opstree/redis:v8.10.1", "stdin": true, "tty": true,
+         "command": ["sh", "-c", "i=0; while :; do i=$((i+1)); printf \"%s %s\\n\" \"$(date +%T.%N)\" \"$(redis-cli -h ncps-redis-haproxy SET probe $i 2>&1)\"; sleep 0.2; done"],
+         "env": [{"name": "REDISCLI_AUTH", "valueFrom": {"secretKeyRef": {"name": "ncps-redis-password", "key": "password"}}}]
+       }]}}'
+   ```
+2. In a second shell, watch which Redis HAProxy routes to and what Sentinel says:
+   `kubectl --context default -n ncps logs -f deploy/ncps-redis-haproxy | grep -E "is (UP|DOWN)"`, and
+   `SENTINEL get-master-addr-by-name mymaster` on a Sentinel
+   (`kubectl --context default -n ncps exec ncps-redis-s-0 -- sh -c 'REDISCLI_AUTH=$REDIS_PASSWORD redis-cli -p 26379 SENTINEL get-master-addr-by-name mymaster'`).
+3. Run each of these and measure the write gap, the stretch of errors in the
+   writer's log:
+   - **Planned** (drain, rollout, `kubectl delete pod`):
+     `kubectl --context default -n ncps delete pod -l app=ncps-redis,redis-role=master`.
+     Deletion is graceful, so the Redis preStop hook asks Sentinel for a
+     `SENTINEL FAILOVER` before the pod stops. This never exercises
+     down-after-milliseconds.
+   - **Crash**: kill `redis-server` with SIGKILL from the node the master runs
+     on. Inside the container it is PID 1, which ignores a `kill -9` sent from
+     there. On that node:
+     `crictl ps --name '^ncps-redis$' -q | xargs crictl inspect --output go-template --template '{{.info.pid}}' | xargs kill -9`.
+     The kubelet then restarts the container and no preStop runs. Powering off
+     the node is the harsher version of the same test.
+   - **Hang**: `CLIENT PAUSE 30000 ALL` on the master. Sentinel's PINGs go
+     unanswered and it fails over. After 30 s the old master answers again as a
+     master until Sentinel demotes it. HAProxy must keep it DOWN throughout,
+     because it has no replicas. That is the split-brain check.
+
+   The writer goes through `ncps-redis-haproxy`, so the gap is what a client
+   sees. It is Sentinel detection and promotion, plus a replica re-attaching to
+   the new master (the check requires one), plus HAProxy's `rise 2` at a 1 s
+   interval. Results from 2026-11-29 are under "ncps on Redis" above; they are the
+   numbers to know before Forgejo moves onto Redis.
+
+### CNPG on local-path (HOM-138)
+
+CNPG data and WAL volumes move, one cluster at a time, from Longhorn
+`longhorn-cnpg-strict-local` (one replica, strict-local) to `local-path-cnpg`:
+a plain directory under `/mnt/storage/cnpg` on the node's WD SN700. Instances
+were already pinned to their node, so no mobility is lost; what goes away is
+the Longhorn engine/replica processes (about 23 MiB each, 24 per node for CNPG)
+and Longhorn's NFS backups of these volumes. Barman to `garage-backup` becomes
+the only CNPG backup path.
+
+- `local-path-cnpg` (`apps/datavault/local-path-provisioner`) is Retain and
+  mapped to terra, luna and sol only. There is no default path, so a CNPG volume
+  on any other node fails to provision instead of landing on a root disk.
+  `local-path` (Garage, `/mnt/storage/garage`) is unchanged; nothing else goes
+  in that directory, because the Garage block census reads it.
+- A cluster moves with `storageClass = "local-path-cnpg";` in its
+  `templates.cnpg-database-cluster.<name>`, which sets data and WAL together.
+  CNPG accepts the class change on a live Cluster (server dry-run of `pg-pilot`
+  with the CNPG webhook, 2026-12-09) and applies it only to PVCs created
+  afterwards. Nothing restarts; existing instances move when they are replaced.
+  Leave `storage.size`/`walStorage.size` as they are: local-path ignores
+  them and CNPG refuses a shrink.
+- Order and pace are in `~/.herdr/notes/hom138-cnpg-local-path-plan.md`: pilot,
+  kaneo, yarr, harbor, davical, memos, ncps, pocket-id, forgejo, one per day at
+  most, 24 h bake with a nightly backup in between. The CNPG alerts
+  (`prometheus-cnpg-alerts`) must be live before memos.
+
+Assumed, pending the owner (plan §8): single-instance clusters surge 1→2→1
+inside the same Cluster (barman recovery into a new cluster is the fallback);
+the separate class at `/mnt/storage/cnpg`; Retain; Longhorn leftovers deleted by
+hand 7 days after each cluster (NFS backupvolumes after 30), not automated.
+
+`kubectl cnpg` takes `--context` only after the plugin name
+(`kubectl cnpg status ... --context default`); placed before it, kubectl
+refuses with "flags cannot be placed before plugin name".
+
+#### After PR 0 (once, before any cluster PR)
+
+Never merge PR 0 together with a cluster PR. The provisioner picks up the new
+`config.json` only after the kubelet refreshes the ConfigMap volume (about a
+minute) and its own 30 s reload tick. A config that fails to load is logged
+once and the old one is kept. `parameters.nodePath` on `local-path-cnpg` makes
+a claim fail and retry (instead of landing in `/mnt/storage/garage`) while the
+old config is in, but check that the new one actually loaded. The ConfigMap in
+the API proves nothing about what the process holds. Wait about two minutes
+after the sync, then:
+
+```bash
+kubectl --context default get sc local-path-cnpg -o jsonpath='{.parameters}{"\n"}'
+#   {"nodePath":"/mnt/storage/cnpg"}
+kubectl --context default -n local-path-storage logs deploy/local-path-provisioner --since=10m \
+  | grep -E 'failed to load|Applied config'
+#   no "failed to load"; the last "Applied config" line (the provisioner runs
+#   with --debug) contains "storageClassConfigs" with "local-path-cnpg" and
+#   "/mnt/storage/cnpg", and "local-path" still maps to "/mnt/storage/garage".
+kubectl --context default get pv | grep local-path   # the 9 Garage PVs: still Bound
+```
+
+#### Before each cluster
+
+```bash
+C=pg-pilot NS=pilot   # the cluster and its namespace
+
+# Healthy, streaming, archiving.
+kubectl cnpg status "$C" -n "$NS" --context default
+# A fresh backup that completes.
+kubectl cnpg backup "$C" -n "$NS" --method plugin \
+  --plugin-name barman-cloud.cloudnative-pg.io --context default
+kubectl --context default -n "$NS" get backups.postgresql.cnpg.io \
+  --sort-by=.metadata.creationTimestamp | tail -2      # phase completed
+# 3/3 longhorn-manager ready: its PVC webhook fails closed while one restarts.
+kubectl --context default -n longhorn-system get ds longhorn-manager
+```
+
+No Longhorn, RKE2, node-slot or HOM-137 work in flight. Record, per node,
+`sum by (node)(container_memory_working_set_bytes{namespace="longhorn-system",pod=~"instance-manager.*",container!=""})`,
+`node_memory_MemAvailable_bytes` and
+`kubectl --context default -n longhorn-system get engines.longhorn.io -o wide`.
+
+Memory gate: a new instance may only land on a node with
+`node_memory_MemAvailable_bytes` ≥ 1.5 GiB. Cordon every node below it
+(`kubectl --context default cordon <node>`) before merging the cluster PR or
+running `kubectl cnpg destroy`, and uncordon it as soon as the new pod is
+scheduled. Uncordon even if the step fails.
+
+#### Single instance: surge 1→2→1 (pilot, memos)
+
+1. Merge the cluster's PR a: `storageClass = "local-path-cnpg"` and
+   `instances = 2`. CNPG adds an instance on local-path and clones it from the
+   primary. CNPG 1.30 names it with the first free serial (`pg-pilot-2` when
+   `pg-pilot-1` is the only instance); take it from the status rather than
+   assuming.
+
+   **Cordon terra first; this is required for the pilot.** Terra had
+   1.42–1.45 GiB `MemAvailable` on 2026-12-09, below the 1.5 GiB gate.
+   pg-pilot has no resource requests (BestEffort) and only preferred
+   anti-affinity against pg-pilot-1 on sol, so the scheduler may pick terra.
+   There a BestEffort Postgres is the first OOM or eviction candidate, and a
+   canary killed for memory says nothing about local-path. Re-check the gate
+   for every node on the day.
+
+   ```bash
+   kubectl --context default cordon terra           # before merging PR a
+   # ... merge PR a, then as soon as the new pod has a node:
+   kubectl --context default -n "$NS" get pod -o wide   # NEW on luna (or sol)
+   kubectl --context default uncordon terra
+   ```
+
+   ```bash
+   kubectl --context default -n "$NS" get pvc -o wide -w   # NEW-1, NEW-1-wal: Bound, local-path-cnpg
+   kubectl cnpg status "$C" -n "$NS" --context default     # 2 instances, the new one streaming, lag 0
+   NEW=pg-pilot-2                                           # from the status output
+   kubectl --context default get pv \
+     "$(kubectl --context default -n "$NS" get pvc "$NEW" -o jsonpath='{.spec.volumeName}')" \
+     -o jsonpath='{.spec.hostPath.path}{.spec.local.path}{"  "}{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values}{"\n"}'
+   # -> /mnt/storage/cnpg/pvc-..._pilot_pg-pilot-2  ["luna"] (or terra/sol)
+   ```
+
+   A PVC stuck Pending with `config doesn't contain node` in
+   `kubectl --context default -n local-path-storage logs deploy/local-path-provisioner`
+   means the pod landed outside terra/luna/sol: it is safe (nothing was
+   written), and reverting PR a removes it.
+
+2. Switch the primary to the new instance. The app reconnects through
+   `<cluster>-rw` within seconds.
+
+   ```bash
+   kubectl cnpg promote "$C" "$NEW" -n "$NS" --context default
+   kubectl cnpg status "$C" -n "$NS" --context default   # primary = NEW; old instance streaming from it
+   kubectl --context default -n "$NS" get cluster "$C" \
+     -o jsonpath='{.status.currentPrimary}{" "}{.status.phase}{"\n"}'
+   ```
+
+   Check the app (pilot: `https://pilot.noosphere.uk` loads and logs in;
+   `kubectl --context default -n pilot logs deploy/pilot --since=5m` has no
+   connection errors).
+
+3. Merge PR b: `instances = 1`. The only replica is the old Longhorn instance,
+   so the scale-down removes exactly that pod and its two PVCs. Their Retain PVs
+   stay Released, and the Longhorn volumes detach.
+
+   Preconditions, all of them, right before the merge. The scale-down removes
+   an instance without a pod first, otherwise the highest-serial Ready
+   replica, and never the primary.
+   - Both pods are Ready: `kubectl --context default -n "$NS" get pod -l cnpg.io/cluster="$C"`.
+   - `currentPrimary` and `targetPrimary` both equal NEW:
+     `kubectl --context default -n "$NS" get cluster "$C" -o jsonpath='{.status.currentPrimary} {.status.targetPrimary}{"\n"}'`.
+   - No Backup is running:
+     `kubectl --context default -n "$NS" get backups.postgresql.cnpg.io`
+     shows no `started`/`running` phase. With `target: prefer-standby` the
+     backup runs on the instance about to be removed. Stay clear of the
+     nightly schedule (pilot 02:30, memos per its ScheduledBackup).
+   - No node drain, cordon or reboot is in flight.
+
+   Merging PR b before the promote is safe, but it undoes the surge: it
+   removes the new instance.
+
+   ```bash
+   kubectl --context default -n "$NS" get pvc            # only NEW and NEW-wal, local-path-cnpg
+   kubectl cnpg psql "$C" -n "$NS" --context default -- \
+     -c 'SELECT slot_name, active FROM pg_replication_slots'   # no inactive slot for the old instance
+   kubectl --context default get pv | grep "$NS/"         # the old Longhorn pair: Released
+   ```
+
+#### Disk gate after the pilot (before kaneo)
+
+The pilot proves provisioning, not disk behaviour. pg-pilot is idle, and the
+SN700 is shared with Garage-main, the slot images and swap. Its 6 h average
+write latency is 1.1–1.9 ms, against 0.2 ms on the Kingston, with 5-minute
+utilisation peaks of 47–71 %. Before kaneo, measure pg-pilot (no real data)
+with pgbench:
+
+- **A**: on Longhorn, before PR a (the pg-pilot-1 primary).
+- **B**: on local-path, after PR b, with no CI job on the primary's node.
+- **C**: like B, while a `nix-machines` slot job runs on that node.
+
+Three runs each; compare medians.
+
+```bash
+# Once per phase: a pgbench database, not the app's (owner: app).
+kubectl cnpg psql pg-pilot -n pilot --context default -- -c 'CREATE DATABASE pgbench OWNER app'
+kubectl cnpg pgbench pg-pilot -n pilot --context default --db-name pgbench \
+  --job-name pgbench-init --ttl 600 -- --initialize --scale 10
+# Each run (new --job-name each time):
+kubectl cnpg pgbench pg-pilot -n pilot --context default --db-name pgbench \
+  --job-name pgbench-a1 --ttl 3600 -- --time 60 --client 4 --jobs 2 --progress 10
+kubectl --context default -n pilot logs job/pgbench-a1 | grep -E 'tps|latency average'
+# Afterwards:
+kubectl cnpg psql pg-pilot -n pilot --context default -- -c 'DROP DATABASE pgbench'
+```
+
+Alongside each run, record the primary node's SN700 write latency
+(`rate(node_disk_write_time_seconds_total{instance="<node-ip>:9100",device="<dev>"}[1m]) / rate(node_disk_writes_completed_total{instance="<node-ip>:9100",device="<dev>"}[1m])`,
+where `<dev>` is the SN700: nvme0n1 on terra and luna, nvme1n1 on sol; the
+Kingston is the other one, so check against
+`node_filesystem_avail_bytes{mountpoint="/mnt/storage"}`). Also record etcd's WAL fsync
+p99 (the fsync sampler under "Disk limits on pve2"). A scale-10 run writes a few
+hundred MB of WAL, so keep it to 60 s on the 1 Gi Longhorn WAL volume in A.
+
+Go to kaneo when all of these hold:
+- B's median tps ≥ A's.
+- C's median latency average ≤ 2 × B's.
+- SN700 write latency during C stays under 10 ms.
+- etcd fsync p99 shows no change during B or C.
+
+Otherwise stop and take the numbers to the owner. These thresholds are a
+proposal: the owner sets the final ones.
+
+#### Multiple instances: roll (kaneo onward)
+
+1. Merge the cluster's PR (`storageClass` only). Confirm
+   `kubectl --context default -n "$NS" get cluster "$C" -o jsonpath='{.spec.storage.storageClass}'`.
+2. For each **replica**: `kubectl cnpg destroy "$C" <instance> -n "$NS" --context default`.
+   CNPG deletes the pod and its PVCs and creates an instance on local-path,
+   cloned from the primary. It takes the first free serial, which is usually
+   the name just destroyed: tell old from new by the PVC's storage class, not
+   by the name. Wait for it to be streaming with lag 0
+   and check the slots on the primary as in step 3 above. For davical
+   (required anti-affinity) and for the node count, cordon as in the surge.
+3. `kubectl cnpg promote "$C" <a local-path instance> -n "$NS" --context default`,
+   then destroy the old primary the same way. Done when
+   `kubectl --context default -n "$NS" get pvc` shows only `local-path-cnpg`.
+
+Pocket ID and Forgejo get a quiet hour; pause the CI slots before Forgejo.
+
+#### After each cluster
+
+- `kubectl cnpg status` shows `Working WAL archiving: OK`; a manual backup
+  completes (with `target: prefer-standby` it now runs from a local-path
+  standby when there is one).
+- The next nightly ScheduledBackup completes, and the ObjectStore's recovery
+  window advances:
+  `kubectl --context default -n "$NS" get objectstores.barmancloud.cnpg.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.serverRecoveryWindow}{"\n"}{end}'`.
+- Instance-manager working set on the affected nodes drops by about 23 MiB per
+  removed Longhorn process (pilot: 4 processes in all, on sol); no new OOM
+  kills or evictions; `MemAvailable` on the destination node stays ≥ 1.5 GiB.
+
+#### Rollback
+
+- Surge, after PR a and before the promote: revert PR a. The scale-down
+  removes the only replica, the new local-path instance; its PVs stay
+  Released (clean up as below). The scale-down only picks a Ready replica: if
+  the new instance never became Ready (a Pending PVC, a failed clone), remove
+  it with `kubectl cnpg destroy "$C" "$NEW" -n "$NS" --context default`.
+- Surge, after the promote and before PR b: promote the old Longhorn instance
+  back (`kubectl cnpg promote "$C" <old> -n "$NS" --context default`), then
+  revert PR a.
+- After PR b, or mid-roll: the same procedure in reverse, with
+  `storageClass = "longhorn-cnpg-strict-local"` (or the line removed).
+- Disaster: barman recovery into a new cluster (the externalCluster's
+  `serverName` is the old cluster name, and the new cluster archives under a
+  different prefix). The Released Longhorn volumes are a last resort for 7
+  days; re-binding one is manual (clear the PV's `claimRef`, create a PVC with
+  `volumeName`).
+
+#### Cleanup (manual)
+
+Seven days after a cluster has moved, delete its Released Longhorn PVs and
+then their Longhorn volumes (same name; their snapshots go with them):
+
+```bash
+kubectl --context default get pv -o json | jq -r --arg ns "$NS" '.items[]
+  | select(.status.phase=="Released" and .spec.claimRef.namespace==$ns
+           and .spec.storageClassName=="longhorn-cnpg-strict-local") | .metadata.name'
+kubectl --context default delete pv <pv>
+kubectl --context default -n longhorn-system delete volumes.longhorn.io <pv>
+```
+
+Their NFS backupvolumes stop getting new backups once detached; delete them
+30 days after the move. A Released `local-path-cnpg` PV (a re-clone, a
+rollback) also leaves its directory on the node, because the teardown script
+does not run under Retain. Delete the PV, then on that node
+`sudo rm -rf /mnt/storage/cnpg/<pv>_<namespace>_<pvc>`. Never touch
+`/mnt/storage/garage`.
+
+### Tautulli and Memos cutover from Cerberus
+
+The new URLs are `https://tautulli.noosphere.uk` and `https://memos.noosphere.uk`.
+Both stay LAN/VPN-only; the old `ugalabugala.org` URLs become uncached 307s
+that preserve path and query when Cerberus deploys. Plex stays on Cerberus
+at `192.168.1.105:32400`.
+
+**Stage, don't start.** Keep the old Cerberus generation and pause host
+deploys/reboots. In ArgoCD (cluster context `default`), sync the parent and
+garage-operator. Both apps use manual sync and are fenced at zero replicas
+in Git, so even a full sync cannot start an empty writer. The Memos CORS
+Job is also absent while the fence is up. Selectively sync only the PVCs
+and Memos database prerequisites, not the Ingresses. Check for zero app
+pods, usable PVCs (mount via a temporary pod if they await a consumer),
+one ready `pg-memos` instance with WAL archiving, and the `pg-memos-app`
+and reflected Garage Secrets. Compare the Memos attachment key ID with
+the old one; do not rotate it.
+
+Pre-pull the four exact `image` references from the Tautulli and Memos
+Nix app definitions on every eligible RKE2 worker: Tautulli, Memos,
+Python (storage init) and AWS CLI (CORS). Use `crictl pull <image:tag@sha256:…>`
+with the node's RKE2 containerd socket and wait for every pull to succeed
+before fencing Cerberus. Checking upstream digests alone does not test the
+nodes' registry mirror or egress. Glance's Cerberus tiles go away at merge;
+the replacement tiles appear once their Ingresses sync. Use the old
+Cerberus URLs directly while the source is still running.
+
+**Tautulli.** Gate client traffic; confirm the source is compatible with
+v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
+`/var/lib/plexpy` tree to the NAS with restricted permissions, including
+`config.ini`, `tautulli.db` and any SQLite sidecars; verify the archive.
+Record `PRAGMA integrity_check` and `SELECT count(*) FROM session_history`.
+Restore the contents directly in the `tautulli-config` Longhorn claim,
+mounted by the app at `/config`, owned by `1000:1000`. The Deployment
+overrides the standard log, backup, cache, export and newsletter paths
+under `/config`; leave `config.ini` and its Plex token and server identity
+intact. Remove the helper pod and keep the fence until go-live.
+
+**Memos.** Check the source version before moving data. The cluster runs
+0.31.0, matching the pinned NixOS package; never restore a newer schema
+into it. Gate client traffic, stop `memos.service` and keep the old CORS
+unit from running during the handoff. On Cerberus, archive `/var/lib/memos`
+and make a restricted custom-format dump of the local `memos` DB on the NAS
+(`pg_dump -Fc --no-owner --no-acl memos` as local `postgres`). Verify the
+archive, record counts of `memo`, `"user"` and `attachment`, and inventory
+any local attachment paths. Leave S3 objects in the existing `memos` bucket.
+
+Resolve the current CNPG primary from `pg-memos`'s `.status.currentPrimary`
+before the restore. Restore into the **empty** `app` database as `postgres`
+in the `postgres` container with
+`pg_restore -U postgres -d app --role=app --no-owner --no-acl --single-transaction --exit-on-error`;
+transfer a verified archive, or use a pipe with `set -o pipefail`. Restore
+local files to `memos-data` under the same `/var/lib/memos` paths, owned by
+`10001:10001`. Compare counts, then remove the helper pod. Keep the fence
+until go-live.
+
+**Go live.** After both restores and checks pass, merge a follow-up PR
+that changes both app Deployments to one replica and re-renders prod. Keep
+manual sync. Full-sync the apps (selective sync skips the Memos PostSync
+CORS Job). Verify Tautulli `/status`, the history count, pod-to-Plex
+`/identity`, and a live Plex playback in the UI. Recheck notifiers and
+callbacks configured with the old URL. In Memos, sign in, open a
+pre-existing memo, download existing S3 and local attachments where
+present, and test a new upload and download. Require a completed
+post-restore CNPG backup, not just a created Backup object.
+
+**Finish.** Only after both migrations pass, deploy Cerberus. Check the
+old services and Memos backup timer are absent, all three legacy 307s
+preserve path/query, and both apps work over LAN and VPN but are not
+publicly reachable. After acceptance, restore normal app auto-sync in
+Git. Keep the Memos source DB, files and encrypted variables for rollback.
+After the rollback window, remove whole `memos-secrets` and
+`postgresql-memos` var directories on Cerberus, and whole `memos-s3.env`
+and `memos-instance-setting-storage.json` output directories under
+`vars/shared/memos-s3-key` (or use `clan vars fix` for the retired
+outputs). Keep the active `memos-s3-key/memos-s3-key` SopsSecret output:
+Garage still imports the attachment key from it.
+
+**Rollback.** Revert to zero replicas in Git, re-render and sync. Wait
+for zero app pods before restarting the old source. Keep the PVCs, CNPG
+cluster and Garage objects.
+If there are no target writes to keep, restore the previous Cerberus
+generation's services and routes against the untouched source. Otherwise
+archive target Tautulli state offline, or dump the target Memos DB into
+a scratch Cerberus DB with `memos` ownership and copy back local files.
+Verify integrity/counts before swapping source data and adjust paths and
+ownership back to the old host values. Restore old Memos bucket CORS
+through its old systemd unit; verify the old UI and attachments before
+reopening traffic. Never run both writers.
+
+### DAViCal cutover from Cerberus
+
+DAViCal stays on davical-go 1.0.1 and schema 1.4.0. The canonical URL is
+`https://dav.noosphere.uk`; `https://dav.ugalabugala.org` remains a reverse
+proxy, not a redirect. Both stay LAN/VPN-only and use DAViCal Basic auth.
+Leave the phone's existing DAVx5 and Tasks.org accounts on the old URL.
+
+#### Before opening the staging PR
+
+On the migration branch, generate the two shared Clan vars and provision
+Harbor before rendering. Make sure both encrypted var files are tracked
+before invoking the flake. Never use a tag or the image archive checksum
+as the Deployment pin.
+
+```bash
+clan vars generate terra --generator davical-k8s-secret-key
+clan vars generate terra --generator tofunix-harbor-robot-davical
+nix run .#tofunix -- plan
+# Review: the DAViCal project and project-scoped robot; no unrelated changes.
+nix run .#tofunix -- apply
+```
+
+In Harbor's `davical` project, get the full login name of the `davical-ci`
+robot. Push using its generated password. Keep tracing off; the auth file
+is private and temporary. Use the same `x86_64-linux` image the workers run.
+
+```bash
+(
+  set +x
+  set -euo pipefail
+  umask 077
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  read -r -p 'Harbor robot full name: ' robot
+  sops decrypt --input-type yaml --extract '["robot_secret"]' \
+    vars/shared/tofunix-harbor-robot-davical/tofunix-harbor-robot-davical/value \
+    | skopeo login --authfile "$tmp/auth.json" --username "$robot" --password-stdin harbor.noosphere.uk
+  image=$(nix build --no-link --print-out-paths .#davical-go-image)
+  ref=docker://harbor.noosphere.uk/davical/davical-go:1.0.1
+  skopeo copy --dest-authfile "$tmp/auth.json" --digestfile "$tmp/digest" "docker-archive:$image" "$ref"
+  digest=$(skopeo inspect --authfile "$tmp/auth.json" --format '{{.Digest}}' "$ref")
+  test "$digest" = "$(cat "$tmp/digest")"
+  printf '%s\n' "$digest"
+)
+```
+
+Replace `REPLACE_WITH_HARBOR_MANIFEST_DIGEST` in
+`modules/taghmata/nixidy/apps/cogitator/davical/default.nix` with that
+`sha256:…`. Run `nix run .#render-prod`, include the encrypted vars and
+rendered prod manifests in the staging PR, and require
+`nix build --no-link .#nixidyChecks.x86_64-linux.prod` to pass with those
+files tracked. The app must render with manual sync, zero replicas, and
+both `refresh-alarms` and `tz-update` suspended. **Merging staging does not
+authorize a Cerberus deploy.** Record the running Cerberus generation
+(including its store path) and keep it from garbage collection. Pause
+host deploys and reboots: until the final deploy removes the units,
+a reboot or NixOS switch can restart the stopped `podman-davical.service`
+and its timers, breaking the writer fence. After the staging render the
+Cerberus Glance tile is gone; the replacement appears when the cluster
+Ingress syncs at go-live. Use the legacy URL directly in the meantime.
+
+#### Stage storage without writers
+
+After merge, sync the Argo parent and `garage-operator` in context
+`default`. In the DAViCal app, selectively sync `Namespace/davical` first,
+then only `SopsSecret/davical-secret-key`, `ObjectStore/davical-object-store`
+and `Cluster/pg-davical`. Do not sync the Ingress, Service, Deployment,
+CronJobs or ScheduledBackup yet. Check the `davical-backup` Garage bucket
+and key are Ready and the reflected Secret `davical-backup-s3-secret-key`,
+`davical-secret-key`, and CNPG Secret `pg-davical-app` exist in `davical`.
+There must be no app pods, maintenance Jobs, or DB client traffic. Require
+two Ready PostgreSQL pods on different nodes, a streaming standby, and
+`ContinuousArchiving=True` (`kubectl --context default -n davical describe
+cluster pg-davical`). Check `pg_stat_replication` on the primary and `\dt
+public.*` in `app`; require an empty app schema. Record both servers'
+`SHOW server_version` results and the client tool versions. The target
+must support the source dump; do not infer the running version from Nix.
+
+If staging must recreate `pg-davical`, do not bootstrap a fresh cluster
+into an archive containing WAL from the previous one: Barman refuses it
+with `Expected empty archive`. Keep the old archive and set a new
+`parameters.serverName` on the WAL archiver plugin (not on the ObjectStore)
+or point the ObjectStore at a new empty `destinationPath` prefix in the
+same bucket. Render and sync that change before recreating the cluster.
+Only wipe the previous prefix if it is confirmed disposable and its
+deletion is explicitly approved. Do not bypass the empty-archive check.
+
+Pre-pull the exact digest ref from the rendered Deployment on **every**
+eligible RKE2 worker; wait for success on all of them before stopping the
+source. Using RKE2's `crictl` and the rendered `image` value in `pinned`,
+run this on each worker; no robot credentials should be needed.
+
+```bash
+socket=unix:///run/k3s/containerd/containerd.sock
+sudo crictl --runtime-endpoint "$socket" --image-endpoint "$socket" pull "$pinned"
+```
+
+#### Freeze, export and stop Cerberus
+
+On the phone, run DAVx5 **Sync now** and sync Tasks.org; verify no local
+changes are pending. Disable both sync paths and stop editing until the
+legacy proxy is verified. Keep an Android contacts export if available.
+
+On Cerberus, in a privileged Bash session with the PostgreSQL CLI tools on
+`PATH`, verify `/mnt/nas/postgres_backup` is mounted. Keep migration files
+**outside** `postgres_backup/manjo`: the nightly jobs traverse it as
+`postgres`, fail on private directories, and expire matching dumps.
+Create a dated private directory on the NAS and fetch the calendar
+**before** stopping HTTP. An authenticated GET of the collection as its
+owner gives one VCALENDAR with its events, tasks and VTIMEZONEs;
+do not concatenate whole ICS objects into one file.
+
+```bash
+set -euo pipefail
+umask 077
+mountpoint -q /mnt/nas/postgres_backup
+base=/mnt/nas/postgres_backup/migrations
+mkdir -p -m 0700 -- "$base"
+dir="$base/$(date +%F)"
+mkdir -m 0700 -- "$dir"
+curl --silent --show-error --fail --user apetrovic --output "$dir/calendar.ics" \
+  https://dav.ugalabugala.org/apetrovic/calendar/
+```
+
+Record `dir` and use that exact directory for the rest of the migration,
+including rollback. If it already exists, stop and verify its contents
+before resuming; never overwrite a prior archive.
+
+Stop the timers first, then the container, both maintenance services and
+schema initialization. A stopped timer does not stop a service it
+already started.
+
+```bash
+systemctl stop davical-cron-refresh-alarms.timer davical-cron-tz-update.timer
+systemctl stop podman-davical.service davical-cron-refresh-alarms.service \
+  davical-cron-tz-update.service davical-db-init.service
+```
+
+Require all those units inactive, no listener at `127.0.0.1:8081` and no
+application sessions in `pg_stat_activity` for `davical`. Do not restart
+the source except through rollback. Now dump the fenced database and
+export its stored VCards. Use a `pg_dump` at least as new as the source
+server, and a `pg_restore` that can read that archive.
+
+```bash
+sudo -u postgres pg_dump -Fc --no-owner --no-acl davical > "$dir/davical.dump"
+pg_restore -l "$dir/davical.dump" > "$dir/davical.dump.toc"
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -At -d davical <<'SQL' \
+  | awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' > "$dir/contacts.vcf"
+SELECT string_agg(rtrim(replace(caldav_data, chr(13) || chr(10), chr(10)), chr(10)),
+                  chr(10) ORDER BY dav_name COLLATE "C")
+FROM public.caldav_data WHERE caldav_type = 'VCARD';
+SQL
+(
+  cd "$dir"
+  sha256sum davical.dump > davical.dump.sha256
+  sha256sum contacts.vcf calendar.ics > exports.sha256
+  sha256sum -c davical.dump.sha256 exports.sha256
+)
+```
+
+Require the dump TOC to contain DAViCal schema and data. Inspect the
+exports privately: one well-formed VCALENDAR containing the expected
+tasks and event (group any recurrence instances by UID), and 319
+complete vCards. Reconcile both with the frozen source counts. Require
+mode 0700 on the archive directory and 0600 on its files on the NAS; if
+the mount does not enforce them, stop and fix the access policy. Restrict
+any older DAViCal dumps that are still world-readable; do not broaden
+access to copy the files.
+
+#### Restore and compare
+
+Save this as `parity.sql`. Use the same file against the frozen source,
+restored target, and any rollback scratch database. Save the output on
+the NAS. Expect four collections, two `usr` rows and 348 `caldav_data`
+rows: 319 VCARD, 28 VTODO, and one VEVENT. Investigate any delta before
+proceeding. The bytewise sort and quoted pairs make the fingerprint
+comparable across database locales.
+
+```sql
+SET TIME ZONE 'UTC';
+SELECT 'caldav_type:' || caldav_type, count(*)
+FROM public.caldav_data GROUP BY caldav_type ORDER BY caldav_type COLLATE "C";
+SELECT 'caldav_data', count(*) FROM public.caldav_data
+UNION ALL SELECT 'collection', count(*) FROM public.collection
+UNION ALL SELECT 'calendar_item', count(*) FROM public.calendar_item
+UNION ALL SELECT 'addressbook_resource', count(*) FROM public.addressbook_resource
+UNION ALL SELECT 'calendar_alarm', count(*) FROM public.calendar_alarm
+UNION ALL SELECT 'property', count(*) FROM public.property
+UNION ALL SELECT 'principal', count(*) FROM public.principal
+UNION ALL SELECT 'usr', count(*) FROM public.usr
+UNION ALL SELECT 'sync_changes', count(*) FROM public.sync_changes
+UNION ALL SELECT 'timezones', count(*) FROM public.timezones
+ORDER BY 1;
+SELECT 'last_modified', max(modified) FROM public.caldav_data;
+SELECT 'dav_fingerprint', md5(coalesce(string_agg(
+  jsonb_build_array(dav_name, dav_etag)::text, E'\n' ORDER BY dav_name COLLATE "C"
+), '')) FROM public.caldav_data;
+```
+
+On Cerberus, save `parity.sql` in the dated NAS directory and capture
+source output with `sudo -u postgres psql -XqAt -v ON_ERROR_STOP=1 -d
+davical < "$dir/parity.sql" > "$dir/source.parity"`. On an authorized
+workstation, copy `davical.dump`, `davical.dump.sha256`, `parity.sql` and
+`source.parity` through a private channel into a mode-0700 directory with
+`umask 077`. From that directory, in Bash:
+
+```bash
+set -euo pipefail
+sha256sum -c davical.dump.sha256
+k=(kubectl --context default -n davical)
+primary=$("${k[@]}" get cluster pg-davical -o jsonpath='{.status.currentPrimary}')
+test -n "$primary"
+tables=$("${k[@]}" exec "$primary" -c postgres -- \
+  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app -c '\dt public.*')
+test -z "$tables"
+"${k[@]}" exec -i "$primary" -c postgres -- pg_restore -U postgres -d app \
+  --role=app --no-owner --no-acl --single-transaction --exit-on-error < davical.dump
+"${k[@]}" exec -i "$primary" -c postgres -- \
+  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app < parity.sql > target.parity
+diff -u source.parity target.parity
+```
+
+Use a temporary non-root pod in `davical` with the pinned image, command
+`["/davical-admin", "db", "status"]`, `restartPolicy: Never`, and
+`DATABASE` via `secretKeyRef: {name: pg-davical-app, key: uri}`. Read the
+logs: require schema revision 1.4.0 and no pending patches; exit 0 alone
+is not sufficient. Delete the pod. Never run `db init` or `db upgrade`
+during this migration. While both ends are still fenced, run **Export
+and restore a fenced CNPG snapshot** below with `purpose=rehearsal`.
+Use the same PostgreSQL 18 tools and restore command as rollback, on the
+actual Cerberus server. Require parity and ownership to match; do not
+swap databases in rehearsal or lift the fence if rehearsal fails.
+
+#### Enable the cluster, then deploy Cerberus
+
+Open the go-live PR changing `replicas` to `1`; both CronJobs unsuspend
+automatically. Re-render and commit prod, keep manual sync, then full-sync
+the app after merge. Keep the phone paused and the source stopped.
+
+Check `https://dav.noosphere.uk` on LAN and VPN with TLS verification.
+With `curl --user apetrovic` (password prompt, no `-L`), send a `PROPFIND`
+at `Depth: 1` to `/apetrovic/`; require a 207 containing the addressbook,
+calendar, `.in/` and `.out/` paths. Take the full addressbook path from
+that response. Send `REPORT` to it with `Depth: 1`,
+`Content-Type: application/xml`, and body:
+
+```xml
+<c:addressbook-query xmlns:c="urn:ietf:params:xml:ns:carddav" xmlns:d="DAV:">
+  <d:prop><d:getetag/></d:prop><c:filter/>
+</c:addressbook-query>
+```
+
+Require a 207 and 319 distinct member response hrefs, with no cross-host
+redirects. Also check `/.well-known/caldav` and `/.well-known/carddav` give
+301 with relative `Location: /`; verify calendar and task data with an
+authenticated collection GET. Require a successful scheduled
+`refresh-alarms` Job and monitor the first `tz-update`. Require a
+**completed** CNPG Backup started after the restore (the immediate
+ScheduledBackup should create one), with WAL still archiving.
+
+Only then deploy Cerberus. Verify the old container, bootstrap and cron
+units are gone and its retained DB and nightly backup timer still exist.
+On LAN and VPN, repeat discovery, PROPFIND and REPORT on
+`https://dav.ugalabugala.org` and check 207s in the Caddy access log.
+Confirm neither name serves DAV from outside LAN/VPN. Re-enable the
+phone's sync paths. Check DAVx5 syncs incrementally (no re-download or
+duplicates) and Tasks.org syncs. Create a test contact and a test task on
+the phone, verify them on the cluster, then edit and delete them and
+confirm those changes round-trip. After acceptance, restore normal
+auto-sync in a separate PR. Keep the old DB, vars, archives and
+generation during the rollback window.
+
+#### Rollback
+
+Pause both phone sync paths again and block any manual app or maintenance
+Jobs. Set replicas to zero in Git, disable auto-sync again if it was
+restored after acceptance, then re-render and sync the fence. Disable
+the target ingress if needed. Require zero HTTP pods, both CronJobs
+suspended, and no active `app=davical-cron` Jobs **or** pods; suspending a
+CronJob does not stop a running Job. Do not start the old writer until
+this is proven. Keep the cluster, PVCs, bucket and backups in place.
+
+- If no target writes need to be kept, use the untouched Cerberus DB. If
+  Cerberus has not deployed, restart `podman-davical.service` and the two
+  original timers. Otherwise revert/deploy the old DAViCal config or
+  switch to the retained generation, which restores the local vhost and
+  units.
+- If target writes need to be kept (even before the proxy deploy), run
+  **Export and restore a fenced CNPG snapshot** below with
+  `purpose=rollback`, then swap only after the scratch restore passes.
+
+##### Export and restore a fenced CNPG snapshot
+
+CNPG runs PostgreSQL 18; Cerberus was observed running 17.12. Confirm
+the recorded versions. PostgreSQL 18 `pg_dump` omits planner statistics
+by default; `--no-statistics` below makes this explicit, so the archive
+doesn't ask the older server to restore 18's planner statistics. This
+does not guarantee general 18→17 compatibility. If the exact restore
+fails, keep both writers fenced; use a compatible PostgreSQL rollback
+instance or validate a compatible SQL export in scratch. Never swap in
+a partial restore.
+
+On the authorized workstation, use a fresh mode-0700 directory with a
+copy of `parity.sql`. Use `purpose=rehearsal` before go-live or
+`purpose=rollback` to recover target writes. Keep the two archives
+separate: `davical-cluster-rehearsal.dump` and
+`davical-cluster-rollback.dump`.
+
+```bash
+set -euo pipefail
+umask 077
+purpose=rehearsal # use rollback only when recovering target writes
+stem="davical-cluster-$purpose"
+k=(kubectl --context default -n davical)
+primary=$("${k[@]}" get cluster pg-davical -o jsonpath='{.status.currentPrimary}')
+test -n "$primary"
+"${k[@]}" exec "$primary" -c postgres -- pg_dump --version
+"${k[@]}" exec "$primary" -c postgres -- \
+  pg_dump -U postgres -Fc --no-acl --no-statistics app > "$stem.dump"
+"${k[@]}" exec -i "$primary" -c postgres -- \
+  psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d app < parity.sql > "$stem.parity"
+sha256sum "$stem.dump" "$stem.parity" > "$stem.sha256"
+```
+
+The dump must be from the PostgreSQL 18 tools in the `postgres` container.
+Copy the dump, parity output and checksum privately into the **same**
+dated NAS directory (`dir`), without overwriting prior files. On
+Cerberus, use the PostgreSQL 18 client from Nix, even though its local
+server can be 17. Set `purpose` to match the transferred files. Run
+these exact commands for both rehearsal and rollback:
+
+```bash
+set -euo pipefail
+umask 077
+cd "$dir"
+stem="davical-cluster-$purpose"
+scratch_db="davical_$purpose"
+sha256sum -c "$stem.sha256"
+restore18=$(nix shell nixpkgs#postgresql_18 -c sh -c 'command -v pg_restore')
+"$restore18" --version
+"$restore18" -l "$stem.dump" > "$stem.dump.toc"
+sudo -u postgres createdb -T template0 -O davical "$scratch_db"
+sudo -u postgres "$restore18" -U postgres -d "$scratch_db" \
+  --role=davical --no-owner --no-acl --single-transaction --exit-on-error < "$stem.dump"
+sudo -u postgres psql -XqAt -v ON_ERROR_STOP=1 -d "$scratch_db" \
+  < parity.sql > "$stem.scratch.parity"
+diff -u "$stem.parity" "$stem.scratch.parity"
+```
+
+Verify the TOC, `davical` ownership of the scratch DB and DAViCal objects,
+and schema 1.4.0. Stop here for rehearsal: do not swap or start Cerberus.
+For actual rollback, ensure both DBs have zero sessions; pause the
+Cerberus DAViCal backup timer and any active backup for the rename. As
+local `postgres`, connected to `postgres`, with `ON_ERROR_STOP=1`,
+transact `ALTER DATABASE davical RENAME TO davical_pre_cutover;` and
+`ALTER DATABASE davical_rollback RENAME TO davical;` together (the
+archive name must be unused). Then restore the original Cerberus DAViCal
+config and units as above, and resume the nightly backup. Keep the
+renamed pre-cutover DB.
+
+Before resuming phone sync, check the old URL on LAN/VPN against the
+restored Cerberus writer. Require expected data and DAV responses; keep
+the failed target fenced until a new cutover.
+
+### Obsidian sync (HOM-53)
+
+Obsidian vaults sync between devices with the community plugin
+[Self-hosted LiveSync](https://github.com/vrtmrz/obsidian-livesync), through a
+CouchDB in the cluster (`apps/cogitator/obsidian`, chart `apache/couchdb`
+4.6.3 from nixhelm). Notes are end-to-end encrypted on the device, so CouchDB
+only holds ciphertext. Attachments stay in the vault and sync the same way.
+
+- **Server:** `https://couchdb.noosphere.uk`, served by the LAN's Traefik. It
+  is reachable on the LAN (Blocky) and through the Pangolin VPN (newt resource
+  `noosphere`).
+  - Public DNS answers the name too (Cloudflare's wildcard points at
+    cypramundi), but Pangolin has no public resource for it, so the VPS answers
+    404. A public Pangolin resource for it would publish it.
+  - It is one CouchDB node with a 10 Gi Longhorn volume, which gets the default
+    daily snapshot and the backup to the NAS.
+  - Every request needs a login, and CORS allows only the Obsidian apps.
+  - The Ingress routes only `/`, `/_up`, `/_session` and the vault databases.
+    Fauxton, `_node`, `_users`, `_replicate` and the rest of the admin surface
+    are reachable only through `kubectl port-forward`.
+- **Vaults** (`modules/cartographa/_obsidian.nix`): `personal`, `projects` and
+  `work`.
+  - Each has its own database (`vault-<name>`), its own CouchDB user
+    (`livesync-<name>`, which can reach only that database) and its own E2EE
+    passphrase.
+  - `personal` never leaves your devices. Its passphrase and ID code are only in
+    Bitwarden, no machine gets any of its secrets, and evaluation fails if it is
+    ever given an agent.
+  - `projects` and `work` are for Hermes' coder and work profiles: stygies
+    keeps each as a plain folder (see "Agent vaults on stygies").
+- **Maximum file size:** 20 MB. Larger files are skipped in both directions and
+  stay on the device that has them.
+
+#### Setting it up (once)
+
+```sh
+clan vars generate stygies     # creates the obsidian-* generators (all shared)
+nix run .#render-prod          # the obsidian app renders only once the vars exist
+```
+
+Commit the new vars and the rendered `obsidian/` and `apps/Application-obsidian.yaml`
+manifests, then merge.
+- ArgoCD creates the namespace and CouchDB. After every sync it runs the
+  `couchdb-bootstrap` Job, which creates each vault's database and user,
+  re-applies a rotated password, and limits each database to its user.
+- The Job never deletes anything (see "Removing a vault").
+- When you add a vault, generate its vars before rendering: with some obsidian
+  vars present and others missing, evaluation stops with that hint. It does not
+  silently drop the app.
+
+Check from the LAN (`curl -u` without a password asks for it; the vault password is
+`clan vars get stygies obsidian-vault-<vault>/password`):
+
+```sh
+kubectl --context default -n obsidian logs job/couchdb-bootstrap   # "bootstrap done"
+curl -s -o /dev/null -w '%{http_code}\n' https://couchdb.noosphere.uk/_up          # 401: login required
+curl -s -o /dev/null -w '%{http_code}\n' -u livesync-projects https://couchdb.noosphere.uk/vault-projects   # 200
+curl -s -o /dev/null -w '%{http_code}\n' -u livesync-projects https://couchdb.noosphere.uk/vault-work      # 403
+curl -s -o /dev/null -w '%{http_code}\n' https://couchdb.noosphere.uk/_utils/      # 404: not routed
+# Not public: through the VPS's public address, Pangolin has no route for it.
+curl -s -o /dev/null -w '%{http_code}\n' --resolve couchdb.noosphere.uk:443:152.53.34.16 https://couchdb.noosphere.uk/   # 404
+```
+
+The server admin is in the cluster only. Fauxton through a port-forward:
+
+```sh
+kubectl --context default -n obsidian get secret couchdb-admin -o jsonpath='{.data.adminPassword}' | base64 -d
+kubectl --context default -n obsidian port-forward svc/obsidian-svc-couchdb 5984   # http://localhost:5984/_utils/
+```
+
+**Syncing the app** (to re-run the Job): `argocd app sync obsidian`, or the Sync
+button in Argo CD.
+
+**Rotating:**
+- **A vault's CouchDB password** (`obsidian-vault-<vault>`, safe to regenerate):
+  - `clan vars generate stygies --generator obsidian-vault-<vault> --regenerate`.
+  - Render, merge, and check that the Job log says `livesync-<vault>: user
+    written`. The Job can run before sops-secrets-operator has updated the
+    Secret; then it logs in with the old password, writes nothing, and you sync
+    again.
+  - Then give every device of that vault a new Setup URI.
+- **The admin** (`obsidian-couchdb-admin`): regenerate, render, merge. The pod
+  restarts by itself, because the StatefulSet carries a hash of the admin var.
+  The SopsSecrets sync one wave earlier, but ArgoCD does not wait for the
+  operator. If the Job then fails waiting for `/_up`, the pod came up with the
+  old password: run
+  `kubectl --context default -n obsidian rollout restart statefulset/obsidian-couchdb`
+  and sync the app again.
+- **Never regenerate `obsidian-vault-<vault>-e2ee`:** a new passphrase or ID key
+  cannot read the vault. It is a generator of its own so that rotating the
+  password can't touch it.
+
+**Removing a vault:** take it out of `_obsidian.nix`. Its database and login keep
+working until you delete them with the admin login through the port-forward:
+
+```sh
+curl -u admin -X DELETE http://localhost:5984/vault-<vault>
+rev=$(curl -s -u admin http://localhost:5984/_users/org.couchdb.user:livesync-<vault> | jq -r ._rev)
+curl -u admin -X DELETE "http://localhost:5984/_users/org.couchdb.user:livesync-<vault>?rev=$rev"
+```
+
+#### Adding a device
+
+1. **Bitwarden first**, one item per vault: the E2EE passphrase, the ID recovery
+   code and the CouchDB user name.
+   - `personal`: make up a strong passphrase in Bitwarden. It exists nowhere
+     else. The ID code comes in step 3.
+   - `projects` and `work`: copy them from
+     `clan vars get stygies obsidian-vault-<vault>-e2ee/passphrase` and
+     `.../id-key`.
+2. **Setup URIs** come from `nix run .#livesync-setup-uri -- [flags] <vault>`.
+   - Run it from the repository root, in your own terminal: the output holds
+     secrets.
+   - It prints the `obsidian://setuplivesync?...` URI, its one-time passphrase
+     and the vault's ID recovery code, and sets the 20 MB maximum file size.
+   - For `personal` it reads the passphrase and then the ID code, typed or piped
+     one per line. It fails without an ID code unless `--new-id` is given.
+   - The URI only opens until the end of the current fixed seven-day UTC window
+     (it prints the end time, which can be close). Set `uri_mode=persistent` in
+     the environment for one without a time limit.
+3. **The first device of a vault** sets up the remote, which needs the CouchDB
+   server admin: LiveSync's "rebuild" deletes and recreates the database, and a
+   vault user is refused that.
+   1. Get the admin URI:
+
+      ```sh
+      nix run .#livesync-setup-uri -- --first-device projects
+      nix run .#livesync-setup-uri -- --first-device --new-id personal   # personal's very first setup only
+      ```
+
+      For `personal`, save the printed ID recovery code in Bitwarden **now**.
+      Every later URI needs it.
+   2. On that device, install Self-hosted LiveSync (1.0.53 or later), open the
+      URI and enter its one-time passphrase.
+   3. Choose to set up the remote with this device's notes, and wait until the
+      upload is done.
+   4. **Sync the app** (above). The recreated database is admin-only until the
+      Job re-applies its `_security`.
+   5. **Replace the admin login on that device straight away:** open a normal
+      URI (`livesync-setup-uri <vault>`) on it and choose **fetch from the
+      remote**.
+   6. Check that the device's list of remotes in the LiveSync settings shows
+      only `livesync-<vault>`, with no admin entry left.
+   7. Once the first device of **all three vaults** is done, regenerate
+      `obsidian-couchdb-admin` (see "Rotating"): the old admin password has been
+      in Setup URIs and device settings.
+4. **Every other device** (desktop, Android or iOS):
+   - Open a normal URI (on a phone, paste it through a Bitwarden note), enter
+     its one-time passphrase, and choose **fetch from the remote**.
+   - On any device, check that Settings → Selector → Normal Files → **Maximum
+     file size** reads 20.
+   - Leave "Hidden file sync" and "Customization sync" off.
+   - The CouchDB configuration check in the plugin's settings can't read the
+     server's config (that is admin-only and not routed). The server is
+     configured from this repository, so ignore it.
+   - A phone syncs on the LAN or with the Pangolin VPN connected. Otherwise it
+     works offline and catches up later.
+
+Never give one vault's URI to another vault: each carries its vault's passphrase.
+
+**Rebuilding the remote later** (LiveSync's "Rebuild everything" or "Overwrite remote"),
+and its remote garbage collection and compaction, need the admin as well. Run step 3
+again on the device that should win, then refetch the others.
+On stygies that is `sudo livesync-refetch <vault>`.
+
+#### Agent vaults on stygies
+
+`modules/rites/obsidian-vaults`, enabled per vault in `machines/stygies`
+(`services.imperium.obsidianVaults.vaults.<vault>.enable`). Each enabled vault
+has:
+
+- **The folder** `/srv/obsidian/vaults/<vault>`, read/write for the group
+  `obsidian-<vault>` and nobody else. The agents that get it are its `members`.
+  - `obsidian-perms-<vault>` gives the group back what an agent's files lack
+    (a `cp` keeps 0644, an atomic save makes 0600, a `mv` from a home keeps its
+    group). It runs before each history commit and each daemon start, and
+    restarts the daemon when it repaired something, so the daemon's start scan
+    picks those files up.
+  - A 0700 folder made by an agent makes the daemon exit (its file watcher
+    can't open it). The restart a minute later repairs it first.
+- **The daemon** `livesync-<vault>.service`: livesync-cli (the plugin's headless
+  client, same release as the plugin), polling every 30 s, with the 20 MB limit.
+  - Its settings come from the vault's vars through a Setup URI built like the
+    devices' ones. The VM test (`checks.obsidian-vaults`) compares them with a
+    device set up by `livesync-setup-uri`'s own generator, and the watchdog
+    compares every node's compatibility values in the remote's milestone.
+  - It starts only once a device has initialised the remote. Until then it
+    retries every minute and logs `remote not initialised`, so enable a vault
+    after its first device (Adding a device, step 3). A deploy never waits for
+    it.
+  - On its first start it fetches the vault into the empty folder; after that
+    it keeps its local database in `/var/lib/livesync/<vault>`.
+  - Only the start is guarded. If the vault's database is emptied while the
+    daemon runs (the CouchDB volume lost, the database deleted and the Job
+    recreating it), the daemon re-initialises it from its own copy within one
+    poll. That keeps the vault, but nobody chose it; the watchdog reports it.
+- **History** in `/srv/obsidian/history/<vault>.git`: a commit every 5 minutes
+  when the folder changed, without files over 20 MB. Members can read it
+  (`git --git-dir=... log`) but not write it. An agent edit that a device edit
+  overwrites within those 5 minutes is in no commit.
+- **The watchdog** `livesync-watchdog-<vault>.timer`, every 15 minutes. The
+  daemon never exits on sync errors, so a failed watchdog run is the alarm
+  (alert `ObsidianVaultUnhealthy`, to the phone). `journalctl -u
+  livesync-watchdog-<vault>` says why. It never fixes anything.
+  - `login is refused`: a device rebuilt the remote, which resets its access
+    rules. Sync the app (above).
+  - `re-initialised` after a device rebuilt the remote: `sudo livesync-refetch
+    <vault>`. If no device did, the database was emptied and the daemon has
+    re-initialised it (above): check the devices still sync, then refetch to
+    acknowledge it.
+  - `replication is failing`: read the daemon's journal. An error followed by
+    `Replication recovered` doesn't count.
+  - `a fetch is unfinished`: the daemon retries it at its next start. Don't
+    delete `reconstruction.json`.
+  - `compatibility values differ`: a device or the daemon chunks or encrypts
+    differently. Find the node in the milestone before going on.
+
+What `livesync-refetch` does after a device rebuilt the remote (from the VM
+test): the daemon throws away its local database, fetches the rebuilt remote,
+then scans the folder. Files that exist only on stygies go back to the remote:
+what the agent wrote while the remote was locked, and also what the rebuilding
+device had deleted. A file changed on both sides keeps both versions as a
+conflict, with stygies' version shown; resolve it on a device.
+
+A deletion made while the daemon was stopped comes back too (upstream's scan
+ignores offline deletions), as on a device that was closed.
+
+A plain vault member's `fetch` also initialises an empty remote (tested CLI to
+CLI in the VM test, not with the plugin). The admin-assisted first device in
+"Adding a device" stays the documented way until that is tried in Obsidian.
+
+## OpenTofu
+
+`modules/taghmata/_tofunix` describes what exists outside NixOS and the
+cluster: repositories and mirrors on both forges, Harbor projects and robots,
+Pocket ID groups and OIDC clients. `nix run .#tofunix -- plan` runs it against
+the state in the `opentofu` Garage bucket.
+
+| Path | Holds |
+|---|---|
+| `conduits.nix` | Every provider and the credential it logs in with |
+| `patterns/` | Options that stamp out resources repeated per item (below) |
+| `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
+| `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
+| `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
+| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies, lucius) and their installer ISO |
+
+| Option | Declares |
+|---|---|
+| `reliquary.<name>.generator` | A clan var decrypted by the sops provider; `relic "<name>" "<key>"` is one of its values |
+| `scriptorium.repos.<name>` | A Forgejo repository, with `mirrors.<where>` for push mirrors |
+| `scriptorium.robots.<name>` | A Harbor robot that pushes and pulls |
+| `pharos.clients.<name>` | A Pocket ID client, and with `secret.namespace` the Kubernetes Secret carrying its credentials |
+
+Anything else is written as a plain `resource.<type>.<name>`. The state knows
+resources by type and name, not by file, so declarations can move freely.
+`nix build .#tofunix.tfjson` builds the generated configuration: the same store
+path before and after a refactor means the plan cannot have changed.
+
+The cerberus forge is the one client outside the cluster with a secret, so its
+secret reaches cerberus through the clan var `cerberus/forgejo-oidc`, set from
+tofu (never typed in) and refusing an empty output:
+
+```sh
+t=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$t" ] \
+  && printf %s "$t" | clan vars set cerberus forgejo-oidc/client-secret; unset t
+```
+
+Then deploy cerberus: `forgejo-oidc-config.service` updates the existing
+"Pocket ID" login source (ID 2) in place.
+
+### Disk limits on pve2
+
+mars (VM 100) is an etcd member. It was made by hand and is not in tofunix. Its
+disk is in the same `storage` thin pool as ryza, stygies and lucius. On
+2026-11-29, while ryza ran CI, mars's etcd WAL fsync p99 rose from ≤8 ms to
+16–32 ms (HOM-50). luna, sol and terra stayed at ≤8 ms, and so did mars
+whenever the ryza slots were paused.
+
+Two things on ryza could cause this:
+
+- **Writes.** The link is weak. A ryza peak of 29 MB/s came with 16 ms, but so
+  did peaks of 104 and 117 MB/s.
+- **Discards.** Both 32 ms windows, and no others, lined up with ryza discard
+  bursts of 110 MB/s and 1.5 GB/s. The CI windows at 16 ms peaked at
+  14 MB/s or less. In the idle period before CI, discard peaks of about
+  30 MB/s came with ≤8 ms. The bursts come from btrfs `discard=async` trimming a
+  finished slot's multi-GB images in back-to-back 64 MiB pieces. QEMU disk
+  throttling does not touch discards or flushes. That is a reading of QEMU's
+  `block-backend.c`, not something tested on pve2.
+
+The figures above are in MB (10⁶) from node_exporter. The Proxmox limits below
+are in MiB.
+
+For ryza, discard pacing is on and the QEMU cap is off.
+
+1. **Discard pacing on ryza, live.** `machines/ryza/discard.nix` sets btrfs
+   `kbps_limit` to 20 MiB/s, `max_discard_size` to 16 MiB and `iops_limit` to
+   100 in `/sys/fs/btrfs/*/discard/`. tmpfiles applies them at boot, and again
+   on each deploy.
+
+   Each async run discards one free-space entry. The next one waits for the
+   larger of two delays: the bytes just sent divided by `kbps_limit`, or
+   `1000 / iops_limit` ms. So which limit binds depends on the entry size.
+   Above `kbps_limit / iops_limit`, about 200 KiB now, the byte limit binds.
+   Below it, the op limit binds, and throughput is `iops_limit` × the entry
+   size.
+
+   fstrim sends every free extent at once and is not covered by
+   `kbps_limit`. It stays on, though. btrfs drops the queued discard backlog at
+   unmount, and after a mount it counts all free space as already trimmed. So
+   without fstrim, a backlog still queued at a reboot would stay out of the
+   pool until that space is reused and freed again. The VMs trim at fixed
+   quiet hours without random delay or catch-up after reboot: stygies Sun
+   01:30, ryza Sun 03:30 and lucius Sun 04:30. Stygies and Lucius use ext4
+   without online discard, so fstrim is their only trim.
+2. **QEMU caps on `scsi0` and `extraDisks`.** Root limits use
+   `manufactorum.vms.<name>.diskSpeed` and the `ladder` in `manufactorum.nix`;
+   additional data drives use `manufactorum.vms.<name>.extraDisks` with
+   per-disk limits (QEMU throttles per block backend, never combined across
+   disks). Lucius runs `scsi0` on ladder A (40 MiB/s write) plus `scsi1`
+   (metrics, 20 MiB/s / 200 IOPS, `discard = "ignore"`) and `scsi2` (logs,
+   10 MiB/s / 100 IOPS, `discard = "ignore"`), giving a **70 MiB/s** sustained
+   write ceiling across all three drives. Leave ryza and stygies uncapped
+   unless the runbook below calls for a cap.
+
+   They cover everything the guest reads and writes: the slot images, host
+   builds, swap and Hermes. PVE applies a change to a running VM live. Every
+   request counts as one operation. So 400 IOPS of 4 KiB swap is about
+   1.6 MiB/s, and an IOPS cap can starve small I/O. A burst drains one second's
+   worth of the burst rate, so 40/80 holds 80 for about 2 s and then needs idle
+   time to refill.
+
+| Step | Write MiB/s | Write IOPS | Read MiB/s | Read IOPS | When |
+|---|---|---|---|---|---|
+| A | 40/80 | 400/800 | 150 | 1500 | mars is still above 8 ms with the discard pacing in place |
+| B | 25/50 | 250/500 | 100 | 1000 | mars is still above 8 ms under A, and the bad windows are writes, not discards |
+| C | 60/120 | 600/1200 | 200 | 2000 | mars stays at ≤8 ms under A, and CI slowed too much |
+
+Every VM has `reboot_after_update = false`, so an apply never powers one off.
+
+- A change that needs a restart stays pending, with a warning. The reboot is
+  up to the operator.
+- Some changes fail the apply on a running VM instead
+  (`rebootAfterUpdateDisabledError`): moving disks between datastores, TPM
+  changes, moving the cloud-init drive, converting to a template, and a resize
+  while restart-needing changes are pending.
+
+To isolate mars's disk fully, move it to another physical device on pve2, if
+one exists. That is a `Move disk` in the PVE UI, outside tofunix.
+
+#### Runbook
+
+Follow the steps in order. A **STOP** means do not go on: find out why first.
+
+**0. pve2 facts.** Read-only, with the tofunix token:
+
+- `GET /nodes/pve2/storage` and `GET /nodes/pve2/disks/list`.
+- Note the physical device behind `storage`, its type, and any datastore on a
+  different device. If there is one, moving mars's disk there is the real
+  isolation option.
+
+**1. Deploy the discard pacing.** Deploy ryza and stygies with the dispatcher
+paused and the slots idle, because a deploy to the runner host cancels jobs.
+Then check:
+
+- On ryza, `cat /sys/fs/btrfs/*/discard/{kbps_limit,iops_limit,max_discard_size}`
+  prints `20480`, `100` and `16777216`.
+- On both VMs, `systemctl list-timers fstrim.timer` shows ryza Sun 03:30 and
+  stygies Sun 01:30.
+
+**STOP** if any value differs.
+
+**2. Measure with the discard pacing only.**
+
+1. Start the sampler below, with `300` (seconds), 10 minutes ahead. All four
+   members should idle at `p99<=0.008s`.
+2. Pick one rust-app-template CI workflow on one fixed commit. Dispatch it
+   twice at once, so that both ryza slots build. Keep the jobs off luna, sol
+   and terra the same way as in the luna canary.
+3. Run one unmeasured pair first. That warms ncps, sccache and the store
+   equally for every measured run.
+4. Run the measured pair, and record:
+   - the run IDs, and each job's `started` → `stopped`;
+   - the sampler lines;
+   - on ryza, `device="sda"`, all as `rate(...[1m])`:
+     - written and read bytes;
+     - writes and reads completed;
+     - **discards**: `node_disk_discarded_sectors_total` × 512, and
+       `node_disk_discards_completed_total`;
+   - **IO pressure** on ryza and mars:
+     `rate(node_pressure_io_stalled_seconds_total[1m])` (full) and
+     `…waiting…` (some);
+   - **the discard backlog**: `discardable_bytes` and `discardable_extents`
+     from `/sys/fs/btrfs/*/discard/`. Read them before the pair, at its end,
+     and 30 minutes after;
+   - **hung tasks**: `journalctl -k -g hung_task` on ryza, and `hung_task` in
+     the slot guests' console or job logs.
+5. Classify each sampler window by write MB/s and discard MB/s. A capped run
+   should not pass or fail just because of where the discards landed.
+
+**Backlog rule.** The backlog should drain between jobs.
+
+It is growing if either holds:
+
+- `discardable_bytes` 30 minutes after a pair is higher than before it, on two
+  pairs in a row;
+- `discardable_bytes` passes 20 GiB.
+
+If it is growing, look at the average entry first:
+`discardable_bytes / discardable_extents`. Compare it with
+`kbps_limit × 1024 / iops_limit` bytes, about 200 KiB at 20480 and 100.
+
+- **Below that**, the op limit binds. Raise `iops_limit` one step:
+  100 → 200 → 400.
+- **Above it**, the byte limit binds. Raise `kbps_limit` one step:
+  20480 → 30720 → 51200.
+
+Re-measure after each step. If mars still spikes in the windows with
+discards, lower `kbps_limit` to 10240 instead.
+
+**PASS** means every window over the pair shows mars at `p99<=0.008s`, with no
+new leader changes. Then stop here: no QEMU caps.
+
+**3. Only if mars is still above 8 ms: QEMU step A.**
+
+**3a. Live disk config.** Run `GET /nodes/pve2/qemu/{120,121}/config`.
+
+**STOP unless** each `scsi0` has `aio=io_uring`, `cache=none`, `discard=on`,
+`iothread=1` and `ssd=1`, and has neither `queues=` nor `ro`. A difference in
+any of these makes PVE leave the whole `scsi0` change pending, throttle
+included, and the provider gives no warning. `hotplug` is worth noting but does
+not gate.
+
+**3b. Config.** Commit `diskSpeed = ladder.A;` on both VMs. Diff
+`nix build .#tofunix.tfjson` against master.
+
+**STOP unless** the only difference is `disk[0].speed` on ryza and stygies.
+
+**3c. Plan.** Run
+`nix run .#tofunix -- plan -target=proxmox_virtual_environment_vm.ryza -target=proxmox_virtual_environment_vm.stygies`.
+
+**STOP unless** it shows `update in-place` on exactly VM 120 and 121, changing
+only `disk[0].speed`. It may also show `reboot_after_update`, if no apply has
+run since the merge.
+
+- `proxmox_download_file.nixos_installer` comes in through the cdrom
+  dependency. It may appear, but only as a no-op or a read. STOP if it shows a
+  create or a replace.
+- STOP on any replace, or on any change to `size`, `file_id`, `aio`, `queues`
+  or `started`, or on anything that touches mars.
+
+**3d. Apply.** Apply it.
+
+**STOP and roll back** if any of these hold:
+
+- the apply reports anything but 2 changed;
+- it prints any stop or reboot message, or a `rebootAfterUpdateDisabled`
+  warning;
+- `GET /nodes/pve2/qemu/{120,121}/pending` lists a pending `scsi0`;
+- `uptime` changed on ryza or stygies.
+
+**3e. Check the cap.** Do this with the slots idle.
+
+- **Reads:** run `dd if=/dev/sda of=/dev/null bs=1M count=3000 iflag=direct`.
+  It should settle near 150 MiB/s.
+- **Writes:**
+  1. Run
+     `head -c 2G /dev/urandom >/dev/shm/r && dd if=/dev/shm/r of=/persist/ddtest bs=1M oflag=direct`.
+     The data is incompressible, because the root btrfs compresses.
+  2. Judge it by `iostat -x sda 1` or `node_disk_written_bytes_total`, not by
+     dd's summary. It should show about 40 MiB/s after a burst of about 2 s.
+  3. Then run `rm /persist/ddtest /dev/shm/r`.
+
+**3f. Capped pair.** Run one, and record everything from step 2. Decide by
+the ladder.
+
+If ryza's IO pressure (full) goes above a few percent, or `hung_task`
+appears, the IOPS cap is starving swap and small I/O. Then per-slot `io.max`
+becomes necessary: file it as a follow-up instead of tightening further. The
+slots' `IOWeight=20` does nothing with the `none` scheduler.
+
+**Rollback**
+
+- **Discard:** remove `discard.nix` and deploy. The values go back to the
+  kernel defaults at the next boot. To reset them live, write `0`, `1000` and
+  `67108864` back.
+- **QEMU caps:** set `diskSpeed = null` and apply. The keys drop out of
+  `scsi0`, and PVE removes the throttle, live.
+
+#### The fsync sampler
+
+Prometheus does not scrape etcd, so the sampler reads each member's
+`127.0.0.1:2381/metrics` over SSH. It diffs
+`etcd_disk_wal_fsync_duration_seconds_bucket` between snapshots. p99 is the
+smallest `le` whose delta reaches 0.99 of the count. The buckets are powers of
+two, so "p99 ≤ 10 ms" means `p99<=0.008s`.
+
+If a snapshot fails, the sampler prints `ssh-fail` for that member and keeps
+the previous snapshot. The next window then spans two intervals instead of
+counting from etcd's start. Timestamps are UTC. The 2026-11-29 log was
+written in local time, which is easy to misread.
+
+```sh
+#!/usr/bin/env bash
+# etcd-sample.sh [interval-seconds]: per member, the p99 bucket of WAL fsync
+# over each window, the window's fsync count, and leader changes (cumulative).
+set -u
+interval=${1:-300}
+declare -A ip=([luna]=192.168.1.232 [sol]=192.168.1.42 [terra]=192.168.1.138 [mars]=192.168.1.44)
+snap() { timeout 20 ssh -o BatchMode=yes root@"$1" 'curl -sf http://127.0.0.1:2381/metrics' 2>/dev/null |
+  awk '/^etcd_disk_wal_fsync_duration_seconds_bucket/ { match($0, /le="[^"]*"/); print substr($0, RSTART + 4, RLENGTH - 5), $2 }
+       /^etcd_server_leader_changes_seen_total/ { print "leader", $2 }'; }
+declare -A prev
+for n in "${!ip[@]}"; do prev[$n]=$(snap "${ip[$n]}"); done
+echo "$(date -u +%FT%TZ) baseline snapshot taken"
+while true; do
+  sleep "$interval"
+  line="$(date -u +%FT%TZ)"
+  for n in luna mars sol terra; do
+    cur=$(snap "${ip[$n]}")
+    if [[ -z $cur ]]; then line="$line | $n ssh-fail"; continue; fi
+    if [[ -z ${prev[$n]} ]]; then prev[$n]=$cur; line="$line | $n baseline"; continue; fi
+    r=$(paste <(printf '%s\n' "${prev[$n]}" | grep -v leader) <(printf '%s\n' "$cur" | grep -v leader) |
+      awk '{ d[NR] = $4 - $2; le[NR] = $1; n = NR } END { if (d[n] <= 0) { print "p99=n/a(0)"; exit }
+             for (i = 1; i <= n; i++) if (d[i] >= 0.99 * d[n]) { printf "p99<=%ss(n=%d)", le[i], d[n]; exit } }')
+    l=$(printf '%s\n' "$cur" | awk '$1=="leader"{print $2}')
+    line="$line | $n $r leaderChg=$l"
+    prev[$n]=$cur
+  done
+  echo "$line"
+done
+```
+
+### Installing Stygies
+
+Follow [Hermes on Cerberus Forgejo](#hermes-on-cerberus-forgejo) for the rollout
+order. Use the install command below only after the first OpenTofu apply has
+created VM 121 on pve2 and the Stygies vars are generated.
+
+Before installing, run `clan vars generate ryza --generator hermes-stygies-ssh`
+and include the generated vars in the flake. Ryza gets the private key;
+Stygies reads only the public file and denies Hermes SSH until it is present.
+
+Boot the attached NixOS ISO and make root reachable over SSH at the reserved
+IP. Run `clan machines install stygies --phases disko,install,reboot` from the
+operator machine. This skips kexec, which hung on Ryza. Keep the hardware
+report collected by the installer. The operator can use the VM console or
+enter the `apetrovic` account from the existing Clan admin login.
+
+Cerberus Caddy accepts Stygies requests only for the two Forgejo instances,
+NCPS, and Harbor. Stygies pins the three noosphere names to Cerberus, whose
+`*.noosphere.uk` vhost proxies to Traefik. Stygies's Hermes and Nix builder
+egress policy still blocks direct access to the Traefik VIP.
+
+### Forgejo Actions runners
+
+Every CI job runs in a throwaway one-job microVM slot
+(`modules/rites/forgejo-runner-ephemeral.nix`, inventory in
+`modules/rites/_ci-slots.nix`). No persistent runner exists any more, on a
+host or in a long-lived guest (HOM-32 PR 14). The slots:
+
+| Slot | Host | Class | Labels |
+|---|---|---|---|
+| `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
+| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`, `nix-kvm`; `nix` for `noosphere-org` |
+
+The dispatchers run on Cerberus. For each queued job one of them registers
+an ephemeral runner, boots a slot with that runner's single-use token, and
+deletes the row once the job ends. Both forges' **Actions → Runners** lists
+therefore show only `eph-<digest>-<slot>-<rand>` rows, at most one per busy
+slot. A row with any other name is a leftover persistent runner: delete it
+(see "Retire the persistent runners" below). There is no registration step
+and no per-machine runner var.
+
+**Only `nix`, `nix-machines` and `nix-kvm` are served** (HOM-32 PR 16 dropped the
+`nix-vm` and `nix-eph` aliases). A job on any other label, `nix-vm` and
+`nix-eph` included, is never dispatched: no runner and no pool has the
+label, so it shows *waiting* until Forgejo's `cancel_abandoned_jobs`
+cancels it after 24 h. Move such a workflow to `runs-on: nix`. Only the
+gate-off pilot (`takeover = false`, "Ryza one-job pilot") still uses
+`nix-eph`.
+
+`nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
+`ci-pure`). Only the node slots serve it: they run on bare metal, so the
+test VM is one nesting level below the slot, while on Ryza (a VM on pve2)
+it is two and the test driver timed out waiting for the guest shell
+(HOM-67). A `nix-kvm` job waits while all three node slots are busy.
+
+**Every slot carrying a label must be able to run every job on it.** Forgejo
+hands a job to whichever runner with the label asks first, a std slot on Ryza
+or a large node slot. That is why the slot PATH is one shared list
+(`modules/rites/_ci-toolset.nix`) and the slot module asserts it.
+
+A node's CI memory is `services.imperium.forgejoEphemeral.nodeMemory`
+(`modules/taghmata/node.nix`). kubelet's `system-reserved` holds it back
+whether or not the node's slot is enabled, so toggling `slotsEnabled` never
+restarts rke2. Changing the amount does: roll that out one etcd member at a
+time.
+
+For the Forgejo admin CLI on Cerberus, `ssh root@<cerberus> forgejo-admin
+forgejo-cli ...` runs `forgejo` as the service user with the service's work
+dir, custom dir and DB password (`machines/cerberus/forgejo.nix`).
+
+#### Machines workflow (`nix-machines`)
+
+On `forge.ugalabugala.org`, the Machines workflow uses `nix-machines` for
+all three jobs. Only the large slots on Terra, Luna and Sol serve
+`nix-machines`, on both forges. The large slot class and Forgejo ceilings are
+six hours; the workflow's build limit is five. `forge.noosphere.uk` runs in
+the taghmata cluster and already has the six-hour ceiling.
+
+**Rollout (operator only, HOM-32 PR 11; historical: it ran on the host
+runners that PR 14 retired):**
+
+Deploy Luna, Sol and Terra from the PR branch **before merging** so the
+new label is ready when the workflow switches. If already merged, deploy
+from `master`. Either way, finish the node deploys before the next Machines
+cron (for this rollout, 2026-11-28 at 04:00 UTC). Without a matching runner,
+jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
+
+1. On `forge.ugalabugala.org`, check `manjo/omnissiah` → Settings → Actions
+   → Secrets and `manjo`'s user Settings → Actions → Secrets. Delete
+   `NCPS_NETRC` and `NCPS_SIGNING_KEY` from both scopes if present, and leave
+   them unset. PR 15 rotates both credentials to cover any past exposure
+   ([Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)).
+2. Deploy Luna, Sol and Terra in that order, following the
+   [one-node-at-a-time rule](#the-taghmata-cluster-roles). On those nodes,
+   this PR changes only the runner units, but the live generation can
+   differ. From the checkout of the revision to deploy, run this in Bash
+   for each node (change `node` for the next one):
+
+   ```bash
+   node=luna
+   flake="git+file://$PWD?rev=$(git rev-parse HEAD)"
+   toplevel=$(nix build --no-link --print-out-paths \
+     "$flake#nixosConfigurations.$node.config.system.build.toplevel")
+   target="root@$(nix eval --raw "$flake#lib.hosts.$node")"
+
+   links='
+   set -eu
+   for path in etc/systemd/system/rke2-server.service etc/systemd/system/rke2-agent.service etc/rancher/rke2/registries.yaml kernel; do
+     printf "%s: " "$path"
+     if [ "$path" = kernel ] || [ -L "$1/$path" ]; then
+       readlink "$1/$path"
+     else
+       echo "(absent)"
+     fi
+   done'
+   candidate=$(sh -s -- "$toplevel" <<<"$links") &&
+     live=$(ssh "$target" sh -s -- /run/current-system <<<"$links") &&
+     diff -u --label live --label candidate \
+       <(printf '%s\n' "$live") <(printf '%s\n' "$candidate") &&
+     echo "OK: RKE2 units and kernel match" ||
+     echo "STOP: drift, or a generation could not be read"
+   ```
+
+   Only `OK: RKE2 units and kernel match` lets you switch as a runner-only
+   change. On `STOP` with a diff, treat the switch as an RKE2 restart. On
+   `STOP` without a diff, a read failed: fix that before switching.
+
+   When both runner units are idle, stop them before switching so they
+   cannot pick up another job:
+
+   ```sh
+   ssh "$target" systemctl stop forgejo-runner-ugalabugala forgejo-runner-noosphere &&
+     clan machines update --flake "$flake" "$node"
+   ```
+
+   After the switch, check each unit separately and start it if needed:
+
+   ```sh
+   ssh "$target" '
+     set -e
+     for unit in forgejo-runner-ugalabugala forgejo-runner-noosphere; do
+       systemctl is-active --quiet "$unit" || systemctl start "$unit"
+       systemctl is-active "$unit"
+       invocation=$(systemctl show --property=InvocationID --value "$unit")
+       journalctl --no-pager "_SYSTEMD_INVOCATION_ID=$invocation" |
+         grep -F "with labels: [nix nix-machines nix-kvm], ephemeral: false, declared successfully"
+     done'
+   ```
+
+   Before moving to the next node, wait for `Ready` and healthy etcd on
+   every endpoint. If rebooting for a kernel change, run these after the
+   reboot. Stop the rollout if either check fails.
+
+   ```sh
+   kubectl --context default wait --for=condition=Ready "node/$node" --timeout=10m &&
+     kubectl --context default -n kube-system exec "etcd-$node" -c etcd -- \
+       etcdctl --endpoints=https://127.0.0.1:2379 \
+       --cacert=/var/lib/rancher/rke2/server/tls/etcd/server-ca.crt \
+       --cert=/var/lib/rancher/rke2/server/tls/etcd/server-client.crt \
+       --key=/var/lib/rancher/rke2/server/tls/etcd/server-client.key \
+       endpoint health --cluster
+   ```
+3. Deploy Cerberus (`clan machines update --flake "$flake" cerberus`) for the
+   Forgejo setting. Leave its host runners disabled. This restarts
+   `forgejo.service`; deploy when no Machines build is near its end.
+   On Cerberus, check the live config:
+
+   ```sh
+   grep -A3 '^\[actions\]' /mnt/nas/git/custom/conf/app.ini
+   ```
+
+   Expect `ENDLESS_TASK_TIMEOUT = 6h` (spacing around `=` may vary).
+4. In Actions → Runners on both forges, check that each of the three existing
+   runner rows is online and lists `nix`, `nix-machines` and `nix-kvm`. On startup,
+   forgejo-runner 13.2.1 declares the configured label names, and Forgejo 15
+   writes them to the existing runner row. No re-registration was needed
+   (the register helper, removed in PR 14, used `--keep-labels`). If a
+   label is missing, fix the affected unit's config or connection error,
+   restart it while idle, and recheck the row.
+   If deploying from the PR branch, merge the PR after this check passes.
+5. On `forge.ugalabugala.org`, open `manjo/omnissiah` → Actions → Machines
+   and dispatch on `master` with `machines: cerberus` and `update: no`.
+   Check that the build ran on Terra, Luna or Sol and **Confirm the
+   closure is in ncps** logged HTTP 200 for the toplevel's `.narinfo`.
+   `update: no` skips the input update, not the manifests job.
+
+A trusted slot's Nix daemon signs and uploads builds via its post-build
+hook (`modules/rites/_forgejo-ephemeral-trusted.nix`). PR 14 removed the
+workflow's `nix copy` fallback: keep `NCPS_NETRC` and `NCPS_SIGNING_KEY`
+unset as Actions secrets.
+
+#### Machines pull requests
+
+`manjo/omnissiah`'s `master` is protected (tofunix,
+`_tofunix/scriptorium/forge-cerberus.nix`): only manjo pushes or merges
+there. The HOM-32 dispatcher trusts the repository's runs (ncps uploads,
+the closure check) only under such a rule. Forgejo also refuses every force
+push to a protected branch, manjo's included.
+
+The Machines workflow therefore never pushes `master`. `update` commits
+`flake.lock` and opens or updates a pull request with an AGit push (topic
+`ci-flake-update`), and `build` and `manifests` check out that commit; the
+manifests job opens its own pull request (topic `ci-rendered-manifests`).
+Both are pushed by **ci-bot**, a restricted account with read access to
+omnissiah only. The Actions token can't open an AGit pull request in Forgejo
+15 (AGit looks the pusher up as a user row, and the Actions user has none),
+and a writer would make every run untrusted. Merge the flake.lock pull
+request; the run already put its closures in ncps.
+
+tofunix creates ci-bot, its read grant, its PAT (`write:repository`, minted
+by logging in as ci-bot) and the repository's `CI_PUSH_TOKEN` secret. No
+PAT is made by hand. Once:
+
+1. `clan vars generate terra --generator tofunix-ci-bot-forgejo-password`,
+   then commit and push the var.
+2. `nix run .#tofunix -- apply -target=gitea_user.ci-bot`: the provider that
+   mints the PAT logs in as ci-bot while it is configured, so the account
+   has to exist before any full plan.
+3. `nix run .#tofunix -- plan`, review (the branch rule, the read grant, the
+   token and the secret), apply.
+4. Dispatch Machines on `master` with `update: yes` and `machines: cerberus`.
+   Check that a `chore(flake): update inputs` pull request by ci-bot appears
+   (if any input moved) and that the build checked out its commit.
+
+Without `CI_PUSH_TOKEN` the workflow warns, opens no pull request and builds
+`master`. To rotate the PAT: `nix run .#tofunix -- apply
+-replace=gitea_token.ci-bot-omnissiah`.
+
+**Don't regenerate the password var on its own.** The account keeps its
+password (`ignore_changes`), and the minting provider logs in on **every**
+tofunix plan, so a var that no longer matches breaks every plan of the
+project (Harbor, Pocket ID, both forges), not just this one. To rotate it,
+set the new password on the account first (Site Administration → User
+Accounts → ci-bot), or regenerate and apply
+`-replace=gitea_user.ci-bot -replace=gitea_token.ci-bot-omnissiah` in one go.
+
+AGit sets a pull request's title and description only when it creates it.
+A later run's force-push replaces the commits of a pull request still open,
+but the manifests pull request keeps its first run's summary of apps and
+charts: read the commits, not the description.
+
+Both pull requests trigger the Secret scan workflow (below). ci-bot is a
+restricted account, which Forgejo never trusts with pull request runs, so
+click **Approve** on each run (every force-push makes a new one).
+
+#### Advisory bot
+
+**advisory-bot** opens rust-app-template's nightly advisory pull requests
+from its own fork (rust-app-template RT-122, `advisories.yaml`). It is
+managed like ci-bot: tofunix holds the account, its read grant on the
+template, its fork, and its PAT (`write:repository` and `read:user`, the
+scopes `advisories.yaml` asks for), minted by logging in as advisory-bot
+with the `tofunix-advisory-bot-forgejo-password` var and written straight
+into the template's `ADVISORY_PR_TOKEN` secret. No PAT is made by hand.
+To rotate the PAT: `nix run .#tofunix -- apply
+-replace=gitea_token.advisory-bot-rust-app-template`. The rule for ci-bot's
+password var applies here too: never regenerate it on its own.
+
+The account predates this (made by hand, user id 3, with a hand-made PAT in
+the old `tofunix-advisory-bot-forgejo` var), so taking it over is an
+import, once, before any full plan. The `advisory` provider logs in with
+the password on every plan, so the account's password must match the var
+first:
+
+1. `clan vars generate terra --generator tofunix-advisory-bot-forgejo-password`,
+   then commit the var.
+2. Set advisory-bot's password to it: **Site Administration → User
+   Accounts → advisory-bot → Edit**, with **Require user to change
+   password** off. Decrypt it only to paste it:
+
+   ```sh
+   sops decrypt --input-type yaml --extract '["password"]' \
+     vars/shared/tofunix-advisory-bot-forgejo-password/tofunix-advisory-bot-forgejo-password/value
+   ```
+3. `nix run .#tofunix -- import gitea_user.advisory-bot 3`.
+4. `nix run .#tofunix -- plan`. Expect `gitea_user.advisory-bot` updated
+   in place (only attributes that differ from how it was made, such as its
+   email or `max_repo_creation`), `gitea_token.advisory-bot-rust-app-template`
+   created, and `ADVISORY_PR_TOKEN` updated. The fork must stay unchanged:
+   it moves from the PAT to the password login under the same provider.
+   Apply.
+5. Sign in as advisory-bot and delete the old hand-made PAT under
+   **Settings → Applications**; keep `rust-app-template-advisories`. Then
+   `git rm -r vars/shared/tofunix-advisory-bot-forgejo` and commit.
+6. Dispatch rust-app-template's `advisories` workflow and check that its
+   pull request step authenticates (it fails naming the token if not).
+
+#### Renovate
+
+[Renovate](https://docs.renovatebot.com/) runs on ryza
+(`machines/ryza/renovate.nix`, the nixpkgs `services.renovate` module) every
+Sunday at 22:00 and proposes dependency updates for `manjo/rust-app-template`
+as **renovate-bot**. All its configuration is there; the template has no
+`renovate.json` and gets no onboarding PR.
+
+**Design: Renovate works in its own fork.** renovate-bot owns a fork,
+`renovate-bot/rust-app-template`, and only **reads** the template. Renovate
+runs against the fork: its `renovate/*` branches, its pull requests and the
+Dependency Dashboard issue all live there. `renovate-mirror`
+(`modules/rites/renovate-mirror/`, stdlib Go) then mirrors each of those pull
+requests to the template as a cross-repository pull request (head
+`renovate-bot:renovate/…`, base `master`), so you review and merge them where
+you always do. Why not let the bot write the template: a writer outside
+`trust.users` would make every template run untrusted, and on Forgejo 15 a
+plain writer can rename `master` through the API, push to anyone's pull
+request branch and create any tag ([Precondition for
+`trust.repos`](#trusted-nix-eph-jobs-hom-31-opt-in)). A fork pull request
+can't put code into a trusted run: its runs are fork runs (untrusted, no
+upload credentials), and only your merge reaches `master`. Nobody but you
+writes the template.
+
+One run, in order:
+
+1. `renovate-token mint` (ExecStartPre, as root): logs in as renovate-bot with
+   the password from the shared `renovate-bot` var, deletes leftover
+   `renovate-<digits>` tokens, and creates this run's token
+   (`write:repository`, `write:issue`, `read:user`, `read:organization`; see
+   the comment in renovate.nix for what needs which). It hands the token to
+   the unit's user as a 0400 file; the password never enters the unit's
+   sandbox, so Renovate, cargo, git and the mirror only ever hold the token.
+2. `renovate-mirror prepare`: checks that the fork is renovate-bot's own fork
+   of the template, switches the fork's Actions (so its pushes queue no CI),
+   wiki, projects, packages and releases off, and fast-forwards its `master`
+   to the template's with Forgejo's `sync_fork`. A fork `master` that diverged
+   is an error, never forced.
+3. Renovate on the fork (`forkProcessing = "enabled"`). With
+   `exitCodeForErrors`, a repository run that ends in a known error (say
+   `Lock file error - aborting`, which opens no pull request at all) exits
+   non-zero; the mirror step still runs, then the unit fails with that code
+   (`renovate exited with status N`). Without it Renovate exited 0 and the
+   2026-12-06 run failed silently.
+4. `renovate-mirror mirror`: opens an upstream pull request for each new fork
+   pull request, keeps title and body in step, and closes the upstream one
+   when the fork's pull request or branch is gone. It touches only upstream
+   pull requests it opened (renovate-bot, from its fork's `renovate/*`
+   branches, into `master`) and pushes nothing. The first line of each one's
+   body is a hidden `<!-- renovate-mirror fork-pr=N head=SHA -->` marker: it
+   ties the upstream pull request to one fork pull request and the head it last
+   mirrored, because Renovate reuses branch names and titles (a group pull
+   request has the same ones every week). Leave it in place. If someone else
+   already has an open pull request from `renovate-bot:<branch>`, Forgejo
+   refuses a second one; the mirror logs a WARNING, skips that branch,
+   finishes the others, and then fails the run with a line naming the branch
+   and the blocking pull request (close theirs to let it open its own). Known
+   edge: if an open fork pull request loses its branch for one run and gets it
+   back by the next, the mirror reads its own close of the upstream copy as
+   your decline and closes the fork pull request; Renovate does not normally
+   do that. To undo it, delete the marker line from that closed upstream
+   pull request, then reopen the fork pull request.
+5. `renovate-token revoke` (ExecStopPost, as root, after success or failure):
+   deletes every `renovate-<digits>` token. It keeps going past a failed
+   DELETE and counts a 404 as done; the unit fails if any DELETE failed.
+
+A failed step fails the unit, and `RenovateRunFailed`
+(`modules/taghmata/nixidy/apps/augur/prometheus-stack/renovate-alerts.nix`)
+sends it to the phone. `journalctl -u renovate` says which step.
+
+**Working with its pull requests.** Review and merge in the template as
+usual. Each run of a mirrored pull request is a fork run: click **Approve**
+(renovate-bot is restricted, and Forgejo never trusts restricted users with
+pull request runs; every force-push makes a new run). Closing one without
+merging also closes that fork pull request on the next run, so Renovate
+treats that update as declined; a later fork pull request on the same branch
+and title is a new one and gets mirrored again. After a merge, the next run's sync brings the
+change to the fork and Renovate closes its own pull request. Renovate's
+checkboxes (rebase, retry) and the Dependency Dashboard work in the fork, not
+in the template's copy. Never schedule "merge when checks succeed" on them:
+Renovate force-pushes its branches.
+
+**What it updates (phase 1).**
+
+- Cargo: the workspace's `Cargo.toml`s and `Cargo.lock`, majors included.
+  All non-breaking updates share one pull request (`renovate/cargo-non-breaking`);
+  every breaking one (a major, or a minor below 1.0) gets its own, except
+  crates released together (opentelemetry, sea-orm, icu4x, rand), which
+  share one per family. Only releases at least 14 days old go in
+  (`minimumReleaseAge`). A dry run on 2026-12-06 planned 13 branches: the
+  group (58 updates) and 12 breaking ones. A breaking bump that needs a
+  code change (say a removed crate feature) still gets its pull request,
+  with Renovate's lock file error in the body: fix it on top by hand.
+- The Forgejo workflows' `uses:` pins (`.forgejo/workflows`), all in one pull
+  request. These lookups go to github.com with the read-only
+  `renovate-github-token` var (see renovate.nix); without it Renovate skips
+  them and says so in its log ("GitHub token is required for some
+  dependencies").
+
+**What it leaves alone.**
+
+- omnissiah's flake inputs and nixhelm charts: machines.yml's flake.lock
+  pull request. The template's security fixes: its nightly advisories run.
+- `nix/deps-base/**` (the frozen dependency layer, ADR 0025, rebased by
+  policy), `templates/**` (what `cli new` renders), and the CLI's fixtures
+  (`tools/cli/archetypes-deps/**`, `tools/xtask/fixtures/**`).
+- The wasm-bindgen family (wasm-bindgen, js-sys, web-sys,
+  wasm-bindgen-futures): bump it by hand, together with the template's
+  `wasm-bindgen-cli_0_2_<n>` alias (`nix/web.nix`, `nix/pipeline/pipeline.nix`),
+  using `cargo update -p wasm-bindgen -p js-sys -p web-sys -p wasm-bindgen-futures`.
+  Its crates pin each other exactly, so Renovate's one-crate-at-a-time lock
+  update always fails on them.
+- Gradle (`libs.versions.toml`): a catalog bump makes `gradle-deps.json`
+  stale and ci-android fail, so it waits for a lock refresh Renovate can run.
+  Every other manager (nix, npm, …) is off too.
+
+**Budget.** Every pull request is a full template CI run, so: branches only in
+the Sunday-night window (`schedule`), at most 3 open pull requests and 3 new
+ones an hour, rebases only on conflicts, no automerge. The rest waits in the
+fork's Dependency Dashboard, where ticking an update's box creates it on the
+next run. To run it now: `sudo systemctl start renovate` on ryza. Outside the
+window that run only refreshes the dashboard and makes what was ticked there.
+
+**Rollout (manjo).**
+
+1. `clan vars generate ryza --generator renovate-bot`, commit the var.
+2. `nix run .#tofunix -- apply -target=gitea_user.renovate-bot`: the
+   provider that makes the fork logs in as renovate-bot, so the account has
+   to exist before any full plan.
+3. `nix run .#tofunix -- plan`: expect the read grant on rust-app-template
+   and the fork `rust-app-template-renovate-bot`. Apply.
+4. Deploy **ryza**, `sudo systemctl start renovate`, and check the journal
+   for `renovate-token: minted renovate-…`, `switched … off`, the fork's
+   Dependency Dashboard issue, `opened manjo/rust-app-template#…` (only inside
+   the schedule window, or for what you ticked), and `deleted token …` at the
+   end. Approve the first mirrored pull request's run.
+
+**Omnissiah (off by default).** The existing timer only processes the
+template until `services.imperium.renovateOmnissiah.enable` is set on ryza.
+The same restricted bot owns `renovate-bot/omnissiah`; its read grant and fork
+are managed by tofunix. Start with `phase = "pilot"`; `"images"` adds the
+remaining allowed images and workflow pins, and `"tofu"` also offers provider
+updates. vLLM needs a tested numeric tag before it is eligible.
+
+The artifact VM has 15 minutes. The client waits up to 17 minutes, leaving
+time for the broker's disk setup and transfers; Renovate gives the command
+20 minutes, including the client-side snapshot and output import. These
+limits apply only to omnissiah.
+
+The worker substitutes Helm chart FODs (and fetched manifest YAML) read-only
+from `ncps.noosphere.uk` (falling back to `cache.nixos.org`) instead of
+fetching upstream chart repositories directly; its egress proxy only allows
+`flake.lock` sources, substituters, and OpenTofu provider hosts. Right after a
+`flake.lock` update that moves a Helm chart (before trusted master CI finishes
+uploading the new chart FOD to `ncps`), an omnissiah render task fails loudly
+with an `ncps`-missing error rather than opening a PR with stale manifests;
+wait for master CI to populate `ncps` and retry (or let the next weekly run
+succeed).
+
+**Omnissiah fork setup (manjo).** The pinned `gitea_fork` resource has no
+Actions setting. Immediately after applying the fork, **before any sync,
+push, or dry run**, turn Actions off on `renovate-bot/omnissiah`. This API
+call prompts for the existing bot password; it does not put it in argv:
+
+```sh
+fork_api=https://forge.ugalabugala.org/api/v1/repos/renovate-bot/omnissiah
+curl -q --fail-with-body --silent --show-error --user renovate-bot \
+  --request PATCH --json '{"has_actions":false}' "$fork_api" |
+  jq -e '.full_name == "renovate-bot/omnissiah" and .has_actions == false'
+curl -q --fail-with-body --silent --show-error "$fork_api" |
+  jq -e '.full_name == "renovate-bot/omnissiah" and .has_actions == false'
+```
+
+Both checks must print `true`. If unsure, sign in as the fork owner and
+confirm **Enable Repository Actions** is off in repository settings.
+Cancel any already-queued fork runs before continuing. Only then sync
+the fork; subsequent live `renovate-mirror prepare` calls enforce this
+setting before their own syncs.
+
+**Omnissiah dry run (manjo).** With Actions verified off and the fork synced,
+enable the pilot on ryza with `services.renovate.schedule = lib.mkForce null`.
+Stop `renovate.timer` and make sure no run is active before installing the
+temporary drop-in. The enabled unit sends `--dry-run=full` to
+Renovate with only the omnissiah config: no template run, fork preparation,
+or PR mirroring. The real unit still mints and revokes its temporary PAT.
+
+```sh
+sudo install -d /run/systemd/system/renovate.service.d
+sudo tee /run/systemd/system/renovate.service.d/90-omnissiah-dry-run.conf >/dev/null <<'EOF'
+[Service]
+Environment=LOG_LEVEL=debug RENOVATE_DRY_RUN=full 'RENOVATE_CONFIG={"schedule":["at any time"]}'
+EOF
+sudo systemctl daemon-reload
+sudo systemctl start renovate.service
+sudo journalctl -u renovate.service -n 200 --no-pager
+```
+
+`schedule` must go through the quoted JSON, not `RENOVATE_SCHEDULE`. Check
+planned updates, skips, and artifact errors. Remove just this drop-in, run
+`systemctl daemon-reload`, and `systemctl reset-failed renovate.service` if
+needed. Restore the normal timer only when ready for real PRs (or redeploy
+with the omnissiah option off). Approve each new mirrored PR run and check
+the secret scan and dependency checks before merging.
+
+**Rotation.** The `renovate` tofunix provider logs in with the password on
+every plan, so the account and the var must change together:
+
+1. `clan vars generate ryza --generator renovate-bot --regenerate`, commit.
+2. Set the new password on the account before any plan: Site
+   Administration → User Accounts → renovate-bot → Edit, **Require user to
+   change password** off, the value from `sops decrypt --input-type yaml
+   --extract '["password"]' vars/shared/renovate-bot/renovate-bot/value`.
+3. While there, purge what a password holder could have left: the account's
+   access tokens (Settings → Applications, all of them; a run makes its own),
+   its SSH and GPG keys, and its authorized OAuth2 applications. `mint` warns
+   in the journal about any token it didn't make.
+4. Deploy ryza.
+
+**Removal.** To stop only omnissiah, disable `renovateOmnissiah` on ryza and
+leave its fork and Dashboard in place. To retire the bot, drop the import
+from `machines/ryza/configuration.nix` and deploy ryza. The forks have
+`prevent_destroy`: delete them in the UI and remove each enrolled address
+(`gitea_fork.rust-app-template-renovate-bot` and
+`gitea_fork.omnissiah-renovate-bot`) with `nix run .#tofunix -- state rm`
+before removing the shared var, account, and read grants.
+
+#### Secret scanning
+
+`nix run .#secret-scan` (modules/rites/secret-scan.nix) runs gitleaks with
+the repository's rules (`.gitleaks.toml`) and checks what gitleaks can't
+express:
+
+- every clan var `secret` (and `sops/secrets/*/secret`) is sops JSON with an
+  encrypted value and a MAC;
+- every SopsSecret, in the manifests or in a var's `value`, has only
+  encrypted values;
+- every plaintext `kind: Secret` that a chart renders into the committed
+  manifests is listed, with its key names, in
+  `modules/rites/_secret-scan-reviewed.json`. A new one, or a new key in one,
+  fails until someone reads the decoded values and lists it, or moves it to
+  a SopsSecret.
+
+It runs in three places:
+
+- **Pull requests and master pushes:** `.forgejo/workflows/secret-scan.yml`
+  scans exactly the new commits (`secret-scan range <base> <head>`), so a
+  secret added and deleted again inside a pull request still fails. A red
+  scan on a master push sends an ntfy alert, because nothing server-side can
+  refuse a direct push. Forgejo's merge of a pull request is not scanned
+  again on push (its commits are the pull request's, already scanned), and a
+  daily scheduled run scans everything master gained in the last 50 hours,
+  which catches a force-merge past a red or unapproved scan. The pull request
+  job also runs the dependency checks (`rituals/dependency-checks.sh`), so
+  each pull request event boots one CI slot, not two.
+- **Merge gate:** `Secret scan / scan (pull_request)` is a required check on
+  master's branch rule (forge-cerberus.nix `status_check_patterns`). It
+  gates pull request merges only. It never gates direct pushes, the owner
+  can force-merge past it, and the HOM-32 trust check ignores it.
+- **Locally:** the devshell installs a `pre-push` hook in the common git dir
+  (every worktree) that scans what the push sends. Skip one push with
+  `SECRET_SCAN_SKIP=1 git push …` or `--no-verify`. Skip installing the hook
+  with `SECRET_SCAN_NO_HOOK=1`. A pre-existing hook that isn't ours is left
+  alone.
+
+`checks.secret-scan` scans the tree and runs a self-test: every rule must
+fire on secrets generated at build time, and the allowlisted shapes must
+stay quiet. Other commands: `secret-scan tree`, `secret-scan history
+report.json` (the whole history, gitleaks only).
+
+Output is redacted: rule, file, line, commit, never the value. On a
+finding:
+
+1. A real secret: rotate it first. History isn't rewritten (the repository
+   is public), so removing the commit doesn't help.
+2. A false positive on one line: add a `gitleaks:allow` comment there.
+3. A false positive in a shape that recurs: add a narrow allowlist to
+   `.gitleaks.toml` (a whole-line or exact-shape regex, never a directory).
+4. A false positive or rotated secret in history: add its fingerprint
+   (`commit:file:rule:line`, from `gitleaks --report-format json`) to
+   `.gitleaksignore`, with the reason.
+
+The scanner reads its config from the commit it scans, so a pull request
+can loosen it. The scan warns when one does: review those files like code.
+The full-history triage of 2026-12-03 found nothing still live. The rotated
+values it found are listed in `.gitleaksignore`.
+
+#### Forge write-access audit
+
+`forge-collab-audit` (modules/rites/forge-collab-audit) runs against the
+forge and lists every account that can write to a repository it does not
+own, then exits 1 when one of them is not expected:
+
+- collaborators at write or above (write, admin, owner);
+- organisation teams that grant write, owners teams included, counting the
+  per-unit `units_map` grants too;
+- site administrators, who are admin on every repository.
+
+The unit exits 1 and stays failed until the next run; the journal lists
+each unexpected account as an `UNEXPECTED WRITER` line.
+
+It exists because a plain code writer can rename a protected default branch:
+the protection follows the rename and the writer can recreate the old name
+unprotected. Nobody but manjo has write anywhere on the forge today — the
+bots are read-only collaborators — and the audit keeps it that way.
+
+It runs on cerberus, from a daily timer that also fires 5 minutes after
+every boot and every deploy that changes it. It talks only to the forge on loopback, with
+the unit's network restricted to localhost.
+
+**Setup.** The token is manjo's (it must belong to a site administrator, or
+it cannot see every repository), named `forge-collab-audit`, with the four
+scopes `read:admin`, `read:organization`, `read:repository`, `read:user` and
+nothing else. Store it with the clipboard, once:
+
+```
+wl-paste | clan vars set cerberus forge-collab-audit/token
+```
+
+It reaches the unit through `LoadCredential` only. A revoked, expired or
+under-scoped token fails the audit like an unexpected writer, so a broken
+audit is never mistaken for a clean one.
+
+**Alerts.** `ForgeWriteAuditFailed` pages when `forge-collab-audit.service`
+is failed for 10 minutes; `ForgeWriteAuditStale` pages when the timer has
+not fired for two days, so a stalled audit does not look clean.
+
+**On an alert.** Run `journalctl -u forge-collab-audit` on cerberus. `UNEXPECTED
+WRITER` lines name an account that can write somewhere it should not: remove
+the grant, or add it to `allow` in `machines/cerberus/forge-collab-audit.nix`
+if intended. An `audit failed:` line means the audit could not finish (a
+revoked or expired token, or the forge was down). Re-check with `sudo
+systemctl start forge-collab-audit`.
+
+**The allow list.** An entry is either a bare login, allowed everywhere (and
+as a site admin), or `owner/name:login`, allowed on that one repository. It
+is the `allow` list in the module, passed as repeated `-allow` flags.
+
+#### Workstations in Machines (nautili, HOM-46)
+
+phalanx and enginseer install nautili and nautili-desktop. magos pins the
+nautili flake as `git+ssh`, and CI has no SSH key (it must not get one), so
+from #99 their checks were variants without nautili. That repository turns
+out to be public, and so are the CLI (registry.npmjs.org) and the desktop app
+(releases.nautili.ai). So omnissiah now has its own
+`nautili = github:devzero-inc/nautili-harness-flake` input, and magos's
+`nautili` follows it. CI, untrusted jobs and `nix flake check` fetch it
+anonymously, and `checks.<machine>` is the real system again. The github:
+tarball has the same narHash as the git+ssh checkout, so the store path and
+the workstation toplevels did not change. The Machines cron moves the input
+like any other root input.
+
+**The token trap.** GitHub answers 403 to a fetch of a DevZero repository,
+public or not, that carries a fine-grained PAT living longer than 366 days
+(the enterprise's policy). That 403 is why magos went to SSH. Nix sends the
+workstations' `github-token` var (modules/rites/github-token.nix) with every
+github.com request, so that token must expire within 366 days:
+
+1. Create a fine-grained PAT with "Public repositories (read-only)", no
+   other permissions, and an expiry of at most 366 days.
+2. `clan vars generate phalanx --generator github-token --regenerate`
+   (shared: one prompt re-encrypts it for phalanx and enginseer). Check only
+   the prefix and length of what was stored.
+3. Deploy phalanx and enginseer, then on one of them run
+   `nix flake prefetch --refresh github:devzero-inc/nautili-harness-flake`;
+   it must not answer 403.
+4. Put the token's expiry in the calendar: once it lapses, every github:
+   fetch on the workstations fails until it is replaced.
+
+Until then, a workstation still evaluates while the nautili source path is
+in its store (it is the same path the git+ssh fetch made). A fresh fetch
+there (after a GC, or `nix flake update nautili`) 403s, and so does any
+github: fetch whose token is too long-lived; `--option access-tokens ""`
+works around it for one command. CI sends no GitHub token, so it is not
+affected.
+
+**ncps.** CI now builds nautili, so its binaries (about 1.5 GB) are in ncps,
+which anyone on the LAN or VPN and every CI job can read without
+credentials. That is fine: nautili is a public product, and nothing in the
+runtime closure is a source tree.
+
+#### Ryza one-job pilot (`nix-eph`)
+
+Ryza ships with one slot, `ryza-eph-1`, serving three pools on `nix-eph`:
+`ugalabugala` (manjo/rust-app-template, repo ID 9), `noosphere-user`
+(manjo/auspex and manjo/mushroom-farmer), and `noosphere-org`
+(monolith-softworks, the full org queue). Each dispatcher boots its
+assigned slot for one job handle. The guest gets that registration's
+single-use token, UUID and job handle, plus the selected forge URL and
+label. The job can read these files.
+There is no dispatcher PAT or persistent runner secret in the guest.
+The opt-in trust policy below delivers the signing key and ncps netrc
+root-only, and the optional CI-only sccache key to the job user, only
+after resolving an exact trusted run. The guest shares the
+host Nix store read-only and can use ncps with public verification keys;
+writable store and `/var` images are disposable.
+Treat all host store contents as visible to the job; do not put plaintext
+secrets in store paths.
+
+The dispatcher only decides: Forgejo API calls, durable state, the trust
+verdict. Every slot side effect goes through `slotctl`
+(`modules/rites/forgejo-slotctl/`), either as a local child or through a
+source-restricted SSH forced command. It handles systemd units, staged
+runner credentials, disk images and the trust share on the slot host.
+Each call names a slot and one verb (`observe`, `check-space`, `start`,
+`stop`, `reset-failed`, `stop-support`, `stage`, `scrub`, `deliver`,
+`withdraw`, `egress trusted`). The module fixes the paths in a per-host config
+and binds it to the slotctl wrapper. slotctl has no option to point elsewhere,
+and repeated or abbreviated options are refused, so a caller can only pick a
+declared slot and a verb. Secrets travel on stdin.
+The forced command is the fixed path `/etc/forgejo-slotctl/forced-command`, not
+the wrapper's store path. The dispatcher multiplexes its SSH sessions, and sshd
+keeps the command string a master authenticated with: with a store path, a
+slot-host deploy did not reach sessions on an older master (they ran the old
+slotctl and config until the dispatchers restarted). The `/etc` path always
+resolves to the current wrapper. Masters bound to a store path from before
+this change need one dispatcher restart.
+- `scrub` refuses unless the VM is stopped, and it also clears the trust
+  share.
+- `deliver` refuses unless the slot delivers and its VM is `active` with no
+  job queued.
+- A refusal is one fixed code (for example `vm-not-running`). The dispatcher
+  logs its own message for it, the same text as before; slotctl's output is
+  never logged.
+
+No persistent runner remains (HOM-32 PR 14), so no label reaches a
+credential-bearing runner. Fork approvals stay manual until HOM-32 step 17:
+review the entire workflow before approving a fork run.
+
+**Enroll a local pilot pool (operator only, before remote cutover).**
+
+1. Verify the upstream repo is public, owned by `manjo`, and note its numeric
+   Forgejo repo ID (not the fork's ID). Create a dedicated PAT as `manjo` in
+   Cerberus Forgejo: **Public only**, **`write:user` only** for plain dispatch.
+   This permits GET `/user` and GET/POST/DELETE on `/user/actions/runners`
+   and its subroutes as applicable; it is not runner-only authority (it can
+   even add account SSH keys). See the
+   [trusted module header](../modules/rites/_forgejo-ephemeral-trusted.nix) for
+   the exact authority. Specific-repo PATs cannot carry `write:user`.
+2. Configure the pool in the fleet module in
+   `modules/rites/forgejo-runner-ephemeral.nix` (replace `9` only when
+   enrolling a different public upstream). Trust policy is separate from dispatch:
+
+   ```nix
+   services.imperium.forgejoEphemeral.pools.ugalabugala = {
+     forge = "ugalabugala";
+     scope.user = "manjo";
+     labels = [ "nix-eph" ];
+     dispatch = [ 9 ];
+     trust = {
+       repos."9" = { owner = "manjo"; name = "rust-app-template"; };
+       users = [ "manjo" ];
+     };
+   };
+   ```
+
+   `dispatch = "owner"` admits jobs from the pool owner's whole queue;
+   use a nonempty list of positive upstream IDs to restrict it. A trusted
+   repo must be in that list, and `trust.repos` needs `trust.users` (both
+   asserted). Labels, dispatch and trust entries filter the dispatcher, not
+   the PAT. With `trustedJobs` off the trust entries are inert; each
+   dispatcher then logs `trust allowlist configured but trusted jobs are
+   off` once per pool at startup. Every slot serves
+   every pool, rotating across eligible pools and taking the smallest
+   numerical eligible job ID within the selected pool. Jobs must request
+   exactly one configured label; a guest with dynamic routing gets only
+   that label. Each forge has one PAT, loaded as `forgejo-pat-<forge>`.
+   Configure the pool before generating its encrypted var:
+
+   ```sh
+   CLAN_NO_COMMIT=1 clan vars generate ryza --generator forgejo-ephemeral-ugalabugala
+   ```
+
+   Paste the PAT only at the hidden prompt, never into a command, shell
+   environment or log. It is a per-machine, host-only `root:root` `0400` secret.
+   Commit the pool configuration **together with** the encrypted per-machine
+   var and its Clan access metadata; never deploy the configuration on its own.
+3. Check host RAM/disk headroom for the additional 2-vCPU/4-GiB guest and
+   sparse 50-GiB overlay and 20-GiB `/var` images. Review the `vm-eph-1` tap
+   ACLs: public HTTPS and only Cerberus (`192.168.1.105`) on the LAN for
+   DNS (TCP/UDP 53) and HTTPS (TCP 443). Ryza source-NATs the tap to the
+   dedicated `ryza-eph` address in the [network chart](../modules/cartographa/_chart.nix).
+   The slot's size, tap number and SNAT address are data in
+   [`modules/rites/_ci-slots.nix`](../modules/rites/_ci-slots.nix), which
+   Cerberus's guard reads too.
+   The shipped guest pins `forge.ugalabugala.org` and `ncps.noosphere.uk`
+   to Cerberus. Guests with dynamic routing also pin `forge.noosphere.uk`.
+   Caddy allows only those three HTTP hosts from the slot's source address
+   and relays the `*.noosphere.uk` hosts through its existing proxy.
+   There is no direct Traefik VIP access or guest access to Ryza's control
+   plane or other CI guests. Confirm the resolved addresses and dependency
+   endpoints before rollout; don't broaden ACLs or PAT scopes to make a
+   failing check pass.
+   Check that the router has no TCP 443 hairpin port-forward to Cerberus:
+   a hairpin could hide the slot's dedicated source address from Caddy.
+4. Cerberus's guard is unconditional; deploy it at any time
+   (`clan machines update cerberus`), even with the pilot off. Before enabling
+   Ryza, check that `caddy.service` is active and its latest config load
+   succeeded. In `/etc/caddy/caddy_config`, confirm that the vhosts invoke
+   `stygies-access` and that `@blockedEphemeral` matches `192.168.1.249` and
+   allows only the two Forgejo hosts and NCPS. Check again before rolling
+   Cerberus back while the pilot is enabled. Do not enable the slot without
+   the guard.
+   Once verified, deploy Ryza
+   (`clan machines update ryza`), check
+   `journalctl -u forgejo-ephemeral-dispatcher@ryza-eph-1.service` for auth errors, and verify
+   `microvm@ryza-eph-1.service` stays stopped without demand. No persistent
+   runner registration command is needed.
+
+**Exercise the pilot.** Open a reviewed `pull_request` test PR in
+`rust-app-template`. Change `ci-impure`'s runner selection and timeout,
+insert the probe below first, and retain the checkout/build/test steps.
+Do not use `pull_request_target` or reference Actions secrets, and set
+`persist-credentials: false` on checkout. Forgejo still creates its normal
+per-task Git token; it is distinct from the runner token.
+
+Host-mode workflow steps may not inherit `CREDENTIALS_DIRECTORY` from the
+runner service; this has not been verified. The probe fails closed if the
+variable is missing or points elsewhere. Treat that as an inconclusive
+credential check, not a pass; do not dump credentials to diagnose it.
+
+```yaml
+jobs:
+  ci-impure:
+    runs-on: nix-eph
+    timeout-minutes: 60
+    steps:
+      - name: Check one-job isolation without disclosing credentials
+        shell: bash
+        env:
+          EPHEMERAL_DYNAMIC_ROUTING: "0" # Set to "1" for the two-pool test below.
+        run: |
+          set +x
+          set -euo pipefail
+          fail() { printf 'isolation FAILED: %s\n' "$1" >&2; exit 1; }
+          d=${CREDENTIALS_DIRECTORY:?missing runtime credential directory}
+          [[ "$d" == /run/credentials/forgejo-one-job.service ]] ||
+            fail 'unexpected credential directory'
+          credentials=(runner-uuid runner-token job-handle)
+          endpoints=(https://forge.ugalabugala.org/api/v1/version https://ncps.noosphere.uk/nix-cache-info)
+          if [[ $EPHEMERAL_DYNAMIC_ROUTING == 1 ]]; then
+            credentials+=(forgejo-url runner-label)
+            endpoints+=(https://forge.noosphere.uk/api/v1/version)
+          fi
+          for k in "${credentials[@]}"; do
+            [[ -f "$d/$k" && -r "$d/$k" && -s "$d/$k" ]] ||
+              fail 'expected credential not available'
+          done
+          shopt -s dotglob nullglob
+          for path in "$d"/*; do
+            expected=false
+            for k in "${credentials[@]}"; do
+              [[ ${path##*/} != "$k" ]] || expected=true
+            done
+            "$expected" || fail 'unexpected runtime credential'
+          done
+          [[ ! -e "$HOME/.netrc" && ! -e /root/.netrc &&
+             ! -e /var/lib/microvms &&
+             ! -e /var/lib/forgejo-ephemeral-dispatcher &&
+             ! -e /run/microvm-credentials &&
+             ! -v AWS_SHARED_CREDENTIALS_FILE ]] || fail 'unexpected host or cache path'
+          awk '
+            { for (i = 7; i <= NF && $i != "-"; i++); fs = $(i+1) }
+            fs ~ /^(virtiofs|9p|nfs.*|cifs)$/ {
+              if (fs != "virtiofs" || $5 != "/nix/.ro-store" || $6 !~ /(^|,)ro(,|$)/)
+                bad = 1
+              else
+                store++
+            }
+            END { exit (bad || store != 1) }
+          ' /proc/self/mountinfo || fail 'unexpected shared mount or writable lower store'
+          for url in "${endpoints[@]}"; do
+            peer=$(curl -fsS --noproxy '*' --connect-timeout 3 --max-time 8 \
+              -o /dev/null -w '%{remote_ip}' "$url") ||
+              fail 'allowed HTTPS endpoint did not respond successfully'
+            [[ $peer == 192.168.1.105 ]] || fail 'allowed HTTPS endpoint did not use Cerberus'
+          done
+          rc=0
+          longhorn=$(curl -s --noproxy '*' --connect-timeout 3 --max-time 8 \
+            --resolve longhorn.noosphere.uk:443:192.168.1.251 -o /dev/null \
+            -w '%{http_code} %{time_connect}' https://longhorn.noosphere.uk/) || rc=$?
+          [[ ( $rc == 7 || $rc == 28 ) && $longhorn == '000 0.000000' ]] ||
+            fail 'direct Longhorn VIP TCP connection was not blocked'
+          proxmox=$(curl -sS --noproxy '*' --connect-timeout 3 --max-time 8 \
+            --resolve proxmox.ugalabugala.org:443:192.168.1.105 -o /dev/null \
+            -w '%{http_code}' https://proxmox.ugalabugala.org/) ||
+            fail 'could not verify the Cerberus guard response'
+          [[ $proxmox == 403 ]] || fail 'Cerberus did not deny Proxmox with HTTP 403'
+          for addr in 10.99.2.1 10.99.0.2 10.99.1.2 192.168.1.105; do
+            if timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$addr" 22 2>/dev/null; then
+              fail 'CI control port reachable'
+            fi
+          done
+          printf 'isolation probe passed\n'
+```
+
+Before approval, confirm from a permitted source that the Longhorn VIP
+accepts TCP 443 and the Proxmox vhost produces its expected upstream
+response without the pilot guard. A closed port or an upstream error
+does not prove the pilot policy.
+Also verify the negative port-22 targets actually listen; substitute
+confirmed control ports/addresses (including an unrelated LAN listener) if
+not. For a host-file canary, put a non-secret file on Ryza outside
+`/nix/store` and add a presence check for its path to the probe. Do not dump
+environments, mount tables, credential directories or file contents.
+
+**Verify Noosphere dispatch.** On a reviewed `pull_request` test in
+`manjo/auspex`, use `runs-on: nix-eph` and the isolation probe above with
+`EPHEMERAL_DYNAMIC_ROUTING: "1"`. Require the Noosphere version endpoint to
+respond through Cerberus and all negative probes to pass. The Noosphere PAT
+is shared by both Noosphere pools: it needs `write:organization` and must
+belong to an org owner. A Public only PAT cannot reach a non-public org.
+Both Noosphere pools currently dispatch untrusted. Check the pool-tagged
+journal and the correct Forgejo user or org runner inventory for creation
+and cleanup of the one-job registration.
+
+**Verify cleanup and cancellation.** Check the dispatcher and slot journals
+for the pool, job attempt, runner ID, VM exit and deletion. Using that
+forge's dedicated PAT, confirm its Actions runner inventory (all pages)
+no longer contains the ID: `GET /api/v1/user/actions/runners` for a user
+pool, or `GET /api/v1/orgs/<org>/actions/runners` for an org pool.
+Keep the PAT out of command arguments, shell history and logs. Also verify
+`nix-store-overlay.img` and `var.img` are gone from
+`/var/lib/microvms/ryza-eph-1/job` and that the slot's staged runner
+credential directory is gone (`/run/microvm-credentials/ryza-eph-1`
+locally, or `/run/microvm-credentials/forgejo-ryza-eph-1/ryza-eph-1` remotely).
+`systemctl show -p Result microvm@ryza-eph-1` should report `success` after a
+good job. The installer (re-run before every VM start and dispatcher start)
+creates the slot directories and refuses a pre-existing symlink; tmpfiles
+cannot create them, because `/var/lib/microvms` is owned by `microvm`. The
+empty `job/` directory stays for reuse.
+
+| Slot class | Writable store | /var | Runner timeout | Guest limit | Host VM limit |
+|---|---:|---:|---:|---:|---:|
+| `std` (Ryza) | 50 GiB | 20 GiB | 180 min | 190 min | 195 min |
+| `large` | 150 GiB | 60 GiB | 360 min | 370 min | 375 min |
+
+Both classes collect the writable store below 20% free, targeting 50%.
+Workflow timeouts still apply (60 min for the pilot probe). The dispatcher
+stops any job that has not received a trusted verdict 90 min after first
+observing pickup. If polling fell behind, it counts from the last known
+waiting poll or the recorded VM start. The timestamp survives dispatcher
+restarts. A separate slot-host timer queues a stop after 75 min from boot
+submission even if the dispatcher or its SSH connection is down. Only
+successful trust delivery disarms it while the VM is running. Host startup
+and shutdown have separate 90 s and 30 s limits.
+
+The guest uses one addressed `one-job --wait-timeout 300s` process. It
+keeps the same fetch request key across transport retries. If the last
+addressed fetch failed, it replays that key once after the pickup deadline
+on a fresh context bounded to five seconds, to recover a task the forge
+may already have assigned. It powers off on completion or pickup expiry.
+If the handle is still waiting and unassigned after runner deletion, the
+dispatcher releases it with backoff.
+A boot that ends without pickup while the job still waits is never retired:
+the jobs API also lists jobs held behind a concurrency group as waiting, so
+every slot backs off that handle (1 min, doubling to 30 min, kept on disk)
+and the next free slot retries it, until pickup, cancel or Forgejo's
+abandoned-job timeout.
+Forgejo v15.0.12 deletes assigned ephemeral registrations on
+[`UpdateTask` completion](https://codeberg.org/forgejo/forgejo/src/tag/v15.0.12/routers/api/actions/runner/runner.go#L332-L339)
+and on [`StopTask`](https://codeberg.org/forgejo/forgejo/src/tag/v15.0.12/services/actions/task.go);
+its [runner interceptor](https://codeberg.org/forgejo/forgejo/src/tag/v15.0.12/routers/api/actions/runner/interceptor.go#L21-L45)
+rejects unknown registrations. Use the tagged source and PAT-side absence
+as evidence; do not copy or replay the runner token. A never-assigned
+registration still needs dispatcher reconciliation.
+
+On an idle slot, use
+`sudo systemctl edit --runtime --drop-in=pilot-cancellation.conf microvm@ryza-eph-1.service`
+to add a temporary drop-in:
+
+```ini
+[Service]
+ExecStartPre=/run/current-system/sw/bin/sleep 75
+```
+
+Run `sudo systemctl daemon-reload`. The delay counts against the unit's
+90-second `TimeoutStartSec`; leave time for normal preflight. Queue the
+reviewed pilot job, wait for registration and the startup delay, then
+cancel in the UI during the delay, before any task is assigned or steps
+run. The dispatcher stops the slot after two consecutive successful job
+polls no longer list its handle. It polls every 15 seconds during the
+first five minutes, then every minute. It queues (and logs) that stop once
+per slot run, again only if the slot is still busy 90 seconds later. A guest
+cancelled mid-boot ignores the ACPI powerdown. The unit then ends
+`failed`/`timeout` after its 30-second `TimeoutStopSec`. That is expected
+for this one case. When a stop the dispatcher queued in this run ends in
+`timeout`, it runs `systemctl reset-failed` on the unit after scrubbing and
+logs `reset microvm@ryza-eph-1.service after its cancellation stop timed out`,
+so a later deploy doesn't report a failed unit. Any other failure (a
+preflight refusal, a signal, OOM, `RuntimeMaxSec`), or a timeout after a
+dispatcher restart, stays failed for inspection and logs
+`slot ended <result>; left failed for inspection`. Clear it with
+`systemctl reset-failed` once you've looked. Verify local and remote cleanup,
+remove only the test drop-in
+(`/run/systemd/system/microvm@ryza-eph-1.service.d/pilot-cancellation.conf`),
+and run `sudo systemctl daemon-reload` again. Also test cancelling with a
+reviewed job already running; verify the same cleanup without the delay
+override.
+
+**Compare performance.** Benchmark a trusted revision on the persistent
+`nix-vm` runner, then the same checkout, steps, dependencies and inputs
+on `nix-eph` (exclude probe time or include an equivalent timing boundary).
+Compare fresh writable state on both sides on the same host/forge under
+similar load; if the persistent workspace/action/Cargo caches cannot be
+made fresh safely, label that result warm rather than calling it a cold
+baseline. Do not flush the shared host store or ncps. Record substitution
+hits, store/cache warmth, sccache policy, CPU/RAM/build slots, job wall time,
+queue-to-pickup including boot, teardown/revocation latency and peak RAM/disk.
+Repeat the ephemeral run with fresh images; fresh disks do not mean cold
+shared caches.
+
+**Pause before maintenance, rotation or disable.** On the dispatcher host,
+`sudo touch /run/forgejo-ephemeral/pause` pauses every slot. For Ryza-only
+maintenance, pause its two slots on Cerberus instead:
+`sudo touch /run/forgejo-ephemeral-ryza-eph-1/pause /run/forgejo-ephemeral-ryza-eph-2/pause`.
+Wait for both `microvm@ryza-eph-{1,2}.service` units on Ryza to be inactive
+before rebooting. Remove those two files after Ryza recovers. To locate
+another slot's pause file, find `--pause-file` in
+`systemctl cat forgejo-ephemeral-dispatcher@<slot>.service`.
+Pause blocks new dispatches, not cleanup. Before reconfiguring pools or
+rolling back, use the global pause. Let in-flight jobs finish (or cancel
+them); keep all old PATs valid until cleanup converges. Check **every**
+slot is idle with no staged credentials or job images, the corresponding
+Forgejo runner inventories no longer contain the dispatchers' registrations,
+and **every pool's state file in every slot's state directory** has
+`active: null` and `ambiguous: {}`. The original `ugalabugala`/`manjo` user
+queue keeps `state.json`; other queues have identity-specific filenames.
+Before rolling back to an older dispatcher, also wait for any `unpicked`
+retry entries to clear (finish or cancel the associated queued attempts,
+including runs held by a concurrency group, and allow another poll). The older dispatcher cannot read the new
+in-flight trust fields or missed-pickup state. Do not edit state files.
+Find each state directory with
+`systemctl show -p StateDirectory --value forgejo-ephemeral-dispatcher@<slot>.service`;
+`ryza-eph-1` uses `/var/lib/forgejo-ephemeral-dispatcher` on Ryza and
+`/var/lib/forgejo-ephemeral-dispatcher-ryza-eph-1` on the remote dispatcher.
+Do not edit state or claim files.
+Remove the relevant pause flag to resume. Both flags survive dispatcher
+restarts, not a host reboot; restore them before resuming maintenance.
+
+Pause and drain before switching to the pool-aware generation, too.
+The original pilot keeps the same guest, state file, and pause paths.
+
+**Upgrade from `forgejo-ephemeral-dispatcher.service`: pause and drain first.**
+
+1. Set the old `/run/forgejo-ephemeral-dispatcher/pause` flag and drain
+   `ryza-eph-1` as above. Do not switch generations with a live or pending VM:
+   the old generation did not write a run marker.
+2. On Ryza, check `df -B1 --output=avail /var/lib/microvms`: require at least
+   `85899345920` available bytes (80 GiB). Stop the old service, then deploy.
+3. Verify that only `forgejo-ephemeral-dispatcher@ryza-eph-1.service` is
+   running, its journal verifies the PAT identity, and the old pause flag is
+   still present. Slot 1 reuses both the state directory and pause path; copy
+   nothing. Remove the pause flag, run one `nix-eph` job, and check cleanup.
+
+To roll back, pause slot 1 using the same flag, drain it, stop the instance,
+then deploy the old generation.
+
+**Run marker recovery.** Slotctl writes a root-only `<slot>.run` file next to
+its staged credential directory (`/run/microvm-credentials/ryza-eph-1.run`
+on the pilot; other slots use `/run/microvm-credentials/forgejo-<slot>/`).
+An unknown marker is logged and scrubbed with the slot's job files once the
+VM and its support units are idle. While the VM is live or has a queued job,
+leave the marker alone. If normal cleanup still refuses (for example, a
+corrupt marker), pause and stop the dispatcher instance, confirm the VM and
+its support units are stopped with no pending jobs, then move only the
+marker aside as root. Restart the still-paused dispatcher and verify its
+scrub and runner reconciliation before unpausing. Do not reset `state.json`;
+if it was lost and Forgejo still has a dispatcher runner, reconcile that
+registration before resuming.
+
+**Operator opt-in: add a second local Ryza slot.** After verifying the
+single-slot upgrade, pause and drain both the `nix-eph` and persistent
+`nix-vm` work before changing capacity. In `machines/ryza/forgejo-runner.nix`
+reduce the persistent guests' combined budget from 6 vCPUs / 14 GiB to
+4 vCPUs / 8 GiB. In `modules/rites/_ci-slots.nix` add `ryza-eph-2` under
+`ryza.slots`: same sizing as `ryza-eph-1`, but `index = 2`. The two 5 GiB
+slot slices plus the 8 GiB persistent budget total 18 GiB of Ryza's then 24 GiB.
+Keep the host-wide pause in place during the deploy so the new instance
+starts paused. No SSH key or new PAT is needed for local slots.
+
+Before registering and again before starting, the slot requires its full
+configured image capacity plus 10 GiB free on the image filesystem
+(80 GiB per standard Ryza slot). These checks do not reserve space or
+budget for peers: provision for both sparse slots growing concurrently.
+`maxSlots` caps a pool across all slots using durable claims, not just
+running VMs. Leave it at the default or at least 2 for this test. After
+unpausing, queue a three-job `nix-eph` matrix in the pilot pool: two VMs
+should run at once and the third wait. Across both journals require one
+boot per job attempt and no duplicate registration while a claim is held.
+An unused registration from a definite pre-start refusal is deleted before
+retry. Repeated definite start refusals also back off the entire slot
+(7 seconds, doubling up to 600 seconds); the fifth consecutive refusal
+logs one escalation. A successfully submitted start resets the slot-wide
+backoff; per-handle cleanup and retry still apply. The pre-claim space
+check logs the first refusal, a changed refusal and recovery, not repeats.
+Verify cleanup for both slots. To roll back capacity, pause and drain both slots
+and the persistent work, remove `ryza-eph-2`, restore the `nix-vm` budget,
+deploy Ryza, and unpause.
+
+#### Move the dispatcher off Ryza (HOM-32 PR 7, operator only)
+
+The fleet-wide `dispatcher` settings live in `modules/rites/_ci-slots.nix`.
+On merge, `remote = false`: Ryza keeps the local dispatcher, both PAT vars,
+and its two persistent `nix-vm` guests. Only the pickup fix and watchdog
+configuration change its build. Cerberus gets no dispatcher or new vars
+prompts; its persistent runners and Caddy configuration are unchanged.
+
+With `remote = true`, the selected `host` (default `cerberus`) takes both
+PATs and the slotctl private key. No persistent Forgejo runner runs on
+the selected host. The flip disables both Cerberus `nix` runners and
+their sccache setup: `nix` capacity remains on Terra, Luna and Sol. That
+includes all of `machines.yml` (`update`, `manifests` and the per-machine
+build matrix, up to 300 min each), which then runs only within those
+nodes' runner slices (2 CPU / 4 GiB, Luna 3 GiB) instead of sometimes on
+Cerberus (3 CPU / 8 GiB): large closures can run out of memory there. Run
+one `workflow_dispatch` of `machines.yml` before the flip if in doubt;
+PR 11 moves it to its own label. Ryza
+keeps both `nix-vm` guests, their runner tokens, CI key, ncps netrc and
+sccache key until PR 12. PR 14 removes the remaining persistent runner
+code and registrations. Keep fork approvals manual until persistent
+runners are retired and their credentials rotated.
+
+Ryza loses the ephemeral dispatcher and its PATs, not the persistent
+guests' secrets. It authorizes exactly one slotctl key beside the
+existing admin keys: `restrict`, a forced command and `from=` the
+dispatcher's chart IP. The client binds to that IP and pins Ryza's
+ed25519 `openssh` var. The remote dispatcher masks the host's secret
+directories and gets only its declared private copies from systemd.
+Trust stays off; see the separate opt-in below.
+
+1. Globally pause Ryza's ephemeral dispatcher. Confirm the drain: no
+   active run or unresolved registration in any pool, no busy slot or
+   support unit, no staged credentials or job images, and old ephemeral
+   registrations gone from both forges. Drained Ryza state need not move:
+   trust was off, so there are no trust pins. Its retired-handle history
+   will not transfer; cancel stale queued attempts you do not want retried.
+   Drain both Cerberus `nix` runners too: once neither is running a job
+   (the deploy removes them and would cancel one, e.g. a 5-hour
+   `machines.yml` build), run `systemctl stop forgejo-runner-ugalabugala
+   forgejo-runner-noosphere` on Cerberus so queued `nix` jobs go to Terra,
+   Luna and Sol. Their forge rows stay registered (offline) until PR 14.
+   Do not stop Ryza's `nix-vm` guests.
+2. In the operator's working tree, set `dispatcher.remote = true` to
+   expose the new generators. Do **not** deploy or publish that flip
+   until the vars exist. Create **new** dedicated PATs as `manjo`; do not
+   reuse either Ryza token. Ugalabugala: **Public only**, **`write:user`**.
+   Noosphere: **`write:user` + `write:organization`**, not Public only
+   (the org queue is non-public). Paste only at the hidden prompts.
+
+   ```sh
+   CLAN_NO_COMMIT=1 clan vars generate cerberus --generator forgejo-ephemeral-ugalabugala
+   CLAN_NO_COMMIT=1 clan vars generate cerberus --generator forgejo-ephemeral-noosphere
+   CLAN_NO_COMMIT=1 clan vars generate cerberus --generator forgejo-slotctl-ssh
+   ```
+
+   Commit the generated vars and Clan access metadata together with the
+   flag flip. Leave the Ryza PAT vars and those tokens valid for rollback.
+3. On Cerberus, before starting the new dispatcher, set its global pause:
+   `sudo install -d -m 0700 /run/forgejo-ephemeral` then
+   `sudo touch /run/forgejo-ephemeral/pause`. Stop the drained Ryza
+   dispatcher. Deploy **Ryza first**, then **Cerberus**, while both are
+   paused. Restore the pause marker first if either host rebooted.
+4. On Cerberus check `journalctl -u 'forgejo-ephemeral-dispatcher@*'`
+   for `Forgejo PAT identity verified` on each pool and verify
+   `systemctl show -p NRestarts forgejo-ephemeral-dispatcher@ryza-eph-1.service`
+   is not increasing. Even while paused the actual dispatcher performs
+   startup `observe` and `withdraw` through its sandbox. Confirm neither
+   persistent runner is active on Cerberus. On Ryza verify both `nix-vm`
+   guests remain enabled and neither dispatcher unit nor PAT var remains.
+   Check `LoadCredential` for absence of dispatcher credentials; the two
+   persistent guests still have their own credential staging units.
+   Check root's slotctl authorization for the expected `from=` and command.
+5. Run the deferred live SSH `observe` check **from Cerberus**, still
+   paused. From `systemctl cat forgejo-ephemeral-dispatcher@ryza-eph-1.service`
+   take the `--ssh-command` wrapper path and the source path after
+   `LoadCredential=slotctl-ssh-key:` (paths only, not key contents). With
+   `wrapper` and `key_source` set to those paths:
+
+   ```sh
+   sudo systemd-run --wait --pipe --collect \
+     --property="LoadCredential=slotctl-ssh-key:$key_source" \
+     --property=RuntimeDirectory=forgejo-slotctl-probe \
+     "$wrapper" '--slot ryza-eph-1 observe'
+   ```
+
+   Require success, with `vm` and `again` idle, no busy support units and
+   `"run":null`. This exercises the pinned key, source restriction,
+   forced command and slot-side transient sandbox without starting a job.
+6. Unpause **Cerberus**. Run a reviewed `nix-eph` job and verify pickup,
+   no trust delivery, and cleanup on Ryza. Once verified, revoke both
+   old Ryza PATs and remove their obsolete per-machine vars:
+
+   ```sh
+   git rm -r -- vars/per-machine/ryza/forgejo-ephemeral-ugalabugala \
+     vars/per-machine/ryza/forgejo-ephemeral-noosphere
+   ```
+
+   The pinned Clan CLI has no command to delete abandoned per-machine
+   vars; `clan vars list ryza` checks declarations, not stale files.
+   Commit the deletions. Keep Ryza's shared CI recipients for `nix-vm`
+   now; remove them only when PR 12 retires those guests.
+
+**Rollback.** Pause and drain the remote dispatcher, then stop its
+instances. Enroll fresh Ryza PATs first if the old ones were revoked.
+On Ryza restore the pause even after a reboot:
+`sudo install -d -m 0700 /run/forgejo-ephemeral && sudo touch /run/forgejo-ephemeral/pause`.
+Set `dispatcher.remote = false`, deploy Ryza and Cerberus, verify only
+Ryza is dispatching, then unpause it. This restores Cerberus `nix`
+capacity; Ryza's `nix-vm` scheduling never changed.
+
+**Move the dispatcher role again.** Change only `dispatcher.host` in
+`modules/rites/_ci-slots.nix` to a base-tagged NixOS host with a chart
+address. The fleet refuses a dispatcher that is also a slot host
+(`forgejo-runner-ephemeral.nix`, "choose a base-tagged dispatcher with a
+chart address, separate from the slot hosts"). Since HOM-32 PR 14 every
+node hosts a large slot, so the role cannot move to Terra, Luna or Sol
+unless that node's slot is off (`slotsEnabled = false`). No persistent
+runner is left to drain on any candidate.
+Generate fresh PATs and a `forgejo-slotctl-ssh` key for the new
+dispatcher (do not copy the old private key). If trust is already
+enabled, ensure the shared CI credentials can deploy there.
+Pause and drain, stop the old dispatcher, and carry over each drained
+slot's root-owned state directory so queue identities and trust user pins
+are preserved.
+
+If `sccache-ci` is provisioned, change the credential recipients after
+draining the old dispatcher and before deploying the new one. With `old`
+and `new` set to the two host names:
+
+```sh
+git rm -- "vars/shared/sccache-ci-garage-key/credentials/machines/$old"
+clan vars fix "$new" --generator sccache-ci-garage-key
+```
+
+Commit the recipient change. This preserves the imported key; removing a
+recipient does not revoke a key the old host could already read. If the
+old host is being retired or is untrusted, still run the `git rm` first
+(clan re-encrypts to every existing recipient link), then regenerate
+instead of `fix`
+(`clan vars generate "$new" --generator sccache-ci-garage-key --regenerate`),
+then render and sync. Either way,
+`ls vars/shared/sccache-ci-garage-key/credentials/machines/` must list
+only `$new`. A regenerated key needs a recreated `GarageKey`: the
+operator imports from an immutable snapshot of the import Secret and never
+rereads the Secret. Delete the `GarageKey` as in step 8 of
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only)
+(`sccache-ci` instead of `sccache`).
+
+Pause the new host and deploy slot hosts first so they replace the old
+source/key, then deploy the new dispatcher. Repeat the SSH and job checks
+above before unpausing. Nothing follows this setting for **guest egress**:
+that is the separate `guard` setting, see "What moves with Cerberus" under
+trusted slot egress below.
+
+**Rotate a PAT.** Pause and wait for cleanup to converge with the old
+PAT as above. Create its replacement with the required scopes, regenerate
+the forge's encrypted var on the **current dispatcher host** using its
+enrollment command with `--regenerate`, and deploy the new var while paused.
+The var path does not change; the service loads PATs only at startup. Restart
+all `forgejo-ephemeral-dispatcher@<slot>.service` instances using that PAT.
+Require the new invocation's journal to confirm the expected PAT identity
+for that forge before revoking the old PAT. This verifies authentication
+and identity, not write scope. Unpause only after verifying the rotation.
+
+**Disable the pilot.** Pause, cancel any queued `nix-eph` runs you do not
+intend to leave waiting, and wait for local and remote cleanup as above.
+Disable the ephemeral services on the slot host and dispatcher; the
+Cerberus guard stays in place.
+Revoke the dedicated PATs only after cleanup; do not erase pending
+reconciliation state.
+
+#### Trusted `nix-eph` jobs (HOM-31, opt-in)
+
+Trust is off by default, including after the remote dispatcher cutover.
+With trust off the slot has no trust share.
+When it is on, every job still **boots untrusted**. No repository is
+verified at startup. After pickup, the dispatcher looks up only repos
+listed in that pool's `trust.repos`, mapping job `task_id` → task →
+`run_number` → run. The run's repo ID and owner must match the allowlist,
+and it must be on the **default branch**: a push or `workflow_dispatch`
+by someone in `trust.users`, or, only for repos with
+`trust.repos.<id>.schedules = true`, a schedule triggered by
+`forgejo-actions` (user ID `-2`). On the first idle poll with trust enabled,
+the dispatcher pins each configured trust login to its account ID, before
+it can trigger a trusted job. It keeps existing pins across restarts and
+prunes logins removed from `trust.users`. The repo must not be a pull
+mirror or have a write deploy key, and only pinned users may write its
+default branch (below). Only then does the dispatcher deliver the signing
+key and netrc. Slotctl writes them to `ryza-eph-1-trust` in the slot's
+runtime credential parent (root `0700`, files `0400`).
+The guest sees that directory as a read-only virtiofs share at `/run/ci-trust`,
+readable only by guest root. The nix-daemon's post-build hook then uploads
+builds to ncps. Fork PRs, AGit PRs (Hermes's included), fork re-runs or
+approvals by manjo, every `pull_request*` event, lookup errors and 403s get
+nothing. The job can still run up to the untrusted 90 min limit, and
+the dispatcher logs the reason. Builds finished before delivery are not
+uploaded. sccache remains off unless the pool separately enables it (see below).
+The full rule, the API fields it
+reads and who can read what (host, guest, escaped QEMU/virtiofsd) are in
+`modules/rites/_forgejo-ephemeral-trusted.nix`.
+
+On restart the dispatcher withdraws delivery and has up to 10 min to
+revalidate the same recorded task and run. Failure to revalidate stops
+the VM. An unresolved `trust.users` login keeps trust off for the pool
+until an idle poll can pin it; untrusted dispatch continues.
+
+A login in `trust.users` includes agents and tools that hold its repository
+write credentials. Forgejo also attributes deploy-key pushes to the owner,
+so any write deploy key on the repository disables trust. A dispatch on
+another branch, tag, commit SHA or `pull/N/head` is not trusted. Do not
+schedule auto-merges on fork PRs in trusted repos: a merge can land as an
+allowed user's default-branch push, including commits added after review.
+Require approvals and dismiss stale approvals on the default branch.
+
+**Precondition for `trust.repos`.** `trust.users` filters who *triggers* a
+run, never who *wrote* the code it runs: a trusted push runs whatever
+earlier writers left on the default branch, and any default-branch push, by
+anyone, re-creates the repo's schedules as `forgejo-actions`. So list a
+repository only if nobody outside `trust.users` can write its default
+branch:
+
+- The personal repo owner and every collaborator with write or admin must
+  be in `trust.users`. For org repos, every member of every team with repo
+  access must be in `trust.users`, including Owners and read-only teams.
+- A branch protection rule named exactly like the default branch (not a
+  glob) with the merge allowlist on, the push allowlist on (or pushes
+  disabled), both naming only `trust.users` and no team, and no
+  unprotected file patterns. Without a merge allowlist any writer can merge
+  a PR into the branch.
+- No write deploy key, and not a pull mirror.
+
+The dispatcher checks all three on each trust resolution. Forgejo's
+branch protection API can hide allowlist teams that have lost repository
+access, though enforcement still checks membership by team ID. The
+dispatcher therefore checks collaborators' permissions and all members of
+teams with repo access directly. An unreadable list fails closed under
+the same 10 min trust deadline. These checks see today's access, not prior
+writers; audit the default branch before adding a repo.
+
+Why no writer outside `trust.users`, not even a bot: on Forgejo 15.0.12 a
+plain writer can rename the default branch through the API (`PATCH
+/repos/<o>/<r>/branches/<name>` needs only code write), which moves the
+default branch and its exact-name rule to the new name and frees the old one
+for an unprotected branch anyone with write can push. And write is
+repository-wide: a writer can push to anyone's pull request branch and create
+any tag. A bot that opens pull requests works from its own fork instead
+([Renovate](#renovate)). If the default branch ever changes name, treat a
+branch by the old name as hostile and compare SHAs before restoring anything.
+
+A trust user's run must also be on the default branch itself, not a tag of
+the same name: a tag shows the same `prettyref`, and Forgejo resolves a
+dispatch on `master` to the tag `master` first when both exist (`ExpandRef`
+checks tags before branches). So a push or dispatch is trusted only when the
+run's server-set `event_payload.ref` is exactly `refs/heads/<default branch>`
+(logged as `push ref is not the default branch` or `dispatch ref is not the
+default branch`).
+
+**Schedules are a separate opt-in** (`schedules = true` on the repo entry,
+off by default). A scheduled run's trigger is always `forgejo-actions`, so
+trusting it means trusting whoever last wrote the default branch. Enable it
+only for a repo that meets the precondition and has a scheduled workflow
+that needs the cache, such as a nightly `nix flake update` or a cache-warming
+build of `master`. rust-app-template has it on since 2026-12-05 (its nightly `advisories` run), with large slots active.
+
+**Opt in separately (operator only).**
+
+1. Pause and drain all `nix-eph` slots. Audit the default branch and
+   verify the trust preconditions above for every `trust.repos` entry.
+2. Set `dispatcher.trustedJobs = true` in `modules/rites/_ci-slots.nix`,
+   leaving `dispatcher.remote` unchanged. The shared flag enables the
+   dispatcher verdict and the slot-side `deliver` and trust share.
+   Enroll replacement PATs with **`read:repository`** in addition to
+   the dispatch scopes on both forges; regenerate their vars on the
+   active dispatcher host. **Not Public only**, even for public repos: a
+   Public only PAT cannot use repo-admin endpoints (Forgejo's public-repos
+   authorization reducer disables admin override), so the deploy-key,
+   branch protection and collaborator checks answer 403 and trust never
+   resolves (`trust lookup pending: Forgejo deploy keys: HTTP 403`).
+   Repository protection, deploy-key and collaborator probes require
+   repo admin; org team member reads are included in the required
+   `write:organization` scope.
+3. Deploy the paused slot hosts first, then the dispatcher. On a
+   remote dispatcher this also deploys `nix-ci-signing-key` and
+   `ncps-upload-auth`. Verify its PAT identity checks and unpause.
+4. Put a temporary `workflow_dispatch` workflow on rust-app-template's
+   default branch with `runs-on: nix-eph`. Dispatch it **as manjo against
+   that branch**. In the job, wait at least 30 seconds for pickup and
+   delivery, then build a fresh trivial Nix derivation using the repo's
+   pinned Nixpkgs and a name keyed by `GITHUB_RUN_ID` and
+   `GITHUB_RUN_ATTEMPT`, with `--no-substitute --print-out-paths`.
+   Require `trusted: run #N (workflow_dispatch); delivered CI upload credentials`
+   and check the resulting path's narinfo on ncps for the current CI key
+   (the `vars/shared/nix-ci-signing-key/key.pub/value` prefix, such as
+   `ci.noosphere.uk-2:`).
+   Existing default-branch workflows use `nix` or `nix-vm`; a plain
+   master merge does not exercise this test.
+
+**Verify the negative case and cleanup.**
+
+- Manually approve a reviewed fork PR probe on `nix-eph` and require:
+  - a Hermes PR logs `untrusted: run #M (fork or AGit pull request); CI upload credentials withheld`,
+    and re-running it as manjo logs the same.
+- An unlisted repo gets an untrusted verdict without repository calls.
+  `trust lookup pending: … HTTP 403…` after pickup can indicate missing
+  `read:repository`, insufficient repository permissions (including admin
+  permission for deploy-key and branch protection listing), or a Public only
+  PAT on a private repo. `Forgejo trust user: HTTP 404` or `307` means a
+  `trust.users` login was deleted, renamed or isn't visible to the PAT.
+- If a trusted user's account is recreated under the same login, its runs
+  log `ID differs from the pinned trust user`. To accept the new account,
+  first remove the login from `trust.users` (and remove the trusted repos
+  while the list would be empty). Restart every affected dispatcher and
+  let it prune its pins, then re-add the login after verifying the new
+  account. Do not edit state files.
+- The isolation probe above still applies: `$CREDENTIALS_DIRECTORY` holds
+  only the five one-job runtime inputs. A trusted job can still check that
+  `/run/ci-trust` is unreadable to it
+  (`! ls /run/ci-trust`). Never print the files.
+- After the VM stops, Ryza's `ryza-eph-1-trust` directory is gone.
+
+**Rotation.** Trusted jobs never see the key bytes, only the hook does.
+But a trusted job can get anything it builds signed, so treat the key as
+exposed to trusted code. The persistent runners still hand the same key,
+netrc and the sccache RW key to every job they run, approved fork PRs
+included. Once PR 12 retires Ryza's guests, remove their obsolete
+per-machine runner vars after deleting the registrations. The pinned
+Clan SOPS backend does not prune a machine that stops declaring a shared
+generator. Remove only Ryza's links, then use Clan to re-encrypt each
+var from a machine that still declares it (Terra on the default rollout
+for upload credentials, Phalanx for workstation sccache):
+
+```sh
+git rm -- vars/shared/nix-ci-signing-key/key/machines/ryza \
+  vars/shared/ncps-upload-auth/netrc/machines/ryza \
+  vars/shared/sccache-garage-key/credentials/machines/ryza
+CLAN_NO_COMMIT=1 clan vars fix terra --generator nix-ci-signing-key
+CLAN_NO_COMMIT=1 clan vars fix terra --generator ncps-upload-auth
+CLAN_NO_COMMIT=1 clan vars fix phalanx --generator sccache-garage-key
+```
+
+Verify the three `machines/ryza` links are gone and no recipient group
+still grants Ryza access; commit the links and re-encrypted files.
+Neither that cleanup nor Git deletion invalidates old ciphertext or
+keys already copied. The CI signing key, ncps netrc and sccache key are
+rotated after the persistent runners are retired, in
+[Rotate the CI keys](#rotate-the-ci-keys-hom-32-pr-15-operator-only). If you
+see unexpected delivery: pause, follow that section for the CI key and
+netrc, and audit recent uploads.
+
+**Trust-only rollback.** Pause first: `sudo touch /run/forgejo-ephemeral/pause`
+on the dispatcher host is the immediate kill switch, and it stops new
+dispatches. Drain all slots, and verify their trust directories are gone.
+Set `dispatcher.trustedJobs = false` without changing `dispatcher.remote`
+or `dispatcher.host`. If the Ryza takeover is on (it always takes `nix`
+since HOM-32 PR 16), set `untrustedTakeover = true` in the same commit. That
+is a data change in `_ci-slots.nix`, never a code edit, and the takeover
+stays (docs/manual.md "Ryza takeover"). Deploy both ends, check that
+`--trusted-jobs` and the share are gone, then unpause the same dispatcher.
+After verification, rotate the PATs to remove `read:repository`.
+
+#### Rotate the CI keys (HOM-32 PR 15, operator only)
+
+Rotate three credentials: the CI signing key (`nix-ci-signing-key`, now
+named `ci.noosphere.uk-2`), the ncps upload password (`ncps-upload-auth`)
+and the shared workstation sccache key (`sccache-garage-key`). Rotate,
+don't just re-encrypt. Removing a recipient doesn't revoke what that host
+could already read, for two reasons:
+
+- The persistent runners handed the key, the netrc and the sccache RW key
+  to every job they ran, approved fork PRs included, and kept job-written
+  executables between jobs.
+- `mars` was a stale recipient of `ncps-upload-auth` until 16a0d950. The
+  old ciphertext is still in Git history and opens with mars's key, so the
+  password must change.
+
+**No overlap is needed for the signing key.** ncps checks
+`trustedUploadKeys` only on upload. It then keeps the uploader's
+signature, adds its own, and clients trust only ncps's key
+(`ncps.noosphere.uk-1`). Paths uploaded with `-1` keep substituting, no
+machine's nix.conf changes, and ncps lists only the current key. An upload
+still signed `-1` would also carry the old netrc and fail basic auth first.
+
+Work from a clean, up-to-date `master` checkout. Run every step to the end
+before you start the next.
+
+1. **Preconditions.** PR 14 is deployed, and on both forges
+   **Site Administration → Actions → Runners** shows only `eph-*` rows.
+   This PR is merged. On its own it changes no machine and no manifest:
+   the new key name applies only on the next generation.
+2. **Pause.** On the dispatcher host
+   (`nix eval --raw .#lib.ciDispatcher.host`, currently cerberus), run
+   `sudo touch /run/forgejo-ephemeral/pause` and wait until every slot is
+   idle, as in "Pause before maintenance, rotation or disable".
+3. **Prune stale recipients.** Clan re-encrypts a regenerated var to every
+   recipient link that exists, so first remove the links of machines that
+   no longer declare the generator. PR 13 and PR 14 leave them behind on
+   the nodes and cerberus:
+
+   ```bash
+   declared=$(mktemp) stale=$(mktemp)
+   nix eval --json .#nixosConfigurations --apply \
+     'cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.clan.core.vars.generators) cs' >"$declared"
+   for gen in nix-ci-signing-key ncps-upload-auth sccache-garage-key; do
+     for link in vars/shared/"$gen"/*/machines/*; do
+       [ -e "$link" ] || continue # an unmatched glob is not a link
+       m=${link##*/}
+       jq -e --arg m "$m" --arg g "$gen" '(.[$m] // []) | any(. == $g)' "$declared" >/dev/null ||
+         echo "$link"
+     done
+   done >"$stale"
+   cat "$stale"
+   ```
+
+   The expected lists assume PR 14 is merged **and deployed**. Before
+   that, the nodes and cerberus still declare these generators, the loop
+   lists less, and the rotation would re-encrypt to them. In that case,
+   stop and finish PR 14 first. After PR 14, expect luna, sol and terra on
+   the two CI vars, and cerberus, luna, sol and terra on
+   `sccache-garage-key`. The links left should be the dispatcher host for
+   the CI pair and the workstations for sccache. Review the list. Keep the
+   `users/` links.
+
+   Removing links alone breaks Clan. Its health check compares a secret's
+   sops recipients with its links, and fewer links counts as a mismatch.
+   `clan vars generate` and `clan machines update` (which checks **every**
+   machine) then abort with "recipient keys were added … could have been
+   a malicious actor". That message is expected if you skip the
+   re-encryption. Re-encrypt each var from a machine that still declares
+   it, as in the Ryza cleanup under **Rotation** above:
+
+   ```bash
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   ws=phalanx                                       # any workstation that declares sccache-garage-key
+   xargs -a "$stale" git rm -q --
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator nix-ci-signing-key
+   CLAN_NO_COMMIT=1 clan vars fix "$host" --generator ncps-upload-auth
+   CLAN_NO_COMMIT=1 clan vars fix "$ws" --generator sccache-garage-key
+   git status -- vars sops
+   ```
+
+   Commit the removed links and the re-encrypted files of the three vars.
+   This only stops new reads of the current ciphertext. The rotation
+   itself follows.
+4. **Regenerate the CI pair** on the dispatcher host (`$host` from step 3):
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator nix-ci-signing-key --regenerate
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator ncps-upload-auth --regenerate
+   cat vars/shared/nix-ci-signing-key/key.pub/value
+   ls vars/shared/nix-ci-signing-key/key/machines vars/shared/ncps-upload-auth/netrc/machines
+   git status -- vars sops
+   ```
+
+   Require `ci.noosphere.uk-2:` and only `$host` in both listings. Leave
+   unrelated var changes out. Commit `vars/shared/nix-ci-signing-key` and
+   `vars/shared/ncps-upload-auth`.
+5. **Render ncps.** Copy only the ncps manifests from the render. The
+   other apps may carry unrelated drift:
+
+   ```bash
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/ncps
+   install -m 0644 "$out"/ncps/*.yaml "$dst"/
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Require exactly four modified files: `ConfigMap-ncps` (the `-2` key),
+   `SopsSecret-ncps-upload-auth`, and the `checksum/config` annotations in
+   `StatefulSet-ncps` and `CronJob-ncps-fsck`. Commit them, merge, and
+   sync `ncps` in ArgoCD. ncps restarts. From then on, an upload needs
+   the `-2` signature and the new password. Nothing uploads while paused.
+6. **Deploy the dispatcher host**, still paused:
+   `clan machines update "$host"`. The service reads the key and netrc
+   through LoadCredential only at startup, and a secret-only deploy
+   doesn't restart it. Restart every slot's dispatcher, check that they
+   are all active again, then unpause:
+
+   ```bash
+   sudo systemctl restart 'forgejo-ephemeral-dispatcher@*.service'
+   systemctl list-units 'forgejo-ephemeral-dispatcher@*.service'
+   sudo rm /run/forgejo-ephemeral/pause
+   ```
+7. **Verify the CI pair.** After the next trusted run, take a path it
+   uploaded and fetch its narinfo:
+   `curl -s https://ncps.noosphere.uk/<hash>.narinfo | grep ^Sig:`.
+   Require both `ci.noosphere.uk-2:` and `ncps.noosphere.uk-1:`. Paths
+   uploaded before the rotation still show `-1`, which is expected. A 401
+   or `rejecting untrusted narinfo` in the job's upload hook means the
+   host and ncps disagree: repeat steps 5 and 6. Don't restore the old
+   ciphertext, because that is the exposed material.
+8. **Rotate the workstation sccache key.** Step 3 already pruned and
+   re-encrypted the links. Use the same `$ws`, a workstation that declares
+   the var:
+
+   ```bash
+   CLAN_NO_COMMIT=1 clan vars generate "$ws" --generator sccache-garage-key --regenerate
+   ls vars/shared/sccache-garage-key/credentials/machines
+   ```
+
+   Render as in step 5, but copy only
+   `garage-operator/SopsSecret-sccache-s3-import.yaml`. Commit the var and
+   that manifest, merge, and sync `garage-operator`. **The `GarageKey`
+   doesn't follow the new Secret.** The operator imports from its own
+   immutable snapshot of the import Secret and never rereads the Secret,
+   so delete the `GarageKey`. Its finalizer deletes the old key in Garage
+   and the snapshot goes with it. ArgoCD recreates the `GarageKey`, which
+   then imports the new pair. `GarageBucket/sccache` is a separate object,
+   so the bucket and its objects stay.
+
+   The recreated key snapshots whatever the import Secret holds at that
+   moment, so check the live Secret first. Print the access key IDs only,
+   never the secret:
+
+   ```bash
+   live=$(kubectl --context default -n garage-operator get secret sccache-s3-import \
+     -o jsonpath='{.data.access-key-id}' | base64 -d)
+   new=$(clan vars get "$ws" sccache-garage-key/credentials | awk '$1 == "aws_access_key_id" {print $3}')
+   echo "live=$live new=$new"
+   ```
+
+   Require `live` = `new`. If they differ, the SopsSecret hasn't synced
+   yet. Don't delete the `GarageKey` then: the new one would snapshot the
+   old pair, whose key the finalizer has just deleted. Once they match:
+
+   ```bash
+   kubectl --context default -n garage-operator delete garagekey sccache
+   # ArgoCD recreates it (sync garage-operator if it does not)
+   kubectl --context default -n garage-operator get garagekey sccache -o json |
+     jq '{ready: .status.conditions, accessKeyId: .status.accessKeyId, buckets: .status.buckets}'
+   ```
+
+   Require Ready, `.status.accessKeyId` equal to `$new`, and only `sccache` (read and write, not owner) in
+   the buckets. Until each workstation is deployed, its sccache fails
+   against Garage. Deploy every machine still listed under
+   `vars/shared/sccache-garage-key/credentials/machines` right away, then
+   check that a cargo build on one of them gets cache hits
+   (`sccache --show-stats`). The rotation stops new writes with the old
+   key. Objects an old holder already wrote expire under the bucket's
+   7-day lifecycle: wait 7 days, or empty the bucket.
+9. **Repository Actions secrets** (plan D10). Jobs on the persistent
+   runners could read these too. Rotate the write-capable ones:
+   - **Harbor robots** (`HARBOR_PASSWORD`): regenerate
+     `tofunix-harbor-robot-<product>`, bump that robot's `secretVersion`
+     (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
+     keeps the old secret), then plan and apply.
+   - **`CI_PUSH_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.ci-bot-omnissiah`.
+   - **`ADVISORY_PR_TOKEN`**:
+     `nix run .#tofunix -- apply -replace=gitea_token.advisory-bot-rust-app-template`
+     (see [Advisory bot](#advisory-bot); before that takeover, mint a new
+     PAT by hand and revoke the old one).
+   - **`NTFY_TOKEN`**: it is the `ntfy-access` publisher token, shared with
+     Alertmanager. Regenerate that var, then render, sync and apply.
+   - **`REGISTRY_TOKEN`** (fishing, nopresh): one PAT of manjo's with
+     `write:package` only, in the `tofunix-forgejo-registry-token` var;
+     tofunix writes it to both repositories. Mint a new one under manjo's
+     **Settings → Applications**, paste it at the prompt of `clan vars
+     generate terra --generator tofunix-forgejo-registry-token --regenerate`
+     (a Forgejo PAT is 40 hex characters; check the length with `sops
+     decrypt --input-type yaml --extract '["forgejo_token"]'
+     vars/shared/tofunix-forgejo-registry-token/tofunix-forgejo-registry-token/value
+     | wc -c`), commit, apply, then delete the old PAT. It can't be minted by tofunix or replaced by the
+     Actions token: only a user can push packages under its own name
+     (Forgejo 15 `services/packages/perm.go`; the Actions user gets read).
+
+PR 16 then only drops the label aliases: ncps never trusted more than the
+current CI key.
+
+#### Trusted slot egress (HOM-32 PR 8, opt-in)
+
+Trusted jobs need Garage S3 (sccache, PR 10), Harbor and ntfy. Cerberus's
+Caddy answers 403 to all three for a slot's untrusted source (`ryza-eph`,
+`192.168.1.249`). Trust is known only after pickup, so a trusted run
+switches to a second source mid-job. Off by default:
+`hosts.<host>.egress.trusted = null` in `modules/rites/_ci-slots.nix` means
+no address, no units, no NAT rule, no Caddy matcher or S3 site, no extra
+guest pins and no `--trusted-egress` flag.
+
+With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
+[network chart](../modules/cartographa/_chart.nix)):
+
+- **Address.** The slot host carries the address as a /32 on its uplink,
+  with `DuplicateAddressDetection=ipv4` and a 3 s probe window
+  (`IPv4DuplicateAddressDetectionTimeoutSec`; the 200 ms default misses a
+  device that answers late, e.g. a sleepy phone). networkd probes (RFC
+  5227, like `arping -D`) before it adds or re-adds the address:
+  - If another device holds it at that moment, networkd never adds it.
+    It re-probes about twice a second for as long as the conflict lasts,
+    and the link stays `configuring` (`networkctl status ens18`). The
+    default route, `.45` and `.249` are configured anyway, and nothing
+    waits for the link to be online. As soon as that device goes quiet,
+    networkd takes `.240` back on its own.
+  - If a device starts using it after networkd added it, networkd defends
+    once and drops the address on the second conflict. It is not re-added
+    until networkd next reconfigures the link.
+- **Switch.** Only after a successful `deliver` does the dispatcher call
+  slotctl `egress trusted RUN` (Nix passes `--trusted-egress` when the slot
+  host has the address). With `trustedJobs` off there is no delivery, so
+  it never calls it. slotctl refuses unless the host has trusted egress,
+  the slot delivers, the VM is running with no job queued, and both
+  credentials are in the trust share. Then it starts the root unit
+  `forgejo-ephemeral-trusted-egress@<slot>` (`Type=notify`). The unit checks
+  that the /32 is still on the uplink and runs `arping -q -D -c 2 -w 3 -I
+  <uplink> <address>`. Then it inserts, first in the chain and above the
+  guard's default SNAT rule:
+  `POSTROUTING -s <slot-ip>/32 -d <guard>/32 -p tcp --dport 443 -o <uplink> -j SNAT --to-source <trusted>`.
+  The filter chains don't change. DNS and public HTTPS keep the untrusted
+  source; only HTTPS to the guard moves.
+- **Lifetime.** The unit lives only as long as the address. It watches
+  `ip monitor address` (re-checking every 5 s). If the address leaves the
+  uplink, for example dropped on a conflict mid-run, the unit ends, the
+  rule goes, and the run is back on the untrusted source: the forges and
+  ncps keep working, and S3, Harbor and ntfy get 403 again. Otherwise it
+  stops with the VM (`BindsTo`). It restarts with the slot's firewall guard
+  and follows its reloads, so it stays first.
+- **Fail closed.** `ExecStop` and `ExecStopPost` (which also runs after a
+  failed or timed-out stop) delete the rule and the flows NATed through it
+  (`conntrack -D --orig-src <slot-ip> --reply-dst <trusted>`). iptables
+  waits at most 5 s per call for the xtables lock, and only `iptables -C`
+  exit 1 counts as "absent". Isolation doesn't depend on any of that,
+  though: before every boot the VM's root preflight refuses unless
+  - the unit is `inactive` (not `failed`, nothing queued),
+  - `iptables -t nat -S POSTROUTING` has no trusted rule for the slot's
+    IP, in any form, and
+  - `conntrack -L` succeeds and has no flow from the slot's IP mapped to
+    the trusted address.
+
+  slotctl `withdraw` (also at every dispatcher start) and `scrub` run the
+  root `forgejo-ephemeral-trusted-egress-cleanup@<slot>`. It stops the
+  unit, removes any rule or flow left behind, clears the failed state, and
+  then checks that the unit is inactive and nothing is left. If anything
+  is left, slotctl returns `egress-cleanup-failed` and keeps the run
+  marker. The dispatcher then refuses the slot (`trusted egress left a NAT
+  rule or flow the cleanup could not remove; refusing slot reuse`) and
+  retries the cleanup each idle pass. No next job boots on it.
+- **Caddy on the guard.** With `dispatcher.sccacheCiRo = false`,
+  `@blockedEphemeral` (every untrusted source) allows only
+  `forge.ugalabugala.org`, `ncps.noosphere.uk` and `forge.noosphere.uk`.
+  When `dispatcher.sccacheCiRo = true`, `@blockedEphemeral` also admits
+  `s3.main.garage.noosphere.uk` so the S3 site below can apply its narrow
+  read-only rule for untrusted sources. `@blockedEphemeralTrusted` (every
+  trusted source) allows those plus `s3.main.garage.noosphere.uk`
+  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk` and
+  `ntfy.ugalabugala.org`. Guests pin all six to the guard. From the
+  untrusted source, Harbor, ntfy, and any unsigned/root/RW/write S3
+  request still get 403.
+- **S3 site.** `*.noosphere.uk` covers one label only, so the guard gets
+  its own site `s3.main.garage.noosphere.uk`. It relays to the Traefik VIP
+  with Host and SNI preserved and uses a DNS-01 certificate, like the
+  wildcard. Trusted slot sources get full path-style S3. With
+  `dispatcher.sccacheCiRo = true`, untrusted slot sources get **only**
+  `GET`/`HEAD` requests to `/sccache-ci/<object>` (raw URI validated: no
+  bucket listing, query string, percent-encoding or traversal) whose single
+  SigV4 `Authorization` header carries the read-only access key ID.
+  Everyone else who reaches Caddy there (LAN clients, Pangolin/VPN,
+  Stygies, and any RW-signed or unsigned request from `.249`) gets 403, so
+  S3 is not newly exposed through Cerberus. LAN clients keep resolving the
+  name straight to the VIP.
+- **Refusals** are fixed slotctl codes. `egress-address-conflict` (another
+  host answered the probe) and `egress-address-missing` (networkd dropped
+  the /32) count only if that very start ran the unit's main process and
+  it exited with that code. A start that never ran it (a failed dependency,
+  a start limit, a lost reply) is `egress-failed`. Conflict and missing
+  hold for the rest of the run, which keeps its credentials: ncps uploads
+  still work, but S3, Harbor and ntfy don't. The dispatcher logs `trusted
+  egress refused for this run: …; it stays on the untrusted source` once.
+  Other failures (`egress-failed`, `egress-not-delivered`, …) are retried
+  at each busy poll and logged once per message as `trusted egress
+  pending: …`.
+
+**Duplicate-address guard and the router.** The router's DHCP pool can't
+be inspected. On 2026-11-26, ARP from Ryza got no answer for .240–.242 and
+.244–.247, and .243 is keksic. So the block .240–.247 (minus .243) is kept
+for slot SNAT sources, and the slot host probes before each use instead of
+trusting the pool. The probes don't make sharing safe: while a device holds
+`.240`, trusted egress is refused or ends early, and a device that answers
+slower than the probe window can briefly have neighbours' ARP caches point
+its address at Ryza. **The real fix is to exclude .240–.247 from the
+router's DHCP pool**; do it as soon as someone has router access.
+
+**Enable (operator only).**
+
+1. On Ryza, check the address: `sudo arping -D -c 3 -I ens18 192.168.1.240`
+   must exit 0 (`Received 0 response(s)`). If anything answers, choose
+   another free address from the block for `ryza-eph-trusted` in the chart.
+2. Set `hosts.ryza.egress.trusted = "ryza-eph-trusted";` in
+   `modules/rites/_ci-slots.nix`. Leave `dispatcher` unchanged.
+3. Deploy **Cerberus first**, so the matcher exists before any slot can use
+   the address. Deploying Cerberus restarts its dispatcher (startup
+   `withdraw`), so deploy while the slot is idle or paused:
+   `clan machines update cerberus`. Check that `caddy.service` is active,
+   and that `grep -A3 '@blockedEphemeral' /etc/caddy/caddy_config` shows
+   both matchers: `remote_ip 192.168.1.249` with exactly the three names
+   above, and `remote_ip 192.168.1.240` with exactly the six. Also check
+   that `grep -A2 '^s3.main.garage.noosphere.uk' /etc/caddy/caddy_config`
+   shows the site with `@notTrustedCI not remote_ip 192.168.1.240`, and
+   that the dispatcher runs with `--trusted-egress` (`systemctl cat
+   forgejo-ephemeral-dispatcher@ryza-eph-1.service`).
+4. Pause on Cerberus (`sudo touch /run/forgejo-ephemeral/pause`), wait for
+   the slot to go idle, then `clan machines update ryza`. On Ryza check:
+   - `ip -4 -o address show dev ens18` lists `192.168.1.240/32`, and
+     `networkctl status ens18` says `configured`;
+   - `systemctl status forgejo-ephemeral-trusted-egress@ryza-eph-1` is
+     inactive;
+   - `sudo iptables -t nat -S POSTROUTING | grep -c 192.168.1.240` prints
+     `0`.
+
+   `conntrack` is installed with the gate on. Unpause.
+5. From Ryza's host (not a slot), with trust still off:
+
+   ```sh
+   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105)
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://s3.main.garage.noosphere.uk/  # 403 (Caddy)
+   curl -sS "${r[@]}" --interface 192.168.1.240 https://s3.main.garage.noosphere.uk/  # Garage S3 XML; AccessDenied means reachable
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://harbor.noosphere.uk/api/v2.0/ping  # 200
+   curl -sS -o /dev/null -w '%{http_code}\n' --resolve s3.main.garage.noosphere.uk:443:192.168.1.105 https://s3.main.garage.noosphere.uk/  # 403: Ryza's own .45 is not CI
+   ```
+
+   This proves that Ryza holds `.240` on the LAN (`--interface` needs it
+   assigned), that the router path to Cerberus keeps the source, and that
+   both matchers and the S3 site work by source. It does **not** exercise
+   the slot path: the tap FORWARD chain, the SNAT rule and the egress
+   unit. That needs a delivered trusted run, so it waits for the trust
+   flip (`trustedJobs`, above). Don't start the unit by hand to test it.
+   It binds to the VM, so an untrusted job would get the trusted source,
+   and with the VM down the VM preflight refuses anyway.
+6. After the trust flip, extend the trusted `workflow_dispatch` probe
+   (trusted step 4 above). After delivery, `curl -sS
+   https://s3.main.garage.noosphere.uk/` must return S3 XML and `curl -sS -o
+   /dev/null -w '%{http_code}\n' https://harbor.noosphere.uk/api/v2.0/ping`
+   must return 200. Cerberus's journal logs `trusted egress: the run now
+   leaves from the slot host's trusted source`. While the job runs,
+   `sudo iptables -t nat -S POSTROUTING` on Ryza lists the trusted rule
+   first. The same curls in a reviewed fork PR probe get Caddy's 403.
+   After the VM stops: `sudo iptables -t nat -S POSTROUTING | grep -c
+   192.168.1.240` prints `0`, `sudo conntrack -L --orig-src 10.99.2.2
+   --reply-dst 192.168.1.240` lists no flows, and the unit is inactive. On
+   a conflict, the unit's journal says `another host answers ARP for
+   192.168.1.240 on ens18; not taking the address`. If the address goes
+   mid-run, it says `trusted egress for ryza-eph-1 ends: 192.168.1.240
+   left ens18; back to the untrusted source`.
+
+**Rollback.** Pause on Cerberus and wait for every slot on the host to go
+idle. If the Ryza takeover is on (it always takes `nix` since HOM-32
+PR 16), set `untrustedTakeover = true` in the same commit that sets the gate to null.
+That's data in `_ci-slots.nix`, not a code edit (docs/manual.md "Ryza takeover").
+Then, **before** setting the gate to null, check on Ryza that no rule or
+flow is left (with the takeover's extra slots, check each
+`ryza-eph-<n>`):
+
+```sh
+sudo iptables -t nat -S POSTROUTING | grep -c 192.168.1.240                  # must print 0
+sudo conntrack -L --reply-dst 192.168.1.240 2>/dev/null | grep -c 10.99.     # must print 0
+systemctl is-active forgejo-ephemeral-trusted-egress@ryza-eph-1             # inactive
+```
+
+If either count isn't 0, run `sudo systemctl start
+forgejo-ephemeral-trusted-egress-cleanup@ryza-eph-1` and check again. With
+the gate off that unit no longer exists, and nothing would remove a
+leftover rule. Then set `egress.trusted = null` and deploy **Ryza first**,
+which removes the units and the address. Only then deploy Cerberus, which
+removes the matcher, the S3 site and the flag. In the opposite order the
+trusted source would briefly face Caddy with no matcher, as an ordinary LAN
+client. Unpause.
+
+**What moves with Cerberus.** One setting, `guard` in
+`modules/rites/_ci-slots.nix`, names the machine slot guests may reach on
+the LAN. It sets the guests' DNS server and host pins, the slot firewall's
+DNS/HTTPS exceptions and the trusted SNAT rule's destination. Moving
+it also means moving what that machine serves: the Caddy matchers and the
+S3 site (`machines/cerberus/proxy.nix`; evaluation fails if `guard` names
+another machine), the forge, the ncps relay, and the `*.noosphere.uk`
+relay to Harbor, plus ntfy. The slot SNAT addresses stay with their slot
+hosts. The dispatcher role (`dispatcher.host`, with the PAT vars, slotctl
+SSH key and access to the shared `sccache-ci-garage-key`) moves separately.
+
+#### CI-only sccache bucket (HOM-32 PR 9, operator only)
+
+`sccache-ci` is a separate `garage-main` bucket with a 150 GiB quota,
+seven-day object expiry, and seven-day incomplete multipart upload abort.
+Its imported key has read and write on `sccache-ci` only, no bucket
+ownership and no access to the shared workstation `sccache` bucket.
+The three CI objects render only when the shared import var exists.
+`dispatcher.sccacheCi` defaults to false, so machine updates cannot
+generate the var on merge. The declaration requires remote dispatcher
+mode, which is also required to enable sccache for a pool.
+
+1. In `modules/rites/_ci-slots.nix`, set `dispatcher.sccacheCi = true`.
+   Generate the shared var and inspect every changed var before staging:
+
+   ```sh
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator sccache-ci-garage-key
+   git status -- vars sops
+   ```
+
+   If any unrelated vars or SOPS files changed, leave them out and resolve
+   them separately. Commit the gate and the new shared var:
+
+   ```sh
+   git add -- modules/rites/_ci-slots.nix vars/shared/sccache-ci-garage-key
+   git commit -m "chore(ci): provision the sccache-ci Garage key"
+   ```
+
+   The next dispatcher-host deploy with this change adds the root-only
+   `/run/secrets/vars/sccache-ci-garage-key/credentials` file. No dispatcher
+   loads it until a pool enables sccache. Slot hosts with trusted jobs and
+   trusted egress switch to the sccache-capable slotctl and scrub and add
+   the guest wrapper and environment, but receive no key until a pool
+   enables it and a trusted run is confirmed.
+
+2. Build the render in the Nix store and copy only the three new manifests.
+   The pending Garage operator v0.9.0 → v0.9.1 drift is a separate change.
+   Start with no local changes under `modules/noosphere`.
+
+   ```sh
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/garage-operator
+   for f in GarageKey-sccache-ci GarageBucket-sccache-ci SopsSecret-sccache-ci-s3-import; do
+     install -m 0644 "$out/garage-operator/$f.yaml" "$dst/$f.yaml"
+   done
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Require exactly those three `??` entries. Then stage and commit:
+
+   ```bash
+   git add -- "$dst"/{GarageKey-sccache-ci,GarageBucket-sccache-ci,SopsSecret-sccache-ci-s3-import}.yaml
+   git commit -m "chore(taghmata): render the sccache-ci Garage resources"
+   ```
+
+   Merge the provisioning commits, then sync `garage-operator` in ArgoCD.
+3. Check reconciliation. `default` is the taghmata context; the workstation's current context is not.
+
+   ```sh
+   kubectl --context default -n garage-operator get garagekey sccache-ci -o json | jq '.status'
+   kubectl --context default -n garage-operator get garagebucket sccache-ci -o json | jq '.status'
+   ```
+
+   Require current generations and Ready status on both. The key's
+   `.status.buckets` must contain only `sccache-ci` with read and write
+   enabled and owner false. The bucket's `.status.quotaUsage.sizeLimit`
+   must be `161061273600` (150 GiB) and its `.status.lifecycleRules` must
+   show `expire-after-7-days` enabled.
+4. On an authorized workstation, port-forward the Garage S3 API:
+
+   ```sh
+   kubectl --context default -n garage-operator port-forward svc/garage-s3-api 3900:3900
+   ```
+
+   In another terminal, use `nix shell nixpkgs#awscli2` and set `host` as
+   in step 1. The probe reads that host's Clan var into a private temporary
+   file, not the workstation's `sccache` credentials.
+
+   ```bash
+   (
+     set -euo pipefail
+     umask 077
+     tmp=$(mktemp -d)
+     trap 'rm -rf -- "$tmp"' EXIT
+     unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+     unset AWS_ROLE_ARN AWS_WEB_IDENTITY_TOKEN_FILE AWS_PROFILE AWS_DEFAULT_PROFILE
+     clan vars get "$host" sccache-ci-garage-key/credentials > "$tmp/credentials"
+     export AWS_SHARED_CREDENTIALS_FILE="$tmp/credentials" AWS_CONFIG_FILE="$tmp/config"
+     export AWS_EC2_METADATA_DISABLED=true
+     aws configure set s3.addressing_style path --profile default
+     s3() { aws --profile default --region main --endpoint-url http://127.0.0.1:3900 s3api "$@"; }
+     key="hom32-pr9-probe-$(basename "$tmp")"
+     printf 'sccache-ci probe\n' > "$tmp/input"
+     s3 put-object --bucket sccache-ci --key "$key" --body "$tmp/input"
+     s3 get-object --bucket sccache-ci --key "$key" "$tmp/output"
+     cmp "$tmp/input" "$tmp/output"
+     test "$(s3 list-objects-v2 --bucket sccache-ci --prefix "$key" --max-items 1 --query 'Contents[0].Key' --output text)" = "$key"
+     s3 delete-object --bucket sccache-ci --key "$key"
+
+     denied() {
+       if "$@" >"$tmp/denial" 2>&1; then
+         echo "Unexpectedly allowed: $*" >&2
+         return 1
+       fi
+       grep -F '(AccessDenied)' "$tmp/denial"
+     }
+     denied s3 get-object --bucket sccache --key "$key" "$tmp/forbidden"
+     denied s3 put-object --bucket sccache --key "$key" --body "$tmp/input"
+     denied s3 put-bucket-cors --bucket sccache-ci --cors-configuration \
+       '{"CORSRules":[{"AllowedMethods":["GET"],"AllowedOrigins":["*"]}]}'
+   )
+   ```
+
+**Rollback.** Before syncing, revert the provisioning commits. After
+sync, stop any consumers, revert the provisioning commits, and sync with
+prune. This removes the CI key and SopsSecret-backed import Secret, but
+ArgoCD leaves the `GarageBucket`: the operator sets an owner reference
+to `GarageCluster`. Garage won't delete a non-empty bucket. Wait at least
+seven days after the last upload for object expiry and multipart cleanup,
+check that the CI bucket is empty (zero objects and no incomplete
+uploads), then delete it:
+
+```sh
+kubectl --context default -n garage-operator get garagebucket sccache-ci -o json \
+  | jq '.status | {quotaUsage, incompleteUploads}'
+kubectl --context default -n garage-operator delete garagebucket sccache-ci
+```
+
+The workstation bucket is not part of the rollback.
+
+#### sccache for trusted nix-eph jobs (HOM-32 PR 10, opt-in)
+
+`services.imperium.forgejoEphemeral.pools.<pool>.sccache.enable` defaults
+to `false`. Only after pickup and the HOM-31 trust recheck does the
+dispatcher deliver the optional `sccache-credentials` file. The guest
+publishes it as `/run/ci-sccache/credentials` (`root:forgejo-one-job`,
+`0440`). **It is readable by trusted job code** and grants read and write
+access to the whole CI-only bucket. Enabling sccache on several pools
+lets each pool's trusted code run code in the others' trusted jobs
+through the shared cache. Enabled pools must have the same `trust.users`
+set, and all allowlisted repos must belong to one trust domain. Matching
+logins across forges must be controlled by the same trusted people; Nix
+cannot check that. Use separate buckets and keys for independent trust
+domains. The upload credentials remain root-only.
+
+All jobs boot without the cache credential. The `sccache` wrapper runs
+the compiler directly until the file appears (and does not start a
+server for `sccache` subcommands). Withdraw removes the guest copy; the
+VM stop scrubs the host share, and the guest's `/run` is disposable.
+Withdrawal cannot revoke a key a trusted job has already read.
+
+The runner uses `CARGO_HOME=/var/lib/forgejo-one-job/cargo` in every slot.
+sccache sends path-style S3 requests to
+`https://s3.main.garage.noosphere.uk/sccache-ci/…` in region `main`.
+The guest pins the exact endpoint hostname to the PR 8 guard. Path-style
+keeps Host/SNI on the guard's exact S3 site (not a bucket subdomain).
+Only HTTPS to that guard via the trusted source (Ryza: `.240`) reaches
+Garage; `.249` still gets Caddy's 403. Copying the file does not open
+egress; slotctl opens it separately after delivery.
+
+1. Follow **Trusted slot egress** for every slot host serving the pool;
+   deploy the guard before those hosts. Complete **CI-only sccache
+   bucket** provisioning with remote dispatch and
+   `dispatcher.sccacheCi = true`. Verify the imported key's bucket
+   permissions before enabling jobs. Set `dispatcher.trustedJobs = true`
+   and follow **Trusted nix-eph jobs** for the selected pool's allowlist,
+   branch policy, PAT scopes and upload credentials.
+2. Set `sccache.enable = true;` only in that pool's definition on the
+   configured dispatcher (the built-in pools are in
+   `modules/rites/forgejo-runner-ephemeral.nix`). Pause and drain before
+   deploying. Install the prepared slot host generations first, then
+   deploy the dispatcher with the pool enabled and the decrypted cache
+   var present there. Nothing decrypts that var on the slot hosts.
+3. Unpause. Run the same trusted Rust build twice in fresh slots with
+   the same source, toolchain and options. Before building, wait for
+   `test -r /run/ci-sccache/credentials` to pass and the PR 8 S3 probe
+   to return Garage's XML rather than Caddy's 403. In the dispatcher's
+   slot journal, look for `delivered CI upload credentials and sccache credentials`.
+   For rust-app-template, read `round trip compile cache: N hits, M misses`
+   from `_round-trip-cache-report` and check for hits on the second run.
+   Its private cache server stops at the end of the recipe, so a later
+   `sccache --show-stats` shows a different server. Do not print the
+   credentials. In an untrusted run on the same pool, verify
+   `! test -e /run/ci-sccache/credentials`; with `dispatcher.sccacheCiRo = false`,
+   the PR 8 S3 root probe (`GET /`) and `/sccache-ci/*` both get Caddy's
+   403 (with `sccacheCiRo = true`, unsigned/root/RW/PUT probes still get
+   403 while an RO-signed `GET /sccache-ci/.sccache_check` succeeds; see
+   below).
+
+To roll back, pause and drain, turn off `sccache.enable` in the pool and
+deploy the dispatcher first. slotctl and the slot's stop scrub always
+know the sccache file names (since HOM-32 PR 12, no longer a patched
+variant), so a slot host with `sccacheCi`, `trustedJobs`,
+`egress.trusted` or `remote` turned off still removes a delivered key.
+Only before deploying a slot host generation **older than PR 12**, run
+`sudo find /run/microvm-credentials -name '*sccache-credentials*'` on that
+host. It must print nothing. If it finds anything, keep dispatch paused
+and the slot host on its current generation. Verify the affected slots
+are stopped and let the current slotctl scrub them. If cleanup still
+fails, remove only the reported credential files (including temporary
+files) on the stopped slots, resolve any scrub error, then repeat the
+check before deploying. A pool with sccache off can still use the
+existing trusted ncps upload path.
+
+The opt-in protocol is part of the one dispatcher and slotctl program
+(PR 12 folded the former `_forgejo-ephemeral-sccache.patch` in). With
+`sccache.enable` off in every pool, the dispatcher reads and delivers
+only the two upload files, and slotctl accepts the sccache file only
+from a slot with trusted egress.
+
+#### Read-only sccache for untrusted nix-eph jobs (HOM-65 step 3, operator gate)
+
+`dispatcher.sccacheCiRo` defaults to `false` in `modules/rites/_ci-slots.nix`.
+When enabled, every pool with `pools.<name>.sccache.readOnly.enable = true`
+(defaulting to `true` across `ugalabugala`, `noosphere-user`, and
+`noosphere-org` when the gate is on) stages a separate read-only Garage key
+(`sccache-ci-ro-garage-key`, `read: true, write: false, owner: false` on
+`sccache-ci` only) into the guest via `slotctl stage` and
+`forgejo-one-job.service`'s read-only systemd `LoadCredential` directory
+(`/run/credentials/forgejo-one-job.service/sccache-ro-credentials`).
+`/run/ci-trust` remains empty for untrusted jobs, slot hosts decrypt no S3
+vars, and when `sccacheCiRo = false` the dispatcher's 5-field `stage`
+payload, slot config, guest wrapper, and Cerberus Caddyfile stay
+byte-identical.
+
+- **Public-only write rule (enforced at eval):** untrusted jobs hold a
+  read-only key to `sccache-ci`, and Garage's `read` permission permits
+  both `GetObject` and `ListObjects` (Caddy blocks listing only inside the
+  untrusted VM; LAN/VPN clients including Hermes on Ryza can reach Traefik
+  directly). All six trusted repos in `ugalabugala` are public. A pool
+  whose repos are not all public (`noosphere-org`, `publicRepos = false`)
+  **must never** enable read-write `sccache.enable` on `sccache-ci`
+  (refused by a NixOS assertion). If a non-public pool ever needs cache
+  writes, give it a separate bucket and key.
+- **RO vs RW isolation:** the dispatcher refuses to stage the RO key if
+  its bytes or `aws_access_key_id` equal the RW key. Cerberus Caddy only
+  admits untrusted-source `GET`/`HEAD` requests to `/sccache-ci/<object>`
+  carrying the exact RO access key ID, so a trusted job with the RW key
+  still on the untrusted SNAT source gets 403 on `GET .sccache_check` and
+  retries rather than silently downgrading `sccache` to `ReadOnly`. In the
+  guest, `_sccache-wrapper.nix` prefers `/run/ci-sccache/credentials` (RW,
+  `READ_WRITE` on `$SCCACHE_SERVER_PORT`) over the RO credential
+  (`READ_ONLY` on `port + 1`, or `.ro` UDS), avoiding any RO→RW upgrade
+  race or killed in-flight compile.
+
+**Enable (operator only):**
+
+1. Set `dispatcher.sccacheCiRo = true` in `modules/rites/_ci-slots.nix`,
+   generate the shared var on the dispatcher host, and inspect `git status`:
+
+   ```sh
+   host=$(nix eval --raw .#lib.ciDispatcher.host)   # currently cerberus
+   CLAN_NO_COMMIT=1 clan vars generate "$host" --generator sccache-ci-ro-garage-key
+   git status -- vars sops
+   ```
+
+   Commit the gate and `vars/shared/sccache-ci-ro-garage-key`.
+2. Render the prod nixidy manifests and verify **only two new files** are
+   added (`GarageBucket-sccache-ci.yaml` and `GarageKey-sccache-ci.yaml`
+   must stay untouched):
+
+   ```sh
+   out=$(nix build --no-link --print-out-paths .#nixidyEnvs.x86_64-linux.prod.environmentPackage)
+   dst=modules/noosphere/taghmata/nixidy/manifests/prod/garage-operator
+   for f in GarageKey-sccache-ci-ro SopsSecret-sccache-ci-ro-s3-import; do
+     install -m 0644 "$out/garage-operator/$f.yaml" "$dst/$f.yaml"
+   done
+   git status --porcelain -- modules/noosphere
+   ```
+
+   Commit, merge, sync `garage-operator` in ArgoCD, and verify
+   `GarageKey/sccache-ci-ro` is Ready with `read: true, write: false,
+   owner: false` on `sccache-ci` only. Probe via `aws s3api` port-forward
+   that `get-object` / `list-objects-v2` succeed on `sccache-ci`, while
+   `put-object` / `delete-object` on `sccache-ci` and `get-object` on
+   `sccache` return `AccessDenied`.
+3. Pause and drain slots. Deploy **slot hosts first** (`ryza`, `luna`,
+   `sol`, `terra` — they accept both 5- and 6-field `stage` payloads),
+   then deploy `cerberus` (Caddy RO route + dispatcher `LoadCredential`).
+   Unpause and verify on a fork PR: `! test -e /run/ci-sccache/credentials`,
+   the access key ID in
+   `/run/credentials/forgejo-one-job.service/sccache-ro-credentials`
+   matches `vars/shared/sccache-ci-ro-garage-key/access-key-id/value`,
+   `PUT` fails with 403, and `_round-trip-cache-report` records cache hits;
+   verify a trusted master push still populates the cache with RW.
+
+**Rotation:** `CLAN_NO_COMMIT=1 clan vars generate cerberus --generator
+sccache-ci-ro-garage-key --regenerate`, re-render
+`SopsSecret-sccache-ci-ro-s3-import.yaml`, sync `garage-operator`,
+`kubectl --context default -n garage-operator delete garagekey
+sccache-ci-ro` (the operator snapshots `importKey` on creation), and
+deploy `cerberus` (updates dispatcher + Caddy key ID; no slot-host deploy).
+
+**Rollback:** pause and drain slots, set `dispatcher.sccacheCiRo = false`,
+and deploy **`cerberus` first** (stops sending the 6th field and closes
+the Caddy RO route). Before rolling any slot host back to a generation
+**older than this change**, verify every slot is stopped and cleanly
+scrubbed — `sudo find /run/microvm-credentials -name '*sccache-ro-credentials*'`
+must print nothing (an older `slotctl scrub` `rmdir`s the credential dir
+and fails on an unknown leftover file). Then deploy the slot hosts. To
+revoke the RO key in Garage, revert the var and the two manifests and sync
+`garage-operator` with prune (`GarageBucket/sccache-ci` and RW
+`GarageKey/sccache-ci` are unaffected).
+
+#### Ryza takeover (HOM-32 PR 12, operator flip)
+
+Three settings, the arguments at the top of `modules/rites/_ci-slots.nix`.
+Change them there, never per machine:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `takeover` | `false` | Off: nothing changes. |
+| `untrustedTakeover` | `false` | Your acknowledgement that `nix` is taken while trust or trusted egress is off. |
+| `ryzaSlots` | `2` | Three std slots require raising Ryza to at least 24 GiB in `modules/taghmata/_tofunix/_ryza-memory.nix`. |
+
+The fourth, `takeoverLabels`, is gone since HOM-32 PR 16: the takeover
+serves `nix` only. It used to choose between `["nix-vm" "nix-eph"]` and
+`["nix" "nix-vm" "nix-eph"]`; the label discussion below is that history.
+
+With `takeover = true`:
+
+- Pools `ugalabugala` and `noosphere-user` serve `nix` for the
+  owner's whole queue (`"owner"`) and get a trust allowlist with
+  `trust.users = ["manjo"]`:
+  - ugalabugala: rust-app-template 9, pilot 30, fishing 8, nopresh 7 and
+    omnissiah 1;
+  - noosphere: auspex 221 and mushroom-farmer 188.
+
+  No repo trusts its schedules. sccache stays the separate per-pool PR 10
+  gate. `noosphere-org` stays untrusted; it serves `nix` too since PR 16
+  (before: `nix-eph`).
+- Ryza gets `ryza-eph-2` (and `ryza-eph-3` with `ryzaSlots = 3`). These are
+  std slots: 2 vCPU, 4 GiB, 50 + 20 GiB sparse, taps `vm-eph-2`/`-3`,
+  subnets `10.99.3.0/24`/`10.99.4.0/24`. Cerberus gets one dispatcher
+  instance per slot.
+- Ryza loses its persistent runner (`forgejoRunner`,
+  `isolation = "microvm"`, the `forgejo-runner-microvm` import), both
+  `ryza-ci-<forge>` guests and its shared CI credentials: no
+  `forgejo-runner-*`, `nix-ci-signing-key`, `ncps-upload-auth` or
+  `sccache-garage-key` on Ryza. The guests' state directories stay hidden
+  from the slots (`legacyVMs`) until you remove them.
+
+Ryza serves `nix`, not `nix-machines`. A guest registers only its job's own label. The Machines workflow can
+run on large node slots, never on these std slots.
+
+**Capacity.** Each std slot's slice is 2 vCPU / 5 GiB (guest memory plus
+QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
+(dashboard). Ryza has 8 vCPU / 20 GiB.
+
+| Slots | CPU quota | Memory caps | RAM left at the caps |
+|---|---|---|---|
+| Before takeover: 2 `nix-vm` guests + 1 slot | 8 vCPU | 14 + 5 + 8 = 27 GiB | Overcommitted at the then 24 GiB |
+| 2 (current) | 4 vCPU | 10 + 8 = 18 GiB | ≈ 2 GiB at 20 GiB |
+| 3 (requires at least 24 GiB) | 6 vCPU | 15 + 8 = 23 GiB | ≈ 1 GiB at 24 GiB |
+
+Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
+These are caps, not reservations, and the guests balloon. With three
+slots, run the memory check under **Verify**. Each claim needs 130 GiB
+free on Ryza's 350 GiB disk (100 GiB overlay + 20 GiB `/var` + 10 GiB
+headroom). There is no reservation: three worst-case std jobs can grow
+to 360 GiB, before counting the host. A job from a fork PR can fill its
+images on purpose.
+
+**Inventory (2026-11-26).** These are the workflows on the default branches,
+read anonymously from both forges. Private repos and the non-public
+`monolith-softworks` org aren't visible that way. **Check them in the UI**
+before taking `nix`, because `"owner"` dispatches them too. No job sets
+`timeout-minutes` except `machines.yml`. Runner caps apply: host runners
+get 3 h on Cerberus (6 h after PR 11) and 6 h on noosphere. A slot allows
+90 min untrusted and 3 h trusted.
+
+| Repo (id) | Workflow / job | Label | Trigger | Host credentials or egress it uses | In a slot, untrusted |
+|---|---|---|---|---|---|
+| uga rust-app-template (9) | ci `ci-pure`, `ci-android` | `nix` | push master, PR | ncps upload | degrades: no upload |
+| | ci `ci-impure` | `nix-vm` | push master, PR | sccache (round trips), ncps upload; `publish` skips (no HARBOR_* here) | degrades: compiles uncached, no upload |
+| | advisories | `nix` | cron 06:17, dispatch | `ADVISORY_PR_TOKEN` (repo secret, push to the forge), sccache | degrades: full template compile uncached (≈11 min measured) |
+| uga pilot (30) | ci `ci-pure`, `ci-android` | `nix` | push master, PR | ncps upload | degrades |
+| | ci `ci-impure` | `nix` | push master, PR | **Harbor**: `publish` with HARBOR_* (set by tofunix, `_tofunix/fabricata.nix`), ncps upload | **breaks on master**: Caddy's 403 for `harbor.noosphere.uk` |
+| | advisories | `nix` | cron, dispatch | `ADVISORY_PR_TOKEN` | degrades |
+| uga fishing (8) | ci | `nix` | push master, PR | `REGISTRY_TOKEN` to `vars.REGISTRY` (the forge registry), ncps upload | degrades; breaks if `REGISTRY` is not a forge |
+| uga nopresh (7) | build-and-push | `nix` | push master | `REGISTRY_TOKEN` to the forge registry, ncps upload | degrades |
+| uga magos (6) | update-flake | `nix` | cron 04:00, dispatch | the job token pushes `flake.lock` to the forge | works |
+| uga omnissiah (1) | machines `update`/`manifests`/`build` | `nix`, PR 11 → `nix-machines` | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 120/60/300 min | must not land: **asserted** |
+| noo auspex (221) | ci `ci-pure` | `nix` | push master, PR | ncps upload | degrades |
+| | ci `ci-impure` | `nix` | push master, PR | ncps upload; `publish` skips unless HARBOR_* are set by hand (auspex is not in `_products.nix`) | degrades |
+| | advisories | `nix` | cron, dispatch | `ADVISORY_PR_TOKEN` (forge.noosphere.uk) | degrades |
+| noo mushroom-farmer (188) | ci | `nix` | push master, PR | ncps upload (its comment relies on it), artifacts to the forge | degrades: Godot exports rebuilt each run |
+
+Repository Actions secrets reach a run whatever the slot's trust, except in
+fork and AGit PRs. "Trusted" here means the run gets:
+
+- the CI signing key and ncps netrc;
+- the sccache key, only if the pool enables it (PR 9/10);
+- the trusted egress source.
+
+Every slot reaches the forges and ncps reads. Harbor, ntfy and Garage
+answer only the trusted source. PR runs are untrusted by design: no upload
+and no sccache.
+
+**Which labels (history; PR 16 settled it).** Since PR 16 the takeover
+always serves `nix` alone: the "with `nix`" rules below always apply, and
+taking `nix` needs trust plus trusted egress, or `untrustedTakeover`. The
+two former choices were:
+
+- **`["nix-vm" "nix-eph"]` (the PR 12 default).**
+  - Only the slots serve these labels.
+  - Nothing breaks untrusted. The one `nix-vm` job, rust-app-template's
+    `ci-impure`, compiles uncached and uploads nothing, as any untrusted
+    run does today. Trusted, it uploads.
+  - No trust requirement, and PR 11 is not needed: `machines.yml` on `nix`
+    is not served.
+  - The security win of PR 12 is complete: no credentialed `nix-vm` guest
+    on the host that runs Hermes.
+  - `nix` stays on the node host runners until PR 13 takes it.
+- **`["nix" "nix-vm" "nix-eph"]`.**
+  - `nix` is shared with the Terra, Luna and Sol host runners, which poll
+    about every 2 s. A slot claims a job, registers and boots first. A node
+    runner that frees up in that window takes the job, and the slot idles
+    until its 5-minute bounded pickup ends. Under load this is the common
+    case, while `nix-vm` jobs wait for a slot.
+  - With `"owner"`, every private manjo repo's `nix` jobs also reach Ryza.
+  - Untrusted, pilot's master publish fails whenever `ci-impure` lands on a
+    slot, and no slot-run master build reaches ncps.
+  - So taking `nix` is asserted to need either `trustedJobs` with
+    `egress.trusted` on every slot host (Ryza: `ryza-eph-trusted`), or
+    `untrustedTakeover = true`, your acknowledgement of the table's
+    "breaks" and "degrades" rows. PR 13 adds `nix` on large slots
+    independently; there is no need to add it to Ryza's labels.
+
+**Stolen jobs.** When a node runner takes a job a slot claimed, the job is
+`running` but not in the slot. The dispatcher delivers trust only after
+the slot's own runner row reports `active`. Forgejo sets that only when
+the runner calls `UpdateTask` or `UpdateLog`, and a busy forgejo-runner
+calls them every second. Until then it logs
+`target running; this slot's pickup unconfirmed (runner N idle); nothing delivered`
+and gives up untrusted after 10 min.
+
+**Kill switches with the takeover on.** Pause is the immediate stop:
+`sudo touch /run/forgejo-ephemeral/pause` on Cerberus (see "Pause before
+maintenance"). To turn trust or trusted egress off, change only data in
+`_ci-slots.nix`: `dispatcher.trustedJobs = false` and/or
+`egress.trusted = null`, and set `untrustedTakeover = true` in the same
+commit (the takeover always takes `nix`). Then deploy as in
+"Trust-only rollback". No code edit, and no rollback of the takeover.
+
+**Assertions** (fleet module, both ends):
+
+1. `dispatcher.remote = true` (PR 7).
+2. Trust plus trusted egress, or `untrustedTakeover` (the takeover takes `nix`).
+3. `.forgejo/workflows/machines.yml` exists and runs on no std label.
+   Only `runs-on: <label>`, optionally with a leading `- ` and a comment, is
+   understood. Any other line naming `runs-on` and any quoted key with an
+   escape fails closed. A merge key copies a mapping whose own `runs-on`
+   line is checked too. That covers lists, block scalars, flow
+   mappings, aliases, expressions and CRLF. Only this file is checked:
+   another omnissiah workflow on a slot label just runs in a slot, and must
+   not make Ryza and Cerberus undeployable. The guard is for the operator;
+   the served label set is the real boundary.
+4. No persistent runner on a slot host.
+
+A trusted repo also needs the following before trust helps it. Otherwise
+its runs stay untrusted and the dispatcher logs why:
+
+- an exact-name branch protection rule on `master` whose push and merge
+  allowlists name only `manjo` and no team;
+- no unprotected file patterns;
+- no write deploy key;
+- no writers outside `manjo` (the HOM-31 PRECONDITION in
+  `_forgejo-ephemeral-trusted.nix`).
+
+Check this for 30, 8, 7, 1, 221 and 188; 9 has it already. Don't schedule
+auto-merges of fork PRs in these repos.
+
+**Flip.**
+
+1. Preconditions: PRs 7–10 live.
+   - With `nix`, also PR 11, and either the trust flip done and verified
+     (a rust-app-template master merge logs `trusted: … delivered`),
+     Ryza's trusted egress verified (PR 8 checks) and the branch
+     protection above, or `untrustedTakeover = true`. In the UI, check the
+     private `manjo` repos on both forges for jobs on these labels that
+     need more than the table allows.
+   - Optional: the PR 9/10 flips (`sccacheCi`, the Garage key,
+     `pools.ugalabugala.sccache.enable`). Without them no slot run gets
+     sccache, trusted or not.
+2. Check Ryza's disk: `sudo btrfs filesystem usage -g /` and
+   `sudo du -sh /var/lib/microvms/ryza-ci-*`.
+3. Drain the `nix-vm` guests: wait until no job runs on `nix-vm` on either
+   forge (Actions → Runs), or cancel what you don't need. Pause every slot
+   on Cerberus (`sudo touch /run/forgejo-ephemeral/pause`) and wait for
+   the drain checks under "Pause before maintenance".
+4. Set the arguments in `modules/rites/_ci-slots.nix` (`takeover ? true`,
+   and the others you chose), merge, and deploy **Ryza first**. It accepts
+   the new slots and drops the guests. Right after, with the guests
+   stopped (`systemctl list-units 'microvm@ryza-ci-*'` shows nothing),
+   remove their images so the slots' 80 GiB check-space has room:
+   `sudo rm -rf /var/lib/microvms/ryza-ci-ugalabugala /var/lib/microvms/ryza-ci-noosphere`.
+   Also remove `/var/lib/microvms/ryza-ci` if you no longer need it. Check
+   that `sudo btrfs filesystem usage -g /` shows at least 80 GiB free.
+   Then deploy **Cerberus**, which starts dispatchers for the new slots,
+   and unpause.
+5. Delete Ryza's persistent runner rows on **both** forges. As manjo, go to
+   **User settings → Actions → Runners** (or Site Administration → Actions
+   → Runners) and use the delete action on the row named `ryza` whose UUID
+   matches the var:
+   - forge.ugalabugala.org: `vars/per-machine/ryza/forgejo-runner-ugalabugala/uuid/value`
+     (`36303837-3763-6434-6362-376564613230`);
+   - forge.noosphere.uk: `vars/per-machine/ryza/forgejo-runner-noosphere/uuid/value`
+     (`63663530-3531-3864-6362-336466363665`).
+
+   Delete, don't rotate: a deleted runner's token is refused from then on.
+6. Remove the obsolete vars and commit:
+
+   ```sh
+   git rm -r -- vars/per-machine/ryza/forgejo-runner-ugalabugala \
+     vars/per-machine/ryza/forgejo-runner-noosphere
+   ```
+
+7. Remove Ryza from the shared CI credentials' recipients (deferred from
+   PR 7). Use the commands under **Rotation** in "Trusted `nix-eph` jobs"
+   above: `git rm` the three `machines/ryza` links, then `clan vars fix`
+   from Terra and Phalanx. With trust on, Cerberus also declares the two
+   upload credentials, so `clan vars fix cerberus` works for those.
+   Commit. The legacy paths stay listed in `legacyVMs`, which is harmless
+   (`-` paths).
+
+**Verify.**
+
+- On Ryza, `systemctl list-units 'microvm@*'` shows only the
+  `ryza-eph-*` slots. `ip -br link` has their `vm-eph-*` taps and no
+  `vm-ci-*` tap. `ls /run/secrets/vars` has none of `nix-ci-signing-key`,
+  `ncps-upload-auth`, `sccache-garage-key` or `forgejo-runner-*`.
+- On Cerberus, `systemctl list-units 'forgejo-ephemeral-dispatcher@*'` shows
+  one per slot, and each journal has `identity verified`.
+- A Hermes PR on rust-app-template runs `ci-impure` on a slot (`nix-vm`) and
+  logs `untrusted: … fork or AGit pull request`.
+- A rust-app-template master merge runs `ci-impure` on a slot. With trust
+  on it logs `trusted: … delivered` and uploads appear in ncps. Don't expect
+  sccache hits unless step 1's optional PR 9/10 flips are done. With `nix`
+  and trust, a pilot master merge publishes to Harbor from a slot (the job
+  log shows the push).
+- **Memory.** Run as many concurrent jobs as there are slots (for example
+  dispatch rust-app-template's CI a few times). On Ryza, check:
+  - `free -g` and `cat /proc/pressure/memory`: `full avg60` stays near 0;
+  - `journalctl -k -b | grep -i -E 'oom|out of memory'` prints nothing;
+  - `systemctl status hermes-gateway blocky` shows both still running.
+
+  If memory pressure shows up with 3 slots, go back to 2.
+- Both forges' runner lists show no `ryza` or `cerberus` persistent row.
+  Expect `eph-*` rows for busy slots and persistent rows only for nodes
+  not yet retired by the large-slot rollout below.
+
+**Rollback.** Since HOM-32 PR 14 this needs PR 14 reverted first: it
+removed the persistent runner modules and `forgejo-runner-register`.
+
+1. Pause and drain all slots on Cerberus.
+2. Do all the vars work first, before any Ryza deploy. Skip whatever steps
+   5–7 didn't remove:
+   - `clan vars generate ryza --generator forgejo-runner-ugalabugala` and
+     `--generator forgejo-runner-noosphere`;
+   - set `takeover ? false` locally, so Ryza declares the shared generators
+     again;
+   - `clan vars fix ryza --generator nix-ci-signing-key`,
+     `--generator ncps-upload-auth` and `--generator sccache-garage-key`.
+     Check each `vars/shared/<gen>/<file>/machines/ryza` link exists;
+   - commit everything together.
+
+   `clan machines update` only generates *missing* vars. Without these
+   steps, Ryza would declare secrets it can't decrypt.
+3. Deploy Cerberus (it stops dispatching the extra slots), then Ryza once.
+   The guests come back with empty disks.
+4. Register with `nix run .#forgejo-runner-register -- ryza`. Remove the
+   extra slots' control directories, which are no longer hidden from
+   `ryza-eph-1`:
+   `sudo rm -rf /var/lib/microvms/ryza-eph-2 /var/lib/microvms/ryza-eph-3`.
+5. Unpause.
+
+This puts the shared keys back on the host that runs Hermes. PR 15 rotates
+them anyway.
+
+#### Large slots on Luna, Sol and Terra (HOM-32 PR 13, operator only)
+
+Merge alone changes no machine. Roll out **Luna → Sol → Terra**, completing
+each node before starting the next. Terra holds the cluster SOPS age key.
+The live starting point is PR 11's host runners and the PR 12 Ryza takeover
+(two std slots, `nix-vm` and `nix-eph`, trust and trusted egress initially
+off). The dispatcher and egress guard are both on Cerberus today, but are
+separate roles. Check `dispatcher.host` and `guard` in
+[`_ci-slots.nix`](../modules/rites/_ci-slots.nix) before deploying.
+
+| Node | Large slot | Guest / host slice memory | Untrusted / trusted SNAT |
+|---|---|---|---|
+| Luna | `luna-eph-1` | 3 / 4 GiB | `192.168.1.241` / `192.168.1.242` |
+| Sol | `sol-eph-1` | 4 / 5 GiB | `192.168.1.244` / `192.168.1.245` |
+| Terra | `terra-eph-1` | 4 / 5 GiB | `192.168.1.246` / `192.168.1.247` |
+
+Each node gets one 2-vCPU slot with 150 + 60 GiB sparse images (HOM-57
+raised the large class's `/var` from 20 GiB; both sizes are the class's,
+never a slot's). A job is claimed only with at least 320 GiB free on
+`/mnt/storage`: the images, a 10 GiB margin, and 100 GiB for the disk's
+other tenants
+(Garage's local-path data and the 50 GiB swapfile), which keep growing
+during a 5-hour job, partly from that job's own ncps uploads. Slot
+state and images live in `/mnt/storage/microvms`; the slot requires
+the mount so it cannot fall back to the root device holding etcd.
+`IOWeight` is not a bandwidth limit (NVMe uses no IO scheduler), so the
+job's image writes compete with Garage on that disk instead.
+
+The claim-time check does not see growth during the job. A disk-full
+alert for `/mnt/storage` already exists generically: the nodes are
+scraped by kube-prometheus-stack's node-exporter DaemonSet
+(`job="node-exporter"`; `prometheus-stack/nodes.nix` leaves taghmata
+machines to it), and its bundled `NodeFilesystemSpaceFillingUp`
+(15 %/10 % left and predicted to fill) and
+`NodeFilesystemAlmostOutOfSpace` (5 % warning, 3 % critical, `for:
+30m`; rendered `prometheus-grafana/PrometheusRule-prometheus-node-exporter.yaml`)
+match every mount point, so `/mnt/storage` too, and reach ntfy through
+the per-severity receivers. **Follow-up:** confirm in Prometheus that
+`node_filesystem_avail_bytes{mountpoint="/mnt/storage"}` exists for all
+three nodes, and consider a tighter absolute threshold there (Garage has
+no alerting of its own, and 30 minutes at 3 % is late for a disk that
+also holds Garage's data).
+
+Those alerts fire far below the slot's own 320 GiB floor. If ncps or
+unbounded Garage buckets push `/mnt/storage` under 320 GiB, the large
+slot quietly stops claiming: the dispatcher logs `pre-claim check-space
+failed: disk-space-low` once and nothing alerts, so `nix-machines` jobs
+just queue. When large jobs queue, check `df -h /mnt/storage` on the
+nodes first.
+
+The WD SN700 at `/mnt/storage` holds the node slot images, Garage, swap,
+and 67 of 81 Longhorn replicas in the December 2026 inventory, including
+CNPG data and WAL volumes. The Longhorn manager's `/var/lib/longhorn`
+hostPath does not tell you where individual replicas are. Check the
+configured disks before staging:
+
+```bash
+kubectl --context default -n longhorn-system get nodes.longhorn.io \
+  -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.disks.*}{.path}{" "}{end}{"\n"}{end}'
+```
+
+etcd's WAL is on the separate Kingston root NVMe, which also serves
+host store reads through virtiofs. Keep the etcd WAL fsync gate during
+the canary; SN700 write latency, CNPG lag and Longhorn health measure
+the risk from raising the slot's write cap on the shared image disk.
+
+The guest is the node's CI memory reservation
+(`services.imperium.forgejoEphemeral.nodeMemory` since PR 14, formerly the
+host runner's `resources.memory`: 3 GiB on Luna and 4 GiB on Sol/Terra,
+asserted at evaluation). The slice's `MemoryMax` is 1 GiB above the guest,
+for QEMU and support processes, and kubelet's `system-reserved` is that
+whole cap (4 GiB on Luna, 5 GiB on Sol/Terra). Nodes also take a
+`kube-reserved` (1 GiB by default; none yet on Luna and Terra) and a hard
+eviction at `memory.available` < 100 MiB, per node in
+`modules/taghmata/rke2/kubelet.nix`. These are **real limits on the
+pods**, not just scheduler accounting: kubelet sets `kubepods.slice`'s
+`memory.max` to capacity minus both reservations and evicts pods within
+the threshold of it, and pods don't swap. Read the pods' working set
+with the slot busy before raising any of them (that file's header). The
+slot slice itself is not limited by them. What protects etcd is
+`MemoryMax` (a hard cap) and `OOMScoreAdjust=1000` on the slot VM and
+every support process, making the slot the first target under global
+OOM rather than etcd (Burstable etcd and apiserver pods sit around
+930–970). `MemoryHigh` is 256 MiB
+under `MemoryMax` (guest + 768 MiB, e.g. 3840M on Luna): it only
+throttles QEMU, virtiofsd and page-cache overhead in the last 256 MiB
+before the cap. It must stay above the guest size: the guest's memfd is
+charged to the slice and cannot be reclaimed, so with `high` at the
+guest size a guest that has touched its RAM keeps the slice over `high`
+for good and every further charge (virtiofsd's store reads, image
+writes through the page cache) is throttled to a crawl (measured: cold
+reads from about 2 GiB/s to under 1 MiB/s). The canary records the
+slice's `high` events (below). Changing any of the kubelet values
+restarts `rke2-server`: roll it out one node at a time.
+For CPU, the slice's `CPUQuota` (200 %) is only a ceiling. Under
+contention, `forgejo.slice`'s `CPUWeight=20` protects pods. The slot's
+host-side I/O is capped by the node slot write limit
+(`IOWriteBandwidthMax`, 40 MB/s) on O_DIRECT images. Its share of
+the ncps relay is capped by its tap limits. See the 2026-11-30 lesson
+below.
+Large slots replace both user pools' (`ugalabugala` and `noosphere-user`)
+labels with `nix` and `nix-machines`, preserving both forges' former
+host-runner labels. The org pool keeps its std labels (`nix` since PR 16,
+`nix-eph` before), and so do the user pools on std slots. The dispatcher selects a job using the slot's pool
+labels; only a large slot can take a 350-minute Machines build. A host
+runner on another node can still take it until that node is retired.
+
+**Prepare.** Complete [Trusted slot egress](#trusted-slot-egress-hom-32-pr-8-opt-in)
+and [Trusted nix-eph jobs](#trusted-nix-eph-jobs-hom-31-opt-in) on Ryza
+first, from pinned revisions, including the PAT, live Caddy and trusted
+upload checks. Globally pause and drain before **any** switch that
+touches dispatchers, including the first PR 8 guard switch if guard and
+dispatcher share a host. Audit `manjo/omnissiah` against the trust
+preconditions there, including default-branch contents and protection,
+writers, and deploy keys. Omnissiah schedules are opted into trust only
+when a node slot is enabled and still go through the same checks. The
+Machines workflow needs trust for ncps upload and the closure check;
+`update` opens a `flake.lock` pull request as ci-bot instead of pushing,
+because master is protected ([Machines pull requests](#machines-pull-requests)),
+and the manifests job also uses ntfy, which needs trusted egress.
+
+Before staging the first node, opt Ryza into
+`dispatcher.protectStdSlots = true` in `_ci-slots.nix` (default off so
+the merge does not change Ryza). It is safe to flip now that
+`MemoryHigh` sits above the guest (4864M for Ryza's 4 GiB guests, 5G
+cap); Ryza's slots get `OOMScoreAdjust=1000` and that throttle only.
+With Ryza trust and trusted egress
+verified, also add `nix` to Ryza's labels as in
+[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip) (done in #95;
+since PR 16 the takeover serves `nix` only, with no setting). Pause and
+drain, switch Ryza and then the dispatcher from the same pinned
+revision, and verify trusted `nix` pickup and upload on Ryza before
+retiring the first node's runners. Do not use `untrustedTakeover`.
+Ryza adds two slots for general `nix`, not `nix-machines`.
+
+**Capacity (expect this).**
+
+Per forge (slots are shared by both forges' user pools):
+
+| Phase | `nix` | `nix-machines` |
+|---|---|---|
+| Today | 3 host runners (one per node) | the same 3 |
+| A node staged (no slot yet) | the other nodes' host runners, plus Ryza's 2 std slots once `nix` is added | the other nodes' host runners |
+| Canary | **only the canary slot** (every other runner on those labels is drained or paused) | **only the canary slot** |
+| After a node | remaining host runners + the node's large slot (+ Ryza's 2 std slots) | remaining host runners + the node's large slot |
+| After Terra | 3 large slots + Ryza's 2 std slots | **3 large slots only**, shared with `nix` |
+
+- Staging removes two runner instances (one per forge) and enabling
+  adds one slot that both user pools share, so each node returns
+  about half its former capacity.
+- During the canary both labels are **out** on that forge except for
+  the canary slot, for as long as the canary and the trusted Machines
+  acceptance take (the Enginseer build alone can take hours). Schedule
+  it when no Machines run or deploy is expected; announce it.
+- After Terra, the 3-day Machines run (13 builds of up to 350 minutes)
+  can hold all three large slots for hours. Untrusted fork PRs on `nix`
+  can also take a large slot for up to 90 minutes each, ahead of a
+  trusted Machines job. A per-label `maxSlots` that reserves a large
+  slot for `nix-machines` is a possible follow-up, not part of this PR.
+- **Recommendation (done in #95):** add `nix` to Ryza's labels (above)
+  **before staging Luna**, not after Terra: it costs nothing on the
+  labels' isolation (fork PRs already reach the node host runners on
+  `nix` until they are retired), and it keeps general `nix` capacity
+  while each node is staged and after Terra, when `nix-machines` holds
+  the large slots. If Ryza's trusted egress is not ready, do it at the
+  latest before Terra.
+
+The router DHCP pool is **unknown**. ARP silence is not a reservation.
+Exclude the dedicated addresses from DHCP as soon as router access is
+available, including Ryza `.240` and `.249`; `.243` belongs to keksic.
+Before enabling a node, run `sudo arping -D -c 3 -I enp1s0 <address>` on
+that node for each of its two addresses while they are not assigned.
+Stop on a reply or probe error. `forgejo-ephemeral-snat.service` checks
+`arp_ignore=0` and `arp_filter=0` on both `all` and `enp1s0`, probes on
+physical `enp1s0` **before** assigning the /32s to `dummy-ci-snat`, and
+leaves the physical uplink's configuration and addresses untouched.
+The node answers ARP on `enp1s0` with those sysctls, and iptables
+[`SNAT --to-source`](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html#SNAT)
+does not require the address on the outbound interface. The dummy has
+no routes and is not required for network-online. RKE2
+v1.35.10+rke2r1 (the evaluated `services.rke2.package`) bundles
+rke2-calico v3.32.200 (Calico v3.32.2), whose [first-found
+defaults](https://github.com/projectcalico/calico/blob/v3.32.2/node/pkg/lifecycle/startup/autodetection/autodetection_linux.go)
+exclude `^dummy.*`; [k3s `GetHostnameAndIPs`](https://github.com/k3s-io/k3s/blob/v1.35.0%2Bk3s1/pkg/util/net.go)
+falls back to [apimachinery's default-route address selection](https://github.com/kubernetes/apimachinery/blob/v0.35.0/pkg/util/net/interface.go),
+so it cannot choose this routeless dummy. The [RKE2 Calico chart](https://github.com/rancher/rke2-charts/tree/main/charts/rke2-calico/rke2-calico/v3.32.200)
+sets `firstFound: true` when autodetection is unset, and the repo's
+`rke2-calico` HelmChartConfig only pins the MTU. Slot start and the PR 8 trusted-egress
+preflight check presence on the dummy and probe for duplicates via
+`enp1s0`; trusted egress also watches the dummy and withdraws its rule
+if the address disappears. Ryza keeps its existing uplink behavior.
+Unlike networkd's ACD on Ryza, nothing keeps watching for a conflict
+after the dummy is set up: a device that later takes an address is
+found by the next slot start's probe (and, for the trusted source, the
+probe before every use), not at once. Do not bypass a refusal.
+
+**ARP flux on a node's second NIC.** With `arp_ignore=0` every NIC
+answers ARP for every local address. On Luna, `enp2s0` (Longhorn, same
+L2) therefore answered for the dummy's /32s too. Two things broke. The
+probes refused the addresses as duplicates of luna's own MAC. And the
+router could learn a /32 on `enp2s0`'s MAC and send the slot's return
+traffic there, where the slot's inbound chain (`-i enp1s0` only) drops
+it. Node networking stays as it is (no sysctl or link change).
+`forgejo-ephemeral-snat.service` now also owns an nftables `arp`-family
+table, `ci-snat`: ARP whose sender is one of the node's two CI /32s
+(replies and requests) is dropped on every interface except `enp1s0`.
+It is loaded before the /32s are added and removed after the dummy is
+deleted, and no other unit (iptables-nft, Calico, `firewall.service`)
+touches it. After adding the addresses the unit sends a gratuitous ARP
+for each on `enp1s0` (`CI SNAT: announced … (gratuitous ARP)` in its
+journal), so a neighbour that cached `enp2s0`'s MAC moves to the
+uplink. Check it with `sudo nft list table arp ci-snat`; the `counter`
+counts the answers it suppressed. A node slot's start refuses
+(`ARP table 'arp ci-snat' for … is missing`) while the table or its
+untrusted /32 is gone; restart `forgejo-ephemeral-snat` to restore it. Ryza does not get the table: its
+/32s are on its only LAN NIC (`ens18`), so it has no second NIC to
+answer for them.
+
+The duplicate-address probe (`ci-address-probe`, shared by the SNAT
+unit, slot start and the trusted egress) stays as defence in depth.
+`arping -D` stops at the first reply. When that reply came from one of
+this host's physical NICs (no link kind, so never a veth, tap, bridge,
+dummy or Calico's `ee:ee:ee:ee:ee:ee`) and the address is configured
+here, a second probe collects every reply for 3 s. It must send, hear
+that NIC again and hear nothing else; a foreign or unreadable reply is a
+conflict and a blind probe is a failure. The journal names the NIC that
+answered (`… reply from this host's own enp2s0 (…), ARP flux`).
+
+**Deploying a change to the SNAT, probe or trusted-egress units on a
+host with live slots** (Luna, Ryza) restarts `forgejo-ephemeral-snat`
+and the trusted-egress units, and with them the slot's guard and any
+running job. Globally pause the dispatcher first (`sudo install -d -m
+0700 /run/forgejo-ephemeral` then `sudo touch
+/run/forgejo-ephemeral/pause`). Wait until the pinned SSH `observe`
+check shows each affected slot idle with no staged run, then deploy
+Luna and Ryza one at a time. Unpause only after the SNAT unit is active,
+`nft list table arp ci-snat` lists both /32s (Luna), and the slot's next
+preflight passes.
+
+**Pin and check every switch.** Use separate reviewed, committed
+revisions for stage, enable and, if needed, rollback. Keep all earlier
+nodes' live settings in each revision; do not deploy a moving branch,
+the dirty checkout, or use a pre-rollout revision for a partial rollback.
+Before merging, compare the default-off merge candidate to the pinned
+unchanged baseline (`7bbca6d3c7ed7500cf98b2159b7781cf0a71fce8` for this
+review). If the base advances, review and pin the replacement base
+first. From the repository root, set `base_rev` and `merge_rev` to the
+full reviewed SHAs and require all 12 toplevel derivations, including
+Ryza, to match:
+
+```bash
+paths() {
+  nix eval --json "git+file://$PWD?rev=$1&shallow=1#nixosConfigurations" \
+    --apply 'builtins.mapAttrs (_: machine: machine.config.system.build.toplevel.drvPath)' |
+    jq -eS 'select(length == 12)'
+}
+base_paths=$(set -o pipefail; paths "$base_rev") &&
+  merge_paths=$(set -o pipefail; paths "$merge_rev") &&
+  diff -u <(printf '%s\n' "$base_paths") <(printf '%s\n' "$merge_paths")
+```
+
+That equality is only for the merge, not the opt-in revisions. For each
+node, require the pinned live baseline, stage, enable and rollback
+outputs to agree on the RKE2 units and kubelet flags (including
+`system-reserved`), registries, kernel and kernel parameters, and
+`40-enp1s0.network`. Check the pinned candidate against the actual live
+host as well; a fixture comparison is not a live drift check.
+
+From the repository root in Bash, set `rev` to the exact approved commit
+SHA for the step (update it at each revision change) and `node` to `luna`,
+`sol` or `terra`:
+
+```bash
+flake="git+file://$PWD?rev=$rev&shallow=1"
+slot="$node-eph-1"
+allocatable() {
+  kubectl --context default get "node/$node" -o json | jq -eS '.status.allocatable'
+}
+```
+
+Run `before=$(allocatable)` once before staging each node, or before
+starting a standalone rollback; stop if it cannot be read. Keep that
+baseline across the stage and enable revisions.
+For **each** stage, enable or rollback switch, run the
+[PR 11 OK/STOP drift check](#machines-workflow-nix-machines) with the
+same `node` and `flake` above; skip its example assignments to those
+variables. Compare the RKE2 service links, `registries.yaml` and kernel
+to the live generation. Proceed only on `OK`; on `STOP`, resolve read
+errors or schedule the drift separately as an RKE2 change. In the same
+shell (`target` and `toplevel` from that check), compare the candidate
+uplink file and capture the live physical interface immediately before
+the switch:
+
+```bash
+uplink_file=etc/systemd/network/40-enp1s0.network
+uplink_candidate=$(cat "$toplevel/$uplink_file") &&
+  uplink_live=$(ssh "$target" cat "/run/current-system/$uplink_file") &&
+  diff -u <(printf '%s\n' "$uplink_live") <(printf '%s\n' "$uplink_candidate")
+
+uplink_snapshot() {
+  ssh "$target" bash -s <<'EOF'
+set -euo pipefail
+addresses=$(ip -4 -o addr show dev enp1s0)
+printf '%s\n' "$addresses"
+awk 'NR == 1 { ok = ($3 == "inet" && $4 ~ /\/24$/) }
+     END { exit !ok }' <<<"$addresses"
+routes=$(ip route show table all dev enp1s0)
+printf '%s\n' "$routes"
+# Felix (proto 80) never routes via enp1s0 in VXLAN mode: must be 0.
+awk '/ proto 80( |$)/ { n++ } END { print "enp1s0 proto 80 routes:", n+0; exit n > 0 }' <<<"$routes"
+SYSTEMD_COLORS=0 networkctl --no-pager --lines=0 status enp1s0 |
+  awk '$1 == "State:" || $1 == "Online" { print }'
+EOF
+}
+# Pod churn changes this all the time: information only, never diffed.
+felix_routes() {
+  ssh "$target" "ip route show table all | awk '/ proto 80( |\$)/ { n++ } END { print \"all proto 80 routes (info):\", n+0 }'"
+}
+uplink_before=$(uplink_snapshot) && felix_routes
+```
+
+Stop if any comparison or capture fails. Switch the one node with
+`clan machines update --flake "$flake" "$node"`. Immediately capture
+again (also after any reboot); require the primary `/24` first and no
+change in enp1s0's IPv4 addresses, its routes in every table, or its
+networkd State/Online lines (IPv6 addresses and the node-wide Felix
+route count are deliberately left out):
+
+```bash
+uplink_after=$(uplink_snapshot) &&
+  diff -u <(printf '%s\n' "$uplink_before") <(printf '%s\n' "$uplink_after")
+```
+
+On a node with its slot enabled, after the enable switch and after any
+reboot also require
+`ssh "$target" systemctl is-active forgejo-ephemeral-snat` to print
+`active` (and `ip -4 -o addr show dev dummy-ci-snat` to list both /32s).
+The unit waits up to 60 s for enp1s0's IPv4 address, is bound to the
+enp1s0 device and retries every 10 s on failure; `activating` that
+never settles means its ARP probe keeps finding a duplicate (read
+`journalctl -u forgejo-ephemeral-snat`). Until it is active the guard
+cannot start and the slot refuses every job.
+
+Run PR 11's `kubectl wait` for `Ready` and `etcdctl endpoint health
+--cluster` commands, then compare `allocatable` to `before`:
+
+```bash
+after=$(allocatable) && diff -u <(printf '%s\n' "$before") <(printf '%s\n' "$after")
+```
+
+Stop on any failure or difference; never start the next node while a
+node or etcd endpoint is unhealthy. For guard/dispatcher-only switches
+on Cerberus, still require the same cluster health and unchanged
+allocatable on the rollout node before continuing. Do not switch another
+RKE2 host as part of the same operation.
+
+Expected stage diff (the `forgejo-ephemeral-takeover` check lists it per
+node): the two runner units, `forgejo-ci.slice` and
+`nix-prune-generations` go; `nix-gc.timer` and
+`rke2-clean-dangling-store-links.{service,timer}` (see the GC step)
+arrive; `nix-daemon` (min/max-free), `nix-gc` (`OnSuccess=` the cleanup)
+and `systemd-tmpfiles-resetup` change.
+
+Expected host-wide enable diff, besides the slot's own 19 units: KSM
+(`enable-ksm.service`, merging only QEMU's mergeable pages, so pods are
+unaffected, with some `ksmd` CPU cost); `systemd-sysctl` restarts and
+reapplies systemd defaults including `rp_filter=2` to existing
+interfaces such as `cali*` and `vxlan.calico` (udev already does this
+for every new interface), plus IPv4 forwarding (already 1);
+`systemd-modules-load` restarts with `tap` and `vhost_net`; `polkit`
+restarts; `suid-sgid-wrappers` and `systemd-tmpfiles-resetup` re-run;
+`dbus-broker` reloads. Networkd reloads for the new dummy and tap files;
+`40-enp1s0.network` is byte-identical in all three states (asserted).
+`forgejo-ephemeral-snat.service` creates `dummy-ci-snat`. The guard
+requires `firewall.service` and binds to the SNAT unit; any future
+firewall restart (for example an `openFirewall` change) or SNAT unit
+change cycles the guard, and the slot's `BindsTo` stops a running job,
+including a 5-hour Machines build (also true on Ryza for the firewall).
+No RKE2 restart is expected.
+
+**Lessons from the luna canary (2026-11-28/29); check each on every node.**
+
+- **A flake update rides along unless pinned.** A stage or enable deploy
+  from `master` also carries every `flake.lock` change since the node's
+  last deploy, and with it an rke2, registries or firewall rebuild, which
+  restarts rke2. Before staging, compare the node's live unit links
+  (`readlink -f /etc/systemd/system/rke2-server.service`) with master's
+  (`nix eval … .unit.outPath`). If they differ, first deploy the node from
+  `master` **alone** (a planned rke2 restart, one node, then the
+  Ready/etcd/Longhorn gate), or deploy the stage from its own pinned
+  commit.
+- **A second NIC on the LAN answers ARP for the slot's addresses.**
+  luna, sol and terra each have `enp2s0` (Longhorn) on the same L2. With
+  `arp_ignore=0` it answered for the SNAT `/32`s: the duplicate-address
+  probe refused the slot, and the gateway could learn the wrong MAC and
+  drop the slot's return traffic. `forgejo-ephemeral-snat` now keeps an
+  nftables `arp ci-snat` table (only the uplink answers for the CI `/32`s)
+  and sends a gratuitous ARP; the slot refuses to boot without that table.
+  After enabling, check from another LAN host that `.eph` and
+  `.eph-trusted` resolve to the uplink's MAC.
+- **Calico must keep the node's address while a slot runs.** With the
+  default `firstFound`, the slot tap (`vm-eph-1`, `10.99.2.1`) became the
+  node's Calico IPv4 and pod traffic to the node broke until the slot
+  stopped. `rke2-calico` now uses `nodeAddressAutodetectionV4.kubernetes:
+  NodeInternalIP`. During every canary, watch
+  `kubectl --context default get node <node> -o
+  jsonpath='{.metadata.annotations.projectcalico\.org/IPv4Address}'` and
+  pod readiness while the slot is up.
+- **Dispatches are trusted only since #104.** Forgejo's API reports a
+  `workflow_dispatch` run with `event: ""`. Before #104 the acceptance
+  dispatch ran untrusted. Require the `trusted: … (workflow_dispatch)` line.
+- **The guest is the whole memory budget.** Evaluating enginseer needs
+  about 2.5 GB resident; luna's 3 GiB guest OOM-killed `nix` until zram
+  swap went into the slot guests (#107). Check the node journal for
+  `Out of memory: Killed` during the acceptance build.
+- **Trusted uploads spool on the slot disk, not in RAM.** `nix copy` to
+  ncps first writes the whole compressed NAR to `$TMPDIR`, else `/tmp`.
+  In the hook that was `/tmp` on the guest's root tmpfs (50 % of RAM,
+  1.5 GiB on luna), so RustRover, ideaIU and intellij-idea failed with
+  `No space left on device` and never reached ncps. The hook now spools
+  in a fresh root-only directory under `/nix/.rw-store/upload-tmp` (the
+  overlay volume) and removes it after each upload. If that directory is
+  unusable it logs `push-to-ncps: warning: … unusable` and falls back to
+  `/tmp`, so look for that line in the build log. The Sol/Terra host
+  runners' hook spools in the host's `/tmp`, which is on disk but is the
+  etcd NVMe.
+- **Every trusted upload logs one line** (HOM-28), in the job log as
+  `<step> (post)> push-to-ncps: …` and on the node in
+  `journalctl -u microvm@<slot> | grep push-to-ncps` (the guest's
+  serial console; the guest journal dies with the VM). One of:
+  `push-to-ncps: ok exit=0 elapsed=Ns paths=N nar=X.YMiB spool=disk|tmp <paths>`,
+  `push-to-ncps: FAILED exit=N … <paths>, continuing` or
+  `push-to-ncps: TIMEOUT after 1800s exit=124 … <paths>, continuing`
+  (`exit=137` if the copy ignored TERM and was killed 30 s later).
+  More than three paths show as the first plus `+N more`. If a console
+  write times out (the host isn't draining the UART), the hook stops
+  writing to the console for the rest of that job; the job log still
+  gets every line. `nar` is the
+  uncompressed NAR size of the build's outputs, not their closure, and
+  `?` if the 10 s probe failed. ncps gets those outputs plus whatever
+  dependencies it lacks, zstd-compressed, so it is not the bytes sent.
+  `spool=tmp` means the disk spool was unusable (see the warning line
+  above it). A failed or timed-out upload never fails the build. Jobs
+  without credentials log nothing.
+- **The Machines build must end before the slot's runner timeout.** The
+  5-hour `timeout-minutes` killed enginseer still compiling on a cold
+  cache. It is now 350, which is the large slot's `runnerMinutes` (360)
+  minus 10. The runner timeout starts at task receipt, and the runner's
+  result, cleanup and final log upload must fit inside it.
+  `checks.forgejo-ephemeral-upload-spool` asserts this. The big uploads
+  now succeed, and the hook runs synchronously within the build's wall
+  clock, so they count against the 350 minutes. On a cold rerun, note the
+  time spent in `(post)>` lines. If a cold
+  enginseer still runs out, raise large `runnerMinutes`, then
+  `ENDLESS_TASK_TIMEOUT` (6 h) on both forges, then the job's timeout,
+  together.
+- **A slot's own disk writes can starve its node (2026-11-30, run #44).**
+  Luna (4 CPUs) sat at 4.0 of 4 cores, with CPU pressure ~1.0, from 10:26
+  to 10:35 UTC. Its kubelet scrape failed from 10:29 to 10:35. Probes
+  timed out for pg-ncps, ncps and ncps-redis-haproxy, CNPG failed
+  pg-ncps-rev1-2 over to terra, ncps returned 503, and both Machines
+  builds failed on missing substitutes.
+  - **What saturated it:** luna's own slot wrote into its overlay image
+    on `/mnt/storage` while the disk took ~70–110 MB/s (1-min rates, whole
+    disk, other tenants included), and host system time rose from 0.7
+    to 1.5–1.8 cores.
+    - That came on top of ncps-0 (on luna) relaying for ryza and luna
+      (64 MB/s peak at 10:25: ryza 43 + luna 21; sol's slot only started
+      downloading at ~10:29, and while all three overlapped the sum stayed
+      at or below 37 MB/s).
+    - On top of that, ~0.6 core of softirq/irq that no cgroup is charged
+      for.
+    - At 10:40–10:42 the same relay without luna's slot (ncps-0 40–52
+      MB/s, 63 MB/s of slot downloads, enp1s0 ~100 MB/s each way) left
+      luna at 2.1–2.9 cores with pressure 0.2–0.4.
+    - The warm enginseer job wrote 80 GB in 50 minutes for ~10 GB
+      downloaded. Host system time grew by ~0.01 core per MB/s written,
+      up to ~80 MB/s.
+  - **Why the slot won over pods:**
+    - systemd nests every `forgejo-ephemeral*.slice` in `forgejo.slice`.
+      That parent competes at the cgroup root with `kubepods.slice` (157,
+      from 4 allocatable CPUs) and `system.slice` (100), and it had weight
+      100. A weight on the slot slice itself (or on the old host runner's
+      `forgejo-ci.slice`) only ranks it among its siblings.
+    - QEMU opened the images buffered, so every guest write was also
+      copied into the host page cache and written back by kworkers that
+      no cgroup is charged for. The slot slice's lifetime `high` counter
+      (since it started on 2026-11-28) passed 600 000 `MemoryHigh` events.
+    - ncps-0 and every `pg-ncps-rev1` pod are BestEffort (a weight-1
+      cgroup inside kubepods), so they lost first.
+  - **The fix:**
+    - **CPU weight.** `forgejo.slice` gets `CPUWeight=20` on every slot
+      host, so the slot's host-side work yields to pods and rke2 under
+      contention. The 200 % quota stays: over 7 days the weight rarely
+      binds (luna's non-guest load: p99 3.3 cores).
+    - **Write limit**, node slots only, through `IOWriteBandwidthMax`
+      (`io.max`, which works without an IO scheduler, unlike `IOWeight`).
+      Set `nodeWriteMBps` per slot in `_ci-slots.nix` (decimal MB/s,
+      default 40). Systemd resolves `microvm.stateDir` to its whole disk.
+      The VM's root preflight refuses to boot unless that disk has the
+      exact configured `wbps`.
+      - Terra-only trial: `terra-eph-1` gets 120 MB/s and guest
+        `guestDirtyLimits` of 64 MiB (`vm.dirty_background_bytes`) and
+        256 MiB (`vm.dirty_bytes`) to start writeback earlier and trim
+        the backlog ahead of fsync. Luna and Sol stay at 40 MB/s with
+        kernel-default writeback. At 40 MB/s, depsL1 unpack took 186 s
+        on the nodes vs 41 s on Ryza; guest fsync could wait 5–8 s behind
+        writeback. O_DIRECT removed the old buffered-write host CPU cost;
+        co-tenant latency above 40 MB/s is what the trial tests.
+      - Ryza's slots get no limit. Ryza has no pods to protect, and its
+        images stay buffered on btrfs under a slice that routinely sits at
+        `MemoryMax`: capping that writeback risks reclaim stalls or an OOM
+        kill of QEMU, and btrfs commits from other writers waiting on the
+        throttled cgroup. The bursts it shares the Proxmox disk with mars
+        through were discards, which `wbps` doesn't limit.
+    - **cache=none.** Node slots open their images with O_DIRECT, so the
+      limit throttles QEMU's own submissions and the host page cache drops
+      out. Ryza stays buffered: O_DIRECT on btrfs with data checksums can
+      fail when the guest changes a buffer in flight.
+    - **Tap caps as a relay guard.** Each slot's tap is capped per class,
+      both ways: large 30 MB/s, std 20 MB/s. Downloads go through `tbf` +
+      `fq_codel` on the tap's egress, uploads through a `police` with 250
+      ms of burst on its ingress. The VM refuses to boot without them.
+      - They bound each slot's share of the ncps relay, not the total:
+        all five slots can still pull 3 × 30 + 2 × 20 = 130 MB/s through
+        ncps.
+      - They didn't decide the incident: luna's own tap peaked at 21.5
+        MB/s. At 10:25 they would have cut the relay from 64 to 41 MB/s.
+    - **No kubelet CPU reservation.** It lowers kubepods' own weight and
+      restarts rke2.
+    - **ncps/pg-ncps CPU requests, liveness tolerance and a CNPG
+      `failoverDelay`** are a separate change. Land it before the next
+      concurrent Machines run, and at the latest before terra's slot is
+      enabled.
+  - **Deploy only onto an idle slot.** Before switching a host, pause
+    its slots and wait until they are idle (no running VM, no staged
+    run). The limit applies on the switch's daemon-reload, but a running
+    VM keeps its buffered images until its next boot: capping its
+    writeback under `MemoryHigh` is the incident's thrash, only slower.
+    Use the global pause and the `observe` check as for the SNAT units
+    above, one host at a time.
+  - **Check after the deploy:**
+    - `cat /sys/fs/cgroup/forgejo.slice/cpu.weight` must read 20.
+    - On a node, `cat /sys/fs/cgroup/forgejo.slice/forgejo-ephemeral.slice/io.max`
+      must show `wbps=120000000` for Terra during the trial, or
+      `wbps=40000000` for Luna and Sol, on the whole disk under
+      `/mnt/storage`. Find its major:minor with
+      `lsblk -dno MAJ:MIN "/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /mnt/storage)")"`;
+      the device numbers can change across boots. On Ryza both slot
+      slices' `io.max` stay empty.
+    - Both apply on the switch's daemon-reload, to a running slot too.
+      `checks.forgejo-ephemeral-slot-io` covers this. If either doesn't,
+      set it at runtime:
+
+      ```bash
+      systemctl set-property --runtime forgejo.slice CPUWeight=20
+      # Nodes only. Use 40000000 on Luna and Sol, 120000000 on trial Terra.
+      wbps=40000000
+      systemctl set-property --runtime forgejo-ephemeral.slice \
+        "IOWriteBandwidthMax=/mnt/storage/microvms $wbps"
+      ```
+
+      If neither works, the change takes effect at the next reboot.
+  - **Rollback of the Terra trial:** pause and drain only `terra-eph-1`.
+    Restore `wbps=40000000` directly in the slice's `io.max` on the image
+    disk if the cgroup still exists (`echo '<major:minor> wbps=40000000' |
+    sudo tee /sys/fs/cgroup/forgejo.slice/forgejo-ephemeral.slice/io.max`).
+    Deploy the revert before unpausing: the trial boot preflight expects
+    120 MB/s, and the guest writeback settings revert on the next boot.
+    Leave `CPUWeight` alone; this rollback restores the old cap, not an
+    uncapped slice.
+  - **Rollback: a revert doesn't lift the limits.** A daemon-reload
+    after the property is removed leaves a running slice's `io.max` at
+    its old `wbps`, while `systemctl show` reports no limit (seen in a
+    VM test). The same happens if the image path ever moves to another
+    disk. After deploying the revert, clear both settings at runtime on
+    each slot host. Ryza needs only the weight line.
+
+    ```bash
+    systemctl set-property --runtime forgejo-ephemeral.slice \
+      'IOWriteBandwidthMax=/mnt/storage/microvms infinity'
+    # Whether removing forgejo.slice restores weight 100 is untested:
+    systemctl set-property --runtime forgejo.slice CPUWeight=100
+    ```
+
+    Check that `io.max` no longer shows a write cap and that
+    `forgejo.slice/cpu.weight` reads 100. A reboot also applies the
+    reverted config.
+    - The tap caps and cache=none come with the next boot of each slot.
+      While a slot runs, check `tc -s qdisc show dev vm-eph-1` (`tbf …
+      rate 240Mbit` on a node, `160Mbit` on Ryza), `tc -s filter show dev
+      vm-eph-1 ingress` (`police … rate`), and the slice's
+      `memory.events` `high` count, which should now barely move.
+    - On the first runs, compare job durations and the slice's `cpu.stat`
+      `throttled_usec` and `io.stat` `wbytes` with earlier runs.
+    - **Watch reads.** With cache=none, host reads aren't cached either:
+      every guest page-cache miss on the overlay reaches the NVMe. Over
+      its lifetime luna's slice has read 554 GB against 416 GB written.
+      At 40 MB/s the cap bounded only about half of the slot's disk
+      traffic; it doesn't cover reads, so keep watching etcd WAL fsync.
+      - While luna was saturated (10:26–10:36, 2-min rates), nvme0n1 read
+        45–158 MB/s and wrote 52–88 MB/s. With the relay alone
+        (10:40–10:42) it read 9–21 MB/s.
+      - On the first node job, compare the slice's `io.stat`
+        `rios`/`rbytes` and the host's system time with those numbers, and
+        watch the job durations.
+      - If reads matter, the ready lever is `IOReadBandwidthMax` on the
+        same path (the io preflight's pattern already accepts extra
+        `io.max` keys). Nothing to change before then.
+    - **Watch the 350-minute budget: CPU is tighter than I/O.**
+      - At weight 100 the slot slice had already waited 3 377 s for CPU
+        (`cpu.pressure` some) against 43 407 s used, 7.8 %, plus 138 s of
+        quota throttling. With the slot idle, luna's CPU pressure is about
+        18 % (some avg300).
+      - Weight 20 turns contended time into slot waiting. A cold enginseer
+        has no proven run inside 350 minutes. The write limit adds at most
+        ~12 minutes to a warm job and little to a cold one.
+      - On the first cold run, record the slice's `cpu.pressure` some
+        `total` delta together with the job duration. Choose between the
+        weight and `runnerMinutes` on that data.
+    - `checks.forgejo-ephemeral-node-firewall` measures the tap caps and
+      asserts every setting on every slot host. It and the other NixOS VM
+      tests (checks.nix `vmChecks`) are out of the scheduled Machines
+      matrix: their timing bounds were never measured on a capped slot. Build
+      them locally before a deploy, or name them in a manual Machines run.
+- **Slow readers lose NAR downloads from ncps (2026-11-30, HOM-32
+  acceptance).** Builds on enginseer and phalanx failed with `unable to
+  download '…/nar/….nar.zst': HTTP error 200 (curl error: Stream error in
+  the HTTP/2 framing layer)` on large NARs; over HTTP/1.1 the same cut
+  reads `Failure when receiving data from the peer`.
+  - **Cause:** Caddy on Cerberus aborts a response whose write to the
+    client stalls for its `write_idle` timeout, 1 minute by default. Nix
+    pauses a transfer when its download buffer is full and resumes only
+    after the store writer has drained it; with luna at ~99 % CPU and the
+    slot's volume write-capped, pauses passed a minute. ncps v0.10 sends no
+    `Accept-Ranges`, so Nix can't resume and the job fails. Measured with a
+    paused libcurl reader through Caddy: 60 s completes, 75/90/330 s are cut
+    on HTTP/1.1 and HTTP/2 alike; straight to Traefik, 330 s completes. Not
+    HTTP/2 (`http2 = false` doesn't help), not the tap shaping. A larger
+    `download-buffer-size` makes it worse: each pause lasts about buffer ÷
+    writer speed. ncps' HTTP 500s (its 5 s Garage stat probe) are retried
+    by Nix and harmless.
+  - **Fix:** `write_idle 30m` in Cerberus's Caddy global `servers` options
+    (`machines/cerberus/proxy.nix`), asserted by
+    `checks.cerberus-caddy-write-idle`. Slot guests keep Nix's default
+    buffer.
+  - **Next time:** test a paused reader against Caddy and against the
+    Traefik VIP before blaming the network or the protocol:
+    `rituals/ncps-pause-test.py h1 20 330 0` (Caddy) and the same with
+    `IP=192.168.1.251` (Traefik); `h2 … 1` for HTTP/2 with a second
+    stream. Still open: Range support in ncps, a longer stat timeout.
+
+**Stage one node (no slot yet).** Valid only before HOM-32 PR 14: since then
+`hostRunnerEnabled` does not exist, and an absent entry runs no CI at all
+(see "Retire the persistent runners" below).
+
+1. In the `nodes` argument of `_ci-slots.nix`, commit the entry below,
+   substituting the current node name. Keep the fleet's verified
+   `dispatcher.trustedJobs = true`.
+
+   ```nix
+   nodes ? {
+     luna = { hostRunnerEnabled = false; slotsEnabled = false; trustedEgress = true; };
+   },
+   ```
+
+   Absent entries keep their host runners and no slot. Disabling a
+   runner even at this stage requires `dispatcher.trustedJobs` plus
+   `trustedEgress`, or that node's explicit `untrustedTakeover = true`.
+   Do not use the override for this rollout: without trust there is no
+   CI upload, the Machines closure check fails on a cache miss, and
+   the dispatcher stops the untrusted job after 90 minutes. Without
+   trusted egress, Harbor, Garage S3 and ntfy are blocked. The flag
+   accepts a service degradation, not a passing canary.
+2. Drain both host runners. In both forges' Actions views, wait for
+   their active jobs to finish (or cancel them). Prevent new jobs from
+   starting during the handoff; once idle stop both units and confirm
+   neither is running:
+   `ssh "$target" systemctl stop forgejo-runner-ugalabugala forgejo-runner-noosphere`
+   (`target` comes from PR 11's drift check).
+
+   **Before the stage switch, check RKE2's store links.** The stage
+   brings back the daily `nix-gc` (10 days) and, in the same switch,
+   `rke2-clean-dangling-store-links`, whose timer fires at once and
+   deletes any already-dangling link. That un-sticks a frozen deploy
+   controller and releases every pending chart at once (memory note
+   `rke2-deploy-controller-dangling-symlink`: calico-node restarts on
+   every node). So find out first, while nothing is collected. List the
+   links the nixpkgs RKE2 module's tmpfiles rules create (only these
+   directories: `/var/lib/rancher/rke2` as a whole also holds container
+   snapshots full of unrelated absolute links) and check each target
+   against the live system closure:
+
+   ```bash
+   ssh "$target" bash -s <<'EOF'
+   set -euo pipefail
+   rke2=/var/lib/rancher/rke2
+   closure=$(nix-store -qR /run/current-system)
+   find "$rke2/server/manifests" "$rke2/server/static/charts" "$rke2/agent/images" \
+       "$rke2/agent/etc/containerd" -xdev -type l -lname '/nix/store/*' -printf '%p\t%l\n' 2>/dev/null |
+     while IFS=$'\t' read -r link dest; do
+       path=$(cut -d/ -f1-4 <<<"$dest")
+       if [[ ! -e $dest ]]; then echo "DANGLING $link -> $dest"
+       elif ! grep -qxF -- "$path" <<<"$closure"; then echo "STALE $link -> $dest"
+       else echo "ok $link"
+       fi
+     done
+   EOF
+   ```
+
+   Then run the Addon checksum diagnostic (each Addon's recorded checksum
+   against its file on this node):
+
+   ```bash
+   kubectl --context default get addon -A \
+       -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.source}|{.spec.checksum}{"\n"}{end}' |
+     ssh "$target" 'while IFS="|" read -r n src ck; do
+       if [ ! -e "$src" ]; then echo "MISSING $n"
+       elif [ "$(sha256sum "$src" | cut -d" " -f1)" = "$ck" ]; then echo "MATCH $n"
+       else echo "STALE $n"; fi
+     done'
+   ```
+
+   `MISSING` means the Addon's file is gone from every server node: a
+   manifest removed from the config, whose Addon object RKE2 keeps. That
+   is an orphan, not a frozen controller, and expected for
+   `ingress-traefik-argocd`, `local-path-config` and `rke2-traefik-config`
+   (last applied Dec 2025 – Feb 2026; checked 2026-11-30). Leave those
+   objects alone: deleting an Addon can garbage-collect what it deployed.
+   A `MISSING` Addon whose file still exists on another server node is
+   different; compare the nodes before going on.
+
+   Require every Addon `MATCH` (or a known orphan `MISSING`) and no
+   `DANGLING` link. On a `DANGLING` link or a `STALE` Addon, **stop**: the controller is
+   already frozen. Fix it as its own change (etcd snapshot first, remove
+   the dangling link on every server node, expect the backlog to apply
+   at once), then start over. Remove each `STALE` link (target alive
+   but no longer in the system closure, so the GC will collect it) by
+   hand now with `ssh "$target" rm -- <link>`; RKE2 does not delete
+   anything the removed manifest had deployed. Rerun both checks:
+   only `ok` lines and all `MATCH`.
+
+   **Then check the GC timer's stamp.** systemd keeps the stamp of a
+   removed timer, and automatic GC was on until `storeCache` replaced it
+   (2026-11-03). The stage sets `nix.gc.persistent = false` (asserted),
+   so the returning `nix-gc.timer` should not catch up on a missed run;
+   remove a leftover stamp anyway so a later revert of that setting
+   cannot start an unscheduled full GC on the etcd disk:
+
+   ```bash
+   ssh "$target" 'ls -l /var/lib/systemd/timers/stamp-nix-gc.timer 2>/dev/null &&
+     rm -v /var/lib/systemd/timers/stamp-nix-gc.timer || echo "no nix-gc stamp"'
+   ```
+
+   After the switch, `ssh "$target" systemctl is-active nix-gc.service`
+   must not print `active`/`activating`. The first collection must be
+   step 4's chunked one, but the timer's first daily run (00:00, no
+   random delay) would be an unchunked `--delete-older-than 10d` GC. So
+   right after the switch run `ssh "$target" systemctl stop
+   nix-gc.timer` and start it again only after step 4 (a reboot or a
+   change to the timer also restarts it, so finish step 4 before
+   either).
+
+   Switch the node from the pinned stage revision and run the health
+   and allocatable checks. Verify the two host units and the node slot
+   are absent. The runner's `storeCache` overrides and
+   `nix-prune-generations` timer are gone; the ordinary `nix-gc` timer
+   and `rke2-clean-dangling-store-links.timer` are back/new.
+3. Delete the **persistent** runner row named `$node` on **each** forge,
+   from manjo's **User settings → Actions → Runners** (or **Site
+   Administration → Actions → Runners**). Match the UUID to
+   `vars/per-machine/$node/forgejo-runner-ugalabugala/uuid/value` on
+   `forge.ugalabugala.org` and the `forgejo-runner-noosphere/uuid/value`
+   under the same node on `forge.noosphere.uk`. Confirm both exact rows
+   are gone. Delete, don't rotate or touch any `eph-*` rows. Commit the
+   removal of the two matching per-machine vars:
+
+   ```bash
+   git rm -r -- "vars/per-machine/$node/forgejo-runner-ugalabugala" \
+     "vars/per-machine/$node/forgejo-runner-noosphere"
+   ```
+
+   Keep shared credentials for hosts that still declare them. Review
+   obsolete recipient links separately; deleting links or ciphertext
+   does not revoke keys a host already read (PR 15 rotates them).
+
+   With both rows deleted, remove the retired runners' state from the
+   node: the `.runner` registration files and checkouts, and each
+   forge's `CARGO_HOME` with job-written executables. The slot cannot
+   see them (it shares only `/nix/store`), but nothing else removes
+   them. They are `DynamicUser` state directories, so the data is under
+   `/var/lib/private`:
+
+   ```bash
+   ssh "$target" bash -s <<'EOF'
+   set -euo pipefail
+   for forge in ugalabugala noosphere; do
+     for dir in "forgejo-runner/$forge" "forgejo-runner-cargo-$forge"; do
+       rm -rf -- "/var/lib/$dir" "/var/lib/private/$dir"
+     done
+   done
+   # DynamicUser leaves dangling symlinks in /var/lib (e.g. forgejo-runner-cargo,
+   # forgejo-runner/<name>); remove the links themselves, then the empty parents.
+   find /var/lib -maxdepth 1 -name 'forgejo-runner*' -type l -delete 2>/dev/null || true
+   find /var/lib/forgejo-runner -maxdepth 1 -type l -delete 2>/dev/null || true
+   rmdir --ignore-fail-on-non-empty /var/lib/forgejo-runner /var/lib/private/forgejo-runner 2>/dev/null || true
+   # One count over both trees: `ls a* b* || echo` fires as soon as one glob is empty.
+   n=$(find /var/lib /var/lib/private -maxdepth 1 -name 'forgejo-runner*' | wc -l)
+   if [ "$n" = 0 ]; then echo 'runner state gone'; else echo "runner state left: $n path(s)"; fi
+   EOF
+   ```
+
+   Require `runner state gone`. On rollback the restored runners start
+   with fresh state.
+4. On the staged node, as root, review GC roots
+   (`sudo nix-store --gc --print-roots`), including user profiles,
+   result links, pinned outputs and retained system closures. A slot
+   reads the **entire** host store; GC cannot remove rooted private CI
+   output or plaintext secrets. Audit what the retained closures
+   reference and remove obsolete roots before enabling. If an essential
+   root retains private output, **stop** until the exposure is resolved.
+   With operator approval to delete old generations (rollback will
+   use a pinned rebuild rather than a deleted generation), delete them
+   (`ssh "$target" nix-env --profile /nix/var/nix/profiles/system
+   --delete-generations old`, and likewise for any other profile the
+   root review keeps), but do **not** run one big `nix-collect-garbage
+   -d`: weeks of CI store unlink hundreds of GB and millions of files on
+   the root ext4 that holds etcd's WAL. Collect off-hours, in 20 GiB
+   chunks, with the etcd gate on all three servers between chunks.
+   Define `fsync_p99` from the canary's **etcd and memory gates** below
+   and take its idle baseline first:
+
+   ```bash
+   while :; do
+     # Measure the chunk itself: the 10-minute windows start before it.
+     for n in luna sol terra; do fsync_p99 "$n" & done
+     sleep 5
+     summary=$(ssh "$target" 'nix-store --gc --max-freed 20G 2>&1 | tail -n 1') || { wait; break; }
+     printf '%s\n' "$summary"   # "N store paths deleted, X MiB freed"
+     ssh "$target" systemctl start rke2-clean-dangling-store-links
+     wait   # p99 and the before/after leader counts cover the chunk
+     read -rp 'All three p99 within the canary limits and no leader change? [y/N] ' ok
+     [[ $ok == y ]] || break
+     [[ $summary == "0 store paths deleted"* ]] && break
+   done
+   ```
+
+   Stop on the canary's limits (any p99 bound above `0.016` s, more
+   than one bucket above baseline, or a `leader` count on stderr that
+   rose from the window's start to its end) and resume later. If a chunk
+   ever runs longer than the 600 s window, lengthen the window in
+   `fsync_p99`, not the chunk size.
+   Verify no private CI output remains and `df -B1 --output=avail
+   /mnt/storage` gives at least `343597383680` bytes (320 GiB: the
+   images, 10 GiB margin and 100 GiB for Garage and swap; the slot
+   refuses to claim below that).
+
+   Right after the GC (a manual GC does not trigger the cleanup unit;
+   only `nix-gc.service` does, plus its 15-minute timer; the loop above
+   starts it after each chunk), require that no RKE2 store link dangles
+   and that the deploy controller is not failing:
+
+   ```bash
+   ssh "$target" 'find /var/lib/rancher/rke2/{server/manifests,server/static/charts,agent/images,agent/etc/containerd} \
+     -xdev -xtype l 2>/dev/null'
+   ssh "$target" "journalctl -u rke2-server --since -2min | grep -c 'Failed to process config'"
+   ```
+
+   The first must print nothing and the second `0`. Otherwise run
+   `ssh "$target" systemctl start rke2-clean-dangling-store-links` and
+   read what it removed in its journal, repeat both checks and the
+   Addon diagnostic from step 2 (all `MATCH`), and find out which link
+   step 2 missed before the next node. From now on the unit removes
+   such links after every GC and logs each one
+   (`journalctl -u rke2-clean-dangling-store-links | grep Removed`); it
+   never restarts or touches `rke2-server`.
+
+**Enable and isolate the canary.**
+
+1. Commit `slotsEnabled = true` for just this node on top of the stage
+   and var-cleanup commits, and pin this enable revision. Globally
+   pause the dispatcher (`sudo install -d -m 0700 /run/forgejo-ephemeral`
+   then `sudo touch /run/forgejo-ephemeral/pause`) and complete all the
+   [drain checks](#ryza-one-job-pilot-nix-eph) under **Pause before
+   maintenance**. Keep this flag through the guard and dispatcher
+   switches; restore it after a reboot before allowing dispatch.
+2. Switch the guard first, then the dispatcher if separate, both using
+   `clan machines update --flake "$flake" <host>` from the enable
+   revision (one Cerberus switch today). Before switching the node,
+   confirm `caddy.service` is active and inspect the live guard config
+   (`grep -A3 '@blockedEphemeral' /etc/caddy/caddy_config` and
+   `grep -A2 '^s3.main.garage.noosphere.uk' /etc/caddy/caddy_config`).
+   The new untrusted source must be in `@blockedEphemeral`, limited to
+   both forges and ncps; its trusted source must be in
+   `@blockedEphemeralTrusted`, limited to those three plus the exact S3,
+   Harbor and ntfy hosts in PR 8. The S3 site's source allowlist must
+   include the trusted source and exclude the untrusted one. Keep all
+   existing restrictions. Verify the new
+   `forgejo-ephemeral-dispatcher@$slot.service` is paused, carries
+   `--trusted-jobs` and `--trusted-egress`, and uses the intended slot
+   host. Do not start the guest or its trusted-egress unit by hand.
+   Startup may refuse the slot SSH command until the node is switched.
+3. Switch only the current node from that same pinned revision, using
+   the drift, health, allocatable and `uplink_snapshot` gates above
+   (enp1s0 unchanged, its `/24` first). Verify
+   `forgejo-ephemeral-snat.service` is active and both /32s are on the
+   dummy only (`ip -4 -o address show dev dummy-ci-snat`, `ip -4 route
+   show dev dummy-ci-snat` prints nothing), that
+   `kubectl --context default get node "$node" -o
+   jsonpath='{.status.addresses}'` still lists only the primary IP, and
+   that Calico still uses it (`kubectl --context default get
+   node "$node" -o jsonpath='{.metadata.annotations.projectcalico\.org/IPv4Address}'`
+   is the primary `/24`, not a `/32`). Check
+   `forgejo-ephemeral-firewall.service` and the tap's rules during the
+   canary. With the dispatcher still paused, use the PR 8
+   `curl --interface` checks, substituting the node's two sources:
+   the forge and ncps endpoints must work, and the guard must return
+   403 to untrusted requests for Harbor, S3 and ntfy. Verify trusted
+   Harbor and S3 reach their intended upstreams. Stop if any check
+   fails; a rendered matcher alone does not prove the live policy.
+   After the node switch, use the pinned SSH `observe` check from the
+   remote dispatcher rollout for this slot. Require idle, no staged
+   run, and no recurring dispatcher restarts before unpausing.
+4. To make pickup deterministic, set the `--pause-file` on **every
+   other** dispatcher instance before removing the global pause. Also
+   drain and temporarily stop any remaining host runners that serve
+   the canary's labels on its forge. Host runners do not honor the pause
+   file. Record the units/flags changed so only those are restored
+   after the canary. Check for competing pending jobs before approval,
+   and verify the exact slot name and attempt in the dispatcher
+   journal; a green run on a different runner proves nothing.
+
+**Reviewed fork probe, on this slot only.** In the dispatched upstream
+pilot repo, manually approve a fully reviewed fork PR using
+`pull_request`, `runs-on: nix`, no secrets, no checkout of other
+unreviewed code and no broader approval changes. Reuse the
+[Ryza isolation probe](#ryza-one-job-pilot-nix-eph) with dynamic routing
+enabled; keep the credential, mount, forge/ncps, direct VIP and Caddy
+403 checks. Replace the host control endpoints with known listeners for
+this node. Add the following step with reviewed literal values:
+
+- `NODE_IP`: the primary node LAN IP (`nix eval --raw "$flake#lib.hosts.$node"`);
+- `OTHER_NODE_IP`: another server node's LAN IP (`lib.hosts.<other>`);
+- `SNAT_IP`: this node's untrusted SNAT address
+  (`nix eval --raw "$flake#lib.lan.$node-eph"`); it is a local address
+  of the node, so the firewall's open ports and NodePorts answer on it
+  from the LAN;
+- `NODEPORT`: a NodePort of a Service with ready endpoints
+  (`kubectl --context default get svc -A | grep NodePort`);
+- `POD_IP` and `POD_PORT`: a current listening pod (not a Service or a
+  host-network pod) from `kubectl --context default get pods -A -o wide`.
+
+Every guard rule is a DROP, never a REJECT, so a flow the guard stopped
+can only **time out** (`timeout` exits 124). A refusal (exit 1: RST or
+ICMP unreachable) means the SYN got **past** the guard to something
+that answered, such as a kube-proxy `REJECT` for a Service without
+endpoints, Calico, or a closed port, and fails the probe like a
+connection does.
+
+```bash
+set -euo pipefail
+: "${NODE_IP:?}" "${OTHER_NODE_IP:?}" "${SNAT_IP:?}" "${NODEPORT:?}" "${POD_IP:?}" "${POD_PORT:?}"
+gateway=10.99.2.1  # this slot's tap gateway (index 1), the node itself
+for endpoint in "10.43.0.1 443" "$NODE_IP 2379" "$NODE_IP 10250" \
+                "$NODE_IP 6443" "$NODE_IP 9345" "$NODE_IP $NODEPORT" \
+                "$OTHER_NODE_IP 6443" "$OTHER_NODE_IP 2379" \
+                "$SNAT_IP 6443" "$SNAT_IP $NODEPORT" "$gateway 22" \
+                "192.168.1.250 443" "192.168.1.251 443" "$POD_IP $POD_PORT"; do
+  read -r ip port <<<"$endpoint"
+  rc=0
+  timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$ip" "$port" || rc=$?
+  case "$rc" in
+    124) printf 'TCP blocked: %s:%s\n' "$ip" "$port" ;;
+    1) printf 'Isolation check failed (reached past guard): %s:%s\n' "$ip" "$port" >&2; exit 1 ;;
+    *) printf 'Isolation check failed (%s): %s:%s\n' "$rc" "$ip" "$port" >&2; exit 1 ;;
+  esac
+done
+```
+
+From a permitted **non-slot** source before and after the run, prove TCP
+connects to every very same IP/port (use the node or a permitted cluster
+probe for cluster-only targets, and another LAN host for `SNAT_IP`).
+Check that the pod is still Ready and
+listening. A refused connection on both sources, a dead pod, an
+unreachable endpoint from the control, or a TLS/authentication error
+after the slot connects is **not** proof of isolation. In the guest,
+require the successful direct HTTPS requests through the guard from the
+existing probe, plus Caddy 403 on forbidden pinned vhosts. Do not dump
+credentials. Require the dispatcher to report an untrusted fork
+verdict with credentials withheld and verify runner and image cleanup.
+
+**Why both firewall layers matter.** The slot enters the host from its
+tap. IPv4 PREROUTING (kube-proxy NAT) can DNAT the ClusterIP, NodePort or
+MetalLB VIP *before* routing chooses INPUT or FORWARD. The node's mangle
+INPUT and FORWARD hooks run after that DNAT but before Calico or
+kube-proxy filter-chain accepts. The tap guard drops DNATed flows and
+also enforces the existing private-destination, port and output-interface
+restrictions there. Direct node etcd/kubelet traffic takes INPUT; a
+routed pod takes FORWARD even without translation. IPv6 from the tap is
+dropped early too. The ordinary filter allowlist and POSTROUTING SNAT
+still apply; permitted guard traffic is restricted further by Caddy.
+Use the live probe, not a later filter rule or a firewall unit's status
+alone, as the isolation gate. The `forgejo-ephemeral-node-firewall` flake
+check is a regression test of the generated scripts in a veth model
+(stand-in DNAT and filter ACCEPTs, no real Calico or kube-proxy chains,
+no competing POSTROUTING rules, the stock firewall off). It is **not**
+proof of the Kubernetes path: that rests on the analysis above plus the
+live probe and the Caddy 403 checks, which stay mandatory. A
+MASQUERADE to a node IP would slip past Caddy's source matcher, and
+only those live 403s would catch it.
+
+**Trusted acceptance.** Keeping the canary isolated, dispatch **Machines**
+on `forge.ugalabugala.org` → `manjo/omnissiah` as manjo on the protected
+default branch, `machines: enginseer`, `update: no`. Check that the
+`nix-machines` build lands on this large slot, that its journal records
+trusted credential delivery and PR 8 trusted egress, and that **Confirm
+the closure is in ncps** logs HTTP 200 for the Enginseer toplevel narinfo.
+Confirm the upload for this run in the hook log (or verify a fresh
+output and its signature by the current CI key (the `key.pub` prefix) as in the Ryza trust
+probe; a previously cached closure alone is not proof of upload).
+Afterwards confirm the VM, credentials and images are gone, its
+registration is deleted, and the trusted-egress unit, rule and flows are
+gone (PR 8 cleanup checks with this slot's IP/source). Repeat Ready,
+etcd and allocatable checks under/after load; stop on regression.
+
+**etcd and memory gates during that build.** The slot's images are on
+`/mnt/storage`, but it reads the host store from the etcd disk, and
+`etcdctl endpoint health` does not show slow disks. etcd is not scraped
+by Prometheus (`kubeEtcd.enabled = false`), so read its local metrics
+endpoint (RKE2 serves it on `127.0.0.1:2381`) on **every** server node.
+Take a 10-minute idle baseline before dispatching, then sample every
+10 minutes while the Enginseer build runs:
+
+```bash
+fsync_p99() {  # usage: fsync_p99 <node>; prints the p99 bucket bound of the last 10 min
+  ssh "root@$(nix eval --raw "$flake#lib.hosts.$1")" bash -s <<'EOF'
+set -euo pipefail
+m() { curl -sf http://127.0.0.1:2381/metrics |
+  awk '/^etcd_disk_wal_fsync_duration_seconds_bucket/ { match($0, /le="[^"]*"/); print substr($0, RSTART + 4, RLENGTH - 5), $2 }
+       /^etcd_server_leader_changes_seen_total/ { print "leader", $2 > "/dev/stderr" }'; }
+a=$(m); sleep 600; b=$(m)
+paste <(printf '%s\n' "$a") <(printf '%s\n' "$b") |
+  awk '{ d[NR] = $4 - $2; le[NR] = $1; n = NR } END {
+         for (i = 1; i <= n; i++) if (d[i] >= 0.99 * d[n]) { print "p99 <= " le[i] "s of " d[n]; exit } }'
+EOF
+}
+for n in luna sol terra; do fsync_p99 "$n" & done; wait
+```
+
+Stop the canary (cancel the run, pause) if any node's p99 bound goes
+above `0.016` s, rises more than one bucket above its baseline, or the
+`leader` count it prints on stderr increases between samples. etcd
+recommends a WAL fsync p99 under 10 ms. Off-hours, `etcdctl check perf`
+in the etcd pod (the `etcdctl` flags from PR 11's health check) is an
+alternative baseline; it writes load itself, so never run it during the
+canary. On the slot node also record the slice's memory behaviour after
+the build: `systemctl show -p MemoryHigh -p MemoryMax forgejo-ephemeral.slice`
+(bytes: `4026531840`/`4294967296`, i.e. 3840M/4G, on Luna;
+`5100273664`/`5368709120`, i.e. 4864M/5G, elsewhere), `cat
+/sys/fs/cgroup/forgejo-ephemeral.slice/memory.events` (`high` counts
+throttling in the last 256 MiB under the cap: a few are fine, a count
+climbing all build long means the overhead lives at the cap, so record
+it with the build time; `oom_kill` must be `0`), and `journalctl -k
+-b | grep -i -E 'oom|out of memory'` (nothing). A slot OOM-killed under
+global pressure fails its job, not etcd; record it and stop.
+Restore the drained host runners and only the per-slot pauses you set
+when both canaries pass. Then proceed to the next node.
+
+If Ryza's `nix` was not added before Luna (see **Capacity**), add it now,
+before Terra, as described in
+[Ryza takeover](#ryza-takeover-hom-32-pr-12-operator-flip). With trust
+and trusted egress already verified, pause and drain, then switch Ryza
+and the dispatcher from the same pinned revision. This keeps general
+`nix` capacity on every user-pool slot; `nix-machines` remains large only.
+
+**Rollback one node.** Since HOM-32 PR 14, restoring a host runner needs
+PR 14 reverted first: it removed the runner module, `hostRunnerEnabled` and
+`forgejo-runner-register`. The revert must also re-add
+`hostRunnerEnabled = false;` to every other node that keeps its slot (see
+"Retire the persistent runners" below), or evaluation fails. Without the
+revert, the rollback is `slotsEnabled = false` for the node, which leaves it
+with no CI and its kubelet reservation unchanged; at least one node must keep
+its slot, or the dispatcher refuses machines.yml's `nix-machines`.
+Otherwise: pause immediately on the dispatcher, drain
+globally, and verify registration, VM/support, image, trust and PR 8 rule
+and flow cleanup **before** removing any units. Leave Caddy's matchers
+in place until both slot sources are gone from the node. Commit a
+rollback revision for just this node with `slotsEnabled = false`,
+`trustedEgress = false`, `hostRunnerEnabled = true` and
+`untrustedTakeover = false`; retain the other live nodes' gates.
+
+If the persistent rows or vars were deleted, prepare the replacement
+before switching. In a clean checkout of the rollback configuration,
+generate missing vars (`CLAN_NO_COMMIT=1 clan vars generate "$node"
+--generator forgejo-runner-ugalabugala`, then the same for
+`forgejo-runner-noosphere`). If a deleted row's vars still exist,
+regenerate that forge's vars with `--regenerate` instead. Use fresh
+credentials for deleted rows; don't restore revoked tokens from Git.
+If recipient links were removed, use
+`CLAN_NO_COMMIT=1 clan vars fix "$node" --generator <generator>` for
+`nix-ci-signing-key`, `ncps-upload-auth` and `sccache-garage-key` as
+needed, and verify the node can decrypt the shared vars. Commit the var
+changes and pin the resulting revision. From a clean checkout of that
+same SHA run `nix run .#forgejo-runner-register -- "$node"` before the
+switch (the helper reads the working checkout); skip re-enrollment
+only for intact identities. Don't start the restored runners while
+unreviewed fork jobs are queued on their labels.
+
+Run the pinned PR 11 drift gate and switch the node **first**, then run
+Ready, etcd and allocatable checks, and the `uplink_snapshot` comparison
+(the rollback must not change enp1s0 either). Verify
+`forgejo-ephemeral-snat.service`, `dummy-ci-snat` with both /32s and the
+slot are gone, and both restored runner units declare `nix` and
+`nix-machines` on the correct rows. Remove the slot's leftover state:
+`ssh "$target" rm -rf /mnt/storage/microvms`. The cleanup unit for
+dangling RKE2 links goes with the restored `storeCache` (automatic GC
+off again). Switch the still-paused dispatcher/guard from that
+same revision, now safe to remove this slot's matcher sources and
+dispatcher instance. Verify remaining sources, dispatchers and cluster
+health before unpausing. Persistent runner credentials are again
+available to jobs on that node: keep fork approvals manual and fully
+reviewed, and first revoke Hermes's **Approve always** in each repo (see
+[Hermes on Cerberus Forgejo](#hermes-on-cerberus-forgejo)). If disabling
+trust separately while any other node runner is off, first restore those runners or explicitly acknowledge degradation
+with `untrustedTakeover = true` for each affected node.
+
+#### Retire the persistent runners (HOM-32 PR 14, operator only)
+
+PR 14 removes the persistent runner code: the host and microVM runner
+modules, `forgejo-runner-register`, Cerberus's runner, and the node gate
+`hostRunnerEnabled`. Merge it only once all three nodes run their large
+slots (the rollout above), rebased onto those commits. The rebase drops
+`hostRunnerEnabled = false;` from each `nodes` entry in
+`modules/rites/_ci-slots.nix`; an unknown attribute there fails evaluation.
+Merged early, the dispatcher refuses to evaluate instead: machines.yml uses
+`nix-machines`, and no node slot would serve it.
+
+On the nodes and Ryza the system toplevels don't change. On Cerberus the
+system packages' order changes, because `forgejo-admin` moved to
+`machines/cerberus/forgejo.nix` (the package set is the same, so only
+`dbus-broker` and `polkit` change), and the dispatcher units change, because a
+comment in `_forgejo-ephemeral-dispatcher.py` did. Cerberus's runner units
+have been off since the dispatcher moved there (PR 7), so no job runs on it.
+
+**Delete, don't rotate.** Forgejo soft-deletes a deleted runner and
+rewrites its UUID, and from then on refuses its old token as an
+"unregistered runner" (Forgejo `models/actions/runner.go`,
+`routers/api/actions/runner/interceptor.go`). Nothing is left to rotate.
+
+1. Check that Cerberus's runner units are gone or inactive:
+   `ssh root@<cerberus> systemctl list-units 'forgejo-runner*'`. The deploy
+   restarts the dispatchers: pause on Cerberus
+   (`sudo touch /run/forgejo-ephemeral/pause`), wait until no slot runs a job,
+   deploy Cerberus, then unpause (`sudo rm /run/forgejo-ephemeral/pause`).
+2. Delete the persistent row named `cerberus` on **each** forge, from
+   manjo's **User settings → Actions → Runners** (or **Site Administration →
+   Actions → Runners**). Match the UUID to
+   `vars/per-machine/cerberus/forgejo-runner-ugalabugala/uuid/value` on
+   `forge.ugalabugala.org` and `.../forgejo-runner-noosphere/uuid/value` on
+   `forge.noosphere.uk`. Don't touch any `eph-*` row. Then commit the removal
+   of Cerberus's runner vars, including the pre-HOM-29 `forgejo-runner-token`,
+   which nothing declares any more:
+
+   ```bash
+   git rm -r -- vars/per-machine/cerberus/forgejo-runner-ugalabugala \
+     vars/per-machine/cerberus/forgejo-runner-noosphere \
+     vars/per-machine/cerberus/forgejo-runner-token
+   ```
+
+3. Remove the retired runners' state on Cerberus: registration files,
+   checkouts and job-written Cargo homes. They are `DynamicUser` state, so
+   the data is under `/var/lib/private`:
+
+   ```bash
+   ssh root@<cerberus> bash -s <<'SH'
+   set -euo pipefail
+   for forge in ugalabugala noosphere; do
+     for dir in "forgejo-runner/$forge" "forgejo-runner-cargo-$forge"; do
+       rm -rf -- "/var/lib/$dir" "/var/lib/private/$dir"
+     done
+   done
+   rm -rf -- /var/lib/private/forgejo-runner-cargo /var/lib/private/forgejo-runner/cerberus
+   # DynamicUser leaves dangling symlinks in /var/lib (e.g. forgejo-runner-cargo,
+   # forgejo-runner/<name>); remove the links themselves, then the empty parents.
+   find /var/lib -maxdepth 1 -name 'forgejo-runner*' -type l -delete 2>/dev/null || true
+   find /var/lib/forgejo-runner -maxdepth 1 -type l -delete 2>/dev/null || true
+   rmdir --ignore-fail-on-non-empty /var/lib/forgejo-runner /var/lib/private/forgejo-runner 2>/dev/null || true
+   # One count over both trees: `ls a* b* || echo` fires as soon as one glob is empty.
+   n=$(find /var/lib /var/lib/private -maxdepth 1 -name 'forgejo-runner*' | wc -l)
+   if [ "$n" = 0 ]; then echo 'runner state gone'; else echo "runner state left: $n path(s)"; fi
+   SH
+   ```
+
+   Require `runner state gone`.
+4. On **both** forges, **Site Administration → Actions → Runners** shows only
+   `eph-<digest>-<slot>-<rand>` rows: no row named after a machine, and no
+   instance-wide or offline leftover. Delete any other row the same way.
+5. In **Site Administration → Actions → Runs** on both forges, look for jobs
+   waiting on a label no slot serves. Served are `nix` and `nix-machines`
+   (until PR 16 also `nix-vm` and `nix-eph`). `dagger` in `acme` was already unserved before
+   PR 14. Move such workflows to a served label, or accept that they wait
+   (Forgejo cancels them after 24 h).
+6. Review obsolete recipient links, such as Cerberus on
+   `vars/shared/sccache-garage-key` and any node links left from PR 13.
+   Deleting a link or its ciphertext doesn't revoke a key a host already
+   read; PR 15 rotates them.
+
+**Rollback.** Revert PR 14, and in the same commit re-add
+`hostRunnerEnabled = false;` to every `nodes` entry in `_ci-slots.nix` that
+keeps its slot. After the revert the attribute defaults to `true` again, and
+the fleet refuses a node slot beside its host runner ("large slots require
+hostRunnerEnabled = false"), so the revert alone fails evaluation. Then
+deploy Cerberus. Its persistent runners stay off regardless (remote
+dispatch), so a rollback only matters for restoring a node's host runner
+(see "Rollback one node" above).
+
+#### Drop the label aliases (HOM-32 PR 16, operator only)
+
+PR 16 removes `takeoverLabels` from `_ci-slots.nix`. With the takeover on,
+all three pools (`ugalabugala`, `noosphere-user`, `noosphere-org`) serve
+`nix` on the std slots; the large slots serve `nix` and `nix-machines` as
+before. Only Cerberus's toplevel changes (the dispatchers' pools files):
+the slot hosts never see pool labels, a guest registers its job's own
+label. A job on `nix-vm` or `nix-eph` is never dispatched afterwards and
+waits until Forgejo cancels it after 24 h.
+
+**Merge preconditions** (audit of 2026-11-29: every branch and open PR
+of both forges' public repos; manjo has no private repo on either). The
+`monolith-softworks` org has only tally and inanna (confirmed by the
+owner; the org isn't readable with a user token), and neither has a
+workflow.
+
+1. rust-app-template #162 merged: `ci-impure` runs on `nix`
+   (`.forgejo/workflows/ci.yaml:65`, its last `nix-vm` job).
+2. rust-app-template PR #161 rebased onto that (its head still has
+   `nix-vm`), PR #157 (the HOM-30 `nix-eph` pilot) closed, and the
+   `advisory-bot/rust-app-template` fork synced so new advisory PRs carry
+   `nix`. Two stale `hermes/rust-app-template` branches still name
+   `nix-vm` (`switch-to-new-microvm-backed-runner`,
+   `hermes/rt35-unavailable-is-transport-only`); a PR from them would
+   wait.
+3. No queued `nix-vm` or `nix-eph` job on either forge (**Site
+   Administration → Actions → Runs**).
+
+**Deploy.** Pause and drain (`sudo touch /run/forgejo-ephemeral/pause` on
+Cerberus, see "Pause before maintenance"), deploy Cerberus, unpause.
+Verify that each dispatcher's pools file lists `"labels": ["nix"]` for the
+std pools and that a rust-app-template `ci-impure` run is picked up.
+
+**Rollback.** Revert PR 16 and deploy Cerberus the same way; the aliases
+are served again by the std slots.
+
+#### Trusted-only workstation slot on Phalanx
+
+Phalanx (16c/32t Ryzen 9 5950X, 125 GiB RAM, LUKS+btrfs, sleeps at night) can
+host one high-throughput throwaway microVM (`phalanx-eph-1`), dispatched from
+Cerberus and restricted strictly to verified trusted jobs:
+
+- **Class and sizing (`workstation`):** 16 vCPU (`CPUQuota = 1600%`, parent
+  `forgejo.slice` at `CPUWeight = 20`), 32 GiB guest RAM (`MemoryMax = 33G`,
+  `MemoryHigh = 33536M`, `MemorySwapMax = 0`, `OOMScoreAdjust = 1000` so the
+  slot is evicted before desktop or Strata/llama-swap workloads), 150 GiB
+  overlay + 60 GiB `/var` + 16 GiB swapfile, 360 min runner timeout, 30 MB/s
+  tap shaping, `max-jobs = 1` / `cores = 16`. Images stay buffered on btrfs
+  with NOCOW (`h /var/lib/microvms - - - - +C` on `subvol=lib`), no `io.max`
+  cap (LUKS `dm-crypt`), and a 320 GiB free-space floor (`150 + 60 + 10 + 100`).
+  Both GPUs stay untouched; QEMU also masks host secrets and libvirt via
+  `InaccessiblePaths`.
+- **Fail-closed pre-claim trust gate (`--trusted-only`):** Phalanx serves only
+  pools with non-empty `trust.repos` (`ugalabugala` and `noosphere-user`,
+  omitting `noosphere-org`), advertising `["nix", "nix-machines", "nix-kvm"]`.
+  Before reserving a claim or booting a VM, `forgejo-dispatcher --trusted-only`
+  checks `job.RunID`, verifies the run against the allowlist and live repo
+  policy (non-mirror, read-only deploy keys, writer/collaborator checks, branch
+  protections), and fails closed on any mismatch or API error. Post-pickup
+  revalidation remains in place as defense-in-depth and immediately stops the
+  VM if trust breaks mid-boot.
+  - **Forgejo >= 16 prerequisite:** Forgejo 15 omits `run_id` from
+    `GET /user/actions/runners/jobs`. On any forge running Forgejo < 16
+    (`RunID == 0`), `--trusted-only` refuses all claims from that forge (logged
+    once per pool) while continuing to claim normally from any pool whose forge
+    runs Forgejo >= 16.
+- **Workstation pause switch (`ci-slot`):** Phalanx configures
+  `pause_file = "/run/forgejo-ephemeral-pause/paused"` (cleared on reboot;
+  directory `0770 root:wheel`, created by `systemd-tmpfiles-setup.service`
+  before `slotctl` can run). Run `ci-slot pause`, `ci-slot resume`, or
+  `ci-slot status` on Phalanx without `sudo` or SSH. `forgejo-slotctl observe`
+  reports `"paused": true` when the file exists — and fails closed (`"paused": true`)
+  if the parent directory is missing or unreadable — so Cerberus stops claiming
+  new jobs (including aborting a mid-registration boot on `Submit`'s re-observe)
+  while letting any already-running job finish cleanly.
+- **Sleep and offline tolerance (`--allow-offline`):** While `microvm@phalanx-eph-1`
+  is active, `forgejo-ephemeral-sleep-inhibit@phalanx-eph-1.service` holds a
+  `systemd-inhibit --what=sleep --mode=block` lock to prevent idle suspend
+  mid-build (`ci-slot pause` first or `systemctl suspend -i` to override). When
+  Phalanx is asleep or powered off (SSH exit 255), `forgejo-dispatcher --allow-offline`
+  defers startup `Withdraw` until wake, logs the transport error on offline
+  transition (and hourly while it persists), and backs off SSH probes
+  (`15s -> 30s -> 60s`) without crash-looping. Whole-command 120 s SSH timeouts
+  stay plain `SlotError`s and are never hidden as offline. If Phalanx loses
+  power in the brief window between `check-space` and `stage`/`start`, the
+  `registered`-phase claim remains held until Phalanx wakes (when Cerberus
+  deletes the unused runner and releases the claim). On resume,
+  `forgejo-ephemeral-snat-resume.service` (`post-resume.target`) re-announces
+  the SNAT `/32`s with gratuitous ARP on `enp6s0`.
+- **SNAT and firewall:** `phalanx-eph` (`192.168.1.238`, untrusted) and
+  `phalanx-eph-trusted` (`192.168.1.239`, trusted) sit on `dummy-ci-snat` via
+  `forgejo-ephemeral-snat.service` (with ARP duplicate-address probing and
+  `table arp ci-snat` restricting replies to `enp6s0`), and NetworkManager marks
+  `vm-eph-*` and `dummy-ci-snat` unmanaged. Phalanx uses NixOS's standard
+  `firewall.service` (iptables-nft) rather than `networking.nftables.enable` so
+  firewall reloads do not flush the slot chains.
+
+**Pre-flight before enabling:**
+
+1. Deploy Phalanx with `networking.nftables.enable` removed and **reboot
+   Phalanx** (this firewall switch is **not inert**: libvirt's
+   `firewallBackend` flips to `iptables`, `waydroid-1.6.3` rebuilds against its
+   iptables-nft script, and `nf_tables` initrd/modprobe config changes). After
+   reboot, verify `waydroid`, `libvirtd` (`virbr0` DHCP/NAT), and
+   `podman`/`podman-vllm`.
+2. Confirm at least one target forge (`forge.noosphere.uk` or
+   `forge.ugalabugala.org`) runs Forgejo >= 16 (a v15 forge stays safely
+   ignored by `--trusted-only` until upgraded).
+3. Exclude `192.168.1.238` and `192.168.1.239` from router DHCP and confirm
+   both are silent to ARP probes on `enp6s0`.
+
+**Rollout (`modules/rites/_ci-slots.nix`):**
+
+1. Set `phalanx = { slotsEnabled = true; trustedEgress = true; };` in
+   `modules/rites/_ci-slots.nix`.
+2. On Cerberus, pre-pause the new slot before deploying so Caddy loads
+   `.238`/`.239` while claims stay paused:
+   `sudo install -d -m 0700 /run/forgejo-ephemeral-phalanx-eph-1 && sudo touch /run/forgejo-ephemeral-phalanx-eph-1/pause`
+3. Deploy **Cerberus first**, then deploy **Phalanx**.
+4. Verify `forgejo-ephemeral-snat.service` is active on Phalanx (`nft list table arp ci-snat`
+   and `ip -4 addr show dev dummy-ci-snat`), and verify SSH `slotctl observe`
+   from Cerberus.
+5. Remove `/run/forgejo-ephemeral-phalanx-eph-1/pause` on Cerberus and run:
+   - **Negative check (pre-claim gate):** queue an untrusted PR (`runs-on: nix`)
+     on a v16 forge and confirm `forgejo-ephemeral-dispatcher@phalanx-eph-1`
+     never claims or boots it (Ryza/nodes run it).
+   - **Negative check (`one-job --handle` enforcement):** pause all other slots
+     on Cerberus, queue an untrusted `runs-on: nix` job alongside a trusted
+     `workflow_dispatch` job on a v16 forge, and confirm `phalanx-eph-1` claims
+     only the trusted job and runs only its target handle (never the waiting
+     untrusted job), then unpause the other slots.
+   - **Positive check:** run a trusted `workflow_dispatch` on a default branch
+     and confirm trusted egress (`.239`), ncps upload, NOCOW on the active disk
+     images (`lsattr /var/lib/microvms/phalanx-eph-1/job/*`, not just the top
+     directory), and full scrub.
+   - **Workstation checks:** verify `ci-slot pause`/`status`/`resume`, active
+     `systemd-inhibit --list` during a job and confirm the `forgejo-ephemeral`
+     inhibitor disappears once the job ends (so a late job does not keep
+     Phalanx awake all night), and clean suspend/wake recovery without log spam
+     on Cerberus.
+
+**Rollback:**
+
+1. Pause the slot on Cerberus (`sudo touch /run/forgejo-ephemeral-phalanx-eph-1/pause`)
+   and wait until `microvm@phalanx-eph-1.service` is inactive with no remaining
+   trusted NAT rules or conntrack flows.
+2. Set `phalanx = { slotsEnabled = false; trustedEgress = false; };` in
+   `modules/rites/_ci-slots.nix`.
+3. Deploy **Phalanx first**, then **Cerberus** (never remove Cerberus's Caddy
+   matchers while Phalanx still holds `.238`/`.239`).
+
+### Hermes on Cerberus Forgejo
+
+Hermes pushes topic branches only to `hermes/rust-app-template` and
+`hermes/pilot`, then opens PRs against the corresponding `manjo` repository.
+Hermes has read access upstream; only `manjo` can merge PRs into `master`.
+Direct pushes to `master` are allowed for `manjo` on `pilot` only;
+`rust-app-template` takes changes through PRs alone. OpenTofu manages the bot account, forks, grants,
+branch rules, and SSH key. Create both API tokens by hand.
+
+Forgejo holds the bot's `pull_request` runs for approval and gives them no
+Actions secrets and a read-only token. It does not withhold Actions
+**variables**: never put a credential in one. Some triggers run
+default-branch workflows with secrets and no approval: `pull_request_target`
+on a PR, and `issues`, `issue_comment` and `fork`. Unrestricted, Hermes can
+fire them on any public repo on either forge (an AGit PR needs only read;
+`fork` only within its fork cap), so keep these triggers out of every public repo with Actions, not
+just the Hermes repos. None exists today (all public repos checked
+2026-12-01).
+
+The account is **unrestricted** (HOM-32 step 17) so that **Approve always**
+works: Forgejo ignores it for restricted users. **Approve always** trusts
+Hermes in that repo only; its later pushes there run without a prompt. The
+trust changes when a run starts, not what it gets: the dispatcher treats
+every fork or AGit PR as untrusted, approved or not, so the run gets a
+throwaway slot, untrusted egress and no CI credentials. On Hermes's first PR
+on each forge, click **Approve** once and check that
+`journalctl -u 'forgejo-ephemeral-dispatcher@*'` on Cerberus logs
+`untrusted: run #N (fork or AGit pull request)` for it. Only then click
+**Approve always**, there and on the first PR in each other Hermes repo;
+the next push should start without a prompt. Click **Approve always**
+nowhere else. Revoke the trust in the same place in any Hermes PR of that
+repo, which also cancels its pending runs. Setting `restricted = true` again
+only suspends all trust: the rows stay and work again once it is
+unrestricted. Forgejo prunes a row after 90 days without a Hermes PR in that
+repo, after which the next one waits for approval again.
+
+Unrestricted, Hermes reads every public and limited-visibility repo, user and
+organisation on the forge (anonymous visitors already see the public ones),
+and its PAT can open issues, comment and open AGit PRs on all of them. Its
+forks are capped by `max_repo_creation` (one per Hermes repo in tofunix)
+because both forges set `repository.ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT` to
+false; by default Forgejo lets anyone fork without limit. Keep its
+upstream grants at **read**: write includes Actions write, which allows the
+workflow dispatch API, whose runs get secrets and a write token.
+
+Review a Hermes PR to the same bar as any merge, including build scripts,
+tests, Nix code, and workflows, before merging it.
+
+Never use **Update branch** or push to a Hermes PR branch. A trusted
+maintainer's push can run the PR head without approval; ask Hermes to
+rebase instead. Immediately before approving, reload the PR and confirm
+that the head SHA matches what you reviewed and that there is only one
+pending run: Forgejo approves all pending runs for the PR at once. Before
+merging, verify in Actions that the run for that head passed the required jobs.
+
+**Before handing Hermes its credentials:** in Cerberus Forgejo's **Site
+Administration → Actions → Runners**, verify that only `eph-*` rows exist
+(HOM-32 PR 14 retired every persistent runner) and that no runner is
+instance-wide. An instance-wide runner could pick up jobs from a
+Hermes-owned fork without upstream PR approval.
+
+1. Run `clan vars generate terra --generator tofunix-hermes-forgejo-password`
+   and commit the SOPS-encrypted var. Only the operator needs this password;
+   do not put it on Stygies. OpenTofu stores it in state despite redacting
+   it from plan output. Keep the var tracked after applying: removing it
+   schedules the account and its grants for deletion. Regenerating it
+   does not rotate the Forgejo password.
+2. Create the bot with OpenTofu.
+   stygies uses the static `192.168.1.248` (`_chart.nix`); the router can't
+   reserve it, so check it's still free before installing. Initialize
+   OpenTofu with `nix run .#tofunix -- init` using the state
+   credentials from `.envrc`. The Cerberus provider token must belong to a
+   site admin and include `write:repository` for grants and branch rules,
+   `write:admin` for the user and SSH key, and `read:user` (or `write:user`)
+   to refresh them. Adopt the existing template rule once, before applying:
+
+   ```sh
+   nix run .#tofunix -- import \
+     gitea_repository_branch_protection.rust-app-template manjo/rust-app-template/master
+   nix run .#tofunix -- plan
+   ```
+
+   If `hermes` already exists, import it with `nix run .#tofunix -- import
+   gitea_user.hermes <numeric-user-id>` before planning. Import keeps the
+   existing Forgejo password; the generated password is for a new account.
+   Review and apply the plan to create VM 121 on pve2, the bot account
+   (unrestricted, see above), the branch rules, and the upstream read grants.
+3. Sign in as `hermes` and choose **Disable email notifications** in
+   **Settings → Account**. For a new account, decrypt the password only
+   when signing in:
+
+   ```sh
+   sops decrypt --input-type yaml --extract '["password"]' \
+     vars/shared/tofunix-hermes-forgejo-password/tofunix-hermes-forgejo-password/value
+   ```
+
+   Under **Settings → Applications → Generate New Token**, create a
+   separate operator token for **All (public, private, and limited)**
+   repositories with `write:repository` for the forks, `read:user` for
+   the provider's login check, and `read:organization` for its owner lookup.
+   Paste it at the hidden prompt for
+   `clan vars generate terra --generator tofunix-hermes-forgejo-forks`.
+   Commit the SOPS-encrypted var, then review and apply a new OpenTofu
+   plan to create both forks. Do not put this token on Stygies.
+4. As `hermes`, open **Settings → Applications → Generate New Token** and
+   choose **All (public, private, and limited)**. It can write only to the
+   bot's own forks: its upstream grants are read. The account is
+   unrestricted, so it also reads every public and limited repo and can
+   comment on them (see above). The token keeps working when a repo is
+   added to `repos` in `forge-cerberus.nix`. (Forgejo tokens can't be
+   edited, so a Specific-repositories token would have to be replaced for
+   every new repo.) Give **repository** and
+   **issue** Read and Write access (`write:repository`, `write:issue`) and
+   leave all other scopes off. Forgejo's PR POST requires `write:repository`
+   on a token that covers both the base and head repos; ordinary PR and
+   issue comments use `write:issue`. These token scopes don't elevate the
+   bot's upstream repository permission beyond read.
+5. Stygies already imports `self.nixosModules.hermes-forgejo-bot`. Run
+   `clan vars generate stygies`, supply the token at the hidden prompt,
+   and set a separate password for `apetrovic`. Commit the generated vars,
+   including the public SSH host key that Clan needs to evaluate Stygies.
+   If this merges before those vars are committed, the scheduled
+   `machines.yml` Stygies job will fail until they are available; other
+   matrix jobs still run.
+6. [Install Stygies](#installing-stygies).
+7. Run `nix run .#tofunix -- plan` again, then review and apply it to enroll
+   the bot's SSH key. OpenTofu reads only `id_ed25519.pub`, not the private
+   key. Keep the public var tracked; removing it schedules the managed key
+   for deletion.
+
+On Stygies, `modules/rites/hermes-forgejo-bot.nix` sets up the `hermes` user:
+
+- **Git identity:** `Hermes <hermes@forge.ugalabugala.org>`, from a read-only
+  `~/.config/git/config`, which also rewrites `https://forge.ugalabugala.org/`
+  URLs to SSH. Once the noosphere bot is enabled, the same file sets
+  `credential.interactive = false` (HTTPS never prompts) and an `includeIf`
+  on `hasconfig:remote.*.url` switches the commit email to
+  `hermes@forge.noosphere.uk` in repos whose remote is on that forge.
+- **SSH to the forge:** port 2222 with the Clan-deployed
+  `hermes-forgejo-ssh/id_ed25519`. Forgejo's RSA host key is pinned.
+- **`fj`, the Forgejo CLI:** logged in as the bot by `hermes-fj-login.service`
+  from the separate `hermes-forgejo-token/token` (Cerberus) and, once the
+  noosphere bot is enabled, `hermes-forgejo-noosphere-token/token` files. After rotating only a token, run
+  `systemctl restart hermes-fj-login`.
+
+The runtime tokens and SSH key are readable only by `hermes` and root.
+
+On Cerberus, set `origin` to `ssh://forgejo@forge.ugalabugala.org:2222/hermes/<repo>.git`
+and `upstream` to `ssh://forgejo@forge.ugalabugala.org:2222/manjo/<repo>.git`.
+Fetch from `upstream` and push topic branches only to `origin`. Then open the
+PR against upstream from the fork: in fj, a base starting with `^` means the
+parent repo's branch, for example
+`fj -H forge.ugalabugala.org pr create -r hermes/<repo> --base ^master --head <topic-branch> "<title>" --body-file <file>`
+(forgejo-cli 0.7.0 src/prs.rs).
+
+Stygies keeps about 10 GiB of audit logs under `/var/log/audit`. The target is
+roughly 90 days, but actual retention depends on build activity. Auditd warns
+at 10% free space and rotates logs below 5% or on a full disk rather than
+suspending auditing. Disk pressure can shorten the retained history.
+When stdin isn't a terminal, use `ausearch -i -k hermes-exec </dev/null` (or `--input /var/log/audit/audit.log`).
+
+Local Nix builds on Stygies, including `apetrovic`'s, share the Hermes egress
+policy. The root Nix daemon is not filtered by this policy.
+Cerberus's Caddy guard matches the Stygies source IP, so other Cerberus
+services also return HTTP 403 to `apetrovic` when accessed from Stygies.
+
+### Hermes on noosphere Forgejo
+
+The noosphere bot is gated by `forges.noosphere.botEnabled` in
+`machines/ryza/_coder-projects.nix` (now `true`). While it is off no deploy declares or
+prompts for `hermes-forgejo-noosphere-token`, Stygies gets no noosphere Git
+credentials or `fj` login, and a project with `forge = "noosphere"` fails
+evaluation. Follow the steps below in order; set the flag to `true` in the same
+commit as the generated PAT var (step 2).
+
+**Check the runners before handing Hermes credentials.** In noosphere
+**Site Administration → Actions → Runners**, expect only `eph-*` rows: the
+dispatchers register every runner scoped to `manjo` (pool `noosphere-user`)
+or to the `monolith-softworks` org (pool `noosphere-org`), and HOM-32 PR 14
+retired the persistent ones. Delete any other row via its trash action. Do
+not proceed with any instance-wide row, even offline. Check a normal `manjo`
+Actions run still schedules.
+
+1. Run `clan vars generate terra --generator tofunix-hermes-noosphere-password`
+   and commit the SOPS-encrypted var. Review the OpenTofu plan and apply the
+   non-admin `hermes` account on noosphere (unrestricted, as on
+   [Cerberus](#hermes-on-cerberus-forgejo)). If the intended account
+   already exists, import it as `gitea_user.hermes_noosphere` instead. Keep
+   the var tracked after applying; removing it schedules the managed account
+   for deletion. The operator password is also stored in OpenTofu state.
+2. As noosphere `hermes`, generate a PAT under **Settings → Applications**:
+   **All (public, private, and limited)** with repository and issue **Read
+   and Write** only. Run
+   `clan vars generate stygies --generator hermes-forgejo-noosphere-token`,
+   paste it at the hidden prompt, and in the same commit set
+   `forges.noosphere.botEnabled = true` in `machines/ryza/_coder-projects.nix`
+   and commit the encrypted var. Do not deploy the operator password or reuse
+   the Cerberus PAT. To rotate, use
+   the same generator with `--regenerate`, deploy it, restart
+   `hermes-fj-login.service`, and revoke the old PAT after checking the new one.
+3. Deploy Cerberus first (Caddy guard), then Stygies (host pin and credentials),
+   then Ryza (coder prompt). As `hermes` on Stygies, check that
+   `getent ahostsv4 forge.noosphere.uk` returns Cerberus, that
+   `curl -fsS https://forge.noosphere.uk/api/v1/version` succeeds with TLS
+   verification, and that the same request forced to the Traefik VIP with
+   `--resolve forge.noosphere.uk:443:192.168.1.251 --connect-timeout 5` cannot
+   connect. An unrelated vhost via Cerberus must still return 403. Check
+   `fj auth list` for both hosts, plus an existing Cerberus Git and `fj` read.
+   Verify an existing project on Ryza is still routed in Matrix and available
+   in the app.
+
+No noosphere project is enrolled by default. To add one, review branch
+protection and Actions on `<owner>/<repo>`, add the repo to `hermesRepos` in
+`modules/taghmata/_tofunix/scriptorium/forge-noosphere.nix`, and apply the
+read-only grant. Sign in as `hermes` to create the actual fork; leave fork
+Actions off and never attach a privileged runner to it. Invite the Matrix
+bot and add the `{ forge = "noosphere"; room = "!…"; }` project record, with
+`owner = "<org>"` for an organisation repo (its tofunix entry sets `org`, and
+the read grant follows it).
+Deploy Stygies and then Ryza. The remotes are
+`https://forge.noosphere.uk/hermes/<repo>.git` (`origin`) and
+`https://forge.noosphere.uk/<owner>/<repo>.git` (`upstream`); Git reads the PAT
+from the deployed secret file for this HTTPS host only. As `hermes`, check
+noninteractive `git ls-remote` on both, a fork-only dry-run push, and a repo
+read with `fj -H forge.noosphere.uk`. The first task should open its PR from
+the fork against the actual upstream default branch and confirm that its
+PR CI waits for `manjo` approval; then click **Approve always** as on
+Cerberus.
+
+## Addresses and secrets paths
+
+No module writes an IP address or a `../../vars/...` path itself. Both come
+from `modules/cartographa`:
+
+| Where | Addresses | Vars files |
+|---|---|---|
+| NixOS and Home Manager modules | `self.lib.hosts.cerberus`, `self.lib.lan.gateway`, `self.lib.vips.traefik` | `self.lib.vars.shared "<generator>" "<file>"` |
+| nixidy apps | the `cartographa` module argument | the `vars` module argument |
+| OpenTofu config | the `noosphere` module argument | the `reliquary` option, over the `vars` module argument |
+| clan inventory | `import .../cartographa/_cartographa.nix` | the same import's `vars` |
+
+A new host or device gets one line in `modules/cartographa/_chart.nix`.

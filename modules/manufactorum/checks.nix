@@ -119,7 +119,7 @@
             )
           );
           # Trusted slot guests spool their ncps uploads on the overlay volume,
-          # not on the RAM-backed root tmpfs (README "Lessons from the luna
+          # not on the RAM-backed root tmpfs (docs/manual.md "Lessons from the luna
           # canary"), and the Machines build job ends before the large slot's
           # runner timeout, with room for the runner's own reporting.
           forgejo-ephemeral-upload-spool =
@@ -200,7 +200,7 @@
               (( timeout <= ${toString largeSlot.runnerMinutes} - 10 ))
               touch "$out"
             '';
-          # Slow slot readers vs. ncps (README "Lessons from the luna canary"):
+          # Slow slot readers vs. ncps (docs/manual.md "Lessons from the luna canary"):
           # Cerberus's rendered Caddyfile, adapted by its own Caddy (with the
           # DNS plugin), gives every HTTP server the write_idle set in
           # machines/cerberus/proxy.nix (whole minutes, at least 30), not
@@ -214,9 +214,8 @@
             assert lib.assertMsg (
               minutes != null
             ) "cerberus-caddy-write-idle: no `write_idle <n>m` line in Cerberus's Caddy globalConfig";
-            assert lib.assertMsg (
-              lib.toInt (lib.head minutes) >= 30
-            ) "cerberus-caddy-write-idle: write_idle below 30m (README \"Lessons from the luna canary\")";
+            assert lib.assertMsg (lib.toInt (lib.head minutes) >= 30)
+              "cerberus-caddy-write-idle: write_idle below 30m (docs/manual.md \"Lessons from the luna canary\")";
             pkgs.runCommand "cerberus-caddy-write-idle" { nativeBuildInputs = [ pkgs.jq ]; } ''
               set -euo pipefail
               export CLOUDFLARE_API_TOKEN=x CLOUDFLARE_API_TOKEN_KEKSIC=x LAB_DOMAIN=example.org
@@ -652,7 +651,7 @@
           };
           # The OpenRig guest on the store package: two daemon starts over
           # read-only sources, `rig doctor`, and the version gate's refusal,
-          # override and backups (README "OpenRig").
+          # override and backups (docs/manual.md "OpenRig").
           openrig-guest = import ../rites/_openrig-test.nix {
             inherit self pkgs lib;
           };
@@ -867,7 +866,7 @@
                     ciMachinesWorkflow = preLargeMachines;
                   };
                   egressOn = slots.ryza.egress.trusted != null;
-                  # The guard's Caddy, wherever the dispatcher runs (README "Trusted slot egress").
+                  # The guard's Caddy, wherever the dispatcher runs (docs/manual.md "Trusted slot egress").
                   guard =
                     (self.nixosConfigurations.${self.lib.ciGuard}.extendModules { inherit specialArgs; }).config;
                   caddy = guard.services.caddy.extraConfig;
@@ -1531,7 +1530,7 @@
             '';
           # Fails at eval if a Hermes delegation guard rail stops firing: a work
           # subagent able to reach a personal provider, a meta provider id, a
-          # tier outside its allowlist (README "Hermes delegation tiers").
+          # tier outside its allowlist (docs/manual.md "Hermes delegation tiers").
           hermes-delegation-tiers = pkgs.writeText "hermes-delegation-tiers.json" (
             builtins.unsafeDiscardStringContext (
               builtins.toJSON (
@@ -1561,7 +1560,7 @@
             pkgs.writeText "hermes-cron-policy" "coder: prompt-only; work: cron tool disabled\n";
           # Fails at eval if the HOM-64 review loop's security-relevant config drifts: listener
           # routes and bind, the firewall sources, autoApprove, the pause dir, the ntfy ACL
-          # (README "Hermes review loop").
+          # (docs/manual.md "Hermes review loop").
           hermes-review-loop = pkgs.writeText "hermes-review-loop.json" (
             builtins.unsafeDiscardStringContext (
               builtins.toJSON (
@@ -2046,7 +2045,7 @@
                     assert any(r["key"] == rw_key_id and r["method"] == "PUT" for r in reqs), reqs
               '';
             };
-          # HOM-32 PR 12 (README "Ryza takeover"), evaluated with the gate on:
+          # HOM-32 PR 12 (docs/manual.md "Ryza takeover"), evaluated with the gate on:
           # ryza's nix-vm guests and their CI credentials are gone, its std
           # slots serve the user pools' `nix` (only `nix` since PR 16), and the
           # gate refuses each missing precondition, with and without trust.

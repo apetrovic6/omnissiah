@@ -98,9 +98,9 @@ let
     provider = "anthropic";
     model = "claude-opus-5-5";
   };
-  # Delegation tiers (modules/rites/_hermes-delegation-tiers; README "Hermes delegation tiers").
+  # Delegation tiers (modules/rites/_hermes-delegation-tiers; docs/manual.md "Hermes delegation tiers").
   # Which Alibaba Token Plan endpoint the pi-api-keys Qwen key belongs to: "alibaba-token-plan"
-  # (Singapore) or "alibaba-token-plan-cn" (Beijing). The README says how to check.
+  # (Singapore) or "alibaba-token-plan-cn" (Beijing). docs/manual.md says how to check.
   qwenTokenPlanProvider = "alibaba-token-plan";
   # Personal subscriptions and keys: the Claude Code login (Max), the ChatGPT Plus device login in
   # the root auth.json, and the pi-api-keys DeepSeek and Qwen keys. A fallback runs at its tier's
@@ -298,7 +298,7 @@ let
         lib.optional (empty != [ ])
           "${
             lib.optionalString (rows != [ ]) "\n"
-          }No repos are enabled for ${lib.concatStringsSep " or " empty}; do not claim tasks there. Manjo adds repos in `_work-projects.nix` (README, \"Hermes work coder\")."
+          }No repos are enabled for ${lib.concatStringsSep " or " empty}; do not claim tasks there. Manjo adds repos in `_work-projects.nix` (docs/manual.md, \"Hermes work coder\")."
     );
 in
 {
@@ -549,7 +549,7 @@ in
           # registration), like coder's Kaneo: nothing secret in Nix, tokens
           # land in the work profile's mcp-tokens/. Fixed redirect ports, next
           # to Kaneo's 28431, for the phalanx-to-ryza SSH tunnel used by
-          # `hermes -p work mcp login <name> --flow browser` (README).
+          # `hermes -p work mcp login <name> --flow browser` (docs/manual.md).
           mcp_servers = {
             # Jira and Confluence: every Atlassian site the signed-in work
             # account can see. The same endpoint nautili uses on the PC.
@@ -570,7 +570,7 @@ in
           };
         };
       };
-      # HOM-64 (README "Hermes review loop"): reviews of the coder's Matrix PRs wake their thread
+      # HOM-64 (docs/manual.md "Hermes review loop"): reviews of the coder's Matrix PRs wake their thread
       # with a plan; manjo's `go` there approves a round. The listener stays off until the per-forge
       # HMAC secrets and the Forgejo hooks exist (later PR).
       reviewLoop = {

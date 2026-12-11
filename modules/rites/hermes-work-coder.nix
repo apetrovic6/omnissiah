@@ -3,7 +3,7 @@
 # or MRs (GitLab) through wrapped CLIs. Companies, rooms and repos live in
 # machines/ryza/_work-projects.nix; nothing exists here for a disabled one.
 #
-# Guard rails, not a sandbox (README, "Hermes work coder"): the agent runs as
+# Guard rails, not a sandbox (docs/manual.md, "Hermes work coder"): the agent runs as
 # `hermes`, which can read the token files. Company branch protection is the
 # backstop.
 { ... }: {
@@ -116,7 +116,7 @@
         # Only files count: a stray empty directory is not old state.
         if [ -n "$(${lib.getExe' pkgs.findutils "find"} ${lib.escapeShellArg "${home}/work-devzero"} -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]; then
           printf '%s\n' 'workspace migration pending: ~/work-devzero still holds files.' \
-            'If the migration has not run, see README, Hermes workspaces on stygies. If it has (~/work holds the company' \
+            'If the migration has not run, see docs/manual.md, Hermes workspaces on stygies. If it has (~/work holds the company' \
             "tree), they are strays. Don't touch them: stop and ask manjo to check them for anything live." >&2
           exit 2
         fi
@@ -125,7 +125,7 @@
         for old in .current-task .task-queue .task-lock; do
           if [ -e ${lib.escapeShellArg "${home}/work"}/"$old" ]; then
             printf '%s\n' "workspace migration pending: ~/work/$old is a personal task slot file, so ~/work is not the company tree yet." \
-              "See README, Hermes workspaces on stygies. Don't touch it: stop and ask manjo." >&2
+              "See docs/manual.md, Hermes workspaces on stygies. Don't touch it: stop and ask manjo." >&2
             exit 2
           fi
         done

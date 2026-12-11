@@ -1,4 +1,4 @@
-# The OpenRig instances on stygies (README "OpenRig"), as plain data, so code
+# The OpenRig instances on stygies (docs/manual.md "OpenRig"), as plain data, so code
 # outside the NixOS module can read the names:
 # - machines/stygies/configuration.nix applies them
 #   (services.imperium.openrig.instances);
@@ -21,7 +21,7 @@
       displayName = "manjo";
       default = true;
     };
-    # The trial's `starter` team as a Nix spec (README "OpenRig", teams):
+    # The trial's `starter` team as a Nix spec (docs/manual.md "OpenRig", teams):
     # both seats on Claude Code, in the pilot checkout, as the hand-adapted
     # spec it replaces (~/.openrig/workspace/adapted/starter). Not started
     # by Nix: the live `starter` moves over by the migration runbook, and

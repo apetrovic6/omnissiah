@@ -40,7 +40,7 @@ in
       hostsSlots = builtins.hasAttr hostName inventory;
       dispatches = if fleet.remote then hostName == fleet.host else hostsSlots;
       active = hostsSlots || dispatches;
-      # HOM-32 PR 12 (README "Ryza takeover"): the user pools serve `nix`
+      # HOM-32 PR 12 (docs/manual.md "Ryza takeover"): the user pools serve `nix`
       # for the owner's whole queue (_ci-slots.nix). PR 16 dropped the
       # `nix-vm` and `nix-eph` aliases: nothing serves them any more.
       takeover = fleet.takeover or false;
@@ -186,7 +186,7 @@ in
               message = "forgejoEphemeral: the takeover needs the remote dispatcher (HOM-32 PR 7), so the slot host keeps no PAT or pool.";
             }
             {
-              # The inventory decision (README "Ryza takeover"). A `nix` job
+              # The inventory decision (docs/manual.md "Ryza takeover"). A `nix` job
               # breaks untrusted: pilot's master publish (Harbor is reachable
               # from the trusted source only). Turning trust or trusted egress
               # off later needs only the acknowledgement, never a code edit.
@@ -196,7 +196,7 @@ in
                   fleet.trustedJobs
                   && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts
                 );
-              message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor fails and slot-run master builds don't reach ncps (README \"Ryza takeover\").";
+              message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor fails and slot-run master builds don't reach ncps (docs/manual.md \"Ryza takeover\").";
             }
             {
               assertion = machinesYml != null && machinesUnreadable == [ ] && machinesOnSlots == [ ];
@@ -261,7 +261,7 @@ in
           {
             services.imperium.forgejoEphemeral.pools = {
               # Repo ids from the forges' API (anonymous, 2026-11-26). A trusted
-              # repo also needs the README's branch protection, or its runs
+              # repo also needs docs/manual.md's branch protection, or its runs
               # stay untrusted (the dispatcher checks on every resolution).
               ugalabugala = {
                 forge = "ugalabugala";
@@ -333,7 +333,7 @@ in
                   repos = {
                     "221" = repo "manjo" "auspex";
                     "188" = repo "manjo" "mushroom-farmer";
-                    # Hermes interface (2026-12-05). Needs the README's master rule on
+                    # Hermes interface (2026-12-05). Needs docs/manual.md's master rule on
                     # forge.noosphere.uk (merge and push allowlists: manjo only), or
                     # its runs stay untrusted.
                     "234" = repo "manjo" "logios";
@@ -627,7 +627,7 @@ in
           ++ chartStrings self.lib.vips
         ))
         && !(inVipPool addr);
-      # Names only trusted runs may reach through the guard (README "Trusted
+      # Names only trusted runs may reach through the guard (docs/manual.md "Trusted
       # slot egress"). Caddy on the guard lists the same six, proxy.nix.
       trustedEgressHosts = [
         s3Host
@@ -720,7 +720,7 @@ in
       # The node SNAT unit's ARP table (taghmata/node.nix `arpTable`); the
       # node-firewall VM test runs the preflight against the real one.
       nodeArpTable = "ci-snat";
-      # Per class, in MB/s (10^6 bytes) (README "Lessons from the luna canary",
+      # Per class, in MB/s (10^6 bytes) (docs/manual.md "Lessons from the luna canary",
       # 2026-11-30):
       #   netMBps    each slot's tap, both ways. A relay guard: every slot
       #              download is relayed by ncps (Garage in, Traefik out), so
@@ -1201,7 +1201,7 @@ in
               exit 1
             fi
           '';
-          # Trusted egress (README "Trusted slot egress"): only HTTPS to the guard
+          # Trusted egress (docs/manual.md "Trusted slot egress"): only HTTPS to the guard
           # leaves from the second source, above the guard's default SNAT rule.
           # The filter chains are unchanged. Exit codes 10 and 11 are slotctl's
           # egress-address-conflict and egress-address-missing refusals.
@@ -2555,7 +2555,7 @@ in
           # The guard owns forwarding and SNAT; don't add its TAP to stock NAT.
           boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = lib.mkDefault true;
           microvm.host.enable = true;
-          # For the README checks of the trusted flows (the unit has its own copy).
+          # For the docs/manual.md checks of the trusted flows (the unit has its own copy).
           environment.systemPackages = lib.optional (cfg.egressTrustedAddress != null) pkgs.conntrack-tools;
         })
         (lib.mkIf (cfg.enable && dispatching) {

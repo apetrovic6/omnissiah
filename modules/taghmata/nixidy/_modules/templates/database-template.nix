@@ -430,7 +430,7 @@ in
           cluster.spec.walStorage.storageClass; null keeps those (both default to
           ${defaultStorageClass}). Changing it on a running cluster only affects
           PVCs created afterwards: existing instances keep their volumes until
-          they are destroyed and re-cloned (README, "CNPG on local-path").
+          they are destroyed and re-cloned (docs/manual.md, "CNPG on local-path").
         '';
       };
 

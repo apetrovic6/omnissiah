@@ -2,7 +2,7 @@
 #!nix-shell -i python3 -p "python3.withPackages (p: [ p.pycurl ])"
 #
 # Pause a NAR download from ncps the way Nix does, then resume it, and report
-# whether the proxy kept the response alive (README "Lessons from the luna
+# whether the proxy kept the response alive (docs/manual.md "Lessons from the luna
 # canary": slow readers lose NAR downloads from ncps).
 #
 # Nix pauses a transfer (curl_easy_pause(RECV) from the write callback) when

@@ -6,7 +6,7 @@
 // and the credentials encrypted, which a hand-written settings.json can't do.
 //
 // Plus `syncMaxSizeInMB: 20`, as livesync-setup-uri patches into the
-// generator (README "Obsidian sync"). The devices' scheduling flags
+// generator (docs/manual.md "Obsidian sync"). The devices' scheduling flags
 // (periodicReplication, syncOnStart, ...) are left out: the daemon runs with
 // --interval.
 //
