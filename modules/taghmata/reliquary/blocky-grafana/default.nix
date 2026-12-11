@@ -12,12 +12,11 @@
 #   - grafana-datasource  (non-secret) a sops-encrypted SopsSecret. The operator turns
 #                         it into a Secret in `observability` labelled
 #                         `grafana_datasource`, which Grafana's datasource sidecar
-#                         (kube-prometheus-stack's, resource=both, own namespace)
+#                         (the grafana chart's, resource=both, own namespace)
 #                         loads as a provisioned datasource. The password sits in that
 #                         Secret's datasource YAML (secureJsonData), so it is encrypted
 #                         in git and never in a rendered manifest. Read into the
-#                         prometheus-grafana app by
-#                         apps/augur/prometheus-stack/blocky-querylog.nix.
+#                         grafana app by apps/augur/grafana/blocky-querylog.nix.
 #
 # The host is cerberus's LAN IP, not a name: the cluster must not need DNS for it.
 # Pods leave the cluster masqueraded to their node's address, which the pg_hba rule
