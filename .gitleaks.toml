@@ -22,8 +22,21 @@ useDefault = true
 # --- Rules the defaults don't cover -------------------------------------------
 # Covered by the defaults, with fixtures in the self-test
 # (modules/rites/_secret-scan-selftest.sh): private-key (PEM and OpenSSH),
-# age-secret-key, github-*, jwt (Home Assistant long-lived tokens are JWTs),
+# github-*, jwt (Home Assistant long-lived tokens are JWTs),
 # curl-auth-user, kubernetes-secret-yaml, anthropic/openai keys.
+# age-secret-key is overridden below: age 1.4.0 generates post-quantum keys
+# (AGE-SECRET-KEY-PQ-1...) that the default rule's regex and keyword miss.
+
+# age 1.4.0 (2026-12-01) made age-keygen emit post-quantum hybrid
+# ML-KEM-768+X25519 keys by default: AGE-SECRET-KEY-PQ-1<58> (the classic
+# X25519 shape is AGE-SECRET-KEY-1<58>). This merges into the default
+# age-secret-key rule (same id): the regex is replaced and the extra keyword
+# covers the new prefix (the default keyword age-secret-key-1 is retained).
+[[rules]]
+id = "age-secret-key"
+description = "Age encryption secret key (classic X25519 or post-quantum ML-KEM-768+X25519)"
+regex = '''AGE-SECRET-KEY-(?:PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'''
+keywords = ["age-secret-key-pq"]
 
 [[rules]]
 id = "omnissiah-basic-auth-url"
@@ -111,8 +124,11 @@ regexes = ['''^\s*"--[\w-]+-extra-env=GOMEMLIMIT=[0-9]+(?:[KMGT]iB|B)?"\s*$''']
 
 [[allowlists]]
 description = "Public material and hashes: age recipients, Nix SRI hashes, Nix store paths"
+# age 1.4.0 post-quantum recipients are age1pq1<1952 bech32>; classic ones
+# are age1<58 bech32>.
 regexes = [
   '''^age1[02-9ac-hj-np-z]{58}$''',
+  '''^age1pq1[02-9ac-hj-np-z]{1000}[02-9ac-hj-np-z]{952}$''',
   '''^sha(?:256|512)-[A-Za-z0-9+/]{43,86}={0,2}$''',
   '''^/nix/store/[0-9a-z]{32}-''',
 ]
