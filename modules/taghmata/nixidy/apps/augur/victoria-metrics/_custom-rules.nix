@@ -383,6 +383,58 @@ in
     ];
   };
 
+  # ---- Descheduler (HOM-200 follow-up) -----------------------------------
+  # The descheduler Deployment serves its own metrics (port 10258 https, job
+  # `descheduler` via VMServiceScrape). `descheduler_pods_evicted_total` carries
+  # result="success" for pods actually evicted, result="error" for pods the
+  # eviction API refused, and the longer "maximum number of evicted pods per a
+  # descheduling cycle reached" for pods skipped by the per-run cap (max 5/run).
+  vm-descheduler = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "descheduler.evictions";
+        rules = [
+          {
+            alert = "DeschedulerEvictionSpike";
+            expr = ''sum(increase(descheduler_pods_evicted_total{result="success"}[1h])) > 10'';
+            "for" = "5m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Descheduler evicted more than 10 pods in the last hour";
+              description = "sum(increase(descheduler_pods_evicted_total{result=\"success\"}[1h])) is {{ $value }}. The descheduler runs every 30 minutes and is capped at 5 evictions per run (3 per node), so this means back-to-back saturated passes. Check `kubectl --context default -n descheduler logs deploy/descheduler | grep 'Evicted pods'` and node memory headroom (`kubectl --context default top nodes`). Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.";
+            };
+          }
+          {
+            alert = "DeschedulerEvictionFailures";
+            expr = ''sum(increase(descheduler_pods_evicted_total{result="error"}[1h])) > 0'';
+            "for" = "5m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Descheduler failed to evict pods in the last hour";
+              description = "descheduler_pods_evicted_total{result=\"error\"} increased by {{ $value }} in the last hour: the eviction API refused a pod the descheduler tried to move. Check `kubectl --context default -n descheduler logs deploy/descheduler | grep -i 'Error evicting'` for the per-pod reason (usually a PodDisruptionBudget or the eviction API). Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.";
+            };
+          }
+        ];
+      }
+      {
+        name = "descheduler.availability";
+        rules = [
+          {
+            alert = "DeschedulerNotRunning";
+            expr = ''(up{job="descheduler"} == 0) or absent(up{job="descheduler"})'';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Descheduler is not being scraped";
+              description = "The descheduler target (job=descheduler, namespace descheduler) has been down or absent from VictoriaMetrics for over 15 minutes, so no eviction alerts can fire. Check `kubectl --context default -n descheduler get deploy,po descheduler` and `kubectl --context default -n descheduler logs deploy/descheduler`. Kill switch: `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
   vm-forge-collab-audit = {
     metadata = meta;
     spec.groups = [
