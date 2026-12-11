@@ -43,15 +43,9 @@ data:
           endpoint: "http://garage-s3-api.garage-operator.svc.cluster.local:3900"
           region: "main"
           force-path-style: true
-      redis:
-        addrs:
-          - "ncps-redis-haproxy:6379"
-        db: 0
-        use-tls: false
-        pool-size: 10
 
       lock:
-        backend: "redis"
+        backend: "local"
         redis:
           key-prefix: "ncps:lock:"
         download-lock-ttl: "5m"
@@ -61,7 +55,6 @@ data:
           initial-delay: "100ms"
           max-delay: "2s"
           jitter: true
-        allow-degraded-mode: true
 
     server:
       addr: ":8501"

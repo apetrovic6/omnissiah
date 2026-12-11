@@ -13,7 +13,7 @@ spec:
     target: prefer-standby
   failoverDelay: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
-  instances: 3
+  instances: 2
   monitoring:
     customQueriesConfigMap:
       - key: queries

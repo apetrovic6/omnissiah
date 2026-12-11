@@ -18,7 +18,7 @@ spec:
       template:
         metadata:
           annotations:
-            checksum/config: c1e0a2b7292a56b88364493c579d4a013564f179fa3c24a7b8b13ace02a57a03
+            checksum/config: 186e17b0ff09fed9f5bbecf0de18516e17cee8910846ceeb667c3c7e9e200ef7
             checksum/secret: efc18bb980d59d18d1ed0c36fe13dbcd9242b063532d96ced2adc4af881b8ccf
           labels:
             app.kubernetes.io/component: fsck
@@ -49,17 +49,6 @@ spec:
                     secretKeyRef:
                       key: secret-access-key
                       name: ncps-s3-secret-key
-                - name: CACHE_REDIS_USERNAME
-                  valueFrom:
-                    secretKeyRef:
-                      key: username
-                      name: ncps-redis-password
-                      optional: true
-                - name: CACHE_REDIS_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      key: password
-                      name: ncps-redis-password
                 - name: GOMEMLIMIT
                   value: 1200MiB
               image: ghcr.io/kalbasit/ncps:v0.10.0-rc18
