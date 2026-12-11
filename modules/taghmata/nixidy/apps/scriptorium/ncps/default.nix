@@ -29,42 +29,16 @@
           key = "uri";
         };
       };
-      # ncps-redis (./_redis.nix) and HAProxy in front of it (./_redis-haproxy.nix).
-      redis = {
-        inherit namespace;
-        redisName = "ncps-redis";
-        clusterSize = 3;
-        passwordSecret = "ncps-redis-password";
-      };
     in
     {
       imports = [
         ../../../_modules/templates/database-template.nix
         ../../../_modules/templates/garage-object-store.nix
-        (import ./_redis.nix {
-          inherit (redis) namespace clusterSize passwordSecret;
-          name = redis.redisName;
-        })
-        (import ./_redis-haproxy.nix redis)
       ];
 
       applications.ncps = {
         inherit namespace;
         createNamespace = true;
-
-        # The RedisReplication in ./_redis.nix needs the CRD from the
-        # redis-operator application. If ncps syncs first, that one apply fails
-        # (no matches for kind) and an automated sync is not retried for the same
-        # revision, so retry it here: 30 s, 1, 2, 4, 5 min, ~12 min in all. If
-        # redis-operator still is not synced by then, sync ncps by hand after it.
-        syncPolicy.retry = {
-          limit = 5;
-          backoff = {
-            duration = "30s";
-            factor = 2;
-            maxDuration = "5m";
-          };
-        };
 
         sopsSecrets = [
           signingKeySecret
@@ -295,28 +269,6 @@
                 };
               };
 
-              # Distributed locks on ncps-redis (README "ncps on Redis").
-              redis = {
-                enabled = true;
-                # HAProxy routes only to the Redis that is master with a
-                # connected replica. Never ncps-redis-master, which keeps
-                # pointing at a dead pod while another one is Pending.
-                addresses = [ "ncps-redis-haproxy:6379" ];
-                # The chart reads key `password` (and an optional `username`)
-                # from it, which is what the SopsSecret holds.
-                existingSecret = redis.passwordSecret;
-              };
-
-              lock = {
-                # Implied by redis.enabled; stated so the values say what runs.
-                backend = "redis";
-                # With one replica, fall back to in-process locks (what ncps
-                # used before Redis) while Redis is unreachable, instead of
-                # failing every NAR read and upload. It breaks the guarantees
-                # once replicaCount > 1: decide again before raising it.
-                allowDegradedMode = true;
-              };
-
               observability = {
                 # With no collector (grpcURL ""), enabled=true dumps traces,
                 # metrics and logs to stdout as pretty-printed JSON at ~1 MB/s;
@@ -484,6 +436,10 @@
             };
 
             spec = {
+              # ncps runs a single replica with in-process locks, so two
+              # instances (primary + one standby) suffice; 3 was for the
+              # Redis-backed HA that is now gone.
+              instances = 2;
               imageName = "ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie";
               storage.size = "10Gi";
               walStorage.size = "10Gi";

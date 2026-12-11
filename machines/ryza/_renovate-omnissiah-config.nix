@@ -152,7 +152,6 @@ assert builtins.elem phase [
     (helmTag "cogitator/kaneo/default.nix" "ghcr.io/usekaneo/kaneo")
     (helmTag "enginarium/redis-operator/default.nix" "quay.io/opstree/redis-operator")
     (helmTag "pharos/pocket-id/default.nix" "ghcr.io/pocket-id/pocket-id")
-    (helmTag "scriptorium/ncps/_redis-haproxy.nix" "docker.io/haproxytech/haproxy-alpine")
   ]
   ++ (if tofu then [ providerPins ] else [ ]);
 
