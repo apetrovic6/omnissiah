@@ -31,9 +31,16 @@
             extraOptions = [ "nolock" ];
           };
 
+          # NFSv3 like git: after the 2026-12-10 power loss the v4.1 mount hung past
+          # its 30 s mount timeout at boot (likely the NAS holding the old client
+          # state through its grace period) while v3 git mounted at once, and
+          # immich-server failed on the dependency. Immich is the only client, so
+          # local locks (nolock) are enough.
           exports.photos = {
             remotePath = "${nasRoot}/photos";
             mountPoint = "${serverRoot}/photos";
+            nfsVersion = "3";
+            extraOptions = [ "nolock" ];
           };
 
           # exports.media = {
