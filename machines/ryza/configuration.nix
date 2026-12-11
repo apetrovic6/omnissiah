@@ -11,8 +11,11 @@
     ./hermes.nix
     ./ocr-reviewer.nix
     ./renovate.nix
-    ./_renovate-omnissiah-dryrun.nix
   ];
+
+  # omnissiah Renovate (README "Renovate"), pilot phase: dry run passed 2026-12-11
+  # (one SearXNG image update, render artifacts OK). Runs with the weekly timer.
+  services.imperium.renovateOmnissiah.enable = true;
 
   # A strict ephemeral root (disko.nix): only /nix and /persist survive a
   # reboot, and from /persist only what is listed here (plus the shared
