@@ -8,6 +8,8 @@ metadata:
   name: pg-kaneo
   namespace: kaneo
 spec:
+  affinity:
+    podAntiAffinityType: required
   backup:
     target: prefer-standby
   failoverDelay: 30
@@ -54,7 +56,7 @@ spec:
   smartShutdownTimeout: 10
   storage:
     size: 2Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
   walStorage:
     size: 2Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
