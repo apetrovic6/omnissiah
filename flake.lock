@@ -3229,11 +3229,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796823856,
-        "narHash": "sha256-kqYyoIcD9vnHhhRXIpsiySmrQ1fyrLWGZevjcfbl9rI=",
+        "lastModified": 1796996395,
+        "narHash": "sha256-aU9+0lUDrvwmHyJxZW0JRbGCb6F2X2rPsMv4dVNsw1k=",
         "owner": "nix-community",
         "repo": "nixhelm",
-        "rev": "4b0fd36f3db52aebf494e8f04ac86615ba92969a",
+        "rev": "fcb7cf6a046e2a0d4c7fc9a2122152628d29fc5f",
         "type": "github"
       },
       "original": {
