@@ -40,6 +40,8 @@ spec:
               value: lidarr-logs
             - name: LIDARR__SERVER__PORT
               value: "8686"
+            - name: DOTNET_GCConserveMemory
+              value: "5"
           image: lscr.io/linuxserver/lidarr:latest
           name: lidarr
           ports:

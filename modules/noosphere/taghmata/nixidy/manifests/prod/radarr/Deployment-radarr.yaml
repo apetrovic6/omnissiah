@@ -40,6 +40,8 @@ spec:
               value: radarr-logs
             - name: radarr__SERVER__PORT
               value: "7878"
+            - name: DOTNET_GCConserveMemory
+              value: "5"
           image: lscr.io/linuxserver/radarr:latest
           name: radarr
           ports:
