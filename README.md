@@ -18,6 +18,7 @@ Names come from Warhammer 40,000's Adeptus Mechanicus. The
 > the operator and agent manual: rollout and rollback procedures, per-host
 > notes, incidents and the reasons behind odd-looking settings. Code comments
 > point into it as `docs/manual.md "<section>"`. This README is the overview.
+> Coding agents start with [AGENTS.md](AGENTS.md), the short list of rules every change must follow.
 
 The repository is public. Nothing secret is committed in plain text (see
 [Secrets](#secrets)).
