@@ -320,7 +320,8 @@
           protect = true;
           glance = {
             name = "Zot";
-            icon = "di:docker";
+            # Zot's own logo (white disc), pinned to the deployed version.
+            icon = "https://zotregistry.dev/v2.1.24/assets/images/logo.svg";
             description = "OCI registry trial (next to Harbor)";
             id = "zot";
             parent = "zot";

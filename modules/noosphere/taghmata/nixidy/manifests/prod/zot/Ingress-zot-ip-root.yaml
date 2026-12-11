@@ -6,7 +6,7 @@ metadata:
     category: platform
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: OCI registry trial (next to Harbor)
-    glance/icon: di:docker
+    glance/icon: https://zotregistry.dev/v2.1.24/assets/images/logo.svg
     glance/id: zot
     glance/name: Zot
     glance/parent: zot

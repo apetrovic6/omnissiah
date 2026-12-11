@@ -108,6 +108,8 @@
     category = "utils";
     description = "Print server";
     title = "CUPS";
+    # The default di:cups is black on the dark theme.
+    icon = "di:cups-light";
     url = "http://${self.lib.hosts.servitor}:631";
   };
 
