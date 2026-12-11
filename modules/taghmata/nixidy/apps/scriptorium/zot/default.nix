@@ -30,12 +30,15 @@
           # Let `docker push` store Docker-format images.
           compat = [ "docker2s2" ];
           auth.htpasswd.path = "/etc/zot-auth/htpasswd";
-          # One push user, full access; no anonymousPolicy => anonymous denied,
+          # Two users, full access; no anonymousPolicy => anonymous denied,
           # and no defaultPolicy => any other authenticated user denied too.
           accessControl.repositories."**" = {
             policies = [
               {
-                users = [ "ci" ];
+                users = [
+                  "ci"
+                  "manjo"
+                ];
                 actions = [
                   "read"
                   "create"
