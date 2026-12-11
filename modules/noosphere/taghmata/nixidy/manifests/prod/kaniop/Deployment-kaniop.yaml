@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/part-of: kaniop
     app.kubernetes.io/version: 0.26.0
   name: kaniop
-  namespace: default
+  namespace: kaniop
 spec:
   replicas: 1
   revisionHistoryLimit: 3
