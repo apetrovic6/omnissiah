@@ -782,7 +782,7 @@ data:
               description: Print server
               flat: false
               host: servitor
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/cups.svg
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/cups-light.svg
               insecure: false
               name: CUPS
               url: http://192.168.1.13:631

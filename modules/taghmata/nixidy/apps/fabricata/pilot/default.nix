@@ -114,7 +114,8 @@
           };
           glance = {
             name = "Pilot";
-            icon = "di:rust";
+            # di:rust is black on the dark theme and has no -light variant.
+            icon = "https://cdn.simpleicons.org/rust/ffffff";
             description = "rust-app-template pilot";
             category = "dev";
           };
