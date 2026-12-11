@@ -69,7 +69,10 @@ spec:
             periodSeconds: 10
             successThreshold: 1
             timeoutSeconds: 10
-          resources: {}
+          resources:
+            requests:
+              cpu: 40m
+              memory: 112Mi
           securityContext:
             capabilities:
               drop:

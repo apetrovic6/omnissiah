@@ -44,6 +44,12 @@ in
             inherit (import ../../_pve2-pool.nix) affinity tolerations;
             crdApply.enabled = false;
             webhook.enabled = false;
+            # 7-day usage: memory p95 53.4 Mi / max 53.6 Mi, CPU p90 0.0009
+            # cores. Request keeps the operator out of BestEffort.
+            resources.requests = {
+              cpu = "5m";
+              memory = "64Mi";
+            };
           };
         };
       };

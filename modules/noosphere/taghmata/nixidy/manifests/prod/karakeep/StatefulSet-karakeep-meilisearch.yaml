@@ -58,7 +58,10 @@ spec:
             initialDelaySeconds: 0
             periodSeconds: 10
             timeoutSeconds: 10
-          resources: {}
+          resources:
+            requests:
+              cpu: 5m
+              memory: 48Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

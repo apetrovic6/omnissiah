@@ -62,6 +62,13 @@ in
         # plus migrations) after about 65 s. Match the readiness delay instead.
         probes.livenessProbe.initialDelaySeconds = 60;
 
+        # 7-day usage: memory p95 225 Mi / max 306 Mi, CPU p90 0.158 cores.
+        # Request keeps it out of BestEffort; no CPU limit.
+        resources.requests = {
+          cpu = "160m";
+          memory = "272Mi";
+        };
+
         # seerr does not talk to the Kubernetes API.
         serviceAccount.automount = false;
 

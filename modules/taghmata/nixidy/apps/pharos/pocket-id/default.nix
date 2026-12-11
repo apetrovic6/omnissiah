@@ -55,6 +55,13 @@
               tag = "v2.19.3";
             };
 
+            # 7-day usage: memory p95 34.4 Mi / max 46.9 Mi, CPU p90 0.0011
+            # cores. Request keeps it out of BestEffort; no CPU limit.
+            pocketID.resources.requests = {
+              cpu = "5m";
+              memory = "48Mi";
+            };
+
             config = {
               create = true;
               ui = {

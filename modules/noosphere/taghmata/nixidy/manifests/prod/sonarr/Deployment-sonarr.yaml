@@ -44,6 +44,10 @@ spec:
           name: sonarr
           ports:
             - containerPort: 8989
+          resources:
+            requests:
+              cpu: 60m
+              memory: 288Mi
           volumeMounts:
             - mountPath: /config
               name: config

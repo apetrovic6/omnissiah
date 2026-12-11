@@ -319,6 +319,12 @@
                         mountPath = "/app/assets";
                       }
                     ];
+                    # 7-day usage: memory p95 25.0 Mi / max 35.2 Mi, CPU p90
+                    # 0.0005 cores. Request keeps it out of BestEffort.
+                    resources.requests = {
+                      cpu = "5m";
+                      memory = "32Mi";
+                    };
                     # Each existing token Secret, as environment variables
                     # (see widgetSecrets above).
                     envFrom =
@@ -362,6 +368,12 @@
           chart = charts.lukasdietrich.glance-k8s;
           values = {
             inherit (import ../../_pve2-pool.nix) tolerations affinity;
+            # 7-day usage: memory p95 25.3 Mi / max 48.2 Mi, CPU p90 0.0007
+            # cores. Request keeps it out of BestEffort.
+            resources.requests = {
+              cpu = "5m";
+              memory = "32Mi";
+            };
           };
         };
       };

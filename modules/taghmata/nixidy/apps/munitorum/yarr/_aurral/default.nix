@@ -149,6 +149,13 @@ in
             envFrom = [ { secretRef.name = "aurral-oidc"; } ];
 
             ports = [ { containerPort = port; } ];
+
+            # 7-day usage: memory p95 396 Mi / max 656 Mi, CPU p90 0.066 cores.
+            # Request keeps it out of BestEffort; no CPU limit.
+            resources.requests = {
+              cpu = "70m";
+              memory = "464Mi";
+            };
           }
         ];
       };

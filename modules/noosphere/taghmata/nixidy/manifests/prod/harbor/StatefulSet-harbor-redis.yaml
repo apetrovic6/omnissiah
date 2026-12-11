@@ -59,6 +59,10 @@ spec:
             tcpSocket:
               port: 6379
             timeoutSeconds: 1
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

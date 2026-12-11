@@ -33,22 +33,42 @@
           # Lower case here and upper case on the others. Kept as deployed: the
           # variable names are part of the rendered Deployment.
           envPrefix = "radarr";
+          # 7-day usage: memory p95 380 Mi / max 473 Mi, CPU p90 0.114 cores.
+          resources = {
+            requests.cpu = "120m";
+            requests.memory = "448Mi";
+          };
         })
         (arr {
           name = "sonarr";
           port = 8989;
           description = "Pvr";
+          # 7-day usage: memory p95 246 Mi / max 273 Mi, CPU p90 0.059 cores.
+          resources = {
+            requests.cpu = "60m";
+            requests.memory = "288Mi";
+          };
         })
         (arr {
           name = "lidarr";
           port = 8686;
           description = "Music collection manager";
+          # 7-day usage: memory p95 254 Mi / max 278 Mi, CPU p90 0.075 cores.
+          resources = {
+            requests.cpu = "80m";
+            requests.memory = "304Mi";
+          };
         })
         (arr {
           name = "prowlarr";
           port = 9696;
           description = "Indexer Management";
           mediaLibrary = false;
+          # 7-day usage: memory p95 156 Mi / max 188 Mi, CPU p90 0.051 cores.
+          resources = {
+            requests.cpu = "60m";
+            requests.memory = "192Mi";
+          };
         })
         (arr {
           name = "bazarr";

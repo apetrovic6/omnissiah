@@ -42,6 +42,13 @@
                         protocol = "TCP";
                       }
                     ];
+
+                    # 7-day usage: memory p95 11.9 Mi / max 11.9 Mi, CPU p90
+                    # 0.0004 cores. Request keeps it out of BestEffort.
+                    resources.requests = {
+                      cpu = "5m";
+                      memory = "16Mi";
+                    };
                   }
                 ];
               };

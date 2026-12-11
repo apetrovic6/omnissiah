@@ -250,11 +250,56 @@
 
               internalTLS.enabled = false;
 
+              # HOM-52: 7-day usage (VictoriaMetrics), per container. Requests
+              # take every Harbor component out of BestEffort so the
+              # descheduler's evictions stick; no CPU limits.
+              exporter.resources.requests = {
+                # mem p95 38.6 Mi / max 38.6 Mi, cpu p90 0.0014
+                cpu = "5m";
+                memory = "48Mi";
+              };
+              jobservice.resources.requests = {
+                # mem p95 32.4 Mi / max 48.0 Mi, cpu p90 0.0087
+                cpu = "10m";
+                memory = "48Mi";
+              };
+              nginx.resources.requests = {
+                # mem p95 11.6 Mi / max 11.7 Mi, cpu p90 0.00007
+                cpu = "5m";
+                memory = "16Mi";
+              };
+              portal.resources.requests = {
+                # mem p95 11.9 Mi / max 11.9 Mi, cpu p90 0.0001
+                cpu = "5m";
+                memory = "16Mi";
+              };
+              redis.internal.resources.requests = {
+                # mem p95 10.3 Mi / max 10.7 Mi, cpu p90 0.0043
+                cpu = "5m";
+                memory = "16Mi";
+              };
+              registry.registry.resources.requests = {
+                # mem p95 30.0 Mi / max 95.9 Mi, cpu p90 0.0016
+                cpu = "5m";
+                memory = "48Mi";
+              };
+              registry.controller.resources.requests = {
+                # mem p95 30.5 Mi / max 31.6 Mi, cpu p90 0.0003
+                cpu = "5m";
+                memory = "48Mi";
+              };
+
               core =
                 let
                   harborCoreSecret = "harbor-core-secret";
                 in
                 {
+                  # mem p95 97.3 Mi / max 97.3 Mi, cpu p90 0.0091
+                  resources.requests = {
+                    cpu = "10m";
+                    memory = "112Mi";
+                  };
+
                   # OIDC config. The secret is rendered and owned by OpenTofu
                   # (modules/taghmata/_tofunix/pharos/clients.nix) so the
                   # Pocket ID client secret is never copied by hand.

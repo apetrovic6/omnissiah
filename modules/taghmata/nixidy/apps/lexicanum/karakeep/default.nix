@@ -36,6 +36,12 @@
             };
 
             meilisearch.auth.existingMasterKeySecret = meiliSecret;
+            # 7-day usage: memory p95 37.7 Mi / max 37.8 Mi, CPU p90 0.0008
+            # cores. Request keeps the meilisearch pod out of BestEffort.
+            meilisearch.resources.requests = {
+              cpu = "5m";
+              memory = "48Mi";
+            };
 
             ingress = {
               karakeep.annotations = ingressAnnotations {
