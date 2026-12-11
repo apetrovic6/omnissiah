@@ -12,8 +12,6 @@
     { charts, ... }:
     let
       namespace = "redis-operator";
-      # The chart's selector label for the operator pod (redisOperator.selectorLabels).
-      selectorLabels.name = "redis-operator";
     in
     {
       applications.redis-operator = {
@@ -43,8 +41,7 @@
               # here uses it, and off means no cert-manager Certificate to keep.
               webhook = false;
 
-              # Plain HTTP on :8080 (the operator's --metrics-secure defaults to
-              # false), scraped by the PodMonitor below.
+              # Plain HTTP on :8080; VMAgent discovers the pod's metrics port.
               metrics.enabled = true;
             };
 
@@ -80,21 +77,6 @@
               readOnlyRootFilesystem = true;
               capabilities.drop = [ "ALL" ];
             };
-          };
-        };
-
-        # The chart renders no metrics Service and no ServiceMonitor, so a
-        # PodMonitor on the container's `metrics` port. The observability
-        # Prometheus selects monitors by {release: kube-prometheus-stack}.
-        resources.podMonitors.redis-operator = {
-          metadata = {
-            inherit namespace;
-            labels.release = "kube-prometheus-stack";
-          };
-          spec = {
-            selector.matchLabels = selectorLabels;
-            namespaceSelector.matchNames = [ namespace ];
-            podMetricsEndpoints = [ { port = "metrics"; } ];
           };
         };
       };

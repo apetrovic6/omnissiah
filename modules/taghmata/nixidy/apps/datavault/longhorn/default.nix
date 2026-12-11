@@ -125,8 +125,8 @@
             };
           };
 
-          # The chart's own policy admits only Longhorn pods. Allow both
-          # scrapers on the metrics port during the rollback window.
+          # The chart's own policy admits only Longhorn pods. Allow VMAgent
+          # to reach longhorn-manager's metrics port.
           resources.networkPolicies.longhorn-manager-metrics = {
             metadata.namespace = namespace;
             spec = {
@@ -135,10 +135,6 @@
               ingress = [
                 {
                   from = [
-                    {
-                      namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "observability";
-                      podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
-                    }
                     {
                       namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "observability";
                       podSelector.matchLabels = {

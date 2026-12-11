@@ -15,23 +15,23 @@
         builtins.toFile "test-${host}-${file}" (
           if file == "publickey" then "unused by the scrape renderer" else allocations.${host}.${file}
         );
-      nodeScrapes =
-        (import ../taghmata/nixidy/apps/augur/prometheus-stack/nodes.nix { })
-        .nixidy.envs.prod.apps.prometheus-node-scrape;
-      resources =
-        offsiteHostsEnabled: offsiteScrapes:
-        (nodeScrapes {
-          inherit lib vars;
-          cartographa = cartographa // {
-            inherit offsiteHostsEnabled offsiteScrapes;
-          };
-        }).applications.prometheus-grafana.resources;
-      inherit (resources true true) scrapeConfigs prometheusRules;
-      dormant = (resources false false).scrapeConfigs;
-      invalid = builtins.tryEval (builtins.attrNames (resources false true).scrapeConfigs);
-      lan = scrapeConfigs.servitor-node.spec;
-      alfrost = scrapeConfigs.alfrost-node.spec;
-      cypramundi = scrapeConfigs.cypramundi-node.spec;
+      vmDir = ../taghmata/nixidy/apps/augur/victoria-metrics;
+      fixture = offsiteHostsEnabled: offsiteScrapes: {
+        inherit lib vars;
+        namespace = "observability";
+        partOfLabels."app.kubernetes.io/part-of" = "victoria-metrics";
+        cartographa = cartographa // {
+          inherit offsiteHostsEnabled offsiteScrapes;
+        };
+      };
+      scrapes = config: (import (vmDir + "/_scrapes.nix") config).vmStaticScrapes;
+      active = scrapes (fixture true true);
+      dormant = scrapes (fixture false false);
+      invalid = builtins.tryEval (builtins.attrNames (scrapes (fixture false true)));
+      endpoint = name: builtins.head active.${name}.spec.targetEndpoints;
+      lan = endpoint "servitor-node";
+      alfrost = endpoint "alfrost-node";
+      cypramundi = endpoint "cypramundi-node";
       fixtureTopology = import ../cartographa/_offsite-monitoring.nix {
         inherit lib vars;
         machines.third.tags = [ "offsite" ];
@@ -47,7 +47,7 @@
             "servitor"
           ]
         ) group.rules
-      ) prometheusRules.clan-nodes.spec.groups;
+      ) (import (vmDir + "/_custom-rules.nix") (fixture true true)).vm-clan-nodes.spec.groups;
       groups = [
         {
           name = "offsite";
@@ -153,22 +153,11 @@
         assert fixtureTopology.target "third" == "[fd42:1234:5603:300::1]:9100";
         assert !(dormant ? alfrost-node) && !(dormant ? cypramundi-node);
         assert !invalid.success;
+        assert alfrost.labels.host == "alfrost" && alfrost.targets == [ "[fd42:1234:5601:100::1]:9100" ];
         assert
-          alfrost.staticConfigs == [
-            {
-              labels.host = "alfrost";
-              targets = [ "[fd42:1234:5601:100::1]:9100" ];
-            }
-          ];
-        assert
-          cypramundi.staticConfigs == [
-            {
-              labels.host = "cypramundi";
-              targets = [ "[fd42:1234:5602:200::1]:9100" ];
-            }
-          ];
-        assert alfrost.proxyUrl == "http://192.168.1.13:9310" && cypramundi.proxyUrl == alfrost.proxyUrl;
-        assert !(lan ? proxyUrl) && (builtins.head lan.staticConfigs).targets == [ "192.168.1.13:9100" ];
+          cypramundi.labels.host == "cypramundi" && cypramundi.targets == [ "[fd42:1234:5602:200::1]:9100" ];
+        assert alfrost.proxyURL == "http://192.168.1.13:9310" && cypramundi.proxyURL == alfrost.proxyURL;
+        assert !(lan ? proxyURL) && lan.targets == [ "192.168.1.13:9100" ];
         pkgs.runCommand "offsite-monitoring-rules" { nativeBuildInputs = [ pkgs.prometheus.cli ]; } ''
           promtool check rules ${ruleFile}
           promtool test rules ${testFile}

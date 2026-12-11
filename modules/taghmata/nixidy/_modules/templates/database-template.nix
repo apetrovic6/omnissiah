@@ -346,12 +346,6 @@ in
             description = "Add a list of users.";
           };
 
-          monitoring.enablePodMonitor = mkOption {
-            type = types.bool;
-            default = true;
-            description = "Enable pod monitoring";
-          };
-
           # Availability settings (HOM-32, HOM-52). All default to null, which
           # leaves the field out of the Cluster, so CNPG's own defaults apply and
           # clusters that do not set them render unchanged.
@@ -663,26 +657,12 @@ in
               };
 
               monitoring = {
-                enablePodMonitor = baseSpec.monitoring.enablePodMonitor;
-                # Custom queries from default monitoring configmap
+                # VMAgent discovers CNPG instance pods directly.
+                enablePodMonitor = false;
                 customQueriesConfigMap = [
                   {
                     name = "cnpg-default-monitoring";
                     key = "queries";
-                  }
-                ];
-                podMonitorMetricRelabelings = [
-                  {
-                    sourceLabels = [ "cluster" ];
-                    targetLabel = "cnpg_cluster";
-                    action = "replace";
-                  }
-                ];
-                podMonitorRelabelings = [
-                  {
-                    sourceLabels = [ "__meta_kubernetes_pod_name" ];
-                    targetLabel = "pod";
-                    action = "replace";
                   }
                 ];
               };

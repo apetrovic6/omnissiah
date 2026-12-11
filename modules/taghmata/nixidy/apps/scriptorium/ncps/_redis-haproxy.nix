@@ -38,12 +38,6 @@ in
 {
   applications.ncps.helm.releases.${name} = {
     chart = charts.haproxytech.haproxy;
-    # The chart renders its ServiceMonitor only when the API server advertises
-    # monitoring.coreos.com/v1; `helm template` has no API server to ask.
-    extraOpts = [
-      "--api-versions"
-      "monitoring.coreos.com/v1"
-    ];
 
     values = {
       image.tag = "3.4.9";
@@ -141,13 +135,6 @@ in
       # HAProxy needs no Kubernetes API, and the Role only exists for PSPs.
       serviceAccount.automountServiceAccountToken = false;
       rbac.create = false;
-
-      # HAProxy's built-in exporter on :8404/metrics. The observability
-      # Prometheus selects monitors by {release: kube-prometheus-stack}.
-      serviceMonitor = {
-        enabled = true;
-        extraLabels.release = "kube-prometheus-stack";
-      };
     };
   };
 }
