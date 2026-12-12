@@ -91,6 +91,10 @@
                   # Preserve resource labels without rolling the operator.
                   INHERITED_LABELS = "release";
                   WATCH_NAMESPACE = "";
+                  # An operator upgrade that changes the instance pod spec rolls every
+                  # cluster; start them 3 min apart instead of all at once (CNPG 1.31,
+                  # #344), so one node's pinned instances never restart together.
+                  CLUSTERS_ROLLOUT_DELAY = "180";
                 };
               };
             };

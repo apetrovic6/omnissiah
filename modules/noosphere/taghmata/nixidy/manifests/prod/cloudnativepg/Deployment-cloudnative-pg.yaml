@@ -23,7 +23,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 97b5d697b150d10a66a266eca29a364062a2b134dba3f0c42bc7d8f0670f8700
+        checksum/config: d51f46ba4d7e0a88376e533c3c0f4dfc718df06a65b43585b421d750a42bbb3f
         checksum/monitoring-config: 68b9005eb05f7d450c7fdd3b98c8a7f3fc3d1eda0f08286e5ed973f5ac4c22b5
         checksum/rbac: bcd373ddd9c0da555d27fe8ddc7d532059ec1b95ddd6b63e1845310b1e8ee5b4
       labels:
