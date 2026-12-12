@@ -259,6 +259,10 @@ in
               inherit clusterName;
               cni = "calico";
               multus = true;
+              # Pinned to the machine's address in modules/cartographa/_chart.nix
+              # (see the option). Changing it rewrites rke2's config and
+              # restarts rke2-server: one fabricator at a time.
+              nodeIP = self.lib.hosts.${config.networking.hostName};
               nodeLabels = [
                 "role=control-plane"
                 "cluster=${clusterName}"

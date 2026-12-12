@@ -103,6 +103,20 @@
           '';
         };
 
+        nodeIP = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "192.168.1.44";
+          description = ''
+            Address to advertise as this node's InternalIP, and the one its
+            etcd and serving certificates are issued for. Unset, rke2 picks
+            an address at every start and reissues the certificates for
+            whatever it found: after mars came up on a DHCP address
+            (2026-12-12) its etcd peer certificate named only that address,
+            and the other members rejected it once .44 was back.
+          '';
+        };
+
         manifests = mkOption {
           # We just pass this straight through to services.rke2.manifests
           type = types.attrsOf types.attrs;
@@ -151,6 +165,7 @@
           cni = if cfg.multus then null else cfg.cni;
 
           nodeName = config.networking.hostName;
+          nodeIP = cfg.nodeIP;
           nodeLabel = cfg.nodeLabels;
           nodeTaint = cfg.nodeTaints;
 
