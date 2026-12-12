@@ -74,4 +74,49 @@ rec {
     pool = "192.168.1.251-192.168.1.253";
     traefik = "192.168.1.251";
   };
+
+  # Backups (docs/manual.md "Backups", HOM-24): clan's borgbackup service on the
+  # clients (clan.nix), an append-only borg container on the NAS, and a nightly
+  # rclone of the NAS repositories to Koofr. Both sides read this: clan.nix
+  # builds each client's repository URL and start time from it, and
+  # `nix run .#borg-nas-authorized-keys` the container's authorized_keys.
+  backup = {
+    # The borg container on the NAS (modules/rites/borg-nas.nix). Not 22: that
+    # is DSM's own sshd.
+    nas = {
+      host = hosts.manjaca;
+      port = 2223;
+      user = "borg";
+      # Inside the container; each client gets <base>/<machine>.
+      base = "/backups";
+      # The container's ssh host key (`ssh-ed25519 AAAA…`, from
+      # /volume1/borg/ssh/ssh_host_ed25519_key.pub after its first start). Null:
+      # clients trust it on first use; set: they pin it and refuse any other.
+      hostKey = null;
+    };
+
+    # Client machine -> when its borg job starts (systemd OnCalendar). Adding a
+    # machine here enrols it: its clan.core.state is what gets backed up.
+    clients = {
+      # After Audiobookshelf's own 01:30 backup.
+      cerberus = "*-*-* 02:30:00";
+      # Hermes is quietest at night.
+      ryza = "*-*-* 04:30:00";
+    };
+
+    # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,
+    # so it leaves a .prom file on a NAS share that `reader` mounts; the reader
+    # copies it into its node_exporter textfile directory
+    # (modules/rites/borg-nas-status.nix). One setting, as cerberus is to be
+    # retired: the new reader must mount the same share.
+    koofrStatus = {
+      reader = "cerberus";
+      # The NFS export on the NAS, and where the reader mounts it.
+      share = "/volume1/postgres_backup";
+      mountPoint = "/mnt/nas/postgres_backup";
+      # Below both: the container's status directory, and the file in it.
+      subdir = "backup-status";
+      file = "koofr-sync.prom";
+    };
+  };
 }

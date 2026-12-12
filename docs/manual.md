@@ -7215,6 +7215,368 @@ the fork against the actual upstream default branch and confirm that its
 PR CI waits for `manjo` approval; then click **Approve always** as on
 Cerberus.
 
+## Backups
+
+HOM-24. Machine state goes with clan-core's `borgbackup` service to an
+append-only borg server in a container on the Synology (manjaca), and from there
+nightly to Koofr.
+
+```
+client (clan.core.state)  --borg over ssh, 02:30/04:30-->  NAS container borg-nas (append-only)
+                                                              |  06:00 docker exec borg-nas koofr-sync
+                                                              v
+                                                          koofr:borg/<machine>   (old files: koofr:borg-old/<date>, 30 days)
+```
+
+| Machine | State (`clan.core.state`) | Where it is declared |
+|---|---|---|
+| ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
+| cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix` |
+
+The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
+the NAS container's address, port (2223), user and pinned host key; the client
+machines and their start times; and which machine reads the Koofr status
+(`koofrStatus.reader`, cerberus for now).
+
+| File | What |
+|---|---|
+| `clan.nix` (`borgbackup`) | The clan instance: one client per `backup.clients`, destination `nas` (unit `borgbackup-job-nas`) |
+| `modules/rites/_borgbackup-client.nix` | What every client adds to clan-core's job: retention, `--append-only` init, lock wait, host key, metrics |
+| `modules/rites/_sqlite-stage.nix` | `sqlite-stage USER SRC DEST`: consistent copies of a live service's SQLite databases |
+| `modules/rites/_stopped-copy.nix` | `stopped-copy UNIT SRC DEST`: a copy taken with the service stopped, which is always started again |
+| `modules/rites/borg-nas.nix` | The NAS image, its `authorized_keys`, and the status reader |
+| `modules/rites/_koofr-sync.nix` | The Koofr sync inside the image |
+| `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
+| `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command and the Koofr sync (flake check `borgbackup`) |
+
+### How it works
+
+- **What a client sends.** The union of its `clan.core.state.<name>.folders`,
+  minus `services.borgbackup.jobs.nas.exclude`, which each machine sets next to
+  the state it belongs to. Each state's `preBackupScript` runs first, as root,
+  outside the job's sandbox. If any of them fails, the whole job fails. Post-backup
+  scripts run even after a failure.
+- **Bounded.** ssh gives up on a dead connection, and systemd stops the
+  pre-backup commands after 30 minutes, borg after 3 hours and the post-backup
+  commands after 15 minutes. A stalled NAS ends in a failed unit and
+  `BorgBackupFailed`, not a job that runs on unseen.
+- **Warnings don't fail the job.** borg exits 1 when a file changed while it
+  read it (a heartbeat, a session log); the archive is complete apart from
+  that file, so the run counts as a success. The journal says "ignoring
+  warning return value".
+- **SQLite.** A service that keeps running (Hermes) gets `sqlite-stage`: every
+  file with a SQLite header under its home is copied with the online backup API,
+  as the service's user, into `<name>-backup-staging`, mirroring absolute paths.
+  Each copy must pass `quick_check`. The live `*.db`, `-wal`, `-shm` and
+  `-journal` files are excluded. A restore puts both trees back.
+- **Stopped copy.** A service whose files are only consistent at rest (Home
+  Assistant's `.storage`) gets `stopped-copy`: stop it, copy its directory into
+  `<name>-backup-staging` (root-only), start it again. The backup reads the copy,
+  so the service is down for seconds, not for the upload. It is started again on
+  a failed copy and on a timeout, and the post-backup script starts it once more.
+- **Encryption.** `repokey`. The passphrase and the ssh key are the machine's
+  `borgbackup` clan vars, so **the admin age key plus this repository (GitHub
+  mirror) open every backup**. The age key is on phalanx and enginseer, in
+  Vaultwarden on cerberus, and in one copy outside the house ("Before the
+  rollout" under "Restore drill"). The key itself lives
+  in the repository's `config`, so export it once after the first run (see "NAS
+  setup", step 7).
+- **Append-only.** Each client's ssh key can only run
+  `borg serve --restrict-to-repository /backups/<machine> --append-only`
+  (`modules/rites/_borg-nas-keys.nix`). The repositories are also created with
+  `borg init --append-only`, so the flag is in their own config.
+- **Retention** is 1 day of everything, then 14 daily, 8 weekly and 12 monthly.
+  Under append-only, prune hides old archives from `borg list` but frees nothing.
+  The job's `borg compact` succeeds and does nothing. Every transaction is
+  logged in `/backups/<machine>/transactions` on the NAS.
+- **Koofr.** `koofr-sync` runs inside the container as `borg`. For each
+  repository it first runs `borg check --repository-only` (no key needed); a
+  repository that fails it is **not** mirrored, so damage on the NAS can't
+  overwrite the good copy, and the run fails. Then it holds the repository lock
+  (`borg with-lock`) and runs `rclone sync` to `koofr:borg/<machine>`, leaving
+  out the lock files. Files it replaces or deletes move to
+  `koofr:borg-old/<date>/`, purged 30 days after that date (by the directory
+  name: a moved file keeps its old modification time). A client job that starts
+  during the sync waits up to 15 minutes for the lock. One run at a time
+  (`flock`), 20 hours at most. Koofr only ever holds encrypted data.
+
+### Growth and compaction
+
+Nothing is compacted yet, so every repository only grows:
+- **Hermes:** about 5–20 MB a day.
+- **Home Assistant:** under 1 MB a day.
+- **Audiobookshelf:** about 89 MB a day. Its zips are compressed and barely
+  deduplicate, so that is roughly 30 GB a year.
+- **Total:** well under the 1 TB Koofr plan for the first year.
+  `KoofrQuotaHigh` fires at 80%.
+
+Compaction comes later, run on the NAS:
+`borg config /backups/<m> append_only 0`, then `borg compact`, then set it back.
+It needs no key. Compaction makes every earlier prune permanent, including a
+malicious one. So first compare `borg list` (from a workstation, drill A) with
+what retention should keep, and read the `transactions` log. To undo a bad
+prune before compacting, follow borg's "append-only mode" notes: delete the
+segment files newer than the last good transaction.
+
+The `transactions` log records only a number and a time, and the clients prune
+every night, so a deliberate `borg delete` plus a re-created archive of the
+same name looks routine there. The rollback layer for that is the NAS's own
+snapshots of the `borg` share (NAS setup, step 1). Compact only while a snapshot
+from before the compaction is kept.
+
+### NAS setup (one time, on the NAS)
+
+1. In DSM, create the shared folder `borg`, with `repos`, `ssh`, `rclone` and
+   `logs` inside it. Also create `backup-status` in the `postgres_backup` share.
+   That share is the one cerberus already mounts (`backup.koofrStatus`).
+   - `borg` is **admin-only and not exported** over SMB or NFS: whoever can
+     write `ssh/authorized_keys` can add a key without the forced command and
+     run anything as `borg`.
+   - Snapshot Replication: daily snapshots of `borg`, keep 30. They are the
+     rollback for a malicious prune (see "Growth and compaction").
+2. `nix build .#borg-nas-image`, copy `result` (a `.tar.gz`) to the NAS, and
+   import it in Container Manager (Image → Add → From file). Rebuild and
+   re-import it to update borg. The image is x86_64.
+3. Run `nix run .#borg-nas-authorized-keys > authorized_keys`. Clients whose
+   `borgbackup` vars don't exist yet are left out, with a warning. Copy the file
+   to `/volume1/borg/ssh/authorized_keys`. Repeat for every new client, then
+   restart the container.
+4. Create the Container Manager project:
+   ```yaml
+   services:
+     borg-nas:
+       image: borg-nas:latest
+       container_name: borg-nas
+       # Fixed: borg clears a stale lock itself only when the hostname matches,
+       # and a re-created container would otherwise get a new one.
+       hostname: borg-nas
+       restart: unless-stopped
+       ports: ["2223:22"]
+       volumes:
+         - /volume1/borg/repos:/backups
+         - /volume1/borg/ssh:/etc/borg-ssh
+         - /volume1/borg/rclone:/config/rclone:ro
+         - /volume1/borg/logs:/var/log/borg-nas
+         - /volume1/postgres_backup/backup-status:/status
+   ```
+   The first start creates the ssh host key in `/volume1/borg/ssh` and prints its
+   public half in the container log. Put that public half in
+   `backup.nas.hostKey` (`modules/cartographa/_chart.nix`) and deploy the
+   clients. Until then they trust the key on first use.
+5. Koofr: create an **app password** (Koofr → Preferences → Passwords), never
+   the account password. Then write the rclone config as root on the NAS. The
+   password stays out of shell history:
+   ```sh
+   read -rs KOOFR_PW
+   docker exec -e RCLONE_CONFIG=/tmp/rclone.conf borg-nas \
+     rclone config create koofr koofr user <koofr email> password "$KOOFR_PW" --obscure
+   unset KOOFR_PW
+   docker cp borg-nas:/tmp/rclone.conf /volume1/borg/rclone/rclone.conf
+   docker exec borg-nas rm /tmp/rclone.conf
+   chmod 600 /volume1/borg/rclone/rclone.conf
+   docker exec borg-nas sh -c 'RCLONE_CONFIG=/config/rclone/rclone.conf rclone about koofr:'
+   ```
+   `--obscure`: the password is plain text, never guessed to be obscured
+   already. It is visible in `ps` on the NAS while that one command runs.
+   rclone stores it obscured, not encrypted, so the file stays on the NAS and
+   out of this repository.
+6. DSM → Task Scheduler → triggered task, user root, daily at 06:00:
+   `docker exec borg-nas koofr-sync`. Run it once by hand after the first
+   backups. The first upload takes as long as the repositories are large. Then
+   check that the reader sees it: on cerberus, `systemctl start
+   koofr-sync-status` and `grep koofr_sync_last_exit_status
+   /var/lib/node-exporter-textfile/koofr-sync.prom`. The entrypoint makes
+   `/status` mode 0755; if the read still fails, check the NFS export's squash
+   setting for `postgres_backup`.
+7. After each client's first backup, export its key on a workstation (drill A's
+   environment): `borg key export ssh://borg@192.168.1.61:2223/backups/<m> -`.
+   Store the output in Vaultwarden next to the age key, **and** in the copy
+   outside the house ("Before the rollout" under "Restore drill").
+
+### Enrolling a machine
+
+1. Add it to `backup.clients` with a start time. Declare its
+   `clan.core.state.<name>`, with excludes and, for live SQLite, `sqlite-stage`.
+   Give it node_exporter (the `base` tag); on an ephemeral root, persist
+   `/var/lib/node-exporter-textfile`.
+2. Run `clan vars generate <machine>` (the `borgbackup` generator, no prompts)
+   and commit the vars. Redo step 3 of the NAS setup.
+3. Deploy the machine **before** the alert rules reach the cluster. Otherwise
+   `BorgBackupMissing` fires once its 26 hours pass. The rules land with the
+   merge, so for the first rollout either deploy the clients from the branch
+   and set up the NAS and Koofr before merging, or expect `BorgBackupMissing`,
+   `KoofrSyncMissing` and `KoofrSyncRepositoryMissing` 26 hours after the merge
+   until they are done.
+4. Run `systemctl start --wait borgbackup-job-nas`; the job is `Type=simple`,
+   so without `--wait` it returns at once. Then check
+   `journalctl -u borgbackup-job-nas` and `borg-job-nas list`.
+
+### Monitoring
+
+- **Clients** write `borgbackup_last_{run,success}_timestamp_seconds`,
+  `borgbackup_last_exit_status`, `borgbackup_last_duration_seconds` and
+  `borgbackup_missing_paths` (state folders that did not exist) to
+  `/var/lib/node-exporter-textfile/borgbackup-nas.prom` after every run.
+- **The Koofr sync** writes `koofr_sync_*` to
+  `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
+  `koofr-sync-status.service` copies it into node_exporter every 10 minutes,
+  keeping only `koofr_sync_*` lines.
+- **Alerts** are the `vm-backups` VMRule: vmalert evaluates them on
+  VictoriaMetrics and VMAlertmanager sends them to the phone through ntfy
+  (`notify: phone`):
+  - `BorgBackupFailed`: a non-zero exit, or the unit failed (a pre-backup step)
+  - `BorgBackupStale` and `KoofrSyncStale`: nothing good for 30 hours
+  - `BorgBackupMissing` and `KoofrSyncMissing`: never reported, after 26 hours
+  - `BorgBackupPathMissing`: a state folder did not exist at the last run. borg
+    only warns about that, and the job ignores warnings, so the run itself
+    counts as a success
+  - `KoofrSyncFailed`: a repository failed its check or its copy
+  - `KoofrSyncRepositoryMissing`: fewer repositories than `backup.clients`
+  - `KoofrQuotaHigh`
+- **koofr-sync-status** succeeds even when it can't read the file (before the
+  first sync, NAS down): the stale and missing alerts cover that, and a failed
+  unit would page a second time.
+
+### Stale lock
+
+A backup that fails with "Failed to create/acquire the lock" right after the
+container was killed or re-created has met a lock left by a dead `borg serve`.
+With no backup and no Koofr sync running:
+`docker exec -u borg borg-nas borg break-lock /backups/<m>`.
+
+### Koofr sync failed
+
+Read `/volume1/borg/logs/koofr-sync-<date>.log` on the NAS. A network or
+Koofr error: rerun `docker exec borg-nas koofr-sync` (DSM, as root).
+
+`<m>: borg check FAILED; the Koofr copy is left as it was` means the
+repository on the NAS is damaged (disk, a wrong `rm`, worse). The sync did not
+copy it on purpose, so `koofr:borg/<m>` still holds the last good state. The
+other repositories were copied as usual. **Never start with `borg check
+--repair`:** it rewrites the repository and can drop what a copy would bring
+back.
+1. Stop the client's job from writing more (`systemctl stop
+   borgbackup-job-nas.timer` on `<m>`) and keep the NAS's snapshots.
+2. `docker exec -u borg borg-nas borg check --repository-only -v /backups/<m>`
+   names the damaged or missing segments.
+3. Put them back from the newest Synology snapshot of the `borg` share that
+   still has them intact, or from `koofr:borg/<m>/data/...` (`rclone copy`, as
+   in drill B). Koofr has nothing written after the last good sync; the
+   snapshot may.
+4. Check again until it passes, run the Koofr sync, start the timer again.
+   Then run `borg check` (full, with the key, drill A's environment) from a
+   workstation.
+5. Only if no copy is intact: `--repair` on a copy of the repository first,
+   never on the only one.
+
+### Restore drill
+
+**Before the rollout (mandatory): keys outside the house.** Vaultwarden runs on
+cerberus and its dumps are on the NAS; phalanx and enginseer are in the same
+house. A fire or a burglary takes every copy of the age key, and the Koofr copy
+becomes unreadable ciphertext. Before the backups count, put one copy of the
+following outside the house, on paper stored elsewhere or in a hosted password
+manager:
+- **the admin age key** (required). It is the one secret nothing else can
+  replace: the encrypted `vars/`, including every repository's passphrase and
+  ssh key, are in the public GitHub mirror of this repository, which needs no
+  login.
+- the Koofr login: account email and password, and the 2FA recovery codes (or
+  the TOTP secret) if 2FA is on. They are what reaches the Koofr copy. An app
+  password can be made again after login.
+- each repository's exported borg key (NAS setup, step 7), again after every
+  new client. A convenience: the key is also inside each repository's
+  `config`, on Koofr too.
+
+The copy must open the backups **by itself**, and with these it does. The
+cold-start restore needs nothing from the house:
+1. Clone the public GitHub mirror of this repository.
+2. With the age key, `sops decrypt` the machine's `borgbackup.repokey` (and
+   `borgbackup.ssh`, if the NAS is still there), as in "Getting the keys".
+3. Log in to Koofr and restore from `koofr:borg/<m>` with borg (drill B).
+
+Record it in the table below (drill "off-site keys"), and check the copy once a
+year.
+
+Run the drill after any change to the backups, and once a quarter. Record it
+below.
+
+**Getting the keys.** `clan vars get` evaluates the flake, and one of its inputs
+is served by the forge on cerberus, from the NAS. With either gone, decrypt the
+vars files directly with the admin age key (`nix shell nixpkgs#sops`). They are
+sops JSON with the secret under `data`:
+```sh
+m=ryza
+d=$(mktemp -d -p "$XDG_RUNTIME_DIR"); trap 'rm -rf "$d"' EXIT
+v=vars/per-machine/$m/borgbackup
+export SOPS_AGE_KEY_FILE=<file with the admin age key>
+sops decrypt --input-type json --extract '["data"]' $v/borgbackup.ssh/secret > "$d/key"
+sops decrypt --input-type json --extract '["data"]' $v/borgbackup.repokey/secret > "$d/pass"
+```
+Use this way in the first drill, so it is known to work.
+
+**A. From a workstation, NAS alive** (the cold-start path: only this repository
+and the age key):
+```sh
+m=ryza
+d=$(mktemp -d -p "$XDG_RUNTIME_DIR"); trap 'rm -rf "$d"' EXIT
+clan vars get $m borgbackup/borgbackup.ssh > "$d/key"         # or sops, above
+clan vars get $m borgbackup/borgbackup.repokey > "$d/pass"    # or sops, above
+chmod 600 "$d/key" "$d/pass"
+export BORG_RSH="ssh -i $d/key -o IdentitiesOnly=yes"
+export BORG_PASSCOMMAND="cat $d/pass"
+export BORG_REPO="ssh://borg@192.168.1.61:2223/backups/$m"
+borg list
+mkdir -p ~/restore-$m && cd ~/restore-$m
+borg extract --list ::<archive> var/lib/hermes-backup-staging var/lib/hermes/.hermes/memories
+find var/lib/hermes-backup-staging -type f -print0 | while IFS= read -r -d '' db; do
+  [ "$(head -c 15 "$db")" = "SQLite format 3" ] || continue
+  printf '%s: %s\n' "$db" "$(sqlite3 "$db" 'PRAGMA integrity_check')"
+done
+```
+Every database must say `ok`. Compare a table's row count and a memories file
+with the live ones on the machine. The append-only key can read everything, and
+nothing it does can delete data.
+
+**B. NAS gone, Koofr only:** the passphrase the sops way, from a clone of the
+public GitHub mirror (cerberus is gone too). Log in to Koofr, make an app
+password, and configure rclone for it on the workstation. Then:
+```sh
+rclone copy koofr:borg/$m ./$m-repo
+export BORG_REPO=$PWD/$m-repo BORG_RELOCATED_REPO_ACCESS_IS_OK=yes
+borg list
+```
+and extract one file as in A. Without `BORG_RELOCATED_REPO_ACCESS_IS_OK`, borg
+asks about the moved repository. The copy has no lock files; if it ever has
+one, run `borg break-lock` on the local copy. Only read from the copy: further
+backups go to a new repository, because the copy's nonce state can be behind
+the original's. Files the last syncs replaced or deleted are in
+`koofr:borg-old/<date>/<m>` for 30 days.
+
+**C. Hermes back onto ryza:**
+1. Stop `hermes-gateway`, `hermes-dashboard` and `user@<hermes uid>`.
+2. `borg extract` into a scratch directory.
+3. `rsync -a` its `var/lib/hermes/` over `/var/lib/hermes/`, then copy each
+   staged database over its live path.
+4. Delete the stale `-wal` and `-shm` files, `chown -R hermes:hermes
+   /var/lib/hermes`, and start the services again.
+
+An older Matrix `crypto.db` rolls the encryption sessions back, so messages from
+the gap may need their keys requested again. The recovery key and the server's
+key backup are the fallback.
+
+**Home Assistant:** the archive holds the staging copy. Extract it as root on
+cerberus, or the files lose their `hass` owner. Stop
+`home-assistant.service`, then `rsync -a --delete --exclude=/deps
+--exclude=/.cache --exclude=/tts --exclude='/*.log*'` the extracted
+`var/lib/hass-backup-staging/var/lib/hass/` over `/var/lib/hass/`, and start it again.
+`clan backups restore` would only put the staging copy back. The recorder is in
+PostgreSQL, restored from the pg_dump. **Audiobookshelf** restores from one of
+its own zips (Settings → Backups → upload).
+
+| Date | Machine | Archive | Drill | Result |
+|---|---|---|---|---|
+
 ## Addresses and secrets paths
 
 No module writes an IP address or a `../../vars/...` path itself. Both come

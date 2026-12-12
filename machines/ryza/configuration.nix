@@ -11,6 +11,7 @@
     ./hermes.nix
     ./ocr-reviewer.nix
     ./renovate.nix
+    ./backup.nix
   ];
 
   # omnissiah Renovate (docs/manual.md "Renovate"), pilot phase: dry run passed 2026-12-11

@@ -23,6 +23,11 @@
 # - The systemd collector is on (off by default): a failed unit is the most
 #   useful signal on these hosts. Unit filter keeps .mount units, since a
 #   failed NAS mount is the first hard sign the NAS link is broken.
+# - The textfile collector reads `*.prom` files from `textfileDirectory`: how a
+#   timer-driven job (the borg backups, modules/rites/_borgbackup-client.nix)
+#   reports when it last succeeded. A writer replaces its file atomically
+#   (write a temporary name, then rename) so a scrape never sees half a file.
+#   Keep it on local disk: a file on NFS could stall the scrape like statfs().
 { self, ... }: {
   flake.nixosModules.node-exporter =
     {
@@ -68,6 +73,16 @@
           type = types.port;
           default = 9100;
         };
+        textfileDirectory = mkOption {
+          type = types.str;
+          default = "/var/lib/node-exporter-textfile";
+          description = ''
+            Directory the textfile collector reads `*.prom` files from. Created
+            root-owned and world-readable; writers run as root. On a machine with
+            an ephemeral root, persist it, or a reboot drops the last-success
+            timestamps until each job runs again.
+          '';
+        };
         scrapeSources = mkOption {
           type = types.attrsOf types.str;
           default = {
@@ -97,14 +112,20 @@
 
       config = mkMerge [
         (mkIf cfg.enable {
+          systemd.tmpfiles.rules = [ "d ${cfg.textfileDirectory} 0755 root root -" ];
+
           services.prometheus.exporters.node = {
             enable = true;
             inherit (cfg) port;
             listenAddress = if overlay == null then "0.0.0.0" else "[${overlay.address}]";
             # Would open the port to everyone; the rules below are per source.
             openFirewall = false;
-            enabledCollectors = [ "systemd" ];
+            enabledCollectors = [
+              "systemd"
+              "textfile"
+            ];
             extraFlags = [
+              "--collector.textfile.directory=${cfg.textfileDirectory}"
               "--collector.filesystem.mount-points-exclude=^/(dev|mnt|proc|run/credentials/.+|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($$|/)"
               "--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|cifs|cifsdfs|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|nfs|nfs4|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|smb2|smb3|squashfs|erofs|sysfs|tracefs)$$"
               "--collector.systemd.unit-exclude=.+[.](automount|device|scope|slice)"

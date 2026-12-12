@@ -1,0 +1,116 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-backups
+  namespace: observability
+spec:
+  groups:
+    - name: backups.borg
+      rules:
+        - alert: BorgBackupFailed
+          annotations:
+            description: 'The last borgbackup-job-nas run on {{ $labels.instance }} failed. `journalctl -u borgbackup-job-nas` there says why: a pre-backup command (SQLite copy, service stop), the NAS container unreachable (port 2223), a lock held past 15 min by the Koofr sync, a timeout (pre-backup 30 min, borg 3 h: a stalled NAS), or the repository. Fix, then `systemctl start borgbackup-job-nas`. See docs/manual.md "Backups".'
+            summary: A nightly borg backup failed on {{ $labels.instance }}
+          expr: max by (instance) (borgbackup_last_exit_status != 0 or node_systemd_unit_state{name="borgbackup-job-nas.service",state="failed"} == 1)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgBackupStale
+          annotations:
+            description: '{{ $labels.instance }} last backed up successfully more than 30 hours ago. Either its job keeps failing (see BorgBackupFailed) or it no longer runs: `systemctl list-timers borgbackup-job-nas` on {{ $labels.instance }}.'
+            summary: No successful borg backup from {{ $labels.instance }} for 30 hours
+          expr: time() - borgbackup_last_success_timestamp_seconds > 108000
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgBackupPathMissing
+          annotations:
+            description: 'The last borg run on {{ $labels.instance }} could not find {{ $value }} of its clan.core.state folders, so the archive lacks them although the run succeeded. `journalctl -u borgbackup-job-nas | grep ''does not exist''` there names them: a service that moved its data, or a typo in a new state.'
+            summary: '{{ $value }} backup folder(s) missing on {{ $labels.instance }}'
+          expr: borgbackup_missing_paths > 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
+            description: 'cerberus is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on cerberus.'
+            summary: cerberus has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="cerberus-node"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
+            description: 'ryza is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on ryza.'
+            summary: ryza has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="ryza-node"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: ryza
+            notify: phone
+            severity: warning
+    - name: backups.koofr
+      rules:
+        - alert: KoofrSyncFailed
+          annotations:
+            description: 'The Koofr sync in the NAS''s borg-nas container did not copy every repository. Its log is /volume1/borg/logs/koofr-sync-<date>.log on the NAS. ''borg check FAILED'' means a damaged repository on the NAS, which was deliberately not copied: follow docs/manual.md "Backups" > "Koofr sync failed" and never start with `--repair`. Otherwise rerun with `docker exec borg-nas koofr-sync` (DSM, as root). See docs/manual.md "Backups".'
+            summary: The nightly copy of the NAS backups to Koofr failed
+          expr: koofr_sync_last_exit_status != 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: KoofrSyncRepositoryMissing
+          annotations:
+            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, ryza). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
+            summary: The Koofr sync found {{ $value }} borg repositories, expected 2
+          expr: koofr_sync_repositories < 2
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: KoofrSyncStale
+          annotations:
+            description: The off-site copy is more than 30 hours old. Either the sync keeps failing (see KoofrSyncFailed), the DSM Task Scheduler job no longer runs, the container is down, or cerberus cannot read /mnt/nas/postgres_backup/backup-status/koofr-sync.prom (`systemctl status koofr-sync-status` there).
+            summary: No successful Koofr sync for 30 hours
+          expr: time() - koofr_sync_last_success_timestamp_seconds > 108000
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: KoofrSyncMissing
+          annotations:
+            description: 'cerberus exports no koofr_sync_last_success_timestamp_seconds: the sync never succeeded, it writes its status elsewhere than /volume1/postgres_backup/backup-status, or koofr-sync-status.service on cerberus fails.'
+            summary: The Koofr sync has never reported success
+          expr: absent(koofr_sync_last_success_timestamp_seconds{job="cerberus-node"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: KoofrQuotaHigh
+          annotations:
+            description: The off-site copy is near the Koofr quota. Append-only repositories only grow until the NAS compacts them (docs/manual.md "Backups", "Growth and compaction"); koofr:borg-old holds 30 days of superseded files.
+            summary: Koofr is {{ $value | humanizePercentage }} full
+          expr: koofr_sync_used_bytes / koofr_sync_total_bytes > 0.8
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
