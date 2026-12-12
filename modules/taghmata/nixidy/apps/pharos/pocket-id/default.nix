@@ -195,7 +195,7 @@
 
       garage.keys.pocket-id = {
         cluster = "backup";
-        stage = "both";
+        stage = "native";
         accessKeyId = "GK19ff07aa5a331260156e67d7";
         secret.namespace = "pocket-id";
       };
