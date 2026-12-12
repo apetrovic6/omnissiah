@@ -501,6 +501,8 @@
       # already owns a `harbor` bucket/key pair (registry blobs) in this namespace.
       garage.keys.harbor-backup = {
         cluster = "backup";
+        stage = "fenced";
+        accessKeyId = "GKce03098cba9030d28869c3e3";
         secret.namespace = "harbor";
       };
 
@@ -511,6 +513,8 @@
       # `harbor` namespace, since GarageKeys all live in garage-operator.
       garage.keys.harbor = {
         cluster = "main";
+        stage = "fenced";
+        accessKeyId = "GKe7c87c70d3fd67b34ff038e1";
         secret = {
           name = "harbor-main-s3-secret-key";
           namespace = "harbor";

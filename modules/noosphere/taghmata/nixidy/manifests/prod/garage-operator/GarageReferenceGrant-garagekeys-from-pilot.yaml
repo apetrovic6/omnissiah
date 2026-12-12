@@ -1,0 +1,14 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-pilot
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: pilot
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageBucket
+      name: pilot

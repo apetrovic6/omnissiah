@@ -1,0 +1,18 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-ncps
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: ncps
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageCluster
+      name: garage-main
+    - kind: GarageBucket
+      name: ncps
+    - kind: GarageBucket
+      name: ncps-backup

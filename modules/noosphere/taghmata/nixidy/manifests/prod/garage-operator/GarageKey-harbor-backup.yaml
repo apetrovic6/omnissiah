@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GKce03098cba9030d28869c3e3
   name: harbor-backup
   namespace: garage-operator
 spec:

@@ -1,0 +1,14 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-pocket-id
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: pocket-id
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageBucket
+      name: pocket-id

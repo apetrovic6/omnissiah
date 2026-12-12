@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GK19a58f1f625f99ea6a12d150
   name: ncps-backup
   namespace: garage-operator
 spec:

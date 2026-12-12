@@ -1,0 +1,18 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-memos
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: memos
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageCluster
+      name: garage-main
+    - kind: GarageBucket
+      name: memos
+    - kind: GarageBucket
+      name: memos-backup

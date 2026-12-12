@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GK6ba7b0552fa8e25d30c22c79
   name: victoria-metrics-backup
   namespace: garage-operator
 spec:

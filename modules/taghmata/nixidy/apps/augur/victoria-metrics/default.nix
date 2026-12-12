@@ -309,12 +309,15 @@
       garage.keys.victoria-metrics-backup = {
         cluster = "backup";
         owner = false;
+        stage = "fenced";
+        accessKeyId = "GK6ba7b0552fa8e25d30c22c79";
         permissions = {
           read = true;
           write = true;
         };
         secret = {
           inherit namespace;
+          application = "victoria-metrics";
           accessKeyIdKey = "AWS_ACCESS_KEY_ID";
           secretAccessKeyKey = "AWS_SECRET_ACCESS_KEY";
         };

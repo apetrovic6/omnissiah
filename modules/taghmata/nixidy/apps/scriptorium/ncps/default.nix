@@ -540,6 +540,8 @@
       # WAL for pg-ncps-rev1.
       garage.keys.ncps-backup = {
         cluster = "backup";
+        stage = "fenced";
+        accessKeyId = "GK19a58f1f625f99ea6a12d150";
         secret.namespace = "ncps";
       };
 
@@ -548,6 +550,8 @@
       # ncps chart reads when config.storage.s3.existingSecret is set.
       garage.keys.ncps = {
         cluster = "main";
+        stage = "fenced";
+        accessKeyId = "GK4e2aae27e2c726450fb10880";
         secret = {
           namespace = "ncps";
           accessKeyIdKey = null;
