@@ -10,6 +10,7 @@ in
     let
       namespace = "observability";
       chart = charts.victoriametrics.victoria-metrics-operator;
+      pve2Pool = import ../../_pve2-pool.nix;
       # An automated sync is not retried on the same revision without this.
       # Keep the policy on VM apps as workloads are added behind the webhook.
       retry = {
@@ -81,20 +82,8 @@ in
                 memory = "384Mi";
               };
             };
-            nodeSelector."node-role.kubernetes.io/control-plane" = "true";
-            # Terra fails the memory headroom gate; wait for luna rather
-            # than moving the operator onto a node under pressure.
-            affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
-              {
-                matchExpressions = [
-                  {
-                    key = "kubernetes.io/hostname";
-                    operator = "In";
-                    values = [ "luna" ];
-                  }
-                ];
-              }
-            ];
+            inherit (pve2Pool) tolerations affinity;
+            priorityClassName = "best-effort-apps";
           };
         };
       };

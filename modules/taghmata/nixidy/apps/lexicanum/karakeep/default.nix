@@ -12,6 +12,7 @@
       domain = config.noosphere.domain;
       sso = config.noosphere.sso;
       meiliSecret = "karakeep-meilisearch-secret";
+      pve2Pool = import ../../_pve2-pool.nix;
     in
     {
       applications.karakeep = {
@@ -67,7 +68,13 @@
               # The chart asks 500m CPU for headless Chrome; it uses ~7m (7-day p95).
               # With CPU requests at 97-99% on every node (2026-12-11) that 500m kept
               # a pinned Postgres replica from scheduling. Limit unchanged (1 CPU).
-              chrome.containers.chrome.resources.requests.cpu = "25m";
+              chrome = {
+                containers.chrome.resources.requests.cpu = "25m";
+                pod = {
+                  inherit (pve2Pool) tolerations affinity;
+                  priorityClassName = "best-effort-apps";
+                };
+              };
               karakeep = {
                 statefulset = {
                   volumeClaimTemplates = [

@@ -5,7 +5,7 @@ data:
     kind: "DeschedulerPolicy"
     maxNoOfPodsToEvictPerNode: 3
     maxNoOfPodsToEvictTotal: 5
-    nodeSelector: kubernetes.io/hostname in (terra,luna,sol)
+    nodeSelector: kubernetes.io/hostname in (terra,luna,sol,lucius)
     profiles:
     - name: default
       pluginConfig:
@@ -55,6 +55,10 @@ data:
           - DoNotSchedule
         name: RemovePodsViolatingTopologySpreadConstraint
       - args:
+          nodeAffinityType:
+          - preferredDuringSchedulingIgnoredDuringExecution
+        name: RemovePodsViolatingNodeAffinity
+      - args:
           evictionLimits:
             node: 3
           targetThresholds:
@@ -68,6 +72,9 @@ data:
           - RemoveDuplicates
           - RemovePodsViolatingTopologySpreadConstraint
           - LowNodeUtilization
+        deschedule:
+          enabled:
+          - RemovePodsViolatingNodeAffinity
 kind: ConfigMap
 metadata:
   labels:

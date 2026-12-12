@@ -29,13 +29,14 @@ spec:
     spec:
       affinity:
         nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
                     operator: In
                     values:
-                      - luna
+                      - pve2
+              weight: 100
       automountServiceAccountToken: true
       containers:
         - args:
@@ -114,8 +115,7 @@ spec:
             - mountPath: /tmp/k8s-webhook-server/serving-certs
               name: cert
               readOnly: true
-      nodeSelector:
-        node-role.kubernetes.io/control-plane: "true"
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 2000
         runAsNonRoot: true
@@ -124,6 +124,11 @@ spec:
           type: RuntimeDefault
       serviceAccountName: victoria-metrics-operator
       terminationGracePeriodSeconds: 30
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - name: cert
           secret:

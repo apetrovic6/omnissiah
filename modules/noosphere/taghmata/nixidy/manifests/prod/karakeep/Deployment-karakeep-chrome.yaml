@@ -27,6 +27,16 @@ spec:
         app.kubernetes.io/instance: karakeep
         app.kubernetes.io/name: karakeep
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       automountServiceAccountToken: true
       containers:
         - args:
@@ -76,7 +86,13 @@ spec:
       hostIPC: false
       hostNetwork: false
       hostPID: false
+      priorityClassName: best-effort-apps
       serviceAccountName: default
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - emptyDir: {}
           name: chrome-tmp

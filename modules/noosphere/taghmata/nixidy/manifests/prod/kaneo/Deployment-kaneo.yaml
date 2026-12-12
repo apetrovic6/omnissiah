@@ -22,6 +22,16 @@ spec:
         app.kubernetes.io/instance: kaneo
         app.kubernetes.io/name: kaneo
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       automountServiceAccountToken: false
       containers:
         - env:
@@ -101,8 +111,14 @@ spec:
             - mountPath: /var/lib/kaneo
               name: runtime
       enableServiceLinks: false
+      priorityClassName: best-effort-apps
       securityContext: {}
       serviceAccountName: kaneo
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - emptyDir: {}
           name: runtime

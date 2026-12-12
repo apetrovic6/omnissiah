@@ -20,6 +20,7 @@
       kps = charts.prometheus-community.kube-prometheus-stack;
       releaseName = "kube-prometheus-stack";
       ntfySecretYaml = vars.shared "ntfy-access" "alertmanager-ntfy";
+      pve2Pool = import ../../_pve2-pool.nix;
 
       subchart = chart: values: {
         name = releaseName;
@@ -38,6 +39,8 @@
             fullnameOverride = "kube-state-metrics";
             releaseLabel = true;
             prometheusScrape = false;
+            inherit (pve2Pool) tolerations affinity;
+            priorityClassName = "best-effort-apps";
             # HOM-142: collect only the resource families actually consumed by
             # VMRules/recording rules, Grafana dashboards and Glance. The chart
             # default enables 28 collectors; the other 14 (certificatesigningrequests,

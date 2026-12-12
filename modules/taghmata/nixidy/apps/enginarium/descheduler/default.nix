@@ -13,10 +13,15 @@
 #
 # - A CronJob every 30 minutes, not a Deployment: nothing runs between passes,
 #   and a run that fails leaves no state behind.
-# - Only terra, luna and sol (the policy's nodeSelector). mars and lucius are
-#   tainted, so few pods can go there; LowNodeUtilization would count
-#   lucius's empty memory as room to move pods into, and evict more than luna
-#   can take.
+# - terra, luna, sol and lucius (the policy's nodeSelector). mars stays out
+#   (tainted, nothing runs there). lucius is the opt-in pve2 worker: only pods
+#   with the `taghmata.omnissiah.uk/node-pool=pve2` toleration can run there,
+#   so nodeFit=true stops LowNodeUtilization from evicting anything else toward
+#   it while it is under 70%.
+# - RemovePodsViolatingNodeAffinity with `nodeAffinityType: [preferred...]` in
+#   the Deschedule extension point: a Tier A pod carrying only a *soft* pve2
+#   preference that is running on luna/sol/terra is evicted once lucius is
+#   schedulable again (a "better" node), so it moves back after an outage.
 # - LowNodeUtilization on memory requests only. A node is underutilized only if
 #   it is under the thresholds for every resource given; luna's CPU requests
 #   are at 81%, so with CPU in the thresholds nothing would ever qualify.
@@ -73,6 +78,16 @@
         inherit namespace;
         createNamespace = true;
 
+        # HOM-77: the Tier A stateless apps moved to lucius run under this
+        # PriorityClass so node pressure evicts them before anything else and
+        # they never preempt a pod themselves.
+        resources.priorityClasses.best-effort-apps = {
+          description = "Best-effort Tier A apps that prefer the pve2 (lucius) worker but fall back to luna/sol/terra. Lowest priority, never preempts: they are evicted first under node pressure.";
+          globalDefault = false;
+          preemptionPolicy = "Never";
+          value = -100;
+        };
+
         helm.releases.descheduler = {
           chart = charts.kubernetes-sigs.descheduler;
 
@@ -115,7 +130,7 @@
             };
 
             deschedulerPolicy = {
-              nodeSelector = "kubernetes.io/hostname in (terra,luna,sol)";
+              nodeSelector = "kubernetes.io/hostname in (terra,luna,sol,lucius)";
               maxNoOfPodsToEvictPerNode = 3;
               maxNoOfPodsToEvictTotal = 5;
 
@@ -157,6 +172,10 @@
                       args.constraints = [ "DoNotSchedule" ];
                     }
                     {
+                      name = "RemovePodsViolatingNodeAffinity";
+                      args.nodeAffinityType = [ "preferredDuringSchedulingIgnoredDuringExecution" ];
+                    }
+                    {
                       name = "LowNodeUtilization";
                       args = {
                         thresholds.memory = 70;
@@ -169,6 +188,9 @@
                     "RemoveDuplicates"
                     "RemovePodsViolatingTopologySpreadConstraint"
                     "LowNodeUtilization"
+                  ];
+                  plugins.deschedule.enabled = [
+                    "RemovePodsViolatingNodeAffinity"
                   ];
                 }
               ];

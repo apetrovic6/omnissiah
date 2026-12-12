@@ -522,7 +522,7 @@
             };
           };
 
-          # ---- VMAgent (luna control-plane) ---------------------------------
+          # ---- VMAgent (prefers lucius, falls back elsewhere) --------------
           vmAgents.victoria-metrics = {
             metadata = {
               inherit namespace;
@@ -570,8 +570,9 @@
               };
               useDefaultResources = false;
               useStrictSecurity = true;
-              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
-              affinity = lunaAffinity;
+              tolerations = luciusTolerations;
+              affinity = pve2Pool.affinity;
+              priorityClassName = "best-effort-apps";
               resources = {
                 requests = {
                   cpu = "60m";

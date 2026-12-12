@@ -20,6 +20,7 @@ let
   namespace = "garage-operator";
   domain = config.noosphere.domain;
   sso = config.noosphere.sso;
+  pve2Pool = import ../../_pve2-pool.nix;
 in
 {
   applications.${name} = {
@@ -42,10 +43,14 @@ in
       };
     };
 
-    resources.deployments.${name}.spec.template.spec.containers.garage-ui.env = {
-      GARAGE_UI_AUTH_OIDC_CLIENT_ID.valueFrom.secretKeyRef = {
-        name = "${name}-oidc-secret";
-        key = "client-id";
+    # The chart has no priorityClassName value; patch the pod spec.
+    resources.deployments.${name}.spec.template.spec = {
+      priorityClassName = "best-effort-apps";
+      containers.garage-ui.env = {
+        GARAGE_UI_AUTH_OIDC_CLIENT_ID.valueFrom.secretKeyRef = {
+          name = "${name}-oidc-secret";
+          key = "client-id";
+        };
       };
     };
 
@@ -54,6 +59,7 @@ in
 
       values = {
         fullnameOverride = "${name}";
+        inherit (pve2Pool) tolerations affinity;
 
         config = {
           garage = {
