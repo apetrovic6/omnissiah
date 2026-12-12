@@ -102,6 +102,8 @@ rec {
       cerberus = "*-*-* 02:30:00";
       # Hermes is quietest at night.
       ryza = "*-*-* 04:30:00";
+      # Before Hermes on ryza; the agents on stygies are idle at night.
+      stygies = "*-*-* 03:30:00";
     };
 
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,
