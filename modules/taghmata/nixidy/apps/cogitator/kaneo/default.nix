@@ -366,7 +366,6 @@
       # imported key ID and writes kaneo-s3-secret-key here directly.
       garage.keys.kaneo = {
         cluster = "main";
-        importSecret = "kaneo-s3-import";
         stage = "native";
         accessKeyId = "GK65aac6cd1500a4468698b8a9";
         secret.namespace = namespace;

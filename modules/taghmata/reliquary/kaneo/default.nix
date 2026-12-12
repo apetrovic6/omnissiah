@@ -1,5 +1,8 @@
 # Existing Kaneo Better Auth secret and imported Garage key. Keep their values
 # across the Cerberus retirement: rotating either can invalidate signed data.
+# Since HOM-107 (2026-12-12) the SopsSecret this var renders is no longer deployed: the
+# native GarageKey kaneo/kaneo already holds the imported key ID and owns the app Secret.
+# The var stays as the disaster-recovery copy of the key pair (docs/manual.md "Garage keys").
 { self, config, ... }:
 let
   ageKey = config.noosphere.agePublicKey;
