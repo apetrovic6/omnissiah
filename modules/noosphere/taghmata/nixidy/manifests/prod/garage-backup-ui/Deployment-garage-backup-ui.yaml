@@ -23,6 +23,16 @@ spec:
         app.kubernetes.io/instance: garage-backup-ui
         app.kubernetes.io/name: garage-ui
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       containers:
         - env:
             - name: GARAGE_UI_AUTH_JWT_PRIVATE_KEY
@@ -86,10 +96,16 @@ spec:
               name: config
               readOnly: true
               subPath: config.yaml
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 1000
         runAsNonRoot: true
         runAsUser: 1000
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - configMap:
             name: garage-backup-ui-config

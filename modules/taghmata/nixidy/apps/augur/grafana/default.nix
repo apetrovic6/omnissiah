@@ -28,6 +28,7 @@
 
       kps = charts.prometheus-community.kube-prometheus-stack;
       releaseName = "kube-prometheus-stack";
+      pve2Pool = import ../../_pve2-pool.nix;
     in
     {
       applications.grafana = {
@@ -43,6 +44,8 @@
             includeCRDs = false;
             values = {
               fullnameOverride = "grafana";
+              inherit (pve2Pool) tolerations affinity;
+              priorityClassName = "best-effort-apps";
               admin = {
                 existingSecret = "grafana-admin-secret";
                 userKey = "admin-user";

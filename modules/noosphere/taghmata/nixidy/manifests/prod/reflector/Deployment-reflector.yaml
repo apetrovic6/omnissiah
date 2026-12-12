@@ -21,6 +21,16 @@ spec:
         app.kubernetes.io/instance: reflector
         app.kubernetes.io/name: reflector
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       containers:
         - env:
             - name: ES_Serilog__MinimumLevel__Default
@@ -74,6 +84,12 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 10
           volumeMounts: []
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 2000
       serviceAccountName: reflector
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2

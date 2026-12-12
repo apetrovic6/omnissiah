@@ -1,0 +1,8 @@
+apiVersion: scheduling.k8s.io/v1
+description: 'Best-effort Tier A apps that prefer the pve2 (lucius) worker but fall back to luna/sol/terra. Lowest priority, never preempts: they are evicted first under node pressure.'
+globalDefault: false
+kind: PriorityClass
+metadata:
+  name: best-effort-apps
+preemptionPolicy: Never
+value: -100

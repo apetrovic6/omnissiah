@@ -12,6 +12,16 @@ metadata:
   name: grafana-test
   namespace: observability
 spec:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - preference:
+            matchExpressions:
+              - key: taghmata.omnissiah.uk/node-pool
+                operator: In
+                values:
+                  - pve2
+          weight: 100
   containers:
     - command:
         - /opt/bats/bin/bats
@@ -43,6 +53,11 @@ spec:
     seccompProfile:
       type: RuntimeDefault
   serviceAccountName: grafana-test
+  tolerations:
+    - effect: NoSchedule
+      key: taghmata.omnissiah.uk/node-pool
+      operator: Equal
+      value: pve2
   volumes:
     - configMap:
         name: grafana-test

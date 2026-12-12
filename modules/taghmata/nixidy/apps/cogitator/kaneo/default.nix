@@ -16,6 +16,7 @@
       namespace = "kaneo";
       domain = config.noosphere.domain;
       host = "kaneo.${domain}";
+      pve2Pool = import ../../_pve2-pool.nix;
       # The CNPG template names the cluster `pg-${instance}`.
       db-cluster-instance = "kaneo";
       db-cluster-name = "pg-${db-cluster-instance}";
@@ -91,13 +92,20 @@
           transformer = map (
             object:
             if object.kind == "Deployment" then
-              lib.recursiveUpdate object { spec.template.spec.automountServiceAccountToken = false; }
+              lib.recursiveUpdate object {
+                spec.template.spec = {
+                  automountServiceAccountToken = false;
+                  # The chart has no priorityClassName value; patch the pod spec.
+                  priorityClassName = "best-effort-apps";
+                };
+              }
             else
               object
           );
 
           values = {
             fullnameOverride = "kaneo";
+            inherit (pve2Pool) tolerations affinity;
 
             # Change in Git: ArgoCD auto-syncs every master revision.
             replicaCount = 1;

@@ -32,6 +32,16 @@ spec:
         app.kubernetes.io/version: 2.21.0
         release: kube-prometheus-stack
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       automountServiceAccountToken: true
       containers:
         - args:
@@ -84,6 +94,7 @@ spec:
       hostNetwork: false
       nodeSelector:
         kubernetes.io/os: linux
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 65534
         runAsGroup: 65534
@@ -92,6 +103,11 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: kube-state-metrics
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - configMap:
             name: kube-state-metrics-customresourcestate-config

@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 42a6ea7f812122209570752d5ec3ef7cdee6dd74101180b0ef1bbfd494774ec8
+        checksum/config: 6885bffeee0dde6caf7d15b1e04364198ab7b3696db1922d8c8d9bda4c9f861e
       labels:
         app.kubernetes.io/instance: descheduler
         app.kubernetes.io/name: descheduler

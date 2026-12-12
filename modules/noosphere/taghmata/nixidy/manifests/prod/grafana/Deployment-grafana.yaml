@@ -29,6 +29,16 @@ spec:
         app.kubernetes.io/name: grafana
         app.kubernetes.io/version: 13.4.0
     spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
       automountServiceAccountToken: true
       containers:
         - env:
@@ -212,6 +222,7 @@ spec:
             - mountPath: /etc/grafana/provisioning/datasources
               name: sc-datasources-volume
       enableServiceLinks: true
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 472
         runAsGroup: 472
@@ -219,6 +230,11 @@ spec:
         runAsUser: 472
       serviceAccountName: grafana
       shareProcessNamespace: false
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - emptyDir: {}
           name: tmp
