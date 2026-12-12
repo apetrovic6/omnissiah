@@ -7,8 +7,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: kube-state-metrics
     app.kubernetes.io/part-of: kube-state-metrics
-    app.kubernetes.io/version: 2.20.0
-    helm.sh/chart: kube-state-metrics-9.1.1
+    app.kubernetes.io/version: 2.21.0
+    helm.sh/chart: kube-state-metrics-9.2.0
     release: kube-prometheus-stack
   name: kube-state-metrics
   namespace: observability
@@ -29,7 +29,7 @@ spec:
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: kube-state-metrics
         app.kubernetes.io/part-of: kube-state-metrics
-        app.kubernetes.io/version: 2.20.0
+        app.kubernetes.io/version: 2.21.0
         release: kube-prometheus-stack
     spec:
       automountServiceAccountToken: true
@@ -38,7 +38,7 @@ spec:
             - --port=8080
             - --resources=cronjobs,daemonsets,deployments,horizontalpodautoscalers,jobs,namespaces,nodes,persistentvolumeclaims,persistentvolumes,poddisruptionbudgets,pods,replicasets,resourcequotas,statefulsets
             - --custom-resource-state-config-file=/etc/customresourcestate/config.yaml
-          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3

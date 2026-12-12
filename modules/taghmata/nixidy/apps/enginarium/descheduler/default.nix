@@ -31,26 +31,8 @@
 #   storage class. forgejo and ncps are excluded because the CI slots use them.
 # - Pods younger than an hour are left alone, so a pod moved by one pass is not
 #   moved again by the next.
-{ self, ... }:
+{ ... }:
 {
-  perSystem =
-    { pkgs, ... }:
-    let
-      kubelib = self.inputs.nixhelm.inputs.nix-kube-generators.lib { inherit pkgs; };
-    in
-    {
-      # nixhelm has no descheduler chart. This is the downloadHelmChart call
-      # nixhelm would make; once it is upstream, bump nixhelm, use its entry and
-      # delete this. The vendor is not "kubernetes-sigs": a vendor given here
-      # replaces nixhelm's whole vendor, and metrics-server is under it.
-      nixidy.charts."descheduler/descheduler" = kubelib.downloadHelmChart {
-        repo = "https://kubernetes-sigs.github.io/descheduler/";
-        chart = "descheduler";
-        version = "0.37.0";
-        chartHash = "sha256-jQW7Ed8gvSSYVgVrVHG++LgVK6a6guaDefr40NDxJA8=";
-      };
-    };
-
   nixidy.envs.prod.apps.descheduler =
     { charts, ... }:
     let
@@ -92,7 +74,7 @@
         createNamespace = true;
 
         helm.releases.descheduler = {
-          chart = charts.descheduler.descheduler;
+          chart = charts.kubernetes-sigs.descheduler;
 
           values = {
             # A long-running Deployment, not a CronJob. In dry-run
