@@ -3106,6 +3106,97 @@
                         alertname: VictoriaMetricsBackupWeeklyJobFailed
                         exp_alerts: []
               '';
+              # vm-backups' etcd rules (HOM-163 PR 2), with the label set
+              # production carries: node=<host> from the DaemonSet scrape
+              # (#364) and the .prom's own node label as exported_node.
+              etcdUnittest = pkgs.writeText "vm-etcd-unittest.yaml" ''
+                # vm-backups' etcd rules (HOM-163 PR 2), with the label set production carries:
+                # job="node-exporter" plus node=<host> (copied from the pod by the DaemonSet
+                # scrape, #364), and the .prom's own node label arriving as exported_node.
+                # vmalert-tool evaluates on a fixed 2000-01-01 clock, so the epochs below are
+                # from 1999-12-31: only their distance from that clock matters (27 h vs 1 h).
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-backups.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      # terra: the metric is present but its value is 27 h old (a whole snapshot
+                      # cycle was missed).
+                      - series: 'etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",exported_node="terra",namespace="observability",pod="kube-prometheus-stack-prometheus-node-exporter-jgs9n",service="kube-prometheus-stack-prometheus-node-exporter",container="node-exporter",endpoint="http-metrics",prometheus="observability/victoria-metrics"}'
+                        values: '946587600+0x130'
+                      # luna: archived an hour ago, must not alert.
+                      - series: 'etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="luna",instance="192.168.1.232:9100",exported_node="luna",namespace="observability",pod="kube-prometheus-stack-prometheus-node-exporter-xffsd",service="kube-prometheus-stack-prometheus-node-exporter",container="node-exporter",endpoint="http-metrics",prometheus="observability/victoria-metrics"}'
+                        values: '946681200+0x130'
+                      # sol and mars export nothing: never reported.
+                    alert_rule_test:
+                      - eval_time: 45m
+                        alertname: EtcdSnapshotOffNodeStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              exported_node: terra
+                              namespace: observability
+                              pod: kube-prometheus-stack-prometheus-node-exporter-jgs9n
+                              service: kube-prometheus-stack-prometheus-node-exporter
+                              container: node-exporter
+                              endpoint: http-metrics
+                              prometheus: observability/victoria-metrics
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "The newest etcd snapshot off terra is more than 26 hours old"
+                              description: "The newest etcd snapshot in terra's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra and `journalctl -u borgbackup-job-nas` there. See docs/manual.md \"Backups\"."
+                      - eval_time: 45m
+                        alertname: EtcdSnapshotBackupMissing
+                        exp_alerts: []
+                      - eval_time: 2h
+                        alertname: EtcdSnapshotOffNodeStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              exported_node: terra
+                              namespace: observability
+                              pod: kube-prometheus-stack-prometheus-node-exporter-jgs9n
+                              service: kube-prometheus-stack-prometheus-node-exporter
+                              container: node-exporter
+                              endpoint: http-metrics
+                              prometheus: observability/victoria-metrics
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "The newest etcd snapshot off terra is more than 26 hours old"
+                              description: "The newest etcd snapshot in terra's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra and `journalctl -u borgbackup-job-nas` there. See docs/manual.md \"Backups\"."
+                      - eval_time: 2h
+                        alertname: EtcdSnapshotBackupMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: sol
+                              instance: sol
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "sol has never reported a successful etcd snapshot backup"
+                              description: "sol is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol. See docs/manual.md \"Backups\"."
+                          - exp_labels:
+                              job: node-exporter
+                              node: mars
+                              instance: mars
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "mars has never reported a successful etcd snapshot backup"
+                              description: "mars is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars. See docs/manual.md \"Backups\"."
+              '';
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -3135,6 +3226,8 @@
                 vmalert -dryRun -rule.validateTemplates=true -rule.validateExpressions=true -rule="rules/*.yaml"
                 cp ${backupUnittest} backup-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=backup-unittest.yaml
+                cp ${etcdUnittest} etcd-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
 
                 # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml

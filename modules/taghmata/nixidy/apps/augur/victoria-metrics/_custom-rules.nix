@@ -737,6 +737,13 @@ in
       rke2Clients = builtins.filter (
         name: builtins.elem "taghmata" (machines.${name}.tags or [ ])
       ) clientNames;
+      # Only the fabricators write etcd snapshots, so only they report the two
+      # etcd_snapshot_backup_* series (modules/taghmata/rke2/_etcd-snapshot-backup.nix).
+      # Intersected with the clients, so a new control-plane node is alerted on
+      # once it is enrolled (the module asserts it is).
+      fabricatorClients = builtins.filter (
+        name: builtins.elem "fabricator" (machines.${name}.tags or [ ])
+      ) clientNames;
       job = host: ''job="${nodeJob host}"'';
       rke2Job = host: ''job="node-exporter",node="${host}"'';
       clientJob = host: if builtins.elem host rke2Clients then rke2Job host else job host;
@@ -799,6 +806,41 @@ in
               description = "${host} is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on ${host}.";
             };
           }) clientNames;
+        }
+        {
+          # HOM-163 PR 2: the etcd half of the fabricators' backup. RKE2 writes
+          # a snapshot every 12 h into /var/lib/rancher/rke2/server/db/snapshots;
+          # the fabricator's borg job archives the newest one and only then
+          # rewrites etcd-snapshot-backup.prom (never after a failure), so the
+          # metric's value is the age of the last snapshot that actually left
+          # the node.
+          name = "backups.etcd";
+          rules =
+            map (host: {
+              alert = "EtcdSnapshotOffNodeStale";
+              # 26 h, not the 12 h snapshot interval: a job that fails once, a
+              # NAS outage, or a machine deployed the day before its first run
+              # would otherwise page immediately. A second missed cycle pages.
+              expr = "time() - etcd_snapshot_backup_newest_timestamp_seconds{${rke2Job host}} > 26 * 3600";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "The newest etcd snapshot off ${host} is more than 26 hours old";
+                description = "The newest etcd snapshot in ${host}'s last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on ${host} and `journalctl -u borgbackup-job-nas` there. See ${restore}.";
+              };
+            }) fabricatorClients
+            ++ map (host: {
+              alert = "EtcdSnapshotBackupMissing";
+              expr = "absent(etcd_snapshot_backup_newest_timestamp_seconds{${rke2Job host}})";
+              "for" = "2h";
+              labels = phoneWarn // {
+                instance = host;
+              };
+              annotations = {
+                summary = "${host} has never reported a successful etcd snapshot backup";
+                description = "${host} is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on ${host}. See ${restore}.";
+              };
+            }) fabricatorClients;
         }
         {
           name = "backups.koofr";
