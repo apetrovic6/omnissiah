@@ -7467,6 +7467,12 @@ from before the compaction is kept.
   - `BorgBackupPathMissing`: a state folder did not exist at the last run. borg
     only warns about that, and the job ignores warnings, so the run itself
     counts as a success
+  - `EtcdSnapshotOffNodeStale`: per fabricator, the newest etcd snapshot in its
+    last successful archive is older than 26 hours (two missed 12-hour
+    cycles). The metric is written only after a successful run, so a job that
+    keeps failing pages here as well as in `BorgBackupFailed`
+  - `EtcdSnapshotBackupMissing`: per fabricator, no
+    `etcd_snapshot_backup_newest_timestamp_seconds` at all, after 2 hours
   - `KoofrSyncFailed`: a repository failed its check or its copy
   - `KoofrSyncRepositoryMissing`: fewer repositories than `backup.clients`
   - `KoofrQuotaHigh`

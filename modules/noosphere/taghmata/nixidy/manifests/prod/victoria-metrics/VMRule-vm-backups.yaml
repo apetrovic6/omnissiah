@@ -116,6 +116,92 @@ spec:
             instance: terra
             notify: phone
             severity: warning
+    - name: backups.etcd
+      rules:
+        - alert: EtcdSnapshotOffNodeStale
+          annotations:
+            description: The newest etcd snapshot in luna's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on luna and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
+            summary: The newest etcd snapshot off luna is more than 26 hours old
+          expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="luna"} > 26 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotOffNodeStale
+          annotations:
+            description: The newest etcd snapshot in mars's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
+            summary: The newest etcd snapshot off mars is more than 26 hours old
+          expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="mars"} > 26 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotOffNodeStale
+          annotations:
+            description: The newest etcd snapshot in sol's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
+            summary: The newest etcd snapshot off sol is more than 26 hours old
+          expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="sol"} > 26 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotOffNodeStale
+          annotations:
+            description: The newest etcd snapshot in terra's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
+            summary: The newest etcd snapshot off terra is more than 26 hours old
+          expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="terra"} > 26 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotBackupMissing
+          annotations:
+            description: 'luna is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on luna. See docs/manual.md "Backups".'
+            summary: luna has never reported a successful etcd snapshot backup
+          expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="luna"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            instance: luna
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotBackupMissing
+          annotations:
+            description: 'mars is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars. See docs/manual.md "Backups".'
+            summary: mars has never reported a successful etcd snapshot backup
+          expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="mars"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            instance: mars
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotBackupMissing
+          annotations:
+            description: 'sol is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol. See docs/manual.md "Backups".'
+            summary: sol has never reported a successful etcd snapshot backup
+          expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="sol"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            instance: sol
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotBackupMissing
+          annotations:
+            description: 'terra is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra. See docs/manual.md "Backups".'
+            summary: terra has never reported a successful etcd snapshot backup
+          expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="terra"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
     - name: backups.koofr
       rules:
         - alert: KoofrSyncFailed
