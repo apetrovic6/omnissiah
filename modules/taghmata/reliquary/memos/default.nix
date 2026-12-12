@@ -1,14 +1,15 @@
 # S3 credentials for Memos' attachment bucket on the `garage-main` cluster.
 #
-# The existing key pair is imported into Garage (see
-# nixidy/apps/datavault/garage-operator/_cluster-main/default.nix) and
-# reflected into the Memos namespace. Keep the legacy Cerberus outputs
+# The existing key pair was imported into Garage; since HOM-107 (2026-12-12)
+# the native GarageKey memos/memos holds it and owns the app Secret, so the
+# memos-s3-key SopsSecret is no longer deployed (the var stays as the
+# disaster-recovery copy; docs/manual.md "Garage keys"). Keep the legacy Cerberus outputs
 # and generator for rebuilding a rollback generation.
 #
 # Three outputs:
 #   - memos-s3-key                        (non-secret) sops-encrypted SopsSecret,
-#                                         read into the garage-operator app with
-#                                         builtins.readFile
+#                                         no longer deployed (was read into the
+#                                         garage-operator app)
 #   - memos-s3.env                        (secret) env file for the CORS unit on
 #                                         cerberus (aws CLI reads AWS_*)
 #   - memos-instance-setting-storage.json (secret) memos 0.30 deployment-managed

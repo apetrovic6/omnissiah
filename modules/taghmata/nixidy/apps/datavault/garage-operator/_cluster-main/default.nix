@@ -277,12 +277,11 @@ in
   # Kaneo's key (also imported) is declared with the app, in
   # apps/cogitator/kaneo.
 
-  # Memos' attachments keep the key imported from taghmata/reliquary/memos.
+  # Memos' attachments keep the key once imported from taghmata/reliquary/memos.
   # The key owns the bucket, which is what authorises PutBucketCors: attachment
   # downloads are presigned GETs fetched by the browser cross-origin.
   garage.keys.memos = {
     cluster = "main";
-    importSecret = "memos-s3-import";
     stage = "native";
     accessKeyId = "GK82e28d518fbdfe535a43414a";
     secret.namespace = "memos";

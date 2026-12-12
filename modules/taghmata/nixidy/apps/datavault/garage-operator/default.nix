@@ -43,8 +43,6 @@
           "garage-main-admin-token"
           "garage-backup-rpc-secret"
           "garage-backup-admin-token"
-          "kaneo-s3-key"
-          "memos-s3-key"
           "sccache-garage-key"
         ];
 
