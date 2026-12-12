@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GKc10fa3e0ba218cda69dbf05c
   name: memos-backup
   namespace: memos
 spec:

@@ -309,7 +309,7 @@
       garage.keys.victoria-metrics-backup = {
         cluster = "backup";
         owner = false;
-        stage = "both";
+        stage = "native";
         accessKeyId = "GK6ba7b0552fa8e25d30c22c79";
         permissions = {
           read = true;

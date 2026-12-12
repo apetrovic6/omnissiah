@@ -501,7 +501,7 @@
       # already owns a `harbor` bucket/key pair (registry blobs) in this namespace.
       garage.keys.harbor-backup = {
         cluster = "backup";
-        stage = "both";
+        stage = "native";
         accessKeyId = "GKce03098cba9030d28869c3e3";
         secret.namespace = "harbor";
       };
