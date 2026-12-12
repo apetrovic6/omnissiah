@@ -253,6 +253,15 @@ in
       timeout = "2m";
     };
 
+    # A virtual hardware watchdog (HOM-179): systemd in the guest pings it every
+    # 30 s (stc/taghmata.nix RuntimeWatchdogSec), and a frozen guest is reset.
+    # The Proxmox UI cannot add one; it only exists in the VM config.
+    watchdog = {
+      enabled = true;
+      model = "i6300esb";
+      action = "reset";
+    };
+
     cpu = {
       inherit (vm) cores;
       type = "host";
