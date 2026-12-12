@@ -1707,6 +1707,40 @@ a pull request titled "render manifests", one commit per application
 (`rituals/render-manifests-pr.sh`). Merging it is the deploy. The script also
 runs by hand; `--no-push` only makes the commits.
 
+### Garage keys
+
+A Garage S3 key is a `GarageKey` (garage-operator), declared through `garage.keys.<name>`
+(`modules/taghmata/nixidy/_modules/garage-keys.nix`). The operator writes the key's Secret.
+Historically the key lived in `garage-operator` and emberstack reflector copied the Secret into the
+app's namespace; the keys are being moved, one app at a time, to a native GarageKey in the app's own
+namespace (the reflector retirement, HOM-107). Per key, `stage` says where it is:
+
+| stage | old key (garage-operator) | native key (app namespace) |
+|---|---|---|
+| `reflected` | as before, reflector mirrors its Secret | none |
+| `fenced` | plus the fence annotation, and a `GarageReferenceGrant` for the app namespace | none |
+| `both` | fenced | rendered; imports the **same** key ID from the mirror Secret (`importKey`), then refuses to touch the Secret until it is handed over |
+| `native` | removed from git | owns the Secret, and carries the fence permanently |
+
+**The fence.** `garage.rajsingh.info/resolved-import-access-key-id: FENCED-<id>` deliberately disagrees
+with the key's real ID. Deleting a fenced GarageKey (or its namespace or app) then leaves it stuck in
+`Deleting` with "refusing GarageKey finalization" instead of **destroying the Garage key** (and every
+app's access to its data). Tested on a throwaway key on 2026-12-12. To really delete one: check the
+Garage key is no longer needed, then
+`kubectl --context default -n <ns> patch garagekey <k> --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'`
+and `garage key delete --yes <id>` by hand.
+
+**Disaster recovery onto a fresh cluster.** A native key's import runs only while its
+`status.accessKeyId` is empty, and it rejects a fence that disagrees with the imported ID. So for the
+first import after a rebuild, the Secret named in `importKey.secretRef` must exist again (restored)
+and the fence must be removed until the key is Ready; then put it back.
+
+**Handing the Secret over (`both` → `native`).** One owner-run patch on the mirror Secret adds a
+controller ownerReference to the native key and removes the four `reflector.v1.k8s.emberstack.com/*`
+annotations; the data stays byte-identical (pilot: `~/.herdr/notes/reflector-pilot-s3.sh`, run
+2026-12-12). Then `stage = "native"`: ArgoCD prunes the old key, which stays `Deleting` because of the
+fence; check `garage key info <id>` still shows the key, and remove the old object's finalizer.
+
 ### Kaneo on the cluster
 
 Kaneo runs at `https://kaneo.noosphere.uk` on taghmata (LAN/VPN only), with

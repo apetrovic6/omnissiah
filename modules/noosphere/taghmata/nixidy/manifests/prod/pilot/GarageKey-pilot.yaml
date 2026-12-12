@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GKadf12afc538a03eb9b97a3f5
   name: pilot
   namespace: pilot
 spec:
