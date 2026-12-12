@@ -376,7 +376,7 @@
       # uploads, and bucket names are unique across both clusters in garage.keys.
       garage.keys.kaneo-backup = {
         cluster = "backup";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GKf590701857883a592da8f421";
         secret.namespace = namespace;
       };

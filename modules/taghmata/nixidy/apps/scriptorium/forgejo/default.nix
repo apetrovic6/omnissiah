@@ -391,7 +391,7 @@
       # this same namespace, and its secret is `forgejo-s3-secret-key`.
       garage.keys.forgejo-backup = {
         cluster = "backup";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GKbb4d896780d8bac130aff5a1";
         secret.namespace = "forgejo";
       };
