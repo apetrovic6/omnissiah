@@ -587,9 +587,10 @@ func TestTrustedOnly_RunMainEndToEndTwoPools(t *testing.T) {
 		"trust": map[string]any{
 			"repos": map[string]any{
 				strconv.FormatInt(testRepoID, 10): map[string]any{
-					"owner":     "manjo",
-					"name":      "auspex",
-					"schedules": false,
+					"owner":        "manjo",
+					"name":         "auspex",
+					"schedules":    false,
+					"pullRequests": false,
 				},
 			},
 			"users": []any{"manjo"},
@@ -830,14 +831,16 @@ func TestTrustedOnly_GappedRepoDoesNotStarveHealthyRepoOrFlapLogs(t *testing.T) 
 		"trust": map[string]any{
 			"repos": map[string]any{
 				strconv.FormatInt(testRepoID, 10): map[string]any{
-					"owner":     "manjo",
-					"name":      testRepoName,
-					"schedules": false,
+					"owner":        "manjo",
+					"name":         testRepoName,
+					"schedules":    false,
+					"pullRequests": false,
 				},
 				strconv.FormatInt(healthyID, 10): map[string]any{
-					"owner":     "manjo",
-					"name":      "healthy-repo",
-					"schedules": false,
+					"owner":        "manjo",
+					"name":         "healthy-repo",
+					"schedules":    false,
+					"pullRequests": false,
 				},
 			},
 			"users": []any{"manjo"},

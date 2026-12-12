@@ -913,6 +913,32 @@ func (f *Forgejo) RunByID(path string, runID int64) (map[string]any, error) {
 	return run, nil
 }
 
+// PullRequest returns one pull request by its index (GET /repos/{o}/{r}/pulls/{n}). The server-set
+// fields used by the live pre-delivery re-read are state, user (poster), flow and head.sha / head.repo_id
+// / base.repo_id. The server answers 404 for a missing or foreign index. read:repository covers it.
+func (f *Forgejo) PullRequest(path string, number int64) (map[string]any, error) {
+	rawBody, _, _, err := f.request(
+		"pull request",
+		"GET",
+		fmt.Sprintf("%s/pulls/%d", path, number),
+		[]int{200},
+		nil,
+		maxResponse,
+	)
+	if err != nil {
+		return nil, err
+	}
+	pr, ok := rawBody.(map[string]any)
+	if !ok {
+		return nil, newAPIError("Forgejo pull request: unexpected metadata")
+	}
+	index, okIndex := exactInt(pr["number"])
+	if !okIndex || index != number {
+		return nil, newAPIError("Forgejo pull request: response is not the requested pull request")
+	}
+	return pr, nil
+}
+
 // trustedRun returns "" when the run is trusted, else a fixed reason. Fields are server-set; nothing the job controls.
 //
 // trustIDs maps configured logins to account IDs pinned at startup.
@@ -978,12 +1004,6 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 	if gotRepoID != repoID || gotOwnerID != owner || !matches(loginNameRe, repoOwnerLogin) || asciiLower(repoOwnerLogin) != pool.Owner {
 		return "repository mismatch"
 	}
-	if isForkPR {
-		return "fork or AGit pull request"
-	}
-	if needApproval {
-		return "awaiting approval"
-	}
 	onDefault := prettyref == defaultBranch
 	var pinned *int64
 	if loginStr, ok := matchesAny(loginNameRe, userMap["login"]); ok {
@@ -996,6 +1016,21 @@ func trustedRun(run map[string]any, repoID int64, owner int64, pool *Pool, trust
 		denied = "not in the trust allowlist"
 	} else if gotUserID != *pinned {
 		denied = "ID differs from the pinned trust user; reconcile the account before trusting it"
+	}
+
+	// Owner same-repo pull requests (branch flow AND AGit) qualify where the repository opts in. This
+	// branch runs BEFORE the fork rejection: Forgejo marks every AGit PR is_fork_pull_request=true
+	// (models/issues/pull.go:473-488), so that flag cannot distinguish an owner AGit PR from a fork.
+	// The poster, sender and trigger user must all be the pinned trust user, and the payload must bind
+	// the run to a same-repo PR head on the default branch (see ownPullRequestRun).
+	if event == "pull_request" && triggerEvent == "pull_request" {
+		return ownPullRequestRun(run, repoID, pool, trustIDs, denied, gotUserID, needApproval, schedule, defaultBranch, isForkPR)
+	}
+	if isForkPR {
+		return "fork or AGit pull request"
+	}
+	if needApproval {
+		return "awaiting approval"
 	}
 
 	if event == "push" && triggerEvent == "push" {
@@ -1070,6 +1105,182 @@ func onDefaultBranchRef(run map[string]any, defaultBranch string) bool {
 	}
 	ref, ok := payload["ref"].(string)
 	return ok && ref == "refs/heads/"+defaultBranch
+}
+
+// isPullRequestRun reports whether a run is a pull_request run (the owner-PR trust branch). Used to
+// choose the per-run sccache delivery (read-only for PRs, never the RW key) and the live PR re-read.
+func isPullRequestRun(run map[string]any) bool {
+	event, _ := run["event"].(string)
+	triggerEvent, _ := run["trigger_event"].(string)
+	return event == "pull_request" && triggerEvent == "pull_request"
+}
+
+// trustUserDenial returns "" when userMap is a pinned trust user whose account ID matches the pin,
+// else a fixed reason. Mirrors the trigger-user check in trustedRun (login allowlist + ID pin).
+func trustUserDenial(userMap map[string]any, trustIDs map[string]int64) string {
+	loginStr, ok := matchesAny(loginNameRe, userMap["login"])
+	if !ok {
+		return "not in the trust allowlist"
+	}
+	p, found := trustIDs[asciiLower(loginStr)]
+	if !found {
+		return "not in the trust allowlist"
+	}
+	id, ok := exactInt(userMap["id"])
+	if !ok || id != p {
+		return "ID differs from the pinned trust user; reconcile the account before trusting it"
+	}
+	return ""
+}
+
+// ownPullRequestRun returns "" when a pull_request run is the owner's own same-repo PR (branch flow
+// or AGit), else a fixed reason. Every field is server-set; nothing the job controls.
+//
+// Forgejo v17 semantics (cerberus runs 17.0.2, noosphere 17.0.3; verified against the v17.0.3 tag):
+//   - is_fork_pull_request is true for forks AND every AGit PR (models/issues/pull.go IsForkPullRequest),
+//     so it is used only for the flow-consistency cross-check, never as a rejection here.
+//   - The runs API has no poster field; the poster is event_payload.pull_request.user (services/convert/
+//     action.go ToActionRun omits pull_request_poster_id). trigger_user and payload.sender are the event
+//     doer (notifier_helper.go): on synchronized the doer is the pusher of the new head; on opened the
+//     doer is the PR creator (poster) — for a branch-flow PR opened via the UI/API that is NOT necessarily
+//     the account that pushed the head branch earlier, so opened is trusted on the poster pin plus the
+//     write-access guarantee for the head branch, not on "doer == head pusher".
+//   - Only opened/synchronized qualify: on reopened/labelled/closed/edited the doer is whoever clicked,
+//     not the pusher of the head (live ci-closed.yaml runs are 'closed' on a merge SHA).
+//   - In v17 an AGit PR head refs/pull/<N>/head is DIRECTLY pushable (services/agit/agit.go IsPull(),
+//     routers/private/hook_pre_receive.go preReceivePull), including force push, by anyone with code
+//     write OR the PR poster. The v15 <login>/<topic> branch prefix is therefore NOT the guarantee.
+//     The load-bearing guarantees are: the trigger_user/sender pin (the doer must be the pinned owner),
+//     WriterGap (no writer outside trust.users, so only the owner has code write), the poster pin (only
+//     the owner can be poster of a trusted PR, and only poster-or-writer can push its head), and
+//     head.sha == commit_sha plus the live pre-delivery re-read. A branch-flow head push needs write.
+//   - head.repo_id == base.repo_id == repoID rejects forks (a deleted fork leaves head.repo null /
+//     repo_id -1, services/convert/pull.go). base.ref must be the default branch.
+//   - head.sha == commit_sha and prettyref == "#<number>" bind the payload to this exact run; head.ref is
+//     refs/pull/<number>/head for AGit (flow 1) and the branch name for branch flow (flow 0).
+//
+// A live re-read of the PR before delivery (Queue.verifyPullRequestLive) guards the parsed snapshot.
+func ownPullRequestRun(run map[string]any, repoID int64, pool *Pool, trustIDs map[string]int64, denied string, gotUserID int64, needApproval bool, schedule int64, defaultBranch string, isForkPR bool) string {
+	if !pool.TrustRepos[repoID].PullRequests {
+		return "pull request trust not enabled for this repository"
+	}
+	if needApproval {
+		return "awaiting approval"
+	}
+	if approvedBy, ok := exactInt(run["approved_by"]); !ok || approvedBy != 0 {
+		return "pull request run was approved"
+	}
+	if schedule != 0 {
+		return "pull request run carries a schedule"
+	}
+	if denied != "" {
+		return "pull request user " + denied
+	}
+	raw, ok := run["event_payload"].(string)
+	if !ok {
+		return "invalid pull request payload"
+	}
+	parsed, err := decodeStrictJSON([]byte(raw))
+	if err != nil {
+		return "invalid pull request payload"
+	}
+	payload, ok := parsed.(map[string]any)
+	if !ok {
+		return "invalid pull request payload"
+	}
+	action, ok := payload["action"].(string)
+	if !ok || (action != "opened" && action != "synchronized") {
+		return "pull request action is not opened or synchronized"
+	}
+	pr, ok := payload["pull_request"].(map[string]any)
+	if !ok {
+		return "invalid pull request payload"
+	}
+	flow, ok := exactInt(pr["flow"])
+	if !ok || !((flow == 0 && !isForkPR) || (flow == 1 && isForkPR)) {
+		return "pull request flow is inconsistent"
+	}
+	head, okHead := pr["head"].(map[string]any)
+	base, okBase := pr["base"].(map[string]any)
+	if !okHead || !okBase {
+		return "invalid pull request payload"
+	}
+	headRepo, okHeadRepo := head["repo"].(map[string]any)
+	baseRepo, okBaseRepo := base["repo"].(map[string]any)
+	if !okHeadRepo || !okBaseRepo {
+		return "pull request head repository missing"
+	}
+	headRepoID, ok1 := exactInt(headRepo["id"])
+	baseRepoID, ok2 := exactInt(baseRepo["id"])
+	headRepoID2, ok3 := exactInt(head["repo_id"])
+	baseRepoID2, ok4 := exactInt(base["repo_id"])
+	if !ok1 || !ok2 || !ok3 || !ok4 ||
+		headRepoID != repoID || baseRepoID != repoID || headRepoID2 != repoID || baseRepoID2 != repoID {
+		return "pull request repository mismatch"
+	}
+	payloadRepo, okPayloadRepo := payload["repository"].(map[string]any)
+	if !okPayloadRepo {
+		return "invalid pull request payload"
+	}
+	if id, ok := exactInt(payloadRepo["id"]); !ok || id != repoID {
+		return "pull request repository mismatch"
+	}
+	if baseRef, ok := base["ref"].(string); !ok || baseRef != defaultBranch {
+		return "pull request base is not the default branch"
+	}
+	poster, okPoster := pr["user"].(map[string]any)
+	if !okPoster {
+		return "invalid pull request payload"
+	}
+	if reason := trustUserDenial(poster, trustIDs); reason != "" {
+		return "pull request poster " + reason
+	}
+	if posterID, ok := exactInt(poster["id"]); !ok || posterID != gotUserID {
+		return "pull request poster differs from the trigger user"
+	}
+	sender, okSender := payload["sender"].(map[string]any)
+	if !okSender {
+		return "invalid pull request payload"
+	}
+	if senderID, ok := exactInt(sender["id"]); !ok || senderID != gotUserID {
+		return "pull request sender differs from the trigger user"
+	}
+	if reason := trustUserDenial(sender, trustIDs); reason != "" {
+		return "pull request sender " + reason
+	}
+	commitSHA, _ := run["commit_sha"].(string)
+	headSHA, ok := head["sha"].(string)
+	if !ok || headSHA == "" || headSHA != commitSHA {
+		return "pull request head sha differs from the run commit"
+	}
+	number, ok := exactInt(payload["number"])
+	if !ok || number <= 0 {
+		return "invalid pull request payload"
+	}
+	if prNumber, ok := exactInt(pr["number"]); !ok || prNumber != number {
+		return "pull request number mismatch"
+	}
+	if prettyref, _ := run["prettyref"].(string); prettyref != fmt.Sprintf("#%d", number) {
+		return "pull request prettyref mismatch"
+	}
+	headRef, ok := head["ref"].(string)
+	if !ok {
+		return "invalid pull request payload"
+	}
+	if flow == 1 {
+		if headRef != fmt.Sprintf("refs/pull/%d/head", number) {
+			return "pull request head ref mismatch"
+		}
+		if label, ok := head["label"].(string); !ok || label != "" {
+			return "pull request head ref mismatch"
+		}
+	} else {
+		label, ok := head["label"].(string)
+		if !ok || headRef == "" || headRef != label || strings.HasPrefix(headRef, "refs/pull/") {
+			return "pull request head ref mismatch"
+		}
+	}
+	return ""
 }
 
 // protectionGap returns "" if only trust.users can change the default branch, else a fixed reason.

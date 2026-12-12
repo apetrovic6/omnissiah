@@ -157,7 +157,7 @@ func runOrgRound(t *testing.T, runFields map[string]any, schedules bool, users [
 	}
 	trust := map[string]any{
 		"repos": map[string]any{
-			strconv.FormatInt(testRepoID, 10): map[string]any{"owner": testOrg, "name": "inanna", "schedules": schedules},
+			strconv.FormatInt(testRepoID, 10): map[string]any{"owner": testOrg, "name": "inanna", "schedules": schedules, "pullRequests": false},
 		},
 		"users": users,
 	}
@@ -304,7 +304,7 @@ func TestTrustedJob_default_branch_protection_must_confine_writers_to_trust_user
 	t.Run("m1_repo_owner_u0130", func(t *testing.T) {
 		orgTrust := map[string]any{
 			"repos": map[string]any{
-				strconv.FormatInt(testRepoID, 10): map[string]any{"owner": "monolith", "name": "inanna", "schedules": false},
+				strconv.FormatInt(testRepoID, 10): map[string]any{"owner": "monolith", "name": "inanna", "schedules": false, "pullRequests": false},
 			},
 			"users": []any{"manjo"},
 		}

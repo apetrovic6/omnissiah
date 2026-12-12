@@ -904,6 +904,7 @@ type FakeForge struct {
 	Users         map[string]map[string]any
 	Tasks         []map[string]any
 	Runs          []map[string]any
+	PullRequests  map[int64]map[string]any // PR index -> live GET /pulls/{n} response
 	Keys          []map[string]any
 	RunnerStatus  string
 
@@ -969,6 +970,7 @@ func newFakeForge(t *testing.T, opts fakeForgeOpts) *FakeForge {
 		Users:         make(map[string]map[string]any),
 		Tasks:         []map[string]any{},
 		Runs:          []map[string]any{},
+		PullRequests:  make(map[int64]map[string]any),
 		Keys:          []map[string]any{{"id": int64(3), "title": "read-only mirror", "read_only": true}},
 		RunnerStatus:  "active",
 	}
@@ -1358,6 +1360,18 @@ func (ff *FakeForge) routeLocked(method, fullPath string, payload any) (int, any
 		return 200, map[string]any{"total_count": len(matched), "workflow_runs": matched}, nil, nil
 	}
 
+	if method == "GET" && strings.HasPrefix(fullPath, ff.RepositoryPath+"/pulls/") {
+		idxPart := strings.TrimPrefix(fullPath, ff.RepositoryPath+"/pulls/")
+		wantIdx, err := strconv.ParseInt(idxPart, 10, 64)
+		if err != nil || wantIdx <= 0 {
+			return 400, map[string]any{"error": "unexpected pull request index"}, nil, nil
+		}
+		if pr, ok := ff.PullRequests[wantIdx]; ok {
+			return 200, pr, nil, nil
+		}
+		return 404, map[string]any{"error": "not found"}, nil, nil
+	}
+
 	return 404, map[string]any{"error": "unexpected request"}, nil, nil
 }
 
@@ -1397,9 +1411,10 @@ func pilotPoolMap(overrides map[string]any) map[string]any {
 		"trust": map[string]any{
 			"repos": map[string]any{
 				strconv.FormatInt(testRepoID, 10): map[string]any{
-					"owner":     "manjo",
-					"name":      testRepoName,
-					"schedules": false,
+					"owner":        "manjo",
+					"name":         testRepoName,
+					"schedules":    false,
+					"pullRequests": false,
 				},
 			},
 			"users": []any{"manjo"},
@@ -1413,9 +1428,10 @@ func schedulePoolMap(overrides map[string]any) map[string]any {
 		"trust": map[string]any{
 			"repos": map[string]any{
 				strconv.FormatInt(testRepoID, 10): map[string]any{
-					"owner":     "manjo",
-					"name":      testRepoName,
-					"schedules": true,
+					"owner":        "manjo",
+					"name":         testRepoName,
+					"schedules":    true,
+					"pullRequests": false,
 				},
 			},
 			"users": []any{"manjo"},
@@ -1433,9 +1449,28 @@ func orgPoolMap(overrides map[string]any) map[string]any {
 		"trust": map[string]any{
 			"repos": map[string]any{
 				strconv.FormatInt(testRepoID, 10): map[string]any{
-					"owner":     testOrg,
-					"name":      "inanna",
-					"schedules": false,
+					"owner":        testOrg,
+					"name":         "inanna",
+					"schedules":    false,
+					"pullRequests": false,
+				},
+			},
+			"users": []any{"manjo"},
+		},
+	})
+	return mergeMap(base, overrides)
+}
+
+// prPoolMap is the pilot pool with the owner-PR trust opt-in enabled (pullRequests=true).
+func prPoolMap(overrides map[string]any) map[string]any {
+	base := pilotPoolMap(map[string]any{
+		"trust": map[string]any{
+			"repos": map[string]any{
+				strconv.FormatInt(testRepoID, 10): map[string]any{
+					"owner":        "manjo",
+					"name":         testRepoName,
+					"schedules":    false,
+					"pullRequests": true,
 				},
 			},
 			"users": []any{"manjo"},
@@ -1551,6 +1586,150 @@ func makeRun(index int64, overrides map[string]any) map[string]any {
 		run["event_payload"] = string(payload)
 	}
 	return run
+}
+
+// prSpec shapes a pull_request run's server-set fields and event_payload for the owner-PR tests.
+// Zero values fall back to a manjo AGit PR (flow 1) on the default branch whose head matches the run.
+type prSpec struct {
+	number       int64
+	flow         int64
+	action       string
+	posterID     int64
+	posterLogin  string
+	triggerID    int64
+	triggerLogin string
+	senderID     int64
+	senderLogin  string // "" => triggerLogin (sender is the doer)
+	headRepoID   int64
+	baseRepoID   int64
+	baseRef      string
+	headSHA      string
+	headRef      string // "" => derive from flow
+	headLabel    string // "" => derive (flow 1 empty, flow 0 = headRef)
+	isFork       *bool  // nil => derive flow==1
+	needApproval bool
+	approvedBy   int64
+}
+
+func defaultPRSpec() prSpec {
+	return prSpec{
+		number: 5, flow: 1, action: "opened",
+		posterID: testOwnerID, posterLogin: "manjo",
+		triggerID: testOwnerID, triggerLogin: "manjo", senderID: testOwnerID,
+		headRepoID: testRepoID, baseRepoID: testRepoID, baseRef: "master", headSHA: "c0ffee",
+	}
+}
+
+func (s prSpec) withDefaults() prSpec {
+	if s.number == 0 {
+		s.number = 5
+	}
+	if s.action == "" {
+		s.action = "opened"
+	}
+	if s.posterLogin == "" {
+		s.posterLogin = "manjo"
+	}
+	if s.triggerLogin == "" {
+		s.triggerLogin = "manjo"
+	}
+	if s.posterID == 0 {
+		s.posterID = testOwnerID
+	}
+	if s.triggerID == 0 {
+		s.triggerID = testOwnerID
+	}
+	if s.senderID == 0 {
+		s.senderID = testOwnerID
+	}
+	if s.senderLogin == "" {
+		s.senderLogin = s.triggerLogin
+	}
+	if s.baseRef == "" {
+		s.baseRef = "master"
+	}
+	if s.headSHA == "" {
+		s.headSHA = "c0ffee"
+	}
+	if s.headRepoID == 0 {
+		s.headRepoID = testRepoID
+	}
+	if s.baseRepoID == 0 {
+		s.baseRepoID = testRepoID
+	}
+	if s.headRef == "" {
+		if s.flow == 1 {
+			s.headRef = fmt.Sprintf("refs/pull/%d/head", s.number)
+		} else {
+			s.headRef = "manjo/topic"
+		}
+	}
+	if s.headLabel == "" && s.flow == 0 {
+		s.headLabel = s.headRef
+	}
+	if s.isFork == nil {
+		fork := s.flow == 1
+		s.isFork = &fork
+	}
+	return s
+}
+
+func (s prSpec) payload() map[string]any {
+	s = s.withDefaults()
+	return map[string]any{
+		"action": s.action,
+		"number": s.number,
+		"pull_request": map[string]any{
+			"number": s.number,
+			"user":   map[string]any{"id": s.posterID, "login": s.posterLogin},
+			"flow":   s.flow,
+			"head": map[string]any{
+				"repo_id": s.headRepoID, "repo": map[string]any{"id": s.headRepoID},
+				"ref": s.headRef, "label": s.headLabel, "sha": s.headSHA,
+			},
+			"base": map[string]any{
+				"repo_id": s.baseRepoID, "repo": map[string]any{"id": s.baseRepoID},
+				"ref": s.baseRef, "sha": "base000",
+			},
+		},
+		"repository": map[string]any{"id": testRepoID},
+		"sender":     map[string]any{"id": s.senderID, "login": s.senderLogin},
+	}
+}
+
+// makePRRun builds a pull_request run (default: manjo AGit PR) with a server-shaped event_payload.
+// runOverrides may replace any run field, including event_payload for malformed-payload cases.
+func makePRRun(spec prSpec, runOverrides map[string]any) map[string]any {
+	s := spec.withDefaults()
+	payload, _ := json.Marshal(s.payload())
+	base := map[string]any{
+		"event":                "pull_request",
+		"trigger_event":        "pull_request",
+		"is_fork_pull_request": *s.isFork,
+		"need_approval":        s.needApproval,
+		"approved_by":          s.approvedBy,
+		"prettyref":            fmt.Sprintf("#%d", s.number),
+		"commit_sha":           s.headSHA,
+		"trigger_user":         map[string]any{"id": s.triggerID, "login": s.triggerLogin},
+		"event_payload":        string(payload),
+	}
+	return makeRun(0, mergeMap(base, runOverrides))
+}
+
+// makePRLive builds the live GET /pulls/{n} response matching a spec (state default "open").
+func makePRLive(spec prSpec, state string) map[string]any {
+	s := spec.withDefaults()
+	if state == "" {
+		state = "open"
+	}
+	return map[string]any{
+		"number": s.number,
+		"state":  state,
+		"user":   map[string]any{"id": s.posterID, "login": s.posterLogin},
+		"flow":   s.flow,
+		"head":   map[string]any{"repo_id": s.headRepoID, "sha": s.headSHA, "ref": s.headRef},
+		"base":   map[string]any{"repo_id": s.baseRepoID, "ref": s.baseRef},
+	}
 }
 
 func makeTestQueue(t *testing.T, pool *Pool, forge *FakeForge, slot *CommandSlot, stateDirs map[string]string, claimRoot string, clock *FakeClock, patFile string, trust *Trust, vmDeadline int64, trustedEgress bool) *Queue {

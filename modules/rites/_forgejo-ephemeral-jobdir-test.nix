@@ -104,6 +104,7 @@ let
         owner = "manjo";
         name = "rust-app-template";
         schedules = false;
+        pullRequests = false;
       };
       users = [ "manjo" ];
     };
@@ -717,6 +718,7 @@ assert
           owner = "Monolith-Softworks";
           name = "inanna";
           schedules = false;
+          pullRequests = false;
         };
         users = [ "manjo" ];
       };
