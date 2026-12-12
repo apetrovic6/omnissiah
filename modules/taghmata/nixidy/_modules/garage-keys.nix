@@ -304,6 +304,14 @@ let
   nativeKey = key: {
     metadata = {
       namespace = key.secret.namespace;
+    }
+    # Permanent fence (owner, 2026-12-12) once the native key owns its Secret:
+    # a deleted GarageKey then refuses finalization instead of destroying the
+    # Garage key, the Retain policy the operator lacks. Not at stage both: the
+    # first import would reject a mismatching annotation. Disaster recovery onto a
+    # fresh cluster must drop it for the first import (docs/manual.md "Garage keys").
+    // optionalAttrs (key.stage == "native") {
+      annotations."garage.rajsingh.info/resolved-import-access-key-id" = "FENCED-${key.accessKeyId}";
     };
     spec = {
       clusterRef = {
@@ -379,10 +387,8 @@ in
   config = {
     nixidy.assertions = [
       {
-        assertion = all (
-          key: key.stage == "reflected" || key.stage == "native" || key.accessKeyId != null
-        ) (attrValues keys);
-        message = "garage.keys: stage fenced or both requires accessKeyId (the public key ID) for the fence annotation.";
+        assertion = all (key: key.stage == "reflected" || key.accessKeyId != null) (attrValues keys);
+        message = "garage.keys: stage fenced, both or native requires accessKeyId (the public key ID) for the fence annotation.";
       }
       {
         assertion = all (key: key.stage != "both" && key.stage != "native" || key.secret != null) (
