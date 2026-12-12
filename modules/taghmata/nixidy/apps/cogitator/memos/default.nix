@@ -29,7 +29,7 @@
       backupBucket = "memos-backup";
       backupSecret = "${backupBucket}-s3-secret-key";
 
-      # The existing imported GarageKey writes this owner Secret via reflector.
+      # The native GarageKey memos/memos writes this owner Secret (HOM-107).
       s3Credentials = [
         {
           name = "AWS_ACCESS_KEY_ID";

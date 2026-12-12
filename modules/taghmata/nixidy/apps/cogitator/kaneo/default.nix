@@ -27,7 +27,7 @@
       service = "kaneo-kaneo";
       port = 5173;
 
-      # The operator writes the imported key pair to this Secret, and reflector copies it here.
+      # The native GarageKey kaneo/kaneo writes this Secret (HOM-107; docs/manual.md "Garage keys").
       s3Secret = "kaneo-s3-secret-key";
       s3Bucket = "kaneo";
       s3Region = "main";
@@ -362,8 +362,8 @@
         };
       };
 
-      # Keep the existing imported key and bucket in garage-operator. The
-      # operator writes kaneo-s3-secret-key and reflector copies it here.
+      # Native GarageKey in this namespace (stage native, HOM-107): it adopted the
+      # imported key ID and writes kaneo-s3-secret-key here directly.
       garage.keys.kaneo = {
         cluster = "main";
         importSecret = "kaneo-s3-import";

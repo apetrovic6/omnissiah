@@ -242,8 +242,8 @@
                   # Garage only serves path-style addressing on the plain service
                   # endpoint; the chart defaults this to false (AWS vhost style).
                   forcePathStyle = true;
-                  # Created by resources.garageKeys.ncps in the garage-operator app
-                  # and mirrored into this namespace by reflector. Supplies the
+                  # Written by the native GarageKey ncps/ncps in this namespace
+                  # (HOM-107; docs/manual.md "Garage keys"). Supplies the
                   # access-key-id / secret-access-key keys the chart expects.
                   existingSecret = "ncps-s3-secret-key";
                 };
