@@ -118,6 +118,12 @@
             releaseLabel = true;
             prometheusScrape = false;
             image.distroless = true;
+            # Read host textfile metrics (the borg jobs, HOM-24/163): the chart
+            # already mounts the host root at /host/root, and every RKE2 node
+            # creates /var/lib/node-exporter-textfile (stc/taghmata.nix `common`).
+            extraArgs = [
+              "--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile"
+            ];
             # 7-day usage (per-node DaemonSet, max across nodes): memory p95
             # 30.2 Mi / max 32.5 Mi, CPU p90 0.0089 cores. Request keeps the
             # daemonset out of BestEffort; no CPU limit.

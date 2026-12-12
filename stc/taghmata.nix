@@ -57,6 +57,7 @@ let
   common =
     {
       pkgs,
+      config,
       self,
       ...
     }:
@@ -64,6 +65,17 @@ let
       imports = [
         self.nixosModules.noosphere
         self.nixosModules.taghmata
+      ];
+
+      # The cluster's node-exporter DaemonSet reads textfile metrics from
+      # /host/root/var/lib/node-exporter-textfile (prometheus-stack node-exporter
+      # args, docs/manual.md "Backups"). NixOS node_exporter is off on RKE2 nodes
+      # (modules/rites/node-exporter.nix), so its tmpfiles rule is not applied
+      # here; create the directory on every RKE2 node, including lucius, so the
+      # DaemonSet's textfile collector finds it. A missing directory sets
+      # node_textfile_scrape_error and pages (NodeTextFileCollectorScrapeError).
+      systemd.tmpfiles.rules = [
+        "d ${config.services.imperium.nodeExporter.textfileDirectory} 0755 root root -"
       ];
 
       nixpkgs.overlays = [ self.overlays.rke2 ];
@@ -160,6 +172,7 @@ in
             imports = [
               common
               self.nixosModules.reliquary
+              ../modules/taghmata/rke2/_etcd-snapshot-backup.nix
             ];
 
             # A machine that is only a fabricator has none of skitarii's

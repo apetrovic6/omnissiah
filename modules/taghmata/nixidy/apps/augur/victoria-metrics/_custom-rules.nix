@@ -730,7 +730,16 @@ in
       inherit (cartographa.backup) clients koofrStatus;
       clientNames = builtins.attrNames clients;
       clientCount = toString (builtins.length clientNames);
+      # RKE2 nodes have no NixOS node_exporter: the cluster's DaemonSet reads
+      # their textfile metrics under job="node-exporter" with a node label,
+      # while every other client is scraped as job="<host>-node"
+      # (modules/rites/node-exporter.nix, _scrapes.nix).
+      rke2Clients = builtins.filter (
+        name: builtins.elem "taghmata" (machines.${name}.tags or [ ])
+      ) clientNames;
       job = host: ''job="${nodeJob host}"'';
+      rke2Job = host: ''job="node-exporter",node="${host}"'';
+      clientJob = host: if builtins.elem host rke2Clients then rke2Job host else job host;
       staleSeconds = toString (30 * 3600);
       restore = "docs/manual.md \"Backups\"";
     in
@@ -780,7 +789,7 @@ in
           ]
           ++ map (host: {
             alert = "BorgBackupMissing";
-            expr = "absent(borgbackup_last_success_timestamp_seconds{${job host}})";
+            expr = "absent(borgbackup_last_success_timestamp_seconds{${clientJob host}})";
             "for" = "26h";
             labels = phoneWarn // {
               instance = host;
