@@ -4010,11 +4010,11 @@
         "template": "template"
       },
       "locked": {
-        "lastModified": 1796720228,
-        "narHash": "sha256-g5MSESFBQpRCiPUuorJ7dFc9ighQcVzQi3SxanhvrVU=",
+        "lastModified": 1797076532,
+        "narHash": "sha256-MMyWW91rCYSaKpMKmOJeXuUxved8Cyf1hrS0JRJrl10=",
         "ref": "refs/heads/master",
-        "rev": "b420c86be095d3bb6c429bef75c202c2ded12628",
-        "revCount": 18,
+        "rev": "8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322",
+        "revCount": 23,
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/pilot"
       },
@@ -4692,16 +4692,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1794745940,
-        "narHash": "sha256-IgistAu5UBianYFxiE/8dS70pc06N65dhrGujzuU214=",
+        "lastModified": 1797067534,
+        "narHash": "sha256-L777MXWnH9sekG1BmnDZsuO0fOzQMs201MriXroMcv4=",
         "ref": "refs/heads/master",
-        "rev": "5af2a302e0a40817cb63ecf4cf2227be8224a9b6",
-        "revCount": 430,
+        "rev": "d3b4a13d9a255952667c2c6b28357da9e4b1022e",
+        "revCount": 731,
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/rust-app-template"
       },
       "original": {
-        "rev": "5af2a302e0a40817cb63ecf4cf2227be8224a9b6",
+        "rev": "d3b4a13d9a255952667c2c6b28357da9e4b1022e",
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/rust-app-template"
       }
