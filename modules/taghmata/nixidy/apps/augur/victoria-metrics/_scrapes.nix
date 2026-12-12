@@ -359,6 +359,17 @@ in
           {
             port = "http-metrics";
             scheme = "http";
+            # The node name as `node`, so per-node rules (vm-backups' BorgBackupMissing
+            # for the RKE2 servers, HOM-163) can select a host; `instance` is only the
+            # pod IP:port. A `node` label inside a textfile .prom (etcd-snapshot-backup)
+            # becomes `exported_node` with the same value.
+            relabelConfigs = [
+              {
+                action = "replace";
+                sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+                targetLabel = "node";
+              }
+            ];
           }
         ];
       };
