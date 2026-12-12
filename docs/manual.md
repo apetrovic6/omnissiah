@@ -7656,6 +7656,117 @@ its own zips (Settings → Backups → upload).
 | Date | Machine | Archive | Drill | Result |
 |---|---|---|---|---|
 
+### Etcd restore path and break-glass (HOM-162)
+
+A fabricator's etcd snapshot plus `taghmata-node-token` is enough to read the
+cluster back as a single node; nothing else is needed for a cold restore.
+What a disaster needs, all of it already off-house or in this repository's
+public GitHub mirror:
+
+- the **admin age key** (off-house; "Before the rollout" above);
+- **`taghmata-node-token`** (owner decision 2026-12-12: no rotation, so the
+  current one is the one);
+- per fabricator, the **`borgbackup.ssh`** and **`borgbackup.repokey`** clan
+  vars, plus the exported borg key (NAS setup step 7; also in each repo's
+  `config`);
+- **NAS** or **Koofr** access.
+
+**When the nodes are gone** (also the drill's path), on the restore host decrypt
+into a 0700 scratch dir:
+
+```sh
+m=terra
+d=/dev/shm/etcd-restore
+mkdir -p "$d" && chmod 700 "$d" && cd "$d"
+clan vars get $m borgbackup/borgbackup.ssh > key       # or sops, "Getting the keys"
+clan vars get $m borgbackup/borgbackup.repokey > pass
+clan vars get $m taghmata-node-token/node-token > token
+chmod 600 key pass token
+# the pinned host key is backup.nas.hostKey in modules/cartographa/_chart.nix
+printf '[192.168.1.61]:2223 ssh-ed25519 AAAA… borg-nas\n' > known_hosts
+export BORG_RSH="ssh -i $d/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$d/known_hosts -p 2223"
+export BORG_PASSCOMMAND="cat $d/pass"
+export BORG_REPO="ssh://borg@192.168.1.61:2223/backups/$m"
+borg list
+borg extract ::<archive> var/lib/rancher/rke2/server/db/snapshots/etcd-snapshot-$m-<epoch>
+```
+
+Then, on the matching RKE2 version:
+
+```sh
+rke2 server --cluster-reset \
+  --cluster-reset-restore-path="$d/var/lib/rancher/rke2/server/db/snapshots/etcd-snapshot-$m-<epoch>" \
+  --token-file="$d/token"
+# it exits with "Managed etcd cluster membership has been reset, restart
+# without --cluster-reset flag now.", then:
+systemctl start rke2-server
+```
+
+**If the NAS is down:** `rclone copy koofr:borg/$m ./$m-repo`, then
+`export BORG_REPO=$PWD/$m-repo BORG_RELOCATED_REPO_ACCESS_IS_OK=yes` and extract
+as above (drill B). Only read from the copy.
+
+**On a rebuilt fabricator with the same clan vars:** `borg-job-nas list` /
+`borg-job-nas extract`, no manual keys needed.
+
+### Etcd restore drill (HOM-163)
+
+The single-node, airgapped proof that snapshot + token reads the cluster back.
+Only on **phalanx**, never a CI slot host or a k8s node. Everything lives in
+`/dev/shm/etcd-drill` (0700) and is removed on exit (no `shred` on btrfs).
+
+The VM (`packages.etcd-restore-drill-vm`, x86_64): 4 vCPU / 8 GiB,
+`GOMEMLIMIT=1800MiB`, pinned `rke2_1_35` with the core images tarball, hostname
+`etcd-drill`, **no NIC** (`virtualisation.qemu.networkingOptions =
+["-nic none"]`, so QEMU does not fall back to its default slirp NIC; nixpkgs no
+longer has the `vlans` option), `dummy0` at `172.31.254.10/24` with a default
+route through it, and an airgap check (`etcd-drill-airgap-check`) that refuses
+unless only `lo` and `dummy0` exist. It runs both as
+`etcd-drill-airgap-guard.service` (ordered `Before=rke2-server`, and
+`rke2-server.service.requires/` it) and at the start of `etcd-drill-restore`
+before the token-only cluster-reset, which runs outside systemd.
+`checks.etcd-restore-drill-vm-airgap` asserts the `-nic none` config and the
+guard ordering; it is eval-only, so it is not listed in `vmChecks`.
+
+Run it:
+
+1. Get the encryption-config reference from a live fabricator (hash only, never
+   the file):
+   `ssh terra 'sha256sum /var/lib/rancher/rke2/server/cred/encryption-config.json' | awk '{print $1}'`
+2. `nix run .#etcd-restore-drill -- --encryption-sha256 <that sha>` fetches the
+   keys and token (never echoed), takes the live counts with read-only
+   `kubectl --context default`, fetches the newest terra snapshot from borg into
+   `/dev/shm/etcd-drill`, and boots the VM over the serial console.
+3. In the VM:
+   `etcd-drill-restore /drill/var/lib/rancher/rke2/server/db/snapshots/etcd-snapshot-terra-<epoch>`,
+   which runs the token-only cluster-reset (`encryption-config.json` withheld),
+   starts rke2-server and runs the pass checks. `poweroff` when done; the driver
+   removes `/dev/shm/etcd-drill` on exit.
+
+Pass criteria (all compared with the **live** counts taken right before the
+drill, never hard-coded numbers):
+
+```sh
+# live, read-only, before the drill:
+kubectl --context default get ns --no-headers | wc -l
+kubectl --context default get applications.argoproj.io -A --no-headers | wc -l
+kubectl --context default get pv --no-headers | wc -l
+kubectl --context default get pvc -A --no-headers | wc -l
+kubectl --context default get clusters.postgresql.cnpg.io -A --no-headers | wc -l
+```
+
+- `rke2 secrets-encrypt status` shows `Encryption Status: Enabled` (ignore
+  peer-hash warnings on a fresh single-member etcd);
+- the regenerated `encryption-config.json` sha256 matches the live reference;
+- the namespace, Argo `Application`, PV, PVC and CNPG `Cluster` counts match the
+  live counts above;
+- the `sops/sops-age-key-file` Secret holds a valid age identity:
+  `kubectl -n sops get secret sops-age-key-file -o jsonpath='{.data.key}' | base64 -d | age-keygen -y >/dev/null`.
+
+**HOM-162 note:** this proves snapshot plus token gives one readable node. A
+multi-node quorum-loss rejoin and Longhorn/CNPG behaviour after a rollback stay
+unrehearsed, which is fine while HOM-3 is still to-do.
+
 ## Addresses and secrets paths
 
 No module writes an IP address or a `../../vars/...` path itself. Both come
