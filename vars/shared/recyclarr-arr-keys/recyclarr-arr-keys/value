@@ -1,0 +1,27 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: recyclarr-arr-keys
+    namespace: yarr
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:Eft1B8H0psn8Bt52rxb5RuWc,iv:X+3hJwBXifamPWZoxeE5VjoLVSkeVMO9HcCVmG3xKac=,tag:Vb7N3cX1Pq3BrcQvFmr6Cg==,type:str]
+          stringData:
+            RADARR_API_KEY: ENC[AES256_GCM,data:13SXEvUB/Kc1iai/LkurTT2XnLj0SKJ9jleaIo2oe+s=,iv:9QnHldDTam6cv3teEFYvMGao0XeeZapaAFWFQeok5F4=,tag:HwteSJeLToOc658kRNTFsQ==,type:str]
+            SONARR_API_KEY: ENC[AES256_GCM,data:p3zGXyu1AoVimgsWJPUPkQNQ+EcteVgZZ1ZXmz+JJ7Y=,iv:UTxLsbViKXe9MgNCs8YKTcsxnJj7r0ne5QoXfSUzb00=,tag:Etu9VPPasacPaWTvMGSf+w==,type:str]
+          type: ENC[AES256_GCM,data:fy68mj7L,iv:qF7C7lt8K6+Stj6L7TqBtJWZliGrCkNonjkeeozI/oU=,tag:VFUK9nvxj9jAx5bzjc83oQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB2SER0RnBZZkxJQ1BxK3R3
+            L0ovRHMwaCs3M1J4RnVET1lMVEF3SFIyVUI0CmF2bk5rd3pLd3dvRjhmeTAvOTRG
+            UTllTmhyRUoyUWJGdkNBUmNuNVdENHcKLS0tIGRuTGlYKzFFZ2MySzN6YXkzMitR
+            S3cyZnBkUm5aaDNNWWNwOFBidjZqNVUK2f0Qj/MSj+rrh9OhIPhGmRc9V0jc5DbD
+            vdO0SuSedCgfNW7TUBVldjDTmw4UtGM3yVUWI6BABYVNwiRo5/XEpQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-12T07:53:54Z"
+    mac: ENC[AES256_GCM,data:DWM4nLhbhLtZxkAHcHpVU4CdopNww86ISrTHWFOCGTGWQl5jMkEuq7Qa3hVe5/EWnKyN9H+xEhWNTA41hJnEPJrtKUzqdybppkci4mNkIQY4HULSwEjcn7UszZrRtMnllHaKlI//ZIkbj5K977dWBHkPUcwKod6LtnbTeYIYzk8=,iv:jWx225yFsCYIuoqyKvIEQdO8mWga0nyxY7WGf0R4Sh8=,tag:obh/ppaarvE1jkAn/kaK2w==,type:str]
+    version: 3.13.3
