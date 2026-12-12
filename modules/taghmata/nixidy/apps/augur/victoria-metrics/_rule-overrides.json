@@ -108,6 +108,36 @@
         ]
       ],
       "reason": "Retarget Alertmanager scrape job from prometheus-alertmanager to vmalertmanager-victoria-metrics."
+    },
+    "prometheus-node-exporter::node-exporter::NodeFilesystemSpaceFillingUp::0": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "fstype!=\"\"",
+          "fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\""
+        ]
+      ],
+      "merge_labels": {
+        "notify": "phone"
+      },
+      "reason": "HOM-182: exclude pseudo filesystems (tmpfs/ramfs/overlay/nsfs/squashfs) whose fill rate is RAM churn, not disk growth, and deliver the 24 h prediction to ntfy (plain warnings route to null)."
+    },
+    "prometheus-node-exporter::node-exporter::NodeFilesystemSpaceFillingUp::1": {
+      "action": "rewrite",
+      "replace_expr": [
+        [
+          "fstype!=\"\"",
+          "fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\""
+        ]
+      ],
+      "reason": "HOM-182: exclude pseudo filesystems (tmpfs/ramfs/overlay/nsfs/squashfs) from the 4 h critical prediction too; critical is already delivered."
+    },
+    "prometheus-kubernetes-storage::kubernetes-storage::KubePersistentVolumeFillingUp::1": {
+      "action": "rewrite",
+      "merge_labels": {
+        "notify": "phone"
+      },
+      "reason": "HOM-182: deliver the four-day PVC fill prediction to ntfy (plain warnings route to null). Covers Longhorn, synology-nfs and victoria-local PVCs; local-path PVCs expose no kubelet_volume_stats (hostPath) and are covered via CNPGStorageDiskLow/Critical, GarageDiskCapacityHigh and the node filesystem rules."
     }
   },
   "dropped_prometheus_inapplicable": [

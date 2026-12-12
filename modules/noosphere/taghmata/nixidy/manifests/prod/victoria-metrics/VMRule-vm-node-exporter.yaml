@@ -16,15 +16,16 @@ spec:
             summary: Filesystem is predicted to run out of space within the next 24 hours.
           expr: |-
             (
-              node_filesystem_avail_bytes{job="node-exporter",fstype!="",mountpoint!=""} / node_filesystem_size_bytes{job="node-exporter",fstype!="",mountpoint!=""} * 100 < 15
+              node_filesystem_avail_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} / node_filesystem_size_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} * 100 < 15
             and
-              predict_linear(node_filesystem_avail_bytes{job="node-exporter",fstype!="",mountpoint!=""}[6h], 24*60*60) < 0
+              predict_linear(node_filesystem_avail_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""}[6h], 24*60*60) < 0
             and
-              node_filesystem_readonly{job="node-exporter",fstype!="",mountpoint!=""} == 0
+              node_filesystem_readonly{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} == 0
             )
           for: 1h
           labels:
             alert_source: vmalert
+            notify: phone
             severity: warning
         - alert: NodeFilesystemSpaceFillingUp
           annotations:
@@ -33,11 +34,11 @@ spec:
             summary: Filesystem is predicted to run out of space within the next 4 hours.
           expr: |-
             (
-              node_filesystem_avail_bytes{job="node-exporter",fstype!="",mountpoint!=""} / node_filesystem_size_bytes{job="node-exporter",fstype!="",mountpoint!=""} * 100 < 10
+              node_filesystem_avail_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} / node_filesystem_size_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} * 100 < 10
             and
-              predict_linear(node_filesystem_avail_bytes{job="node-exporter",fstype!="",mountpoint!=""}[6h], 4*60*60) < 0
+              predict_linear(node_filesystem_avail_bytes{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""}[6h], 4*60*60) < 0
             and
-              node_filesystem_readonly{job="node-exporter",fstype!="",mountpoint!=""} == 0
+              node_filesystem_readonly{job="node-exporter",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!=""} == 0
             )
           for: 1h
           labels:

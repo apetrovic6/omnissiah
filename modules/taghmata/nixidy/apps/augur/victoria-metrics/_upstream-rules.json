@@ -1190,6 +1190,7 @@
           "expr": "(\n  kubelet_volume_stats_available_bytes{job=\"kubelet\", namespace=~\".*\", metrics_path=\"/metrics\"}\n    /\n  kubelet_volume_stats_capacity_bytes{job=\"kubelet\", namespace=~\".*\", metrics_path=\"/metrics\"}\n) < 0.15\nand\nkubelet_volume_stats_used_bytes{job=\"kubelet\", namespace=~\".*\", metrics_path=\"/metrics\"} > 0\nand\npredict_linear(kubelet_volume_stats_available_bytes{job=\"kubelet\", namespace=~\".*\", metrics_path=\"/metrics\"}[6h], 4 * 24 * 3600) < 0\nunless on (cluster, namespace, persistentvolumeclaim)\nkube_persistentvolumeclaim_access_mode{ access_mode=\"ReadOnlyMany\"} == 1\nunless on (cluster, namespace, persistentvolumeclaim)\nkube_persistentvolumeclaim_labels{label_excluded_from_alerts=\"true\"} == 1",
           "for": "1h",
           "labels": {
+            "notify": "phone",
             "severity": "warning"
           },
           "annotations": {
@@ -1655,9 +1656,10 @@
       "rules": [
         {
           "alert": "NodeFilesystemSpaceFillingUp",
-          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} / node_filesystem_size_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} * 100 < 15\nand\n  predict_linear(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"}[6h], 24*60*60) < 0\nand\n  node_filesystem_readonly{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} == 0\n)",
+          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} / node_filesystem_size_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} * 100 < 15\nand\n  predict_linear(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"}[6h], 24*60*60) < 0\nand\n  node_filesystem_readonly{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} == 0\n)",
           "for": "1h",
           "labels": {
+            "notify": "phone",
             "severity": "warning"
           },
           "annotations": {
@@ -1668,7 +1670,7 @@
         },
         {
           "alert": "NodeFilesystemSpaceFillingUp",
-          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} / node_filesystem_size_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} * 100 < 10\nand\n  predict_linear(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"}[6h], 4*60*60) < 0\nand\n  node_filesystem_readonly{job=\"node-exporter\",fstype!=\"\",mountpoint!=\"\"} == 0\n)",
+          "expr": "(\n  node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} / node_filesystem_size_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} * 100 < 10\nand\n  predict_linear(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"}[6h], 4*60*60) < 0\nand\n  node_filesystem_readonly{job=\"node-exporter\",fstype!=\"\",fstype!~\"tmpfs|ramfs|overlay|nsfs|squashfs\",mountpoint!=\"\"} == 0\n)",
           "for": "1h",
           "labels": {
             "severity": "critical"

@@ -177,6 +177,15 @@ def build(
                                 f"Expected substring {old!r} in {key}"
                             )
                             clean["expr"] = clean["expr"].replace(old, new)
+                        # merge_labels: add/override labels without touching
+                        # the baseline render (e.g. notify=phone so a ported
+                        # warning is actually delivered; plain warnings route
+                        # to null in VMAlertmanager).
+                        merged = ov.get("merge_labels", {})
+                        if merged:
+                            labels = dict(clean.get("labels") or {})
+                            labels.update({str(k): str(v) for k, v in merged.items()})
+                            clean["labels"] = {k: labels[k] for k in sorted(labels)}
                         rules_out.append(clean)
                         ledger_entries.append(
                             {

@@ -52,6 +52,7 @@ spec:
           for: 1h
           labels:
             alert_source: vmalert
+            notify: phone
             severity: warning
         - alert: KubePersistentVolumeInodesFillingUp
           annotations:
