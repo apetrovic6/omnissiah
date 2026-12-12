@@ -550,7 +550,7 @@
       # ncps chart reads when config.storage.s3.existingSecret is set.
       garage.keys.ncps = {
         cluster = "main";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GK4e2aae27e2c726450fb10880";
         secret = {
           namespace = "ncps";
