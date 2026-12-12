@@ -37,6 +37,7 @@ in
   # The Forgejo bot credentials (HOM-17) and the work coder's company forges
   # (HOM-36); the hermes user and group are below.
   imports = [
+    ./backup.nix
     ./disko.nix
     ./network.nix
     self.nixosModules.hermes-forgejo-bot
