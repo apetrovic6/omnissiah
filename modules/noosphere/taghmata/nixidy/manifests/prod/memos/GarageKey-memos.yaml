@@ -1,0 +1,25 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: memos
+  namespace: memos
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: memos
+        namespace: garage-operator
+      owner: true
+      read: true
+      write: true
+  clusterRef:
+    name: garage-main
+    namespace: garage-operator
+  importKey:
+    accessKeyIdKey: MINIO_ACCESS_KEY_ID
+    secretAccessKeyKey: MINIO_SECRET_ACCESS_KEY
+    secretRef:
+      name: memos-s3-secret-key
+  secretTemplate:
+    accessKeyIdKey: MINIO_ACCESS_KEY_ID
+    name: memos-s3-secret-key
+    secretAccessKeyKey: MINIO_SECRET_ACCESS_KEY

@@ -1,0 +1,25 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: harbor
+  namespace: harbor
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: harbor
+        namespace: garage-operator
+      owner: true
+      read: true
+      write: true
+  clusterRef:
+    name: garage-main
+    namespace: garage-operator
+  importKey:
+    accessKeyIdKey: REGISTRY_STORAGE_S3_ACCESSKEY
+    secretAccessKeyKey: REGISTRY_STORAGE_S3_SECRETKEY
+    secretRef:
+      name: harbor-main-s3-secret-key
+  secretTemplate:
+    accessKeyIdKey: REGISTRY_STORAGE_S3_ACCESSKEY
+    name: harbor-main-s3-secret-key
+    secretAccessKeyKey: REGISTRY_STORAGE_S3_SECRETKEY
