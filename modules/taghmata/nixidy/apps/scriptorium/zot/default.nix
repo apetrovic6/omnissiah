@@ -33,22 +33,35 @@
           auth.htpasswd.path = "/etc/zot-auth/htpasswd";
           # Two users, full access; no anonymousPolicy => anonymous denied,
           # and no defaultPolicy => any other authenticated user denied too.
-          accessControl.repositories."**" = {
-            policies = [
-              {
-                users = [
-                  "ci"
-                  "manjo"
-                ];
-                actions = [
-                  "read"
-                  "create"
-                  "update"
-                  "delete"
-                ];
-              }
-            ];
-          };
+          # Zot applies the most specific matching pattern, so a repository
+          # with its own entry repeats the push policy.
+          accessControl.repositories =
+            let
+              owners = [
+                {
+                  users = [
+                    "ci"
+                    "manjo"
+                  ];
+                  actions = [
+                    "read"
+                    "create"
+                    "update"
+                    "delete"
+                  ];
+                }
+              ];
+            in
+            {
+              "**".policies = owners;
+              # The NAS backup container (modules/rites/borg-nas.nix): public
+              # code and no secrets inside (keys come from mounted folders), so
+              # the NAS pulls it anonymously instead of storing a login.
+              "homelab/borg-nas" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
+            };
         };
         log.level = "info";
         extensions = {
