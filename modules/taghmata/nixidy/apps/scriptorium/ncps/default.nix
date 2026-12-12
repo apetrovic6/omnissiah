@@ -540,7 +540,7 @@
       # WAL for pg-ncps-rev1.
       garage.keys.ncps-backup = {
         cluster = "backup";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GK19a58f1f625f99ea6a12d150";
         secret.namespace = "ncps";
       };

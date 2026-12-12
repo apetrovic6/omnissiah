@@ -1,0 +1,25 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: victoria-metrics-backup
+  namespace: observability
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: victoria-metrics-backup
+        namespace: garage-operator
+      owner: false
+      read: true
+      write: true
+  clusterRef:
+    name: garage-backup
+    namespace: garage-operator
+  importKey:
+    accessKeyIdKey: AWS_ACCESS_KEY_ID
+    secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+    secretRef:
+      name: victoria-metrics-backup-s3-secret-key
+  secretTemplate:
+    accessKeyIdKey: AWS_ACCESS_KEY_ID
+    name: victoria-metrics-backup-s3-secret-key
+    secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
