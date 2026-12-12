@@ -259,12 +259,25 @@ in
               inherit clusterName;
               cni = "calico";
               multus = true;
+              # Pinned to the machine's address in modules/cartographa/_chart.nix
+              # (see the option). Changing it rewrites rke2's config and
+              # restarts rke2-server: one fabricator at a time.
+              nodeIP = self.lib.hosts.${config.networking.hostName};
               nodeLabels = [
                 "role=control-plane"
                 "cluster=${clusterName}"
               ];
 
               extraFlags = [
+                # Expose etcd metrics on 0.0.0.0:2381 instead of the default
+                # 127.0.0.1:2381, so VMAgent can scrape them (etcd-metrics,
+                # HOM-214). Read-only, unauthenticated metrics; the NixOS
+                # firewall keeps 2381 scoped to the LAN (rke2/server.nix).
+                # Changing this flag rewrites the rke2-server unit and restarts
+                # etcd + the control plane on every fabricator at its next
+                # deploy: roll out one node at a time (docs/manual.md "etcd
+                # metrics", report ~/.herdr/notes/etcd-metrics.md).
+                "--etcd-expose-metrics=true"
                 "--ingress-controller=traefik"
                 # kube-apiserver ran at 2.4-2.7 GiB RSS on every server
                 # (2026-12-01) with no Go memory limit: a ~1.0 GB live heap

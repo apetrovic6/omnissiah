@@ -904,6 +904,104 @@ in
       ];
     };
 
+  # Etcd (RKE2's embedded etcd, scraped as job="etcd" by _scrapes.nix once
+  # --etcd-expose-metrics=true binds it to 0.0.0.0:2381). Native only: there is
+  # no PrometheusRule twin, so this set is not in _rule-overrides.json
+  # `custom_crs`. Ported from the upstream etcd-mixin (etcd-io/etcd
+  # contrib/mixin) and adapted: the member is named by the `node` label (the
+  # scrape sets it to the hostname), quota thresholds lowered to page well
+  # before the DB freezes, and severity/notify follow the other rules here.
+  vm-etcd = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "etcd.cluster";
+        rules = [
+          {
+            alert = "etcdMembersDown";
+            expr = ''count by (job) (up{job="etcd"} == 0) > 0'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "etcd has {{ $value }} member(s) down";
+              description = "{{ $value }} etcd member(s) have not been scraped for 10 minutes (job=etcd). With 4 members quorum survives one down; two down takes the cluster down. Check `kubectl --context default get nodes -l role=control-plane`, `etcdctl endpoint health` from a healthy member, and `journalctl -u rke2-server` on the affected node(s).";
+            };
+          }
+          {
+            alert = "etcdNoLeader";
+            expr = ''etcd_server_has_leader{job="etcd"} == 0'';
+            "for" = "1m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "etcd member {{ $labels.node }} has no leader";
+              description = "etcd_server_has_leader has been 0 on {{ $labels.node }} for 1 minute: the member cannot elect or reach a leader. This usually accompanies an etcd outage or a network partition, and the apiserver may already be failing. Check `etcdctl endpoint health` and `journalctl -u rke2-server` on {{ $labels.node }}.";
+            };
+          }
+          {
+            alert = "etcdHighNumberOfLeaderChanges";
+            expr = ''increase(etcd_server_leader_changes_seen_total{job="etcd"}[15m]) >= 4'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "etcd has seen {{ $value }} leader changes in 15 minutes on {{ $labels.node }}";
+              description = "Frequent elections are a sign of insufficient resources, high network latency, or disruption by other components. Check `etcdctl endpoint status -w table`, correlate with node load (the CI slots on luna/sol/terra), and the fsync/commit duration alerts.";
+            };
+          }
+          {
+            alert = "etcdHighFsyncDurations";
+            expr = ''histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd"}[5m])) > 0.5'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "etcd WAL fsync p99 is {{ $value }}s on {{ $labels.node }}";
+              description = "The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on {{ $labels.node }}.";
+            };
+          }
+          {
+            alert = "etcdHighFsyncDurations";
+            expr = ''histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd"}[5m])) > 1'';
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "etcd WAL fsync p99 is {{ $value }}s on {{ $labels.node }}";
+              description = "The 99th percentile WAL fsync duration has been above 1s for 10 minutes. The datastore disk is severely overloaded or failing; etcd and the apiserver will stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on {{ $labels.node }}.";
+            };
+          }
+          {
+            alert = "etcdHighCommitDurations";
+            expr = ''histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{job="etcd"}[5m])) > 0.25'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "etcd commit p99 is {{ $value }}s on {{ $labels.node }}";
+              description = "The 99th percentile backend commit duration has been above 0.25s for 10 minutes. This is the same disk-pressure signature as slow fsync; check the datastore disk on {{ $labels.node }}.";
+            };
+          }
+          {
+            alert = "etcdDatabaseQuotaLowSpace";
+            expr = ''(last_over_time(etcd_mvcc_db_total_size_in_bytes{job="etcd"}[5m]) / last_over_time(etcd_server_quota_backend_bytes{job="etcd"}[5m])) > 0.8'';
+            "for" = "10m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "etcd database is over 80% of quota on {{ $labels.node }}";
+              description = "etcd's database is at {{ $value | humanizePercentage }} of its quota on {{ $labels.node }}. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes.";
+            };
+          }
+          {
+            alert = "etcdBackendQuotaLowSpace";
+            expr = ''(etcd_mvcc_db_total_size_in_bytes{job="etcd"} / etcd_server_quota_backend_bytes{job="etcd"}) > 0.95'';
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "etcd database is over 95% of quota on {{ $labels.node }}";
+              description = "etcd's database is at {{ $value | humanizePercentage }} of its quota on {{ $labels.node }}. Writes will be rejected when it reaches the quota, freezing the cluster. Defragment or raise the quota now.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
   vm-hermes = {
     metadata = meta;
     spec.groups = [

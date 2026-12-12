@@ -1,0 +1,88 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-etcd
+  namespace: observability
+spec:
+  groups:
+    - name: etcd.cluster
+      rules:
+        - alert: etcdMembersDown
+          annotations:
+            description: '{{ $value }} etcd member(s) have not been scraped for 10 minutes (job=etcd). With 4 members quorum survives one down; two down takes the cluster down. Check `kubectl --context default get nodes -l role=control-plane`, `etcdctl endpoint health` from a healthy member, and `journalctl -u rke2-server` on the affected node(s).'
+            summary: etcd has {{ $value }} member(s) down
+          expr: count by (job) (up{job="etcd"} == 0) > 0
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: etcdNoLeader
+          annotations:
+            description: 'etcd_server_has_leader has been 0 on {{ $labels.node }} for 1 minute: the member cannot elect or reach a leader. This usually accompanies an etcd outage or a network partition, and the apiserver may already be failing. Check `etcdctl endpoint health` and `journalctl -u rke2-server` on {{ $labels.node }}.'
+            summary: etcd member {{ $labels.node }} has no leader
+          expr: etcd_server_has_leader{job="etcd"} == 0
+          for: 1m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: etcdHighNumberOfLeaderChanges
+          annotations:
+            description: Frequent elections are a sign of insufficient resources, high network latency, or disruption by other components. Check `etcdctl endpoint status -w table`, correlate with node load (the CI slots on luna/sol/terra), and the fsync/commit duration alerts.
+            summary: etcd has seen {{ $value }} leader changes in 15 minutes on {{ $labels.node }}
+          expr: increase(etcd_server_leader_changes_seen_total{job="etcd"}[15m]) >= 4
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: etcdHighFsyncDurations
+          annotations:
+            description: The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on {{ $labels.node }}.
+            summary: etcd WAL fsync p99 is {{ $value }}s on {{ $labels.node }}
+          expr: histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd"}[5m])) > 0.5
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: etcdHighFsyncDurations
+          annotations:
+            description: The 99th percentile WAL fsync duration has been above 1s for 10 minutes. The datastore disk is severely overloaded or failing; etcd and the apiserver will stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on {{ $labels.node }}.
+            summary: etcd WAL fsync p99 is {{ $value }}s on {{ $labels.node }}
+          expr: histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd"}[5m])) > 1
+          for: 10m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: etcdHighCommitDurations
+          annotations:
+            description: The 99th percentile backend commit duration has been above 0.25s for 10 minutes. This is the same disk-pressure signature as slow fsync; check the datastore disk on {{ $labels.node }}.
+            summary: etcd commit p99 is {{ $value }}s on {{ $labels.node }}
+          expr: histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{job="etcd"}[5m])) > 0.25
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: etcdDatabaseQuotaLowSpace
+          annotations:
+            description: etcd's database is at {{ $value | humanizePercentage }} of its quota on {{ $labels.node }}. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes.
+            summary: etcd database is over 80% of quota on {{ $labels.node }}
+          expr: (last_over_time(etcd_mvcc_db_total_size_in_bytes{job="etcd"}[5m]) / last_over_time(etcd_server_quota_backend_bytes{job="etcd"}[5m])) > 0.8
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: etcdBackendQuotaLowSpace
+          annotations:
+            description: etcd's database is at {{ $value | humanizePercentage }} of its quota on {{ $labels.node }}. Writes will be rejected when it reaches the quota, freezing the cluster. Defragment or raise the quota now.
+            summary: etcd database is over 95% of quota on {{ $labels.node }}
+          expr: (etcd_mvcc_db_total_size_in_bytes{job="etcd"} / etcd_server_quota_backend_bytes{job="etcd"}) > 0.95
+          for: 10m
+          labels:
+            alert_source: vmalert
+            severity: critical

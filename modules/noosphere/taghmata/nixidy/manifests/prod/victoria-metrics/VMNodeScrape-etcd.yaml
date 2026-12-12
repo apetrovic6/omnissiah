@@ -1,0 +1,26 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMNodeScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: etcd
+  namespace: observability
+spec:
+  honorLabels: true
+  honorTimestamps: true
+  interval: 30s
+  path: /metrics
+  port: "2381"
+  relabelConfigs:
+    - action: replace
+      sourceLabels:
+        - __meta_kubernetes_node_name
+      targetLabel: node
+    - action: replace
+      replacement: etcd
+      targetLabel: job
+  scheme: http
+  scrapeTimeout: 10s
+  selector:
+    matchLabels:
+      role: control-plane
