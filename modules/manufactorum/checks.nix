@@ -3197,6 +3197,218 @@
                               summary: "mars has never reported a successful etcd snapshot backup"
                               description: "mars is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars. See docs/manual.md \"Backups\"."
               '';
+              # vm-etcd rules (etcd-metrics): the label set the VMNodeScrape
+              # carries in production, job="etcd" plus node=<hostname> and
+              # instance=<node-ip>:2381 (cartographa.hosts). Histograms use
+              # increasing bucket counters so rate() yields a nonzero, steady
+              # distribution; vmalert-tool evaluates on the fixed 2000-01-01
+              # clock, so only relative times matter.
+              etcdAlertUnittest = pkgs.writeText "vm-etcd-alerts-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-etcd.yaml
+                tests:
+                  - interval: 1m
+                    name: etcdMembersDown
+                    input_series:
+                      - series: 'up{job="etcd",node="terra",instance="192.168.1.138:2381"}'
+                        values: '0+0x60'
+                      - series: 'up{job="etcd",node="luna",instance="192.168.1.232:2381"}'
+                        values: '1+0x60'
+                      - series: 'up{job="etcd",node="sol",instance="192.168.1.42:2381"}'
+                        values: '1+0x60'
+                      - series: 'up{job="etcd",node="mars",instance="192.168.1.44:2381"}'
+                        values: '1+0x60'
+                    alert_rule_test:
+                      - eval_time: 9m
+                        alertname: etcdMembersDown
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: etcdMembersDown
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd has 1 member(s) down"
+                              description: "1 etcd member(s) have not been scraped for 10 minutes (job=etcd). With 4 members quorum survives one down; two down takes the cluster down. Check `kubectl --context default get nodes -l role=control-plane`, `etcdctl endpoint health` from a healthy member, and `journalctl -u rke2-server` on the affected node(s)."
+                  - interval: 1m
+                    name: etcdNoLeader
+                    input_series:
+                      - series: 'etcd_server_has_leader{job="etcd",node="terra",instance="192.168.1.138:2381"}'
+                        values: '0+0x10'
+                      - series: 'etcd_server_has_leader{job="etcd",node="luna",instance="192.168.1.232:2381"}'
+                        values: '1+0x10'
+                    alert_rule_test:
+                      - eval_time: 2m
+                        alertname: etcdNoLeader
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: terra
+                              instance: 192.168.1.138:2381
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd member terra has no leader"
+                              description: "etcd_server_has_leader has been 0 on terra for 1 minute: the member cannot elect or reach a leader. This usually accompanies an etcd outage or a network partition, and the apiserver may already be failing. Check `etcdctl endpoint health` and `journalctl -u rke2-server` on terra."
+                  - interval: 1m
+                    name: etcdHighNumberOfLeaderChanges
+                    input_series:
+                      - series: 'etcd_server_leader_changes_seen_total{job="etcd",node="terra",instance="192.168.1.138:2381"}'
+                        values: '0+1x25'
+                    alert_rule_test:
+                      - eval_time: 2m
+                        alertname: etcdHighNumberOfLeaderChanges
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: etcdHighNumberOfLeaderChanges
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: terra
+                              instance: 192.168.1.138:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd has seen 15 leader changes in 15 minutes on terra"
+                              description: "Frequent elections are a sign of insufficient resources, high network latency, or disruption by other components. Check `etcdctl endpoint status -w table`, correlate with node load (the CI slots on luna/sol/terra), and the fsync/commit duration alerts."
+                  - interval: 1m
+                    name: etcdHighFsyncDurationsWarning
+                    input_series:
+                      # p99 ~= 0.995s: above the 0.5s warning, below the 1s critical.
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="terra",instance="192.168.1.138:2381",le="0.5"}'
+                        values: '0+0x60'
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="terra",instance="192.168.1.138:2381",le="1"}'
+                        values: '0+10x60'
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="terra",instance="192.168.1.138:2381",le="+Inf"}'
+                        values: '0+10x60'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: etcdHighFsyncDurations
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: terra
+                              instance: 192.168.1.138:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd WAL fsync p99 is 0.9949999999999999s on terra"
+                              description: "The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on terra."
+                  - interval: 1m
+                    name: etcdHighFsyncDurationsCritical
+                    input_series:
+                      # Every observation in (1s, 2s]: p99 ~= 1.99s, above the
+                      # 1s critical (and also the 0.5s warning).
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="luna",instance="192.168.1.232:2381",le="0.5"}'
+                        values: '0+0x60'
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="luna",instance="192.168.1.232:2381",le="1"}'
+                        values: '0+0x60'
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="luna",instance="192.168.1.232:2381",le="2"}'
+                        values: '0+10x60'
+                      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd",node="luna",instance="192.168.1.232:2381",le="+Inf"}'
+                        values: '0+10x60'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: etcdHighFsyncDurations
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: luna
+                              instance: 192.168.1.232:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd WAL fsync p99 is 1.9899999999999998s on luna"
+                              description: "The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on luna."
+                          - exp_labels:
+                              job: etcd
+                              node: luna
+                              instance: 192.168.1.232:2381
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd WAL fsync p99 is 1.9899999999999998s on luna"
+                              description: "The 99th percentile WAL fsync duration has been above 1s for 10 minutes. The datastore disk is severely overloaded or failing; etcd and the apiserver will stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on luna."
+                  - interval: 1m
+                    name: etcdHighCommitDurations
+                    input_series:
+                      # p99 ~= 0.4975s: above the 0.25s warning.
+                      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{job="etcd",node="sol",instance="192.168.1.42:2381",le="0.25"}'
+                        values: '0+0x60'
+                      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{job="etcd",node="sol",instance="192.168.1.42:2381",le="0.5"}'
+                        values: '0+10x60'
+                      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{job="etcd",node="sol",instance="192.168.1.42:2381",le="+Inf"}'
+                        values: '0+10x60'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: etcdHighCommitDurations
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: sol
+                              instance: 192.168.1.42:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd commit p99 is 0.49749999999999994s on sol"
+                              description: "The 99th percentile backend commit duration has been above 0.25s for 10 minutes. This is the same disk-pressure signature as slow fsync; check the datastore disk on sol."
+                  - interval: 1m
+                    name: etcdQuotaLowSpace
+                    input_series:
+                      # terra at 90% (database warning only), mars at 97% (both).
+                      - series: 'etcd_mvcc_db_total_size_in_bytes{job="etcd",node="terra",instance="192.168.1.138:2381"}'
+                        values: '90+0x60'
+                      - series: 'etcd_server_quota_backend_bytes{job="etcd",node="terra",instance="192.168.1.138:2381"}'
+                        values: '100+0x60'
+                      - series: 'etcd_mvcc_db_total_size_in_bytes{job="etcd",node="mars",instance="192.168.1.44:2381"}'
+                        values: '97+0x60'
+                      - series: 'etcd_server_quota_backend_bytes{job="etcd",node="mars",instance="192.168.1.44:2381"}'
+                        values: '100+0x60'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: etcdDatabaseQuotaLowSpace
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: terra
+                              instance: 192.168.1.138:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd database is over 80% of quota on terra"
+                              description: "etcd's database is at 90% of its quota on terra. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes."
+                          - exp_labels:
+                              job: etcd
+                              node: mars
+                              instance: 192.168.1.44:2381
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd database is over 80% of quota on mars"
+                              description: "etcd's database is at 97% of its quota on mars. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes."
+                      - eval_time: 20m
+                        alertname: etcdBackendQuotaLowSpace
+                        exp_alerts:
+                          - exp_labels:
+                              job: etcd
+                              node: mars
+                              instance: 192.168.1.44:2381
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "etcd database is over 95% of quota on mars"
+                              description: "etcd's database is at 97% of its quota on mars. Writes will be rejected when it reaches the quota, freezing the cluster. Defragment or raise the quota now."
+              '';
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -3228,6 +3440,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=backup-unittest.yaml
                 cp ${etcdUnittest} etcd-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
+                cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
 
                 # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml

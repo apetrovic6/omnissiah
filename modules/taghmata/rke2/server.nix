@@ -133,6 +133,11 @@
               - 10250 (kubelet metrics, for metrics-server)
               - UDP 8472 (Flannel VXLAN, if using canal/flannel)
 
+            Port 2381 (etcd metrics) is not opened globally: it is scoped to
+            the LAN (see the firewall rule in the config below), since
+            `--etcd-expose-metrics=true` binds it to 0.0.0.0 as read-only,
+            unauthenticated metrics.
+
             See https://docs.rke2.io/install/requirements for details.
           '';
         };
@@ -165,30 +170,55 @@
           };
         };
 
-        networking.firewall = mkIf cfg.openFirewall {
-          allowedTCPPorts = [
-            80
-            443
-            6443 # Kubernetes API
-            9345 # RKE2 supervisor API
-            2379 # etcd client
-            2380 # etcd peer
-            2381 # etcd metrics
-            10250 # kubelet metrics
-            9100 # node-exporter metrics
-            5473
-            9098
-            9099
-            7946
-          ];
+        networking.firewall = mkIf cfg.openFirewall (
+          let
+            # 2381 (etcd metrics) is read-only and unauthenticated once
+            # --etcd-expose-metrics=true binds it to 0.0.0.0, so do not open it
+            # globally via allowedTCPPorts. Scope it to the LAN, where the
+            # cluster nodes live (VMAgent may reschedule across them), rather
+            # than to every source. The nftables/iptables split mirrors
+            # node-exporter.nix (an IPv4 source is a parse error for ip6tables).
+            etcdMetricsLanRule =
+              if config.networking.nftables.enable then
+                {
+                  extraInputRules = ''
+                    ip saddr ${self.lib.lan.cidr} tcp dport 2381 accept comment "etcd-metrics"
+                  '';
+                }
+              else
+                {
+                  extraCommands = ''
+                    iptables -w -A nixos-fw -p tcp --dport 2381 -s ${self.lib.lan.cidr} -m comment --comment etcd-metrics -j nixos-fw-accept
+                  '';
+                };
+          in
+          {
+            allowedTCPPorts = [
+              80
+              443
+              6443 # Kubernetes API
+              9345 # RKE2 supervisor API
+              2379 # etcd client
+              2380 # etcd peer
+              # 2381 (etcd metrics) is scoped to the LAN above, not opened
+              # globally.
+              10250 # kubelet metrics
+              9100 # node-exporter metrics
+              5473
+              9098
+              9099
+              7946
+            ];
 
-          # Canal/flannel VXLAN (only needed for those CNIs)
-          allowedUDPPorts = [
-            8472
-            4789
-            7946
-          ];
-        };
+            # Canal/flannel VXLAN (only needed for those CNIs)
+            allowedUDPPorts = [
+              8472
+              4789
+              7946
+            ];
+          }
+          // etcdMetricsLanRule
+        );
       };
     };
 }

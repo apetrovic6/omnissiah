@@ -281,6 +281,38 @@ in
         relabelConfigs = kubeletBaseRelabels;
       };
     };
+
+    # RKE2's embedded etcd, exposed on <node-ip>:2381 by
+    # `--etcd-expose-metrics=true` (stc/taghmata.nix fabricator extraFlags).
+    # Node discovery via the fabricator role's `role=control-plane` label, so
+    # HOM-214 (luna/sol demoted, new VM added) is picked up without touching
+    # this list; job="etcd" and node=<hostname> match the etcd-mixin alerts in
+    # _custom-rules.nix (vm-etcd).
+    etcd = {
+      metadata = meta;
+      spec = {
+        scheme = "http";
+        port = "2381";
+        path = "/metrics";
+        interval = "30s";
+        scrapeTimeout = "10s";
+        honorLabels = true;
+        honorTimestamps = true;
+        selector.matchLabels."role" = "control-plane";
+        relabelConfigs = [
+          {
+            action = "replace";
+            sourceLabels = [ "__meta_kubernetes_node_name" ];
+            targetLabel = "node";
+          }
+          {
+            action = "replace";
+            replacement = "etcd";
+            targetLabel = "job";
+          }
+        ];
+      };
+    };
   };
 
   vmServiceScrapes = {
