@@ -124,7 +124,7 @@
 
       garage.keys.pilot = {
         cluster = "backup";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GKadf12afc538a03eb9b97a3f5";
         secret.namespace = "pilot";
       };
