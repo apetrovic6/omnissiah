@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GK65aac6cd1500a4468698b8a9
   name: kaneo
   namespace: kaneo
 spec:

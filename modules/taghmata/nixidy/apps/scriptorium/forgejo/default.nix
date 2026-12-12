@@ -402,7 +402,7 @@
           "forgejo"
           "forgejo-lfs"
         ];
-        stage = "both";
+        stage = "native";
         accessKeyId = "GKe9a939a7a1d99bd05f8f2b51";
         secret.namespace = "forgejo";
       };

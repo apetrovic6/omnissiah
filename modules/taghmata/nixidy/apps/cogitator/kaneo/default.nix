@@ -367,7 +367,7 @@
       garage.keys.kaneo = {
         cluster = "main";
         importSecret = "kaneo-s3-import";
-        stage = "both";
+        stage = "native";
         accessKeyId = "GK65aac6cd1500a4468698b8a9";
         secret.namespace = namespace;
       };
