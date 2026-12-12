@@ -1,4 +1,4 @@
-# The NAS end of the backups (README "Backups", HOM-24): an append-only borg server
+# The NAS end of the backups (docs/manual.md "Backups", HOM-24): an append-only borg server
 # in a container on the Synology (manjaca), and its nightly copy to Koofr. The NAS
 # is not a clan machine, so this file only BUILDS what the user installs there:
 #
@@ -12,7 +12,7 @@
 # file into node_exporter metrics (flake.nixosModules.borg-nas-status, from the
 # `base` service).
 #
-# Container layout (volumes; README "Backups" > "NAS setup"):
+# Container layout (volumes; docs/manual.md "Backups" > "NAS setup"):
 #   /backups          /volume1/borg/repos       one repository per client
 #   /etc/borg-ssh     /volume1/borg/ssh         authorized_keys; ssh host key (made
 #                                               on first start, kept across updates)

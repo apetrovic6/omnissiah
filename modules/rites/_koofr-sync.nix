@@ -1,5 +1,5 @@
 # `koofr-sync`: the NAS container's nightly copy of the borg repositories to Koofr
-# (modules/rites/borg-nas.nix, README "Backups"). Shared with the VM test
+# (modules/rites/borg-nas.nix, docs/manual.md "Backups"). Shared with the VM test
 # (./_borgbackup-test.nix), which runs it against a local rclone remote.
 # (Underscore prefix: import-tree would otherwise load it as a flake module.)
 #

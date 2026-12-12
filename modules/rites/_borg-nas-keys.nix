@@ -9,7 +9,7 @@
 #   reach `borg serve`, and only that machine's repository (exactly that path, no
 #   subdirectory), so one client can't read or touch another's.
 # - --append-only: the client can add archives and mark old ones deleted, never
-#   remove data; README "Backups" says how to roll a bad prune back.
+#   remove data; docs/manual.md "Backups" says how to roll a bad prune back.
 # - `restrict`: no pty, no port/agent/X11 forwarding, no ~/.ssh/rc.
 { lib }:
 {

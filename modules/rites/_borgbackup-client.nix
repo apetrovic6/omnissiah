@@ -1,6 +1,6 @@
 # What every client of the `borgbackup` clan instance (clan.nix) adds to clan-core's
 # service, which hard-codes or leaves these out. Applied through
-# `roles.client.extraModules`, so only on clients. README "Backups".
+# `roles.client.extraModules`, so only on clients. docs/manual.md "Backups".
 # (Underscore prefix: import-tree would otherwise load it as a flake module.)
 #
 # clan-core's client role (clanServices/borgbackup) gives every client one job per
@@ -15,7 +15,7 @@
 #     1.4.5 repository.py: `if compact and not self.append_only`), and the
 #     `borg compact` the NixOS job runs after it is a successful no-op. The repo
 #     logs every transaction, so a prune can be rolled back on the NAS until the
-#     NAS compacts (keyless, later; README "Backups" > "Growth and compaction").
+#     NAS compacts (keyless, later; docs/manual.md "Backups" > "Growth and compaction").
 #     The retention here is the policy that compaction will eventually apply.
 #   - `borg init --append-only`. `borg init` through `serve --append-only` creates a
 #     repo whose own config is NOT append-only (remote.py: "borg init on borg serve

@@ -1,4 +1,4 @@
-# Hermes's state in the nightly borg backup (clan.nix `borgbackup`, README "Backups").
+# Hermes's state in the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups").
 #
 # What: everything Hermes learns or would need a login for: ~/.hermes (every
 # profile: memories, skills, SOUL, config, cron, kanban, sessions), the Matrix crypto
@@ -9,7 +9,7 @@
 # How: the gateway keeps running. Its SQLite databases are copied with the online
 # backup API into /var/lib/hermes-backup-staging first (modules/rites/_sqlite-stage.nix),
 # and the live database files are excluded. A restore puts both trees back
-# (README "Backups" > "Restore drill").
+# (docs/manual.md "Backups" > "Restore drill").
 #
 # The staging directory is on the ephemeral root on purpose: rebuilt every run,
 # gone at reboot. Not under /tmp, because the borg job has PrivateTmp and the

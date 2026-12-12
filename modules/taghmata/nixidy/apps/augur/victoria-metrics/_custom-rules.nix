@@ -712,7 +712,7 @@ in
     ];
   };
 
-  # Backups (README "Backups", HOM-24). Native only: there is no PrometheusRule
+  # Backups (docs/manual.md "Backups", HOM-24). Native only: there is no PrometheusRule
   # twin, so this set is not in _rule-overrides.json `custom_crs`.
   #
   # Sources, all textfile metrics on clan machines' node exporters (`<host>-node`):
@@ -732,7 +732,7 @@ in
       clientCount = toString (builtins.length clientNames);
       job = host: ''job="${nodeJob host}"'';
       staleSeconds = toString (30 * 3600);
-      restore = "README \"Backups\"";
+      restore = "docs/manual.md \"Backups\"";
     in
     {
       metadata = meta;
@@ -801,7 +801,7 @@ in
               labels = phoneWarn;
               annotations = {
                 summary = "The nightly copy of the NAS backups to Koofr failed";
-                description = "The Koofr sync in the NAS's borg-nas container did not copy every repository. Its log is /volume1/borg/logs/koofr-sync-<date>.log on the NAS. 'borg check FAILED' means a damaged repository on the NAS, which was deliberately not copied: follow README \"Backups\" > \"Koofr sync failed\" and never start with `--repair`. Otherwise rerun with `docker exec borg-nas koofr-sync` (DSM, as root). See ${restore}.";
+                description = "The Koofr sync in the NAS's borg-nas container did not copy every repository. Its log is /volume1/borg/logs/koofr-sync-<date>.log on the NAS. 'borg check FAILED' means a damaged repository on the NAS, which was deliberately not copied: follow docs/manual.md \"Backups\" > \"Koofr sync failed\" and never start with `--repair`. Otherwise rerun with `docker exec borg-nas koofr-sync` (DSM, as root). See ${restore}.";
               };
             }
             {

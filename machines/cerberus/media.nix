@@ -102,7 +102,7 @@
 
   users.users.plex.extraGroups = [ "media" ];
 
-  # In the nightly borg backup (clan.nix `borgbackup`, README "Backups"): the zips
+  # In the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups"): the zips
   # of Audiobookshelf's own backup (on in its UI, 01:30, 7 kept, ~89 MB each),
   # finished files that need no stop. cerberus's borg job starts at 02:30
   # (modules/cartographa/_chart.nix `backup.clients`), after it.

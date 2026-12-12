@@ -1,5 +1,5 @@
 # `sqlite-stage USER SRC DEST`: a consistent copy of every SQLite database under SRC,
-# for a backup that must not stop the service writing them (README "Backups").
+# for a backup that must not stop the service writing them (docs/manual.md "Backups").
 # (Underscore prefix: import-tree would otherwise load it as a flake module.)
 #
 # Copying a live database file (plus its -wal) can catch it mid-transaction; the

@@ -75,7 +75,7 @@ rec {
     traefik = "192.168.1.251";
   };
 
-  # Backups (README "Backups", HOM-24): clan's borgbackup service on the
+  # Backups (docs/manual.md "Backups", HOM-24): clan's borgbackup service on the
   # clients (clan.nix), an append-only borg container on the NAS, and a nightly
   # rclone of the NAS repositories to Koofr. Both sides read this: clan.nix
   # builds each client's repository URL and start time from it, and

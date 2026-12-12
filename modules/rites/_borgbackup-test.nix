@@ -1,4 +1,4 @@
-# VM test of the backups (README "Backups", HOM-24): the client job overrides in
+# VM test of the backups (docs/manual.md "Backups", HOM-24): the client job overrides in
 # ./_borgbackup-client.nix, the staging helpers ./_sqlite-stage.nix and
 # ./_stopped-copy.nix, the NAS's forced-command line from ./_borg-nas-keys.nix, and
 # the NAS container's Koofr sync ./_koofr-sync.nix, against a NixOS stand-in for the

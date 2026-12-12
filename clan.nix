@@ -20,7 +20,7 @@ in
 
   # Docs: See https://docs.clan.lol/reference/clanServices
   inventory.instances = {
-    # Backups (README "Backups", HOM-24): every machine in `backup.clients`
+    # Backups (docs/manual.md "Backups", HOM-24): every machine in `backup.clients`
     # (modules/cartographa/_chart.nix) sends its `clan.core.state` folders to its
     # own repository on the NAS's append-only borg container. The NAS is not a
     # clan machine, so there is no server role: each client gets an external

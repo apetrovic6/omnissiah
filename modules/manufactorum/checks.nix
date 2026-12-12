@@ -630,7 +630,7 @@
                   '.CORSRules | map(.AllowedOrigins) == [[$origin]]'
                 touch "$out"
               '';
-          # The backups (README "Backups"): client job, staging helpers, the NAS's
+          # The backups (docs/manual.md "Backups"): client job, staging helpers, the NAS's
           # forced command and the Koofr sync, in VMs.
           borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };
           # Also: the slot traffic limits (tc on the tap, both ways) and

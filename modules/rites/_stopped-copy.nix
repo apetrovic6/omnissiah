@@ -1,6 +1,6 @@
 # `stopped-copy UNIT SRC DEST [RSYNC-ARGS...]`: a copy of SRC taken while UNIT is
 # stopped, for a service whose files are only consistent at rest (Home Assistant's
-# .storage JSON). README "Backups". The backup then reads DEST, so the service is
+# .storage JSON). docs/manual.md "Backups". The backup then reads DEST, so the service is
 # down for the seconds the local copy takes, not for the whole upload.
 # (Underscore prefix: import-tree would otherwise load it as a flake module.)
 #

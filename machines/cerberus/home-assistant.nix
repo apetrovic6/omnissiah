@@ -20,7 +20,7 @@ let
   ];
 in
 {
-  # In the nightly borg backup (clan.nix `borgbackup`, README "Backups"). Its
+  # In the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups"). Its
   # .storage JSON is only consistent at rest, so `stopped-copy` stops Home
   # Assistant, copies /var/lib/hass into /var/lib/hass-backup-staging (seconds;
   # it is ~11 MB), and starts it again, also after a failure or a timeout
@@ -28,7 +28,7 @@ in
   # stalled NAS never keeps Home Assistant down. The post-backup start is a last
   # resort for a pre-backup command killed outright; on a running service it does
   # nothing. The recorder is in PostgreSQL, which has its own nightly pg_dump.
-  # Restore: README "Backups" > "Restore drill".
+  # Restore: docs/manual.md "Backups" > "Restore drill".
   clan.core.state.hass = {
     folders = [ hassStaging ];
     preBackupScript = ''
