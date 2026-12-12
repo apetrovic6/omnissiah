@@ -283,6 +283,8 @@ in
   garage.keys.memos = {
     cluster = "main";
     importSecret = "memos-s3-import";
+    stage = "fenced";
+    accessKeyId = "GK82e28d518fbdfe535a43414a";
     secret.namespace = "memos";
   };
 

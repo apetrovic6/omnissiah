@@ -1,0 +1,14 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-observability
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: observability
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageBucket
+      name: victoria-metrics-backup

@@ -1,0 +1,18 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-harbor
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: harbor
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageCluster
+      name: garage-main
+    - kind: GarageBucket
+      name: harbor
+    - kind: GarageBucket
+      name: harbor-backup

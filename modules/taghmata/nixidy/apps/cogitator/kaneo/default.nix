@@ -359,6 +359,8 @@
       garage.keys.kaneo = {
         cluster = "main";
         importSecret = "kaneo-s3-import";
+        stage = "fenced";
+        accessKeyId = "GK65aac6cd1500a4468698b8a9";
         secret.namespace = namespace;
       };
 
@@ -366,6 +368,8 @@
       # uploads, and bucket names are unique across both clusters in garage.keys.
       garage.keys.kaneo-backup = {
         cluster = "backup";
+        stage = "fenced";
+        accessKeyId = "GKf590701857883a592da8f421";
         secret.namespace = namespace;
       };
     };

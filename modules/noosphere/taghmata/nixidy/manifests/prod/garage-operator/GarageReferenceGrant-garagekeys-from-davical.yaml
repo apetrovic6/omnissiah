@@ -1,0 +1,14 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-davical
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: davical
+  to:
+    - kind: GarageCluster
+      name: garage-backup
+    - kind: GarageBucket
+      name: davical-backup
