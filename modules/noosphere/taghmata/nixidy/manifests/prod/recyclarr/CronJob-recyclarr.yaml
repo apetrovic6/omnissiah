@@ -1,0 +1,95 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  labels:
+    app: recyclarr
+  name: recyclarr
+  namespace: yarr
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: recyclarr
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: recyclarr
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - recyclarr
+                - sync
+              env:
+                - name: SONARR_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      key: SONARR_API_KEY
+                      name: recyclarr-arr-keys
+                - name: RADARR_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      key: RADARR_API_KEY
+                      name: recyclarr-arr-keys
+                - name: RECYCLARR_SERVER_URL
+                  value: ""
+                - name: RECYCLARR_CONFIG_DIR
+                  value: /config
+                - name: RECYCLARR_DATA_DIR
+                  value: /data
+                - name: RECYCLARR_STATE_DIR
+                  value: /state
+                - name: TZ
+                  value: Europe/Zagreb
+              image: ghcr.io/recyclarr/recyclarr:9.0.0
+              imagePullPolicy: IfNotPresent
+              name: recyclarr
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - mountPath: /config
+                  name: config
+                  readOnly: true
+                - mountPath: /data
+                  name: data
+                - mountPath: /state
+                  name: state
+                - mountPath: /tmp
+                  name: tmp
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - configMap:
+                name: recyclarr-config
+              name: config
+            - emptyDir: {}
+              name: data
+            - emptyDir: {}
+              name: state
+            - emptyDir: {}
+              name: tmp
+  schedule: 15 4 * * *
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  timeZone: Europe/Zagreb
