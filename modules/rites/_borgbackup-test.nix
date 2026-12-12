@@ -134,7 +134,11 @@ pkgs.testers.runNixOSTest {
       };
 
       config = {
-        _module.args.self = flake;
+        # backup.nas.hostKey pins the real NAS container's key, and this VM's NAS
+        # makes its own at boot: the client runs the first-use path here.
+        _module.args.self = lib.recursiveUpdate flake {
+          lib.backup.nas.hostKey = null;
+        };
         virtualisation.cores = 2;
 
         # ssh refuses a world-readable private key, as a store path would be.

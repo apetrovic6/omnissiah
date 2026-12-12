@@ -92,7 +92,7 @@ rec {
       # The container's ssh host key (`ssh-ed25519 AAAA…`, from
       # /volume1/borg/ssh/ssh_host_ed25519_key.pub after its first start). Null:
       # clients trust it on first use; set: they pin it and refuse any other.
-      hostKey = null;
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqG1l2ZNJJQGcCY750D7UlpzXYloKXDkQiuIbrLSjAq borg-nas";
     };
 
     # Client machine -> when its borg job starts (systemd OnCalendar). Adding a

@@ -66,6 +66,16 @@ in
         ) generated
       );
 
+      # Synology's kernel has no seccomp filter support: the stock sshd's
+      # pre-auth sandbox dies with `prctl(PR_SET_SECCOMP): Invalid argument` and
+      # every connection closes before the banner. The sandbox is picked at build
+      # time, and the rlimit one needs a select() Linux lacks, so build sshd without
+      # it. Pre-auth stays privilege-separated: the unprivileged sshd user, chrooted
+      # to /var/empty.
+      openssh = pkgs.openssh.overrideAttrs (old: {
+        configureFlags = (old.configureFlags or [ ]) ++ [ "--with-sandbox=no" ];
+      });
+
       sshdConfig = pkgs.writeText "sshd_config" ''
         Port 22
         HostKey /run/borg-nas/ssh_host_ed25519_key
@@ -85,12 +95,16 @@ in
         PidFile /run/sshd.pid
         ClientAliveInterval 60
         LogLevel VERBOSE
+        # Docker NATs every client to the bridge gateway, so sshd sees one source
+        # address: a penalty for one would lock out all of them. Key-only auth
+        # behind a forced command, LAN only.
+        PerSourcePenalties no
       '';
 
       entrypoint = pkgs.writeShellApplication {
         name = "borg-nas-entrypoint";
-        runtimeInputs = with pkgs; [
-          coreutils
+        runtimeInputs = [
+          pkgs.coreutils
           openssh
         ];
         text = ''
@@ -121,7 +135,7 @@ in
             fi
           done
           # sshd re-executes itself, so it refuses a relative argv[0].
-          exec ${pkgs.openssh}/bin/sshd -D -e -f ${sshdConfig}
+          exec ${openssh}/bin/sshd -D -e -f ${sshdConfig}
         '';
       };
 
