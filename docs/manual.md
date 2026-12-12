@@ -1711,35 +1711,37 @@ runs by hand; `--no-push` only makes the commits.
 
 A Garage S3 key is a `GarageKey` (garage-operator), declared through `garage.keys.<name>`
 (`modules/taghmata/nixidy/_modules/garage-keys.nix`). The operator writes the key's Secret.
-Historically the key lived in `garage-operator` and emberstack reflector copied the Secret into the
-app's namespace; the keys are being moved, one app at a time, to a native GarageKey in the app's own
-namespace (the reflector retirement, HOM-107). Per key, `stage` says where it is:
+There are two kinds, decided by whether `secret` is set:
 
-| stage | old key (garage-operator) | native key (app namespace) |
-|---|---|---|
-| `reflected` | as before, reflector mirrors its Secret | none |
-| `fenced` | plus the fence annotation, and a `GarageReferenceGrant` for the app namespace | none |
-| `both` | fenced | rendered; imports the **same** key ID from the mirror Secret (`importKey`), then refuses to touch the Secret until it is handed over |
-| `native` | removed from git | owns the Secret, and carries the fence permanently |
+- **native** (`secret` set): the GarageKey lives in `secret.namespace` and is rendered into
+  `applications.<secret.application>`. It imports its credentials from the app Secret
+  (`importKey`), writes that Secret into its own namespace, and carries the permanent fence. A
+  `GarageReferenceGrant` in `garage-operator` lets it reference the cluster and buckets across
+  namespaces.
+- **operator-only** (no `secret`): the GarageKey lives in `garage-operator`, next to the
+  clusters. Its credentials are either generated deterministically by the operator, or imported
+  from a Secret in `garage-operator` via `importSecret` (for consumers outside the cluster, e.g.
+  `opentofu`, `sccache`).
 
-**The fence.** `garage.rajsingh.info/resolved-import-access-key-id: FENCED-<id>` deliberately disagrees
-with the key's real ID. Deleting a fenced GarageKey (or its namespace or app) then leaves it stuck in
+**The fence.** On a native key that imports (`importKey`, the default),
+`garage.rajsingh.info/resolved-import-access-key-id: FENCED-<id>` deliberately disagrees with the
+key's real ID. Deleting a fenced GarageKey (or its namespace or app) then leaves it stuck in
 `Deleting` with "refusing GarageKey finalization" instead of **destroying the Garage key** (and every
 app's access to its data). Tested on a throwaway key on 2026-12-12. To really delete one: check the
 Garage key is no longer needed, then
 `kubectl --context default -n <ns> patch garagekey <k> --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'`
 and `garage key delete --yes <id>` by hand.
 
+**Adding a new native key from scratch.** A brand-new key has no app Secret to import from and no
+access key ID yet, so declare it with `importKey = false` and no `accessKeyId`. The operator mints
+the key and writes the Secret into `secret.namespace`. Once the GarageKey is Ready, add
+`accessKeyId` (its public ID) and drop the `importKey = false` line: the key now imports its
+credentials and carries the fence.
+
 **Disaster recovery onto a fresh cluster.** A native key's import runs only while its
 `status.accessKeyId` is empty, and it rejects a fence that disagrees with the imported ID. So for the
 first import after a rebuild, the Secret named in `importKey.secretRef` must exist again (restored)
 and the fence must be removed until the key is Ready; then put it back.
-
-**Handing the Secret over (`both` → `native`).** One owner-run patch on the mirror Secret adds a
-controller ownerReference to the native key and removes the four `reflector.v1.k8s.emberstack.com/*`
-annotations; the data stays byte-identical (pilot: `~/.herdr/notes/reflector-pilot-s3.sh`, run
-2026-12-12). Then `stage = "native"`: ArgoCD prunes the old key, which stays `Deleting` because of the
-fence; check `garage key info <id>` still shows the key, and remove the old object's finalizer.
 
 ### Kaneo on the cluster
 
