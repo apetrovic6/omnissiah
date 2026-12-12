@@ -104,6 +104,13 @@ rec {
       ryza = "*-*-* 04:30:00";
       # Before Hermes on ryza; the agents on stygies are idle at night.
       stygies = "*-*-* 03:30:00";
+      # RKE2 writes its etcd snapshots at 00:00 and 12:00 local time, then we
+      # back them up just after, staggered so the NAS (and the pve2 disk under
+      # mars) sees one client at a time. Mars took about 31 s for its snapshot.
+      terra = "*-*-* 00,12:10:00";
+      luna = "*-*-* 00,12:20:00";
+      sol = "*-*-* 00,12:30:00";
+      mars = "*-*-* 00,12:40:00";
     };
 
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,

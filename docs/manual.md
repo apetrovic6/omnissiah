@@ -7222,16 +7222,17 @@ append-only borg server in a container on the Synology (manjaca), and from there
 nightly to Koofr.
 
 ```
-client (clan.core.state)  --borg over ssh, 02:30/04:30-->  NAS container borg-nas (append-only)
-                                                              |  06:00 docker exec borg-nas koofr-sync
-                                                              v
-                                                          koofr:borg/<machine>   (old files: koofr:borg-old/<date>, 30 days)
+client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-only)
+   02:30 cerberus, 04:30 ryza,                     |  06:00 docker exec borg-nas koofr-sync
+   00:10/12:10 terra, 00:20/12:20 luna,           v
+   00:30/12:30 sol, 00:40/12:40 mars           koofr:borg/<machine>   (old files: koofr:borg-old/<date>, 30 days)
 ```
 
 | Machine | State (`clan.core.state`) | Where it is declared |
 |---|---|---|
 | ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
 | cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix` |
+| terra, luna, sol, mars | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/_etcd-snapshot-backup.nix` |
 
 The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
 the NAS container's address, port (2223), user and pinned host key; the client
@@ -7247,7 +7248,8 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/rites/borg-nas.nix` | The NAS image, its `authorized_keys`, and the status reader |
 | `modules/rites/_koofr-sync.nix` | The Koofr sync inside the image |
 | `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
-| `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command and the Koofr sync (flake check `borgbackup`) |
+| `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command, the fabricator etcd snapshots and the Koofr sync (flake check `borgbackup`) |
+| `modules/taghmata/rke2/_etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
 
 ### How it works
 
@@ -7274,6 +7276,22 @@ machines and their start times; and which machine reads the Koofr status
   `<name>-backup-staging` (root-only), start it again. The backup reads the copy,
   so the service is down for seconds, not for the upload. It is started again on
   a failed copy and on a timeout, and the post-backup script starts it once more.
+- **Etcd snapshots (fabricators).** RKE2 writes a rolling set of scheduled
+  snapshots (00:00 and 12:00 local time, keep 5) into the snapshots directory
+  plus any manual ones, which never rotate; the whole directory is archived.
+  etcd writes a snapshot to `*.part` and renames it, so `*.part` is excluded.
+  Before borg reads it, the job's `preHook` picks the newest
+  `etcd-snapshot-<host>-<epoch>` by the epoch in its name and requires it to be
+  younger than 13 h, larger than 1 MiB, and readable by
+  `etcdutl snapshot status`; a failure exits 1 and reaches `BorgBackupFailed`
+  through the job's EXIT trap. On success a `postHook` writes
+  `etcd-snapshot-backup.prom` (`etcd_snapshot_backup_newest_timestamp_seconds`,
+  `etcd_snapshot_backup_newest_size_bytes`), kept as-is after a failed run. The
+  check lives in `preHook` rather than a clan `preBackupScript` because a
+  failed `ExecStartPre` would write no metrics, and there is no NixOS
+  node_exporter on RKE2 nodes to see the failed unit. ioprio has no effect on
+  the NVMe `none` scheduler, so the job caps the snapshot read and the borg
+  cache write at 50 MB/s.
 - **Encryption.** `repokey`. The passphrase and the ssh key are the machine's
   `borgbackup` clan vars, so **the admin age key plus this repository (GitHub
   mirror) open every backup**. The age key is on phalanx and enginseer, in
@@ -7285,10 +7303,14 @@ machines and their start times; and which machine reads the Koofr status
   `borg serve --restrict-to-repository /backups/<machine> --append-only`
   (`modules/rites/_borg-nas-keys.nix`). The repositories are also created with
   `borg init --append-only`, so the flag is in their own config.
-- **Retention** is 1 day of everything, then 14 daily, 8 weekly and 12 monthly.
-  Under append-only, prune hides old archives from `borg list` but frees nothing.
-  The job's `borg compact` succeeds and does nothing. Every transaction is
-  logged in `/backups/<machine>/transactions` on the NAS.
+- **Retention** is 1 day of everything, then 14 daily, 8 weekly and 12 monthly,
+  except the fabricators, which keep within 2 days, 14 daily and 4 weekly
+  (owner decision 2026-12-12, `_etcd-snapshot-backup.nix`): a months-old etcd
+  state is useless next to the PVs and Git, and shorter retention means fewer
+  superseded tokens to keep for the borg window. Under append-only, prune hides
+  old archives from `borg list` but frees nothing. The job's `borg compact`
+  succeeds and does nothing. Every transaction is logged in
+  `/backups/<machine>/transactions` on the NAS.
 - **Koofr.** `koofr-sync` runs inside the container as `borg`. For each
   repository it first runs `borg check --repository-only` (no key needed); a
   repository that fails it is **not** mirrored, so damage on the NAS can't
@@ -7307,6 +7329,9 @@ Nothing is compacted yet, so every repository only grows:
 - **Home Assistant:** under 1 MB a day.
 - **Audiobookshelf:** about 89 MB a day. Its zips are compressed and barely
   deduplicate, so that is roughly 30 GB a year.
+- **Fabricators:** about 1–2 GB each in the first year. Each twice-daily run
+  adds one ~105 MiB snapshot; borg reads only the new snapshot thanks to its
+  files cache.
 - **Total:** well under the 1 TB Koofr plan for the first year.
   `KoofrQuotaHigh` fires at 80%.
 
@@ -7399,6 +7424,10 @@ from before the compaction is kept.
    `clan.core.state.<name>`, with excludes and, for live SQLite, `sqlite-stage`.
    Give it node_exporter (the `base` tag); on an ephemeral root, persist
    `/var/lib/node-exporter-textfile`.
+   A fabricator enrols through `modules/taghmata/rke2/_etcd-snapshot-backup.nix`
+   instead: the role imports it, it declares `clan.core.state.etcd-snapshots`,
+   the `*.part` exclude and the pre-check, and it asserts the machine is in
+   `backup.clients` (so a new fabricator can't go unbacked).
 2. Run `clan vars generate <machine>` (the `borgbackup` generator, no prompts)
    and commit the vars. Redo step 3 of the NAS setup.
 3. Deploy the machine **before** the alert rules reach the cluster. Otherwise
@@ -7417,6 +7446,14 @@ from before the compaction is kept.
   `borgbackup_last_exit_status`, `borgbackup_last_duration_seconds` and
   `borgbackup_missing_paths` (state folders that did not exist) to
   `/var/lib/node-exporter-textfile/borgbackup-nas.prom` after every run.
+- **Fabricators** also write `etcd_snapshot_backup_newest_timestamp_seconds`
+  and `etcd_snapshot_backup_newest_size_bytes` to
+  `/var/lib/node-exporter-textfile/etcd-snapshot-backup.prom`, only after a
+  successful run, so a staleness alert measures from the last good archive.
+  The cluster's node-exporter DaemonSet reads the host directory through
+  `--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile`
+  (`prometheus-stack/default.nix`); every RKE2 node creates the directory
+  (`stc/taghmata.nix` `common`, including lucius).
 - **The Koofr sync** writes `koofr_sync_*` to
   `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
   `koofr-sync-status.service` copies it into node_exporter every 10 minutes,

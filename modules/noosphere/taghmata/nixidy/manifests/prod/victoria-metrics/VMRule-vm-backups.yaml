@@ -52,6 +52,28 @@ spec:
             severity: warning
         - alert: BorgBackupMissing
           annotations:
+            description: 'luna is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on luna.'
+            summary: luna has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="node-exporter",node="luna"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: luna
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
+            description: 'mars is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on mars.'
+            summary: mars has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="node-exporter",node="mars"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: mars
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
             description: 'ryza is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on ryza.'
             summary: ryza has never reported a successful borg backup
           expr: absent(borgbackup_last_success_timestamp_seconds{job="ryza-node"})
@@ -63,6 +85,17 @@ spec:
             severity: warning
         - alert: BorgBackupMissing
           annotations:
+            description: 'sol is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on sol.'
+            summary: sol has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="node-exporter",node="sol"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: sol
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
             description: 'stygies is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on stygies.'
             summary: stygies has never reported a successful borg backup
           expr: absent(borgbackup_last_success_timestamp_seconds{job="stygies-node"})
@@ -70,6 +103,17 @@ spec:
           labels:
             alert_source: vmalert
             instance: stygies
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
+            description: 'terra is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on terra.'
+            summary: terra has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="node-exporter",node="terra"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
             notify: phone
             severity: warning
     - name: backups.koofr
@@ -86,9 +130,9 @@ spec:
             severity: warning
         - alert: KoofrSyncRepositoryMissing
           annotations:
-            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, ryza, stygies). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
-            summary: The Koofr sync found {{ $value }} borg repositories, expected 3
-          expr: koofr_sync_repositories < 3
+            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, luna, mars, ryza, sol, stygies, terra). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
+            summary: The Koofr sync found {{ $value }} borg repositories, expected 7
+          expr: koofr_sync_repositories < 7
           for: 1h
           labels:
             alert_source: vmalert

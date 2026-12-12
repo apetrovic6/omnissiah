@@ -73,8 +73,8 @@ in
 lib.mkIf (config.clan.core.state != { }) {
   assertions = [
     {
-      assertion = config.services.imperium.nodeExporter.enable;
-      message = "borgbackup client ${config.networking.hostName}: the job reports through node_exporter's textfile collector, so the machine needs services.imperium.nodeExporter (the `base` tag).";
+      assertion = config.services.imperium.nodeExporter.enable || config.services.rke2.enable or false;
+      message = "borgbackup client ${config.networking.hostName}: the job reports through node_exporter's textfile collector, so the machine needs services.imperium.nodeExporter (the `base` tag), or to be an RKE2 node whose cluster node-exporter DaemonSet reads the textfile directory.";
     }
   ];
 

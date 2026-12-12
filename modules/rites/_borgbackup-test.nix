@@ -33,7 +33,12 @@
 #   - koofr-sync: copies the repository without lock files, writes valid metrics,
 #     purges borg-old by the displacement date in the directory name (a displaced
 #     file with a 90-day-old mtime survives), refuses a second concurrent run, and
-#     does not mirror a repository that fails `borg check`.
+#     does not mirror a repository that fails `borg check`;
+#   - the fabricator module (../taghmata/rke2/_etcd-snapshot-backup.nix): a
+#     single-node etcd takes real snapshots, the job archives a valid newest
+#     snapshot, keeps a manual snapshot, excludes the in-progress *.part, rejects
+#     a stale / corrupt / tiny newest snapshot with a non-zero exit and the
+#     metrics kept, and the archived snapshot restores through etcdutl.
 { flake }:
 let
   pkgs = flake.inputs.nixpkgs.legacyPackages.x86_64-linux;
@@ -47,6 +52,12 @@ let
     mkdir $out
     ssh-keygen -q -t ed25519 -N "" -C "" -f $out/key
   '';
+  fabricatorKey =
+    pkgs.runCommand "borg-test-fabricator-key" { nativeBuildInputs = [ pkgs.openssh ]; }
+      ''
+        mkdir $out
+        ssh-keygen -q -t ed25519 -N "" -C "" -f $out/key
+      '';
   passphrase = pkgs.writeText "borg-test-pass" "correct horse battery staple";
   home = "/var/lib/svc";
   staging = "/var/lib/svc-backup-staging";
@@ -54,6 +65,9 @@ let
   extra = "/var/lib/svc-extra";
   stoppedStaging = "/var/lib/stopped-backup-staging";
   prom = "/var/lib/node-exporter-textfile/borgbackup-nas.prom";
+  fabricatorProm = "/var/lib/node-exporter-textfile/etcd-snapshot-backup.prom";
+  fabricatorBorgProm = "/var/lib/node-exporter-textfile/borgbackup-nas.prom";
+  snapdir = "/var/lib/rancher/rke2/server/db/snapshots";
   dropIn = "/run/systemd/system/borgbackup-job-nas.service.d/test.conf";
 in
 pkgs.testers.runNixOSTest {
@@ -72,6 +86,12 @@ pkgs.testers.runNixOSTest {
             inherit (nas) base;
             machine = "client";
             publicKey = builtins.readFile "${clientKey}/key.pub";
+          })
+          (keys.line {
+            borg = "${pkgs.borgbackup}/bin/borg";
+            inherit (nas) base;
+            machine = "fabricator";
+            publicKey = builtins.readFile "${fabricatorKey}/key.pub";
           })
         ];
       };
@@ -267,10 +287,112 @@ pkgs.testers.runNixOSTest {
       };
     };
 
+  nodes.fabricator =
+    {
+      config,
+      lib,
+      ...
+    }:
+    let
+      runAll =
+        kind:
+        pkgs.writeShellScript "fabricator-${kind}-backup-commands" ''
+          rc=0
+          ${lib.concatMapStrings (
+            s:
+            let
+              cmd = s."${kind}BackupCommand";
+            in
+            lib.optionalString (cmd != null) "/run/current-system/sw/bin/${cmd} || rc=1\n"
+          ) (lib.attrValues config.clan.core.state)}
+          exit $rc
+        '';
+    in
+    {
+      imports = [
+        flake.nixosModules.node-exporter
+        "${flake.inputs.clan-core}/nixosModules/clanCore/state.nix"
+        ./_borgbackup-client.nix
+        ../taghmata/rke2/_etcd-snapshot-backup.nix
+      ];
+      # Stand-in for clan-core's vars: the client module reads one file path.
+      options.clan.core.vars.generators = lib.mkOption {
+        default = { };
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            freeformType = lib.types.attrsOf lib.types.anything;
+          }
+        );
+      };
+
+      config = {
+        _module.args.self = lib.recursiveUpdate flake {
+          lib.backup.nas.hostKey = null;
+          lib.backup.clients.fabricator = "*-*-* 00:00:00";
+        };
+        virtualisation.cores = 2;
+        networking.hostName = "fabricator";
+
+        # ssh refuses a world-readable private key, as a store path would be.
+        environment.etc."borg-test-fabricator-key" = {
+          source = "${fabricatorKey}/key";
+          mode = "0600";
+        };
+        clan.core.vars.generators.borgbackup.files."borgbackup.ssh".path = "/etc/borg-test-fabricator-key";
+
+        environment.systemPackages = with pkgs; [
+          etcd
+          prometheus.cli
+        ];
+
+        systemd.tmpfiles.rules = [
+          "d ${snapdir} 0755 root root -"
+          "d /var/lib/etcd-test 0700 root root -"
+        ];
+
+        # As clan-core's client role declares it (see the header); the fabricator
+        # module then adds the state, exclude, retention and the pre/post hooks.
+        services.borgbackup.jobs.nas = {
+          paths = lib.flatten (map (s: s.folders) (lib.attrValues config.clan.core.state));
+          repo = "ssh://${nas.user}@nas${nas.base}/fabricator";
+          environment.BORG_RSH = "overridden by _borgbackup-client.nix";
+          compression = "auto,zstd";
+          startAt = "*-*-* 00:00:00";
+          persistentTimer = true;
+          encryption = {
+            mode = "repokey";
+            passCommand = "cat ${passphrase}";
+          };
+          prune.keep = {
+            within = "1d";
+            daily = 7;
+            weekly = 4;
+            monthly = 0;
+          };
+        };
+        systemd.services.borgbackup-job-nas.serviceConfig = {
+          ExecStartPre = [ "+${runAll "pre"}" ];
+          ExecStopPost = [ "+${runAll "post"}" ];
+          TimeoutStartSec = "infinity";
+          TimeoutStopSec = "infinity";
+        };
+
+        # Single-node etcd so the test can take real snapshots with
+        # `etcdctl snapshot save` (the plan's wording).
+        systemd.services.etcd-test = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe pkgs.etcd} --name fabricator --data-dir /var/lib/etcd-test --listen-client-urls http://127.0.0.1:2379 --advertise-client-urls http://127.0.0.1:2379 --listen-peer-urls http://127.0.0.1:2380 --initial-advertise-peer-urls http://127.0.0.1:2380 --initial-cluster fabricator=http://127.0.0.1:2380 --initial-cluster-state new";
+          };
+        };
+      };
+    };
+
   testScript =
     { nodes, ... }:
     let
       job = nodes.client.systemd.services.borgbackup-job-nas.serviceConfig;
+      fabricatorJob = nodes.fabricator.systemd.services.borgbackup-job-nas.serviceConfig;
     in
     ''
       import json
@@ -452,5 +574,71 @@ pkgs.testers.runNixOSTest {
           assert nas.succeed(f"sha256sum < {copy}") == good, "the damaged segment reached Koofr"
           status = nas.succeed("cat /status/${koofrStatus.file}")
           assert "koofr_sync_last_exit_status 1" in status, status
+
+      with subtest("fabricator: retention override, exclude, state and I/O caps"):
+          keep = json.loads('${builtins.toJSON nodes.fabricator.services.borgbackup.jobs.nas.prune.keep}')
+          assert keep == {"within": "2d", "daily": 14, "weekly": 4, "monthly": 0}, keep
+          exclude = json.loads('${builtins.toJSON nodes.fabricator.services.borgbackup.jobs.nas.exclude}')
+          assert exclude == ["sh:${snapdir}/*.part"], exclude
+          assert "${toString nodes.fabricator.services.borgbackup.jobs.nas.paths}" == "${snapdir}"
+          assert "${fabricatorJob.IOReadBandwidthMax}" == "${snapdir} 50M"
+          assert "${fabricatorJob.IOWriteBandwidthMax}" == "/root/.cache/borg 50M"
+
+      with subtest("fabricator: a valid newest snapshot is archived, *.part excluded, manual kept"):
+          fabricator.wait_for_unit("etcd-test.service")
+          fabricator.wait_until_succeeds("etcdctl --endpoints=http://127.0.0.1:2379 endpoint health")
+          # Make the DB big enough that a real snapshot passes the > 1 MiB check.
+          # 64 KiB per value keeps each argument under MAX_ARG_STRLEN (128 KiB);
+          # 40 of them is ~2.5 MiB in the DB.
+          fabricator.succeed('for i in $(seq 1 40); do etcdctl --endpoints=http://127.0.0.1:2379 put key$i "$(head -c 65536 /dev/urandom | base64 -w0)"; done')
+          valid_epoch = fabricator.succeed("date +%s").strip()
+          fabricator.succeed(f"etcdctl --endpoints=http://127.0.0.1:2379 snapshot save ${snapdir}/etcd-snapshot-fabricator-{valid_epoch}")
+          # A manual snapshot (RKE2 never rotates these; the whole dir is archived).
+          fabricator.succeed(f"etcdctl --endpoints=http://127.0.0.1:2379 snapshot save ${snapdir}/pre-argocd-10-9-6-fabricator-{valid_epoch}")
+          # An in-progress snapshot that must not reach the archive.
+          fabricator.succeed(f"head -c 2097152 /dev/urandom > ${snapdir}/etcd-snapshot-fabricator-{valid_epoch}.part")
+          fabricator.succeed("systemctl start --wait borgbackup-job-nas")
+          archives = json.loads(fabricator.succeed("borg-job-nas list --json"))["archives"]
+          last = archives[-1]["name"]
+          fabricator.succeed(f"mkdir -p /tmp/etcd-restore && cd /tmp/etcd-restore && borg-job-nas extract ::{last}")
+          fabricator.succeed(f"test -f /tmp/etcd-restore${snapdir}/etcd-snapshot-fabricator-{valid_epoch}")
+          fabricator.succeed(f"test -f /tmp/etcd-restore${snapdir}/pre-argocd-10-9-6-fabricator-{valid_epoch}")
+          fabricator.succeed(f"test ! -e /tmp/etcd-restore${snapdir}/etcd-snapshot-fabricator-{valid_epoch}.part")
+          metrics = fabricator.succeed("cat ${fabricatorProm}")
+          assert f'etcd_snapshot_backup_newest_timestamp_seconds{{node="fabricator"}} {valid_epoch}' in metrics, metrics
+          size = fabricator.succeed(f"stat -c %s ${snapdir}/etcd-snapshot-fabricator-{valid_epoch}").strip()
+          assert f'etcd_snapshot_backup_newest_size_bytes{{node="fabricator"}} {size}' in metrics, metrics
+          fabricator.succeed("promtool check metrics < ${fabricatorProm}")
+
+      with subtest("fabricator: extract and etcdutl snapshot restore round-trip"):
+          fabricator.succeed(f"rm -rf /tmp/etcd-restored && etcdutl snapshot restore /tmp/etcd-restore${snapdir}/etcd-snapshot-fabricator-{valid_epoch} --data-dir /tmp/etcd-restored")
+          fabricator.succeed("test -f /tmp/etcd-restored/member/snap/db")
+
+      with subtest("fabricator: a stale newest snapshot fails the pre-check, metrics kept"):
+          fabricator.succeed("rm -rf ${snapdir} && mkdir -p ${snapdir}")
+          stale_epoch = str(int(fabricator.succeed("date +%s").strip()) - 14 * 3600)
+          fabricator.succeed(f"head -c 2097152 /dev/urandom > ${snapdir}/etcd-snapshot-fabricator-{stale_epoch}")
+          fabricator.fail("systemctl start --wait borgbackup-job-nas")
+          assert 'borgbackup_last_exit_status{borg_job="nas"} 1' in fabricator.succeed("cat ${fabricatorBorgProm}")
+          assert f'etcd_snapshot_backup_newest_timestamp_seconds{{node="fabricator"}} {valid_epoch}' in fabricator.succeed("cat ${fabricatorProm}")
+          fabricator.succeed("journalctl -u borgbackup-job-nas | grep -q '> 13 h'")
+
+      with subtest("fabricator: a corrupt newest snapshot fails the pre-check"):
+          fabricator.succeed("rm -rf ${snapdir} && mkdir -p ${snapdir}")
+          corrupt_epoch = fabricator.succeed("date +%s").strip()
+          fabricator.succeed(f"head -c 2097152 /dev/urandom > ${snapdir}/etcd-snapshot-fabricator-{corrupt_epoch}")
+          fabricator.fail("systemctl start --wait borgbackup-job-nas")
+          assert 'borgbackup_last_exit_status{borg_job="nas"} 1' in fabricator.succeed("cat ${fabricatorBorgProm}")
+          assert f'etcd_snapshot_backup_newest_timestamp_seconds{{node="fabricator"}} {valid_epoch}' in fabricator.succeed("cat ${fabricatorProm}")
+          fabricator.succeed("journalctl -u borgbackup-job-nas | grep -q 'snapshot status failed'")
+
+      with subtest("fabricator: a tiny newest snapshot fails the pre-check"):
+          fabricator.succeed("rm -rf ${snapdir} && mkdir -p ${snapdir}")
+          tiny_epoch = fabricator.succeed("date +%s").strip()
+          fabricator.succeed(f"head -c 1024 /dev/urandom > ${snapdir}/etcd-snapshot-fabricator-{tiny_epoch}")
+          fabricator.fail("systemctl start --wait borgbackup-job-nas")
+          assert 'borgbackup_last_exit_status{borg_job="nas"} 1' in fabricator.succeed("cat ${fabricatorBorgProm}")
+          assert f'etcd_snapshot_backup_newest_timestamp_seconds{{node="fabricator"}} {valid_epoch}' in fabricator.succeed("cat ${fabricatorProm}")
+          fabricator.succeed("journalctl -u borgbackup-job-nas | grep -q 'too small'")
     '';
 }
