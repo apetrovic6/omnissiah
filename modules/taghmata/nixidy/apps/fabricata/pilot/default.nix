@@ -98,7 +98,7 @@
         templates.rust-service.pilot = {
           inherit namespace;
           image = "harbor.${domain}/pilot/api";
-          tag = "647a09e1c87f760bf26bdfbd236a221b560cf538";
+          tag = "8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322";
           database.cluster = "pg-pilot";
           host = "pilot.${domain}";
           # The OIDC provider the service checks access tokens against (crates/oidc, ADR 0027);
