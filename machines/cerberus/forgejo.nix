@@ -71,6 +71,10 @@ in
     sshPort = 2222;
     startSshServer = true;
 
+    # Git LFS, stored next to the repositories in the NAS-backed state dir
+    # (${stateDir}/data/lfs), so the same NAS snapshots cover it.
+    lfs.enable = true;
+
     database = {
       host = "127.0.0.1";
       name = "forgejo";
