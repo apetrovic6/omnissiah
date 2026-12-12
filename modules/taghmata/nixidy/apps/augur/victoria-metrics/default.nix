@@ -480,13 +480,15 @@
               affinity = luciusAffinity;
               tolerations = luciusTolerations;
               resources = {
+                # Peaks at 1.1Gi (2026-12-10..12, HOM-141 KRR run 1): the request
+                # covers the peak, the limit leaves room for merges and restarts.
                 requests = {
                   cpu = "150m";
-                  memory = "768Mi";
+                  memory = "1280Mi";
                 };
                 limits = {
                   cpu = "1000m";
-                  memory = "1536Mi";
+                  memory = "2Gi";
                 };
               };
               extraArgs = {

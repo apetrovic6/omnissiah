@@ -41,10 +41,10 @@ spec:
   resources:
     limits:
       cpu: 1000m
-      memory: 1536Mi
+      memory: 2Gi
     requests:
       cpu: 150m
-      memory: 768Mi
+      memory: 1280Mi
   retentionPeriod: 30d
   securityContext:
     fsGroup: 1000

@@ -90,11 +90,13 @@ let
           resources = {
             requests = {
               cpu = "10m";
-              memory = "32Mi";
+              # Steady passes peak near 100Mi; the request covers that, the limit the cold pass.
+              memory = "128Mi";
             };
             # 128Mi OOM-killed garage-main's luna pod 55 times after the 2026-12-10 reboot
-            # (a cold pass charges the walked dentries and inodes to the pod).
-            limits.memory = "256Mi";
+            # (a cold pass charges the walked dentries and inodes to the pod), and 256Mi
+            # again on 2026-12-11 (251Mi peak; HOM-141 KRR run 1).
+            limits.memory = "512Mi";
           };
           volumeMounts = [
             {
