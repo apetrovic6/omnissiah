@@ -362,11 +362,10 @@
         };
       };
 
-      # Native GarageKey in this namespace (stage native, HOM-107): it adopted the
-      # imported key ID and writes kaneo-s3-secret-key here directly.
+      # Native GarageKey in this namespace: it adopted the imported key ID and
+      # writes kaneo-s3-secret-key here directly.
       garage.keys.kaneo = {
         cluster = "main";
-        stage = "native";
         accessKeyId = "GK65aac6cd1500a4468698b8a9";
         secret.namespace = namespace;
       };
@@ -375,7 +374,6 @@
       # uploads, and bucket names are unique across both clusters in garage.keys.
       garage.keys.kaneo-backup = {
         cluster = "backup";
-        stage = "native";
         accessKeyId = "GKf590701857883a592da8f421";
         secret.namespace = namespace;
       };

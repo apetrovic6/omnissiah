@@ -6,21 +6,33 @@
 #     secret.namespace = "pocket-id";
 #   };
 #
-# creates the bucket `pocket-id` and the key `pocket-id` on garage-backup, and has
-# the operator write the credentials to the Secret `pocket-id-s3-secret-key`,
-# which reflector copies into the pocket-id namespace.
+# creates the bucket `pocket-id` and the key `pocket-id` on garage-backup, and
+# has the operator write the credentials to the Secret `pocket-id-s3-secret-key`
+# in the pocket-id namespace.
 #
-# Wherever it is declared, the GarageKey and GarageBucket are rendered into the
-# garage-operator application, next to the clusters. That is also where they
-# have always been: with auto-sync and prune on, an object that changed
-# application would be deleted from one and created in the other, and deleting
-# a GarageBucket deletes the bucket.
+# A key is one of two kinds, decided by whether `secret` is set:
 #
-# Migration away from reflector (retire-reflector plan): each key's `stage`
-# moves it from the reflected layout to a native GarageKey in the consumer
-# namespace. The old GarageKey is fenced before it is removed so that ArgoCD
-# pruning it can never delete the real Garage key (a deleted Garage key's ID is
-# a permanent tombstone).
+# - native (secret set): the GarageKey lives in `secret.namespace` and is
+#   rendered into `applications.<secret.application>`. It imports its
+#   credentials from the app Secret (importKey), writes that Secret into its own
+#   namespace, and carries the permanent fence. A GarageReferenceGrant in
+#   garage-operator lets it reference the GarageCluster and GarageBuckets across
+#   namespaces.
+#
+# - operator-only (no secret): the GarageKey lives in garage-operator, next to
+#   the clusters. Its credentials are either generated deterministically by the
+#   operator or imported from a Secret in garage-operator (`importSecret`).
+#
+# GarageBuckets are always rendered in garage-operator, next to the clusters.
+# That is also where they have always been: with auto-sync and prune on, an
+# object that changed application would be deleted from one and created in the
+# other, and deleting a GarageBucket deletes the bucket.
+#
+# New native keys (docs/manual.md "Garage keys"): a brand-new key has no app
+# Secret to import from and no access key ID yet, so declare it with
+# `importKey = false` and no `accessKeyId`. The operator then mints the key and
+# writes the Secret. Once the key is Ready, add `accessKeyId` and drop the
+# `importKey = false` line to add the permanent fence and start importing.
 {
   lib,
   config,
@@ -104,35 +116,27 @@ let
           '';
         };
 
-        stage = mkOption {
-          type = types.enum [
-            "reflected"
-            "fenced"
-            "both"
-            "native"
-          ];
-          default = "reflected";
-          description = ''
-            Where this key is in the reflector retirement:
-            - reflected: as before, the GarageKey lives in garage-operator and
-              reflector copies its Secret into the consumer namespace.
-            - fenced: like reflected, plus the fence annotation on the old key
-              and the GarageReferenceGrant the native key will need.
-            - both: fenced plus the new native GarageKey in the consumer
-              namespace (the Secret is not adopted yet, so it stays a mirror).
-            - native: the old GarageKey and its reflector annotations are gone;
-              the grant and the native key stay.
-          '';
-        };
-
         accessKeyId = mkOption {
           type = types.nullOr types.str;
           default = null;
           description = ''
             The key's Garage access key ID (public, not secret; e.g.
-            GKadf12afc538a03eb9b97a3f5). Required when stage is fenced or both,
-            where it is written into the fence annotation that stops the
-            finalizer from deleting the Garage key.
+            GKadf12afc538a03eb9b97a3f5). Required on native keys that import
+            their credentials: it is written into the permanent fence annotation.
+            Leave unset on a brand-new native key (`importKey = false`).
+          '';
+        };
+
+        importKey = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Whether a native key imports its credentials from the app Secret
+            named in `secret`. When false (a brand-new key with no Secret and no
+            ID yet), the key is rendered without the import and without the
+            fence, and the operator mints the key and writes the Secret. Once it
+            is Ready, drop `importKey = false` and add `accessKeyId`. Ignored for
+            operator-only keys (no `secret`).
           '';
         };
 
@@ -149,7 +153,7 @@ let
 
         secret = mkOption {
           default = null;
-          description = "Have the operator write the credentials to a Secret, reflected into the consumer's namespace.";
+          description = "Have the operator write the credentials to a Secret in the key's own namespace (a native key).";
           type = types.nullOr (
             types.submodule (
               { config, ... }: {
@@ -160,16 +164,15 @@ let
                   };
                   namespace = mkOption {
                     type = types.str;
-                    description = "Namespace reflector copies the Secret into (and, once native, where the GarageKey lives).";
+                    description = "Namespace the native GarageKey lives in and where the operator writes the Secret.";
                   };
                   application = mkOption {
                     type = types.str;
                     default = config.namespace;
                     defaultText = "secret.namespace";
                     description = ''
-                      The ArgoCD application that renders the consumer namespace,
-                      where the native GarageKey is rendered once stage is both or
-                      native. Defaults to the namespace; differs when one app
+                      The ArgoCD application that renders the native GarageKey's
+                      namespace. Defaults to the namespace; differs when one app
                       renders several namespaces (yarr is rendered by seerr,
                       observability by victoria-metrics).
                     '';
@@ -215,42 +218,16 @@ let
     lib.filterAttrs (_: defs: builtins.length defs > 1) bucketDefinitions
   );
 
-  # ---- reflector retirement stages ----
-
   keys = config.garage.keys;
 
-  # The old GarageKey in garage-operator, still rendered for these stages.
-  oldKeys = filterAttrs (_: key: key.stage != "native") keys;
+  # Keys whose GarageKey lives in the app namespace (secret set).
+  nativeKeys = filterAttrs (_: key: key.secret != null) keys;
 
-  # Keys that need a cross-namespace GarageReferenceGrant: everything that has
-  # moved past "reflected".
-  grantedKeys = filterAttrs (_: key: key.stage != "reflected") keys;
+  # Keys whose GarageKey stays in garage-operator (no secret).
+  operatorKeys = filterAttrs (_: key: key.secret == null) keys;
 
-  # The native GarageKey in the consumer namespace, rendered for these stages.
-  newKeys = filterAttrs (_: key: key.stage == "both" || key.stage == "native") keys;
-
-  reflectorAnnotations = key: {
-    "reflector.v1.k8s.emberstack.com/reflection-allowed" = "true";
-    "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = key.secret.namespace;
-    "reflector.v1.k8s.emberstack.com/reflection-auto-enabled" = "true";
-    "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces" = key.secret.namespace;
-  };
-
-  # The secretTemplate on the old (reflected) key: the template keys plus the
-  # four reflector annotations.
-  oldSecretTemplate =
-    key:
-    {
-      inherit (key.secret) name;
-      annotations = reflectorAnnotations key;
-    }
-    // optionalAttrs (key.secret.accessKeyIdKey != null) { inherit (key.secret) accessKeyIdKey; }
-    // optionalAttrs (key.secret.secretAccessKeyKey != null) {
-      inherit (key.secret) secretAccessKeyKey;
-    };
-
-  # The secretTemplate on the native key: identical to today minus the reflector
-  # annotations, so the operator writes the Secret into the key's own namespace.
+  # The secretTemplate on the native key: the operator writes the Secret into
+  # the key's own namespace.
   nativeSecretTemplate =
     key:
     {
@@ -261,9 +238,10 @@ let
       inherit (key.secret) secretAccessKeyKey;
     };
 
-  # The old key's spec: clusterRef defaults to the key's namespace, buckets by
-  # name, and optionally an import of the credentials from garage-operator.
-  oldKeySpec =
+  # The operator-only key's spec: clusterRef defaults to the key's namespace,
+  # buckets by name, and optionally an import of the credentials from
+  # garage-operator.
+  operatorKeySpec =
     key:
     {
       clusterRef = clusterRef key;
@@ -278,55 +256,39 @@ let
         name = key.importSecret;
         inherit namespace;
       };
-    }
-    // optionalAttrs (key.secret != null) {
-      secretTemplate = oldSecretTemplate key;
     };
 
-  # The old GarageKey, with the fence annotation once fenced/both. The fence
-  # value must not equal the real ID; it stops the finalizer (and so the remote
-  # DeleteKey) when ArgoCD eventually prunes the key, leaving the Garage key
-  # intact for a human to recover.
-  oldKey = key: {
+  # The operator-only GarageKey, rendered in garage-operator.
+  operatorKey = key: {
     metadata = {
       inherit namespace;
-    }
-    // optionalAttrs (key.stage == "fenced" || key.stage == "both") {
-      annotations."garage.rajsingh.info/resolved-import-access-key-id" = "FENCED-${key.accessKeyId}";
     };
-    spec = oldKeySpec key;
+    spec = operatorKeySpec key;
   };
 
-  # The native key imports the existing mirror Secret (same namespace, so
+  # The native key imports the existing app Secret (same namespace, so
   # importKey.secretRef needs no namespace) and adopts the Garage key with the
   # same ID. The accessKeyIdKey / secretAccessKeyKey are the operator's
-  # defaults when the template left them null.
+  # defaults when the template left them null. With `importKey = false` (a
+  # brand-new key) there is no import and no fence: the operator mints the key
+  # and writes the Secret.
   nativeKey = key: {
     metadata = {
       namespace = key.secret.namespace;
     }
     # Permanent fence (owner, 2026-12-12) once the native key owns its Secret:
     # a deleted GarageKey then refuses finalization instead of destroying the
-    # Garage key, the Retain policy the operator lacks. Not at stage both: the
-    # first import would reject a mismatching annotation. Disaster recovery onto a
-    # fresh cluster must drop it for the first import (docs/manual.md "Garage keys").
-    // optionalAttrs (key.stage == "native") {
+    # Garage key, the Retain policy the operator lacks. Not on a brand-new key:
+    # the first import would reject a mismatching annotation. Disaster recovery
+    # onto a fresh cluster must drop it for the first import (docs/manual.md
+    # "Garage keys").
+    // optionalAttrs key.importKey {
       annotations."garage.rajsingh.info/resolved-import-access-key-id" = "FENCED-${key.accessKeyId}";
     };
     spec = {
       clusterRef = {
         name = "garage-${key.cluster}";
         inherit namespace;
-      };
-      importKey = {
-        secretRef.name = key.secret.name;
-        accessKeyIdKey =
-          if key.secret.accessKeyIdKey != null then key.secret.accessKeyIdKey else "access-key-id";
-        secretAccessKeyKey =
-          if key.secret.secretAccessKeyKey != null then
-            key.secret.secretAccessKeyKey
-          else
-            "secret-access-key";
       };
       bucketPermissions = map (bucket: {
         bucketRef = {
@@ -337,6 +299,18 @@ let
         inherit (key) owner;
       }) key.buckets;
       secretTemplate = nativeSecretTemplate key;
+    }
+    // optionalAttrs key.importKey {
+      importKey = {
+        secretRef.name = key.secret.name;
+        accessKeyIdKey =
+          if key.secret.accessKeyIdKey != null then key.secret.accessKeyIdKey else "access-key-id";
+        secretAccessKeyKey =
+          if key.secret.secretAccessKeyKey != null then
+            key.secret.secretAccessKeyKey
+          else
+            "secret-access-key";
+      };
     };
   };
 
@@ -372,10 +346,12 @@ let
     };
 
   grants = mapAttrs' (ns: keysInNs: nameValuePair "garagekeys-from-${ns}" (grant ns keysInNs)) (
-    groupBy (key: key.secret.namespace) (attrValues grantedKeys)
+    groupBy (key: key.secret.namespace) (attrValues nativeKeys)
   );
 
-  newKeysByApp = groupBy (keyName: newKeys.${keyName}.secret.application) (attrNames newKeys);
+  nativeKeysByApp = groupBy (keyName: nativeKeys.${keyName}.secret.application) (
+    attrNames nativeKeys
+  );
 in
 {
   options.garage.keys = mkOption {
@@ -387,20 +363,16 @@ in
   config = {
     nixidy.assertions = [
       {
-        assertion = all (key: key.stage == "reflected" || key.accessKeyId != null) (attrValues keys);
-        message = "garage.keys: stage fenced, both or native requires accessKeyId (the public key ID) for the fence annotation.";
-      }
-      {
-        assertion = all (key: key.stage != "both" && key.stage != "native" || key.secret != null) (
+        assertion = all (key: key.secret == null || !key.importKey || key.accessKeyId != null) (
           attrValues keys
         );
-        message = "garage.keys: stage both or native requires secret (the native key imports the mirror Secret and must not be generated).";
+        message = "garage.keys: a native key that imports its credentials (importKey) requires accessKeyId (the public key ID) for the fence annotation; set importKey = false for a brand-new key that has no ID yet.";
       }
     ];
 
     applications = {
       garage-operator.resources = {
-        garageKeys = mapAttrs (_: oldKey) oldKeys;
+        garageKeys = mapAttrs (_: operatorKey) operatorKeys;
 
         garageBuckets =
           assert lib.assertMsg (duplicateBuckets == [ ])
@@ -412,8 +384,8 @@ in
     }
     // mapAttrs (app: keyNames: {
       resources.garageKeys = listToAttrs (
-        map (keyName: nameValuePair keyName (nativeKey newKeys.${keyName})) keyNames
+        map (keyName: nameValuePair keyName (nativeKey nativeKeys.${keyName})) keyNames
       );
-    }) newKeysByApp;
+    }) nativeKeysByApp;
   };
 }

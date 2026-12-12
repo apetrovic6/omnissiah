@@ -501,7 +501,6 @@
       # already owns a `harbor` bucket/key pair (registry blobs) in this namespace.
       garage.keys.harbor-backup = {
         cluster = "backup";
-        stage = "native";
         accessKeyId = "GKce03098cba9030d28869c3e3";
         secret.namespace = "harbor";
       };
@@ -509,11 +508,9 @@
       # Harbor's registry chart reads its S3 credentials from a plain
       # `existingSecret`, so the key names here must be exactly what the
       # chart looks for -- not the operator's default access-key-id /
-      # secret-access-key -- and the secret has to be reflected into the
-      # `harbor` namespace, since GarageKeys all live in garage-operator.
+      # secret-access-key -- and the Secret is written into this namespace.
       garage.keys.harbor = {
         cluster = "main";
-        stage = "native";
         accessKeyId = "GKe7c87c70d3fd67b34ff038e1";
         secret = {
           name = "harbor-main-s3-secret-key";

@@ -282,7 +282,6 @@ in
   # downloads are presigned GETs fetched by the browser cross-origin.
   garage.keys.memos = {
     cluster = "main";
-    stage = "native";
     accessKeyId = "GK82e28d518fbdfe535a43414a";
     secret.namespace = "memos";
   };
