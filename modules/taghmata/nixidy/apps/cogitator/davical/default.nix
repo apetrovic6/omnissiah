@@ -71,7 +71,7 @@
 
       garage.keys.${backupBucket} = {
         cluster = "backup";
-        stage = "both";
+        stage = "native";
         accessKeyId = "GKd5002654385e0ede6f9bc489";
         secret.namespace = namespace;
       };
