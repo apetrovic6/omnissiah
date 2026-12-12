@@ -405,7 +405,7 @@
 
       garage.keys.yarr = {
         cluster = "backup";
-        stage = "fenced";
+        stage = "both";
         accessKeyId = "GK6adc6f6fe57006d8d449d3ec";
         secret = {
           namespace = "yarr";
