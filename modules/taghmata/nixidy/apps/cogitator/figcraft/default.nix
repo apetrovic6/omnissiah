@@ -35,7 +35,7 @@
       };
       # Replace only after pushing the image to Zot. Use the registry manifest
       # digest (`skopeo inspect --raw docker://zot.${domain}/homelab/figcraft-server:0.20.0 | sha256sum`).
-      digest = "sha256:b7f2ed14f7bdb71fcc0864d28cab34f4ff074a743f83fc17adc79264f2aca12b";
+      digest = "sha256:d8deb062d1cc6e4ce5ab92aff59eae746f8578f36e6f3276cada03c40086f457";
       image = "zot.${domain}/homelab/figcraft-server@${digest}";
 
       # The image runs as this uid (buildLayeredImage User); fsGroup makes the
