@@ -75,7 +75,7 @@
       # Switch: true also refreshes every profile's sessions on each Hermes package change (built-in
       # guidance text), at one prompt-cache miss per continuing session per upgrade. Off for now.
       refreshOnPackageChange = false;
-      # Hermes 0.23.0: hermes_constants.py PROFILE_ID_RE and
+      # Hermes 1.0.3: hermes_constants.py PROFILE_ID_RE and
       # hermes_cli/profiles.py _RESERVED_NAMES (default is not a named profile).
       profileIdPattern = "^[a-z0-9][a-z0-9_-]{0,63}$";
       reservedProfileNames = [
@@ -102,7 +102,7 @@
         // lib.optionalAttrs (tier.fallback != [ ]) {
           fallback = map (step: { inherit (step) provider model; }) tier.fallback;
         };
-      # Hermes 0.23.0 agent/delegation_provider.py ROUTE_KEYS plus the backend selection: the keys
+      # Hermes 1.0.3 agent/delegation_provider.py ROUTE_KEYS plus the backend selection: the keys
       # that decide where a child runs. The default backend routes every child by these
       # (delegation.provider/base_url/api_key/profile), so they are pinned to "inherit the parent"
       # and may not come from `settings.delegation`.
@@ -552,10 +552,6 @@
             hermes-agent-unwrapped = llm.hermes-agent.unwrapped.overrideAttrs (old: {
               patches = (old.patches or [ ]) ++ [
                 ./_hermes-cron-policy.patch
-                # Upstream 0.23 bug: resolve_resume_session_id followed TUI/CLI delegate children
-                # (source=subagent, no _delegate_from marker), so the dashboard and desktop showed a
-                # delegated review instead of the session that spawned it.
-                ./_hermes-resume-skip-subagent.patch
               ];
               # The assertion below checks this marker: a package without it has no cron policy.
               passthru = (old.passthru or { }) // {
@@ -566,9 +562,17 @@
                 substituteInPlace cron/nixos_cron_policy.py \
                   --replace-fail '@NIX_CRON_POLICY@' '${cronPolicy}'
                 cp ${./_hermes-ssh-host-cwd.py} tools/nixos_ssh_host_cwd.py
-                substituteInPlace tools/terminal_tool_config.py \
-                  --replace-fail 'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None) -> str | None:' \
-                    'def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None, *, host_guard: bool = True) -> str | None:' \
+                substituteInPlace terminal_backends/config.py \
+                  --replace-fail '@overload
+                def coerce_ssh_remote_cwd(cwd: str, env_type: str | None) -> str: ...
+                @overload
+                def coerce_ssh_remote_cwd(cwd: None, env_type: str | None) -> None: ...
+                def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None) -> str | None:' \
+                    '@overload
+                def coerce_ssh_remote_cwd(cwd: str, env_type: str | None, *, host_guard: bool = True) -> str: ...
+                @overload
+                def coerce_ssh_remote_cwd(cwd: None, env_type: str | None, *, host_guard: bool = True) -> None: ...
+                def coerce_ssh_remote_cwd(cwd: str | None, env_type: str | None, *, host_guard: bool = True) -> str | None:' \
                   --replace-fail '        return text or "~"
                 ' \
                     '        return text or "~"
@@ -589,13 +593,13 @@
               postInstall = (old.postInstall or "") + ''
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HERMES_SSH_HOST_ONLY_PREFIXES=/var/lib/hermes TERMINAL_CWD='~/launch-profile' \
-                  python3 -B -c 'from tools.terminal_tool_config import coerce_ssh_remote_cwd as c
-                from tools.terminal_scope import _terminal_scope_var as scope
+                  python3 -B -c 'from terminal_backends.config import coerce_ssh_remote_cwd as c
+                from terminal_backends.terminal_scope import reset_terminal_scope, set_terminal_scope
                 # Unscoped, the process TERMINAL_CWD may be another profile`s: home instead.
                 assert c("/var/lib/hermes/projects/rat", "ssh") == "~", c("/var/lib/hermes/projects/rat", "ssh")
-                token = scope.set({"TERMINAL_CWD": "~/personal", "TERMINAL_ENV": "ssh"})
+                token = set_terminal_scope({"TERMINAL_CWD": "~/personal", "TERMINAL_ENV": "ssh"})
                 assert c("/var/lib/hermes/projects/rat", "ssh") == "~/personal", c("/var/lib/hermes/projects/rat", "ssh")
-                scope.reset(token)
+                reset_terminal_scope(token)
                 assert c("/home/hermes/personal/rat", "ssh") == "/home/hermes/personal/rat"
                 assert c("/var/lib/hermes/x", "ssh", host_guard=False) == "/var/lib/hermes/x"
                 assert c("/var/lib/hermes/x", "local") == "/var/lib/hermes/x"'
@@ -626,12 +630,6 @@
                 PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
                   HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
                   python3 -B ${../../tests/test_hermes_cron_policy.py} -v
-                rm -rf "$smokeHome"
-
-                smokeHome="$(mktemp -d)"
-                PYTHONPATH="$(echo $out/lib/python3*/site-packages)''${PYTHONPATH:+:$PYTHONPATH}" \
-                  HOME="$smokeHome" HERMES_HOME="$smokeHome/.hermes" \
-                  python3 -B ${../../tests/test_hermes_resume_skip_subagent.py} -v
                 rm -rf "$smokeHome"
 
                 # Ledger, state machine and patched seams against this core (no network).
@@ -745,7 +743,7 @@
                           };
                           model = mkOption { type = types.str; };
                           effort = mkOption {
-                            # Hermes 0.23.0 hermes_constants.VALID_REASONING_EFFORTS, plus none.
+                            # Hermes 1.0.3 hermes_constants.VALID_REASONING_EFFORTS, plus none.
                             type = types.nullOr (
                               types.enum [
                                 "none"

@@ -1,4 +1,4 @@
-"""Narrow Hermes 0.23 integration of the HOM-64 review loop (run by the package's postPatch).
+"""Narrow Hermes 1.0 integration of the HOM-64 review loop (run by the package's postPatch).
 
 Usage: python3 patch.py <hermes source root> <this directory>
 
@@ -9,7 +9,8 @@ one fails the build, not the gateway. The changes:
   routes go through the review loop's fail-closed guard at connect(), it never loads dynamic
   subscriptions or serves the generic `/p/<profile>/<tail>` ingress, and a queue-only route answers
   from the review-loop intake (2xx only once recorded, else 503) instead of an agent run.
-* gateway/run_bootstrap.py: the owner-loop worker starts after the adapters, stops before them.
+* gateway/run_bootstrap.py and gateway/run_shutdown.py: the owner-loop worker starts after the
+  adapters and stops before adapter teardown, including on signal and restart.
 * gateway/run_inbound_consumer.py: `post_gateway_admission` callbacks can read the message's native
   Matrix reply relation and provenance (`nixos_review_runtime.inbound_relation`).
 * hermes_cli/webhook.py: `hermes webhook subscribe` refuses on the managed listener.
@@ -46,14 +47,12 @@ def main(root: Path, here: Path) -> None:
             prepare_managed_listener(self)
         self._reload_dynamic_routes()
 ''')
-    replace_once(webhook, '''        from hermes_constants import get_hermes_home
-        from utils import file_cache_version
-        subs_path = get_hermes_home() / _DYNAMIC_ROUTES_FILENAME
+    replace_once(webhook, '''        from utils import file_cache_version
+        subs_path = self._subscriptions_path
 ''', '''        if getattr(self, "_nixos_review_managed", False):
             return  # static routes only on the managed review listener
-        from hermes_constants import get_hermes_home
         from utils import file_cache_version
-        subs_path = get_hermes_home() / _DYNAMIC_ROUTES_FILENAME
+        subs_path = self._subscriptions_path
 ''')
     replace_once(webhook, '''        app.router.add_route("*", "/p/{profile}/{tail:.*}", self._handle_profile_ingress)
 ''', '''        if not self._nixos_review_managed:
@@ -69,35 +68,34 @@ def main(root: Path, here: Path) -> None:
 ''')
 
     bootstrap = root / "gateway/run_bootstrap.py"
-    replace_once(bootstrap, '''        _early_verdict = await _start_gateway_run_runner(runner, _signal_initiated_shutdown)
-        if _early_verdict is not None:
+    replace_once(bootstrap, '''        if _early_verdict is not None:
+            await await_session_socket_preload(ws_preload)  # never left unawaited on the way out
             return _early_verdict
-''', '''        _early_verdict = await _start_gateway_run_runner(runner, _signal_initiated_shutdown)
-        if _early_verdict is not None:
+''', '''        if _early_verdict is not None:
+            await await_session_socket_preload(ws_preload)  # never left unawaited on the way out
             return _early_verdict
         # NixOS review loop (HOM-64): one owner-loop worker, after the adapters are up.
         from gateway.nixos_review_runtime import start_worker as _nixos_review_start
-        _nixos_review_worker = _nixos_review_start(runner)
+        runner._nixos_review_worker = _nixos_review_start(runner)
 ''')
-    replace_once(bootstrap, '''            await wait_gateway_runtime(runner)
-        finally:
-            try:
-                await runner.stop()
-''', '''            await wait_gateway_runtime(runner)
-        finally:
-            from gateway.nixos_review_runtime import stop_worker as _nixos_review_stop
-            await _nixos_review_stop(_nixos_review_worker)
-            try:
-                await runner.stop()
+    shutdown = root / "gateway/run_shutdown.py"
+    replace_once(shutdown, '''            await GatewayRunner._stop_begin_teardown(self, ctx)
+''', '''            # Signals and restarts can stop the runner before bootstrap returns from its wait.
+            if (worker := getattr(self, "_nixos_review_worker", None)) is not None:
+                from gateway.nixos_review_runtime import stop_worker as _nixos_review_stop
+                await _nixos_review_stop(worker)
+            await GatewayRunner._stop_begin_teardown(self, ctx)
 ''')
 
     consumer = root / "gateway/run_inbound_consumer.py"
-    replace_once(consumer, '''            results = await ainvoke_hook(
+    replace_once(consumer, '''                return False, None
+            results = await ainvoke_hook(
                 POST_ADMISSION_HOOK, session_key=session_key,
                 platform=source.platform.value if source.platform else "",
                 source=source.to_dict(), message_id=event.message_id, text=event.text or "",
             )
-''', '''            from gateway.nixos_review_runtime import inbound_relation as _nixos_review_relation
+''', '''                return False, None
+            from gateway.nixos_review_runtime import inbound_relation as _nixos_review_relation
             with _nixos_review_relation(event):
                 results = await ainvoke_hook(
                     POST_ADMISSION_HOOK, session_key=session_key,
@@ -109,12 +107,14 @@ def main(root: Path, here: Path) -> None:
     cli = root / "hermes_cli/webhook.py"
     replace_once(cli, '''def _cmd_subscribe(args):
     name = args.name.strip().lower().replace(" ", "-")
+    if error := _subscribe_input_error(name, args.deliver or "log"):
 ''', '''def _cmd_subscribe(args):
     if (_get_webhook_config().get("extra") or {}).get("nixos_review_loop") is True:
         print("Error: this webhook listener is managed by NixOS (the review loop); dynamic "
               "subscriptions are disabled on it. Use a separate listener or change the Nix config.")
         return 1
     name = args.name.strip().lower().replace(" ", "-")
+    if error := _subscribe_input_error(name, args.deliver or "log"):
 ''')
 
 

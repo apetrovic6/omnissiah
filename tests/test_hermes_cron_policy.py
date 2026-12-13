@@ -7,13 +7,16 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from cron import bot_chat_legacy, nixos_cron_policy, scheduler, scheduler_delivery
 from cron.jobs import create_job, get_job, list_jobs
+from gateway import session_cron
 from gateway.session_context import clear_session_vars, set_session_vars
 from gateway.session_cron import bind_execution
 from hermes_constants import get_hermes_home, reset_hermes_home_override, set_hermes_home_override
+from persistence.core.errors import AuthorityRefusal
 from tools.cronjob_tools import _cronjob_handler
 
 
@@ -105,6 +108,53 @@ class CronPolicyTest(unittest.TestCase):
                     cleared = tool("update", job_id=job["id"], **{field: ""})
                     self.assertTrue(cleared["success"], cleared)
                     self.assertFalse(get_job(job["id"]).get(field))
+
+    def test_owner_refuses_restricted_workdir_before_loading_config(self):
+        authority = SimpleNamespace(profile_id="coder", persistence=SimpleNamespace(sessions={}))
+        actor = SimpleNamespace(subject="test-owner")
+        with self.profile():
+            job = create_job(prompt="Read the notes.", schedule=SCHEDULE, workdir=str(self.root))
+            params = {"job_id": job["id"], "request_id": "test-fire", "extra_prompt": None}
+            with (
+                patch("gateway.run._load_gateway_config",
+                      side_effect=AssertionError("loaded config before refusing the restricted job")),
+                self.assertRaises(AuthorityRefusal) as refusal,
+            ):
+                session_cron._create(authority, actor, params)
+        self.assertEqual(refusal.exception.reason, "permission_denied")
+        self.assertIn("Cron restriction: workdir ", refusal.exception.detail)
+
+    def test_restricted_worktree_maintenance_skips_job_workdirs(self):
+        registered = self.root / "registered"
+        (registered / ".worktrees").mkdir(parents=True)
+        with self.profile():
+            create_job(prompt="Read the notes.", schedule=SCHEDULE, workdir=str(self.root))
+            with (
+                patch("hermes_cli.worktree_registry.registered_repos", return_value=[str(registered)]),
+                patch.object(scheduler, "project_root_str", return_value=str(self.root)),
+                patch("hermes_platform.resolver.git.resolve_usable_git", return_value="git"),
+                patch("subprocess.run", side_effect=AssertionError("probed a restricted job workdir")) as probe,
+            ):
+                self.assertEqual(scheduler._worktree_maintenance_repos(), [str(registered)])
+            # The discovery loop catches probe exceptions, so also check that it never attempted one.
+            probe.assert_not_called()
+
+    def test_gui_inbox_default_is_only_for_unrestricted_profiles(self):
+        with patch("gateway.session_policy.active_policy", return_value=SimpleNamespace(source="gui")):
+            for name, platform, chat_id, expected in (
+                ("coder", "", "", "local"),
+                ("coder", "matrix", OWN_ROOM, "origin"),
+                ("default", "", "", "inbox"),
+                ("default", "matrix", OWN_ROOM, "inbox"),
+            ):
+                with self.subTest(profile=name, platform=platform), self.profile(name):
+                    tokens = set_session_vars(platform=platform, chat_id=chat_id)
+                    try:
+                        created = self.create_prompt_job()
+                    finally:
+                        clear_session_vars(tokens)
+                    self.assertTrue(created["success"], created)
+                    self.assertEqual(get_job(created["job_id"])["deliver"], expected)
 
     def test_two_profiles_and_mutable_opt_in(self):
         with self.profile() as restricted_marker, self.profile("default") as permitted_marker:
@@ -240,7 +290,8 @@ class CronPolicyTest(unittest.TestCase):
 
             # Bind the in-process owner like gateway.session_cron.execute. Stop at
             # provider setup, after run_job has checked policy and built the prompt.
-            token = bind_execution(None, "test-session", job_id, "test-fire")
+            authority = SimpleNamespace(persistence=MagicMock())
+            token = bind_execution(authority, "test-session", job_id, "test-fire")
             stop = (False, "", "", "no provider in the build sandbox")
             setup = scheduler._CronAgentSetup(blocked=stop)
             try:

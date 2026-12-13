@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 
 PLUGIN = Path(__file__).resolve().parents[1] / "modules/rites/_hermes-delegation-tiers/__init__.py"
 
-# Hermes 0.23.0 aliases (providers/ profiles and hermes_cli normalisers), enough to test alias refusal.
+# Hermes 1.0.3 aliases (providers/ profiles and hermes_cli normalisers), enough to test alias refusal.
 PROFILE_ALIASES = {"codex": "openai-codex", "openai_codex": "openai-codex", "dashscope-token-plan": "alibaba-token-plan"}
 MODEL_ALIASES = {"claude": "anthropic", "claude-code": "anthropic"}
 KNOWN = {"anthropic", "openai-codex", "deepseek", "alibaba-token-plan"}

@@ -17,7 +17,7 @@ import tempfile
 from agent.delegation_provider import DelegationRouteError
 from agent.delegation_registry import backend_status
 from hermes_cli.plugins_discovery import collect_directory_manifests, gate_manifest, resolve_manifest_winners
-from tools.delegate_tool_routes import _check_backend_effort, _declared_parameters, _route_one, schema_extension
+from agent.subagents.routes import _check_backend_effort, _declared_parameters, _route_one, schema_extension
 
 manifest = resolve_manifest_winners(collect_directory_manifests()).get("delegation/tiers")
 assert manifest is not None, "delegation/tiers is not among the bundled plugins"
@@ -101,8 +101,8 @@ del os.environ["HERMES_DELEGATION_TIERS_ALLOWLIST"]
 os.unlink(stream.name)
 
 # (a)-(d): parent-credential routes against core's resolution, with a fake parent (no network).
-from tools.delegate_tool_config import _resolve_child_runtime, _resolve_delegation_credentials  # noqa: E402
-from tools.delegate_tool_routes import resolve_task_routes  # noqa: E402
+from agent.subagents.config import _resolve_child_runtime, _resolve_delegation_credentials  # noqa: E402
+from agent.subagents.routes import resolve_task_routes  # noqa: E402
 
 
 class Parent:
