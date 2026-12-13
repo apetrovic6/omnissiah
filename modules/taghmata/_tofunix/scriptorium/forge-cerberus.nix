@@ -240,8 +240,13 @@ in
         login_name = ciBot;
         email = "ci-bot@forge.ugalabugala.org";
         password = relic "ci_bot_password" "password";
-        # Restricted: it sees only the repositories it is a collaborator of.
-        restricted = true;
+        # Not restricted: Forgejo 15 ignores "Approve always" for restricted users
+        # (services/actions/trust.go), and the owner approves every ci-bot pull
+        # request run otherwise. Unrestricted, it can also SEE public and internal
+        # repositories (never private ones); its only grant stays read on
+        # omnissiah, so HOM-32 trust still sees manjo as the only writer, and its
+        # pull request runs stay untrusted AGit runs (no secrets, read-only token).
+        restricted = false;
         admin = false;
         active = true;
         max_repo_creation = 0;
