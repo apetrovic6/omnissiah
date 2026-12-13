@@ -60,6 +60,8 @@ rec {
     # high address, which the router hands out least.
     stygies = "192.168.1.248";
     lucius = "192.168.1.234"; # Proxmox worker on pve2; reserved outside DHCP for BC:24:11:5A:6E:03.
+    # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
+    phobos = "192.168.1.236";
     cypramundi = "152.53.34.16";
     alfrost = "172.245.55.111";
 
@@ -111,6 +113,7 @@ rec {
       luna = "*-*-* 00,12:20:00";
       sol = "*-*-* 00,12:30:00";
       mars = "*-*-* 00,12:40:00";
+      phobos = "*-*-* 00,12:50:00";
     };
 
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,

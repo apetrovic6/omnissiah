@@ -84,6 +84,7 @@
           "ryza"
           "stygies"
           "lucius"
+          "phobos"
           self.lib.hosts.phalanx # phalanx
           self.lib.hosts.enginseer # enginseer
           self.lib.hosts.servitor # servitor
@@ -98,6 +99,7 @@
           self.lib.hosts.ryza
           self.lib.hosts.stygies
           self.lib.hosts.lucius
+          self.lib.hosts.phobos
         ];
         identityFile = "~/.ssh/apetrovic.pub";
         identitiesOnly = true;

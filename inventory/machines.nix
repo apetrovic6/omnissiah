@@ -117,6 +117,18 @@ in
       deploy.buildHost = "localhost";
     };
 
+    # RKE2 server VM on pve, cerberus's Proxmox host (HOM-214): fabricator
+    # only, so tainted to the control plane.
+    phobos = {
+      tags = [
+        "base"
+        "taghmata"
+        "fabricator"
+      ];
+      deploy.targetHost = "root@${hosts.phobos}";
+      deploy.buildHost = "localhost";
+    };
+
     lucius = {
       tags = [
         "base"

@@ -74,6 +74,17 @@ spec:
             severity: warning
         - alert: BorgBackupMissing
           annotations:
+            description: 'phobos is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on phobos.'
+            summary: phobos has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="node-exporter",node="phobos"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: phobos
+            notify: phone
+            severity: warning
+        - alert: BorgBackupMissing
+          annotations:
             description: 'ryza is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on ryza.'
             summary: ryza has never reported a successful borg backup
           expr: absent(borgbackup_last_success_timestamp_seconds{job="ryza-node"})
@@ -140,6 +151,16 @@ spec:
             severity: warning
         - alert: EtcdSnapshotOffNodeStale
           annotations:
+            description: The newest etcd snapshot in phobos's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
+            summary: The newest etcd snapshot off phobos is more than 26 hours old
+          expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="phobos"} > 26 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotOffNodeStale
+          annotations:
             description: The newest etcd snapshot in sol's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol and `journalctl -u borgbackup-job-nas` there. See docs/manual.md "Backups".
             summary: The newest etcd snapshot off sol is more than 26 hours old
           expr: time() - etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="sol"} > 26 * 3600
@@ -182,6 +203,17 @@ spec:
             severity: warning
         - alert: EtcdSnapshotBackupMissing
           annotations:
+            description: 'phobos is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos. See docs/manual.md "Backups".'
+            summary: phobos has never reported a successful etcd snapshot backup
+          expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="phobos"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            instance: phobos
+            notify: phone
+            severity: warning
+        - alert: EtcdSnapshotBackupMissing
+          annotations:
             description: 'sol is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol. See docs/manual.md "Backups".'
             summary: sol has never reported a successful etcd snapshot backup
           expr: absent(etcd_snapshot_backup_newest_timestamp_seconds{job="node-exporter",node="sol"})
@@ -216,9 +248,9 @@ spec:
             severity: warning
         - alert: KoofrSyncRepositoryMissing
           annotations:
-            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, luna, mars, ryza, sol, stygies, terra). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
-            summary: The Koofr sync found {{ $value }} borg repositories, expected 7
-          expr: koofr_sync_repositories < 7
+            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, luna, mars, phobos, ryza, sol, stygies, terra). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
+            summary: The Koofr sync found {{ $value }} borg repositories, expected 8
+          expr: koofr_sync_repositories < 8
           for: 1h
           labels:
             alert_source: vmalert

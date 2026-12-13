@@ -91,6 +91,7 @@ spec:
           192.168.1.61 manjaca.omnissiah.internal
           192.168.1.44 mars.omnissiah.internal
           192.168.1.46 phalanx.omnissiah.internal
+          192.168.1.236 phobos.omnissiah.internal
           192.168.1.10 proxmox.omnissiah.internal
           192.168.1.45 ryza.omnissiah.internal
           192.168.1.13 servitor.omnissiah.internal
