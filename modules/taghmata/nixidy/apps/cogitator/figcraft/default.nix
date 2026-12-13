@@ -46,9 +46,13 @@
       # tarball's server.md "Configuration" table). trusted_proxy is the
       # cluster pod CIDR: only Traefik may set X-Forwarded-For, and the client
       # address behind it is used for the per-address limits.
+      # data is a subdirectory, not the volume root: the server chmods its data
+      # dir to 0700 at start, and the Longhorn mount point is owned by root
+      # (fsGroup only sets its group), so on /data itself that fails with EPERM
+      # ("can't restrict the data directory"). It creates /data/figcraft itself.
       serverToml = ''
         listen = "0.0.0.0:${toString port}"
-        data = "/data"
+        data = "/data/figcraft"
         public_url = "wss://${host}/"
         trusted_proxy = "10.42.0.0/16"
         open_publish = false

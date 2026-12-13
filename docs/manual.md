@@ -2969,11 +2969,11 @@ pod in namespace `figcraft` with a 5 Gi Longhorn volume at `/data`.
   DNS answers the name too, but Pangolin has no public resource for it, so the
   VPS answers 404. **Never make it public:** there are no accounts, and a share
   link (or join code) IS the access. `open_publish = false`.
-- **State:** one data directory (`/data`) with per-file snapshots and logs,
+- **State:** one data directory (`/data/figcraft` on the volume at `/data`) with per-file snapshots and logs,
   `links.json` and a plain-text `server.key`, a LOCK file (one replica). The
   Longhorn `longhorn` class gives it the default daily snapshot and NAS backup.
 - **Config:** a ConfigMap (`server.toml`) with `listen 0.0.0.0:47900`,
-  `data /data`, `public_url wss://figcraft.noosphere.uk/`,
+  `data /data/figcraft`, `public_url wss://figcraft.noosphere.uk/`,
   `trusted_proxy 10.42.0.0/16` (the pod CIDR, so only Traefik's X-Forwarded-For
   is believed) and `open_publish = false`.
 
@@ -3002,8 +3002,8 @@ can publish and manage links, so keep it to yourself). Get the address with the
 key from the pod (or read the raw file from the PVC):
 
 ```sh
-kubectl --context default -n figcraft exec deploy/figcraft -- figcraft-server --data /data key
-# prints wss://figcraft.noosphere.uk/?key=…  (the raw key: /data/server.key)
+kubectl --context default -n figcraft exec deploy/figcraft -- figcraft-server --data /data/figcraft key
+# prints wss://figcraft.noosphere.uk/?key=…  (the raw key: /data/figcraft/server.key)
 ```
 
 In each desktop app: **File ▸ Publish to server…** with that address, and set
