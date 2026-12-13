@@ -348,11 +348,11 @@
         "strata": "strata"
       },
       "locked": {
-        "lastModified": 1796729838,
-        "narHash": "sha256-vbZYKYovZ+r9fezxDY8dxo8t4+N5O3P0Hxhcts+kAeY=",
+        "lastModified": 1797155999,
+        "narHash": "sha256-F9o9se1HLpfCHTtr+nIGV78bTY+nttapwxM7lZlu++Q=",
         "ref": "refs/heads/master",
-        "rev": "e7d6d7949ef0994c76418bf5d6a4c481ebb16a6a",
-        "revCount": 14,
+        "rev": "3d9e7d8488b2844a43c584c539bcb95a888e4023",
+        "revCount": 16,
         "type": "git",
         "url": "https://forge.ugalabugala.org/manjo/cuda-packages"
       },
@@ -4397,16 +4397,16 @@
     "strata": {
       "flake": false,
       "locked": {
-        "lastModified": 1796691987,
-        "narHash": "sha256-R6x4TS2vj+8aZYD5hf2Jh5QJ5G9BGKelgNyRwxhM6f0=",
+        "lastModified": 1797040077,
+        "narHash": "sha256-A1bZGvsA/KZEGDAv38KHL6/ipQZYT5x9sr32NDDWFlU=",
         "owner": "Niko1221",
         "repo": "Strata",
-        "rev": "3f72fa282604d2405e00a73c928c5076bc0c0df0",
+        "rev": "68d642db54d4e41054f74ff09d9d173dbcaa446d",
         "type": "github"
       },
       "original": {
         "owner": "Niko1221",
-        "ref": "v0.2.29",
+        "ref": "v0.2.30",
         "repo": "Strata",
         "type": "github"
       }
