@@ -159,7 +159,7 @@ terra went back to terra.
 
 The fix (`modules/taghmata/rke2/scheduler-scoring.nix`, owner-approved
 2026-12-13) writes `/etc/rancher/rke2/scheduler-config.yaml` and passes
-`--kube-scheduler-arg=config=…` plus `--kube-scheduler-extra-mount=…:…:ro` on
+`--kube-scheduler-arg=config=…` (rke2 mounts the file into the static pod itself; an extra `--kube-scheduler-extra-mount` for the same path makes kubelet reject the pod) on
 the fabricators. One `default-scheduler` profile: `NodeResourcesFit` score
 weight raised to 5 (LeastAllocated, cpu/memory weight 1) so request headroom
 dominates, and `NodeResourcesBalancedAllocation` disabled in `score`. Everything

@@ -44,10 +44,11 @@
       cfg = config.services.imperium.taghmata.rke2.server;
 
       # Host path (environment.etc) and the path the scheduler reads inside its
-      # static pod. They are the same: --kube-scheduler-extra-mount bind-mounts
-      # the host file at this path in the container, and --kube-scheduler-arg
-      # points --config at it. (rke2's podtemplate.ReadFiles also auto-mounts
-      # any --flag=/abs/path file arg, so the file is present either way.)
+      # static pod: rke2's podtemplate.ReadFiles auto-mounts any
+      # --flag=/abs/path file argument at the same path. Do NOT add a
+      # --kube-scheduler-extra-mount for it too: the duplicate mountPath makes
+      # kubelet reject the static pod ("mountPath must be unique") and the
+      # scheduler never starts (mars, 2026-12-13).
       configPath = "/etc/rancher/rke2/scheduler-config.yaml";
 
       schedulerConfig = (pkgs.formats.yaml_1_2 { }).generate "rke2-scheduler-config.yaml" {
@@ -118,7 +119,6 @@
 
         services.rke2.extraFlags = [
           "--kube-scheduler-arg=config=${configPath}"
-          "--kube-scheduler-extra-mount=${configPath}:${configPath}:ro"
         ];
 
         # The flags reference a constant path, so a content-only change to the
