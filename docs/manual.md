@@ -3415,11 +3415,18 @@ The Machines workflow therefore never pushes `master`. `update` commits
 `flake.lock` and opens or updates a pull request with an AGit push (topic
 `ci-flake-update`), and `build` and `manifests` check out that commit; the
 manifests job opens its own pull request (topic `ci-rendered-manifests`).
-Both are pushed by **ci-bot**, a restricted account with read access to
-omnissiah only. The Actions token can't open an AGit pull request in Forgejo
-15 (AGit looks the pusher up as a user row, and the Actions user has none),
-and a writer would make every run untrusted. Merge the flake.lock pull
-request; the run already put its closures in ncps.
+Both are pushed by **ci-bot**, an account with read access to omnissiah
+only. The Actions token can't open an AGit pull request in Forgejo 15 (AGit
+looks the pusher up as a user row, and the Actions user has none), and a
+writer would make every run untrusted. Merge the flake.lock pull request;
+the run already put its closures in ncps.
+
+ci-bot is **not restricted** (2026-12-13), so its pull request runs can be
+approved once for good: on a ci-bot pull request's run, click **Approve
+always** (web UI only; Forgejo 15 ignores it for restricted users). The row
+is pruned after 90 days without a ci-bot run, after which the next run asks
+again. The runs stay untrusted AGit runs: no secrets, a read-only token,
+though the repository's Actions *variables* are visible to them.
 
 tofunix creates ci-bot, its read grant, its PAT (`write:repository`, minted
 by logging in as ci-bot) and the repository's `CI_PUSH_TOKEN` secret. No
