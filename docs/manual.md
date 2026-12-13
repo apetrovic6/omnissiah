@@ -3329,7 +3329,8 @@ host or in a long-lived guest (HOM-32 PR 14). The slots:
 
 | Slot | Host | Class | Labels |
 |---|---|---|---|
-| `ryza-eph-1`, `ryza-eph-2` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
+| `ryza-eph-1` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
+| `ryza-eph-2` | Ryza | std: 2 vCPU, 8 GiB, 3 h | `nix` (all three pools) + `nix-planner` |
 | `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`, `nix-kvm`; `nix` for `noosphere-org` |
 
 The dispatchers run on Cerberus. For each queued job one of them registers
@@ -3340,13 +3341,15 @@ slot. A row with any other name is a leftover persistent runner: delete it
 (see "Retire the persistent runners" below). There is no registration step
 and no per-machine runner var.
 
-**Only `nix`, `nix-machines` and `nix-kvm` are served** (HOM-32 PR 16 dropped the
-`nix-vm` and `nix-eph` aliases). A job on any other label, `nix-vm` and
-`nix-eph` included, is never dispatched: no runner and no pool has the
-label, so it shows *waiting* until Forgejo's `cancel_abandoned_jobs`
-cancels it after 24 h. Move such a workflow to `runs-on: nix`. Only the
-gate-off pilot (`takeover = false`, "Ryza one-job pilot") still uses
-`nix-eph`.
+**Only `nix`, `nix-machines`, `nix-kvm` and `nix-planner` are served**
+(HOM-32 PR 16 dropped the `nix-vm` and `nix-eph` aliases; HOM-215 added
+`nix-planner`). A job on any other label, `nix-vm` and `nix-eph` included,
+is never dispatched: no runner and no pool has the label, so it shows
+*waiting* until Forgejo's `cancel_abandoned_jobs` cancels it after 24 h.
+Move such a workflow to `runs-on: nix`. Only the gate-off pilot
+(`takeover = false`, "Ryza one-job pilot") still uses `nix-eph`.
+`nix-planner` is served only by `ryza-eph-2` (the 8 GiB slot): it is for the
+Machines workflow's `update` job, which `nix eval`s the whole fleet.
 
 `nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
 `ci-pure`). Only the node slots serve it: they run on bare metal, so the
@@ -3369,13 +3372,16 @@ For the Forgejo admin CLI on Cerberus, `ssh root@<cerberus> forgejo-admin
 forgejo-cli ...` runs `forgejo` as the service user with the service's work
 dir, custom dir and DB password (`machines/cerberus/forgejo.nix`).
 
-#### Machines workflow (`nix-machines`)
+#### Machines workflow (`nix-machines` + `nix-planner`)
 
-On `forge.ugalabugala.org`, the Machines workflow uses `nix-machines` for
-all three jobs. Only the large slots on Terra, Luna and Sol serve
-`nix-machines`, on both forges. The large slot class and Forgejo ceilings are
-six hours; the workflow's build limit is five. `forge.noosphere.uk` runs in
-the taghmata cluster and already has the six-hour ceiling.
+On `forge.ugalabugala.org`, the Machines workflow's `build` and `manifests`
+jobs use `nix-machines`, and its `update` job uses `nix-planner` (HOM-215).
+Only the large slots on Terra, Luna and Sol serve `nix-machines`, on both
+forges; only Ryza's 8 GiB `ryza-eph-2` serves `nix-planner`. The large slot
+class and Forgejo ceilings are six hours; the workflow's build limit is five.
+The update job only plans (it never builds), so the std class's three hours
+cover its 120-minute limit. `forge.noosphere.uk` runs in the taghmata
+cluster and already has the six-hour ceiling.
 
 **Rollout (operator only, HOM-32 PR 11; historical: it ran on the host
 runners that PR 14 retired):**
@@ -5482,7 +5488,7 @@ Change them there, never per machine:
 |---|---|---|
 | `takeover` | `false` | Off: nothing changes. |
 | `untrustedTakeover` | `false` | Your acknowledgement that `nix` is taken while trust or trusted egress is off. |
-| `ryzaSlots` | `2` | Three std slots require raising Ryza to at least 24 GiB in `modules/taghmata/_tofunix/_ryza-memory.nix`. |
+| `ryzaSlots` | `2` | Three std slots (two 4 GiB plus the 8 GiB planner) require raising Ryza to at least 28 GiB in `modules/taghmata/_tofunix/_ryza-memory.nix`. |
 
 The fourth, `takeoverLabels`, is gone since HOM-32 PR 16: the takeover
 serves `nix` only. It used to choose between `["nix-vm" "nix-eph"]` and
@@ -5501,9 +5507,11 @@ With `takeover = true`:
   gate. `noosphere-org` stays untrusted; it serves `nix` too since PR 16
   (before: `nix-eph`).
 - Ryza gets `ryza-eph-2` (and `ryza-eph-3` with `ryzaSlots = 3`). These are
-  std slots: 2 vCPU, 4 GiB, 50 + 20 GiB sparse, taps `vm-eph-2`/`-3`,
-  subnets `10.99.3.0/24`/`10.99.4.0/24`. Cerberus gets one dispatcher
-  instance per slot.
+  std slots: 2 vCPU, 50 + 20 GiB sparse, taps `vm-eph-2`/`-3`, subnets
+  `10.99.3.0/24`/`10.99.4.0/24`. `ryza-eph-2` is the 8 GiB planner slot
+  (HOM-215): besides `nix` it also serves `nix-planner` for the Machines
+  workflow's `update` job. `ryza-eph-1` and `ryza-eph-3` stay 4 GiB.
+  Cerberus gets one dispatcher instance per slot.
 - Ryza loses its persistent runner (`forgejoRunner`,
   `isolation = "microvm"`, the `forgejo-runner-microvm` import), both
   `ryza-ci-<forge>` guests and its shared CI credentials: no
@@ -5511,18 +5519,21 @@ With `takeover = true`:
   `sccache-garage-key` on Ryza. The guests' state directories stay hidden
   from the slots (`legacyVMs`) until you remove them.
 
-Ryza serves `nix`, not `nix-machines`. A guest registers only its job's own label. The Machines workflow can
-run on large node slots, never on these std slots.
+Ryza serves `nix` (and `ryza-eph-2` also `nix-planner`), not `nix-machines`.
+A guest registers only its job's own label. The Machines workflow's builds
+and manifests run on large node slots; its update job runs on Ryza's
+`nix-planner` slot (HOM-215). The build job never runs on these std slots.
 
-**Capacity.** Each std slot's slice is 2 vCPU / 5 GiB (guest memory plus
-QEMU and virtiofsd). Hermes is capped at 6 GiB (gateway) plus 2 GiB
-(dashboard). Ryza has 8 vCPU / 20 GiB.
+**Capacity.** Each std slot's slice is 2 vCPU, sized at guest memory plus
+one GiB for QEMU and virtiofsd: 5 GiB for the 4 GiB slots, 9 GiB for the
+8 GiB planner. Hermes is capped at 6 GiB (gateway) plus 2 GiB (dashboard).
+Ryza has 8 vCPU / 24 GiB (HOM-215).
 
 | Slots | CPU quota | Memory caps | RAM left at the caps |
 |---|---|---|---|
 | Before takeover: 2 `nix-vm` guests + 1 slot | 8 vCPU | 14 + 5 + 8 = 27 GiB | Overcommitted at the then 24 GiB |
-| 2 (current) | 4 vCPU | 10 + 8 = 18 GiB | ≈ 2 GiB at 20 GiB |
-| 3 (requires at least 24 GiB) | 6 vCPU | 15 + 8 = 23 GiB | ≈ 1 GiB at 24 GiB |
+| 2 (current) | 4 vCPU | 5 + 9 + 8 = 22 GiB | ≈ 2 GiB at 24 GiB |
+| 3 (requires at least 28 GiB) | 6 vCPU | 5 + 9 + 5 + 8 = 27 GiB | ≈ 1 GiB at 28 GiB |
 
 Kernel, Blocky (LAN DNS), tor, nix-daemon and sshd share what's left.
 These are caps, not reservations, and the guests balloon. With three
@@ -5551,7 +5562,8 @@ get 3 h on Cerberus (6 h after PR 11) and 6 h on noosphere. A slot allows
 | uga fishing (8) | ci | `nix` | push master, PR | `REGISTRY_TOKEN` to `vars.REGISTRY` (the forge registry), ncps upload | degrades; breaks if `REGISTRY` is not a forge |
 | uga nopresh (7) | build-and-push | `nix` | push master | `REGISTRY_TOKEN` to the forge registry, ncps upload | degrades |
 | uga magos (6) | update-flake | `nix` | cron 04:00, dispatch | the job token pushes `flake.lock` to the forge | works |
-| uga omnissiah (1) | machines `update`/`manifests`/`build` | `nix`, PR 11 → `nix-machines` | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 120/60/300 min | must not land: **asserted** |
+| uga omnissiah (1) | machines `update` | `nix-planner` (HOM-215) | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 120 min | must not land on a std `nix` slot: **asserted** |
+| | machines `manifests`/`build` | `nix-machines` (PR 11) | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 60/350 min | must not land: **asserted** |
 | noo auspex (221) | ci `ci-pure` | `nix` | push master, PR | ncps upload | degrades |
 | | ci `ci-impure` | `nix` | push master, PR | ncps upload; `publish` skips unless HARBOR_* are set by hand (auspex is not in `_products.nix`) | degrades |
 | | advisories | `nix` | cron, dispatch | `ADVISORY_PR_TOKEN` (forge.noosphere.uk) | degrades |

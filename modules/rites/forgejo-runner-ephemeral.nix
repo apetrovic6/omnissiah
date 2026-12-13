@@ -212,8 +212,19 @@ in
                 );
             }
             {
-              assertion = !largeActive || lib.unique machinesLabels == [ "nix-machines" ];
-              message = "forgejoEphemeral: every Machines job must use nix-machines when large node slots are enabled.";
+              # The update job plans builds (it nix-evals the whole fleet) on
+              # Ryza's 8 GiB `nix-planner` slot (HOM-215); the build and
+              # manifests jobs stay on the large slots' nix-machines.
+              assertion =
+                !largeActive
+                || lib.all (
+                  label:
+                  builtins.elem label [
+                    "nix-machines"
+                    "nix-planner"
+                  ]
+                ) (lib.unique machinesLabels);
+              message = "forgejoEphemeral: every Machines job must use nix-machines (large slots) or nix-planner (Ryza's 8 GiB slot) when large node slots are enabled.";
             }
           ];
         })
@@ -455,6 +466,7 @@ in
       writePools =
         {
           labelOverrides ? { },
+          extraLabels ? [ ],
           poolFilter ? (_: _: true),
           suffix ? "",
         }:
@@ -470,7 +482,7 @@ in
                   maxSlots
                   trust
                   ;
-                labels = labelOverrides.${name} or pool.labels;
+                labels = (labelOverrides.${name} or pool.labels) ++ extraLabels;
                 host = forgeHosts.${pool.forge};
                 inherit (forgeSettings.${pool.forge}) login;
               }
@@ -495,13 +507,25 @@ in
         let
           spec = inventory.${machine}.slots.${slot};
           isLarge = spec.class == "large" || spec.class == "workstation";
+          # A slot may add labels of its own (spec.extraLabels) on top of
+          # whatever its class serves; only then is a slot-specific pools
+          # file needed. Everything else keeps the shared per-class file.
+          extra = spec.extraLabels or [ ];
         in
-        if spec.trustedOnly or false then
-          (if isLarge then trustedLargePoolsFile else trustedPoolsFile)
-        else if isLarge then
-          largePoolsFile
+        if extra == [ ] then
+          if spec.trustedOnly or false then
+            (if isLarge then trustedLargePoolsFile else trustedPoolsFile)
+          else if isLarge then
+            largePoolsFile
+          else
+            poolsFile
         else
-          poolsFile;
+          writePools {
+            labelOverrides = if isLarge then (fleet.largeLabels or { }) else { };
+            extraLabels = extra;
+            poolFilter = if spec.trustedOnly or false then (_: pool: pool.trust.repos != { }) else (_: _: true);
+            suffix = if spec.trustedOnly or false then "-trusted" else "";
+          };
       poolAssertions = lib.concatLists (
         lib.mapAttrsToList (
           name: pool:
@@ -590,12 +614,31 @@ in
           ]
         ) cfg.pools
       );
+      allSlotSpecs = lib.concatMap (entry: builtins.attrValues entry.slots) (
+        builtins.attrValues inventory
+      );
       classPoolAssertions = [
         {
           assertion = lib.all (
             pool: !(lib.elem "nix-machines" pool.labels || lib.elem "nix-kvm" pool.labels)
           ) pools;
           message = "forgejoEphemeral: nix-machines and nix-kvm are exclusive to the large class label overrides.";
+        }
+        {
+          # spec.extraLabels is the one per-slot label knob. It must not
+          # reintroduce the large-only labels, and it must stay unique.
+          assertion = lib.all (
+            spec:
+            let
+              extra = spec.extraLabels or [ ];
+            in
+            extra == [ ]
+            || (
+              lib.length (lib.unique extra) == lib.length extra
+              && !(lib.elem "nix-machines" extra || lib.elem "nix-kvm" extra)
+            )
+          ) allSlotSpecs;
+          message = "forgejoEphemeral: a slot's extraLabels must be unique and may not include nix-machines or nix-kvm (those stay large-class only).";
         }
       ];
       # The one LAN host guests reach: DNS and HTTPS through its Caddy guard.

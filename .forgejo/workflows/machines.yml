@@ -16,8 +16,10 @@
 # each of those runs waits for an Approve click on the pull request before it
 # starts, and the pull request can't be merged until it has run green.
 #
-# Jobs use nix-machines and run in the nodes' large one-job slots. The
-# trusted slot signs builds and uploads them to ncps from its Nix
+# The build and manifests jobs use nix-machines and run in the nodes'
+# large one-job slots; the update job plans on Ryza's 8 GiB nix-planner
+# slot (HOM-215), because it nix-evals every machine, which swaps a 4 GiB
+# slot. The trusted slot signs builds and uploads them to ncps from its Nix
 # post-build hook. The last step fails if the toplevel is not in ncps.
 #
 # Both paths substitute from ncps: a warm cache turns these builds into
@@ -88,7 +90,11 @@ jobs:
   update:
     # On a master push only the last step runs: it plans the builds.
     name: Update flake inputs or plan builds
-    runs-on: nix-machines
+    # nix-planner is Ryza's 8 GiB std slot (HOM-215): this job nix-evals every
+    # machine one at a time (rituals/machines-to-build.sh), which swaps a
+    # 4 GiB slot for 30+ min. The std class's 3 h covers this 120 min limit;
+    # the build job below (up to 350 min) stays on the large slots' nix-machines.
+    runs-on: nix-planner
     timeout-minutes: 120
     outputs:
       machines: ${{ steps.out.outputs.machines }}
