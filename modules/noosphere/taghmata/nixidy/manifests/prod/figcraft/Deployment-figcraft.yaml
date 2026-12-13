@@ -19,7 +19,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: zot.noosphere.uk/homelab/figcraft-server@sha256:b7f2ed14f7bdb71fcc0864d28cab34f4ff074a743f83fc17adc79264f2aca12b
+        - image: zot.noosphere.uk/homelab/figcraft-server@sha256:d8deb062d1cc6e4ce5ab92aff59eae746f8578f36e6f3276cada03c40086f457
           livenessProbe:
             httpGet:
               path: /healthz
