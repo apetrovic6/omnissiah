@@ -9119,6 +9119,10 @@ let
           description = "CipherSuites defines the cipher suites to use when contacting backend servers.";
           type = (types.nullOr (types.listOf types.str));
         };
+        "curvePreferences" = mkOption {
+          description = "CurvePreferences defines the key exchanges to offer when contacting backend servers.";
+          type = (types.nullOr (types.listOf types.str));
+        };
         "disableHTTP2" = mkOption {
           description = "DisableHTTP2 disables HTTP/2 for connections with backend servers.";
           type = (types.nullOr types.bool);
@@ -9176,6 +9180,7 @@ let
       config = {
         "certificatesSecrets" = mkOverride 1002 null;
         "cipherSuites" = mkOverride 1002 null;
+        "curvePreferences" = mkOverride 1002 null;
         "disableHTTP2" = mkOverride 1002 null;
         "forwardingTimeouts" = mkOverride 1002 null;
         "insecureSkipVerify" = mkOverride 1002 null;
@@ -9374,9 +9379,25 @@ let
           description = "CertificatesSecrets defines a list of secret storing client certificates for mTLS.";
           type = (types.nullOr (types.listOf types.str));
         };
+        "cipherSuites" = mkOption {
+          description = "CipherSuites defines the cipher suites to use when contacting backend servers.";
+          type = (types.nullOr (types.listOf types.str));
+        };
+        "curvePreferences" = mkOption {
+          description = "CurvePreferences defines the key exchanges to offer when contacting backend servers.";
+          type = (types.nullOr (types.listOf types.str));
+        };
         "insecureSkipVerify" = mkOption {
           description = "InsecureSkipVerify disables TLS certificate verification.";
           type = (types.nullOr types.bool);
+        };
+        "maxVersion" = mkOption {
+          description = "MaxVersion defines the maximum TLS version to use when contacting backend servers.";
+          type = (types.nullOr types.str);
+        };
+        "minVersion" = mkOption {
+          description = "MinVersion defines the minimum TLS version to use when contacting backend servers.";
+          type = (types.nullOr types.str);
         };
         "peerCertSANs" = mkOption {
           description = "PeerCertSANs defines the peer cert Subject Alternative Names used to match against SAN during the peer certificate verification.";
@@ -9412,7 +9433,11 @@ let
 
       config = {
         "certificatesSecrets" = mkOverride 1002 null;
+        "cipherSuites" = mkOverride 1002 null;
+        "curvePreferences" = mkOverride 1002 null;
         "insecureSkipVerify" = mkOverride 1002 null;
+        "maxVersion" = mkOverride 1002 null;
+        "minVersion" = mkOverride 1002 null;
         "peerCertSANs" = mkOverride 1002 null;
         "peerCertURI" = mkOverride 1002 null;
         "rootCAs" = mkOverride 1002 null;
