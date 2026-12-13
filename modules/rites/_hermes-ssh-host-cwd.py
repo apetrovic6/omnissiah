@@ -43,9 +43,9 @@ def _configured_cwd() -> str:
     profile's (agent/runtime_cwd.py): "" then, so the caller falls back to ``~``.
     """
     try:
-        from tools.terminal_scope import _terminal_scope_var
+        from terminal_backends.terminal_scope import get_terminal_scope
 
-        if _terminal_scope_var.get() is None:
+        if get_terminal_scope() is None:
             return ""
         from agent.runtime_cwd import scope_terminal_cwd
 

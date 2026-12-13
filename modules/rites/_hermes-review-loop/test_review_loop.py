@@ -1094,9 +1094,10 @@ class ManagedListener(unittest.TestCase):
         self.assertEqual(self.post(adapter, payload()), (202, {"status": "queued"}))
         self.assertEqual(self.post(adapter, payload()), (200, {"status": "duplicate"}))
         self.assertEqual(self.post(adapter, payload(), delivery="d2")[1], {"status": "coalesced"})
-        self.assertEqual(self.post(adapter, payload(), secret="n" * 47 + "x")[0], 401)
+        # Hermes hides configured route names on authentication failures.
+        self.assertEqual(self.post(adapter, payload(), secret="n" * 47 + "x")[0], 404)
         # The other forge's secret does not open this route.
-        self.assertEqual(self.post(adapter, payload(), secret=self.secrets["nixos-review-cerberus"])[0], 401)
+        self.assertEqual(self.post(adapter, payload(), secret=self.secrets["nixos-review-cerberus"])[0], 404)
         self.assertEqual(self.post(adapter, payload(), profile=None)[0], 404)  # bare URL
         self.assertEqual(self.post(adapter, payload(), profile="default")[0], 404)
         self.assertEqual(self.post(adapter, payload(), event="push")[1]["status"], "ignored")
@@ -1165,10 +1166,10 @@ class Integration(unittest.TestCase):
     def test_seams_exist(self):
         from agent.auxiliary_client import async_call_llm
         from agent.delegation_context import is_delegated_child_context  # noqa: F401
-        from gateway import run_bootstrap, run_inbound_consumer, session_context
+        from gateway import run_bootstrap, run_inbound_consumer, run_shutdown, session_context
         from gateway.run import GatewayRunner, _async_profile_runtime_scope  # noqa: F401
         from hermes_cli.plugins import PluginContext
-        from hermes_state_keys import profile_from_session_key
+        from session_keys import profile_from_session_key
         params = inspect.signature(async_call_llm).parameters
         for name in ("task", "messages", "max_tokens", "timeout", "tools"):
             self.assertIn(name, params)
@@ -1180,6 +1181,7 @@ class Integration(unittest.TestCase):
             self.assertTrue(hasattr(session_context, name), name)
         self.assertEqual(profile_from_session_key(KEY), "coder")
         self.assertIn("_nixos_review_start(runner)", inspect.getsource(run_bootstrap))
+        self.assertIn("_nixos_review_stop(worker)", inspect.getsource(run_shutdown))
         self.assertIn("_nixos_review_relation(event)", inspect.getsource(run_inbound_consumer))
         from plugins.platforms.matrix import adapter as matrix
         self.assertIn("is_falling_back", inspect.getsource(matrix.MatrixAdapter._apply_relation_metadata))

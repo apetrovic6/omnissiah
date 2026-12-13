@@ -1,13 +1,13 @@
-"""HOM-64 review loop: the Hermes 0.23 side (installed as ``gateway/nixos_review_runtime.py``).
+"""HOM-64 review loop: the Hermes 1.0 side (installed as ``gateway/nixos_review_runtime.py``).
 
 The ledger and state machine are in ``gateway/nixos_review_loop.py``; this module connects them to:
 
 * the managed webhook listener (``prepare_managed_listener``, ``queue_only_response``), called by the
   narrow patch of ``gateway/platforms/webhook.py`` in modules/rites/hermes.nix;
 * one owner-loop worker started after the gateway's adapters (``start_worker``/``stop_worker``, patched
-  into ``gateway/run_bootstrap.py``), with the ports below: ssh to stygies (stateless findings and
-  origin probes), the Matrix adapter, the coder's `review` auxiliary model (no tools), ntfy, and
-  plugin message injection;
+  into ``gateway/run_bootstrap.py`` and ``gateway/run_shutdown.py``), with the ports below: ssh to
+  stygies (stateless findings and origin probes), the Matrix adapter, the coder's `review` auxiliary
+  model (no tools), ntfy, and plugin message injection;
 * the coder plugin (``share/hermes/plugins/review-loop``): the trusted ``go`` hook and the
   ``register_review_pr`` / ``claim_review_round`` tools, which take identity only from the bound
   session context, never from tool arguments.
@@ -450,7 +450,7 @@ class GatewayPorts:
         entry = await store.lookup_by_session_key(session_key) if store is not None else None
         origin = getattr(entry, "origin", None)
         # The saved session must still be the exact coder Matrix thread the plan was posted in.
-        from hermes_state_keys import profile_from_session_key
+        from session_keys import profile_from_session_key
         platform = getattr(getattr(origin, "platform", None), "value", None)
         if (origin is None or platform != "matrix" or getattr(origin, "chat_id", None) != room
                 or getattr(origin, "thread_id", None) != thread
@@ -524,7 +524,7 @@ def bound_origin(cfg: loop.Config) -> dict:
         raise loop.LoopError("only available in a coder Matrix thread")
     if not loop.ROOM_RE.fullmatch(values["room"]) or not loop.EVENT_RE.fullmatch(values["thread"]):
         raise loop.LoopError("this conversation is not a Matrix thread")
-    from hermes_state_keys import profile_from_session_key
+    from session_keys import profile_from_session_key
     if profile_from_session_key(values["session_key"]) != cfg.profile:
         raise loop.LoopError("only available to the coder profile")
     return values
