@@ -54,7 +54,10 @@ spec:
               image: ghcr.io/kalbasit/ncps:v0.10.0-rc18
               imagePullPolicy: IfNotPresent
               name: fsck
-              resources: {}
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
               volumeMounts:
                 - mountPath: /etc/ncps/config.yaml
                   name: config

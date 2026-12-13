@@ -30,6 +30,10 @@ spec:
           image: rancher/local-path-provisioner:v0.0.34
           imagePullPolicy: IfNotPresent
           name: local-path-provisioner
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
           volumeMounts:
             - mountPath: /etc/config/
               name: config-volume

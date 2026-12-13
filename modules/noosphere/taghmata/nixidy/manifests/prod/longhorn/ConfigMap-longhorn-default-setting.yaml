@@ -2,6 +2,7 @@ apiVersion: v1
 data:
   default-setting.yaml: |-
     create-default-disk-labeled-nodes: true
+    system-managed-csi-components-resource-limits: "{\"csi-attacher\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"96Mi\"}},\"csi-provisioner\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"96Mi\"}},\"csi-resizer\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"96Mi\"}},\"csi-snapshotter\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"96Mi\"}},\"longhorn-csi-plugin\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"64Mi\"}},\"longhorn-liveness-probe\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"32Mi\"}},\"node-driver-registrar\":{\"requests\":{\"cpu\":\"5m\",\"memory\":\"32Mi\"}}}"
     priority-class: "longhorn-critical"
     node-down-pod-deletion-policy: "delete-both-statefulset-and-deployment-pod"
     disable-revision-counter: "{\"v1\":\"true\"}"

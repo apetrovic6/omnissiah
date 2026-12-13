@@ -77,6 +77,51 @@
                 # own failover. Applied through the longhorn-default-setting
                 # ConfigMap, which drives the live setting.
                 nodeDownPodDeletionPolicy = "delete-both-statefulset-and-deployment-pod";
+
+                # HOM-141: the CSI sidecars and the csi-plugin DaemonSet had
+                # no memory request, so scoring counted each container as
+                # 100m/200Mi. This setting is the chart's only knob for them
+                # (longhorn-manager applies it to the Deployments/DaemonSet
+                # it owns; longhornDriver/longhornUI have no resources value
+                # in 1.13). JSON: component name -> ResourceRequirements.
+                # KRR 2026-12-13 (78 h of VictoriaMetrics, memory = max +
+                # 15 %, CPU = p95), rounded up: attacher 76Mi, provisioner
+                # 79Mi, resizer 69Mi, snapshotter 67Mi -> 96Mi each; plugin
+                # 36Mi -> 64Mi; liveness-probe 28Mi, node-driver-registrar
+                # 26Mi -> 32Mi; all CPU p95 5m. No limits: an OOM kill of
+                # attacher/provisioner stalls volume attach/provision.
+                # Applying it restarts the CSI components (short gap in
+                # attach/provision, same as a replica-count change).
+                systemManagedCSIComponentsResourceLimits = builtins.toJSON {
+                  csi-attacher.requests = {
+                    cpu = "5m";
+                    memory = "96Mi";
+                  };
+                  csi-provisioner.requests = {
+                    cpu = "5m";
+                    memory = "96Mi";
+                  };
+                  csi-resizer.requests = {
+                    cpu = "5m";
+                    memory = "96Mi";
+                  };
+                  csi-snapshotter.requests = {
+                    cpu = "5m";
+                    memory = "96Mi";
+                  };
+                  longhorn-csi-plugin.requests = {
+                    cpu = "5m";
+                    memory = "64Mi";
+                  };
+                  longhorn-liveness-probe.requests = {
+                    cpu = "5m";
+                    memory = "32Mi";
+                  };
+                  node-driver-registrar.requests = {
+                    cpu = "5m";
+                    memory = "32Mi";
+                  };
+                };
               };
 
               # Both were BestEffort (cgroup weight 1, shared with ~150 pods);
@@ -154,19 +199,23 @@
             };
           };
 
-          # Every other pod Longhorn creates itself (share-manager, engine-image,
-          # longhorn-csi-plugin, the CSI sidecars, ui, driver-deployer) has no
-          # requests and no chart knob for them in 1.13 (the
-          # systemManagedCSIComponentsResourceLimits setting covers only the CSI
-          # pods). A namespace default request makes them Burstable when they
-          # are next created, which is enough to leave the shared BestEffort
-          # slice; their usage is tiny (share-manager CPU p95 <= 0.017).
+          # The pods Longhorn creates itself with no chart knob for requests
+          # in 1.13 (share-manager pre-pull, engine-image, ui, driver-deployer,
+          # and the recurring-job CronJobs): the CSI pods now carry explicit
+          # requests via systemManagedCSIComponentsResourceLimits above, the
+          # rest get a namespace default request, which makes them Burstable
+          # when they are next created and is enough to leave the shared
+          # BestEffort slice; their usage is tiny (share-manager CPU p95
+          # <= 0.017).
           #
           # CPU only, on purpose: instance-manager pods already carry a CPU
-          # request (guaranteed-instance-manager-cpu), so this LimitRange never
-          # touches them, and their spec can never drift from what
-          # longhorn-manager expects (a recreated instance manager restarts
-          # every engine on its node). No default limit.
+          # request (guaranteed-instance-manager-cpu) but NO memory request,
+          # so a defaultRequest.memory would be injected into them and their
+          # spec could drift from what longhorn-manager expects (a recreated
+          # instance manager restarts every engine on its node). That is also
+          # why the engine-image pods and the recurring-job CronJobs cannot
+          # get a memory request here (HOM-141): no per-component knob exists.
+          # No default limit.
           resources.limitRanges.default-cpu-request = {
             metadata.namespace = namespace;
             spec.limits = [

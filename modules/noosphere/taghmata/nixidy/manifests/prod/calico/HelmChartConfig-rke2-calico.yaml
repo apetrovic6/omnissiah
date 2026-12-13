@@ -53,3 +53,29 @@ spec:
                     requests:
                       cpu: 10m
                       memory: 64Mi
+      # No memory request before HOM-141: the scheduler's scoring
+      # counted it as 100m/200Mi. KRR 2026-12-13 (78 h of
+      # VictoriaMetrics, memory = max + 15 %, CPU = p95): 321Mi /
+      # 11m -> 384Mi / 15m. No limits. Same Installation CR
+      # override mechanism as calico-node/typha above
+      # (calicoKubeControllersDeployment field of the Installation
+      # CR, present in operator 1.42).
+      calicoKubeControllersDeployment:
+        spec:
+          template:
+            spec:
+              containers:
+                - name: calico-kube-controllers
+                  resources:
+                    requests:
+                      cpu: 15m
+                      memory: 384Mi
+    # The tigera-operator pod itself (top-level chart value, not
+    # part of the Installation CR). No memory request before
+    # HOM-141. KRR 2026-12-13: 269Mi / 8m -> 384Mi / 10m. It
+    # reconciles every Calico component; no limits, an OOM kill
+    # stalls CNI reconciliation. Runs on mars today.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 384Mi

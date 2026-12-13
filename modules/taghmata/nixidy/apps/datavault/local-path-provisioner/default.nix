@@ -45,6 +45,18 @@
 
         yamls = [ (builtins.readFile local-path-provisioner) ];
 
+        # The upstream manifest ships no resources (HOM-141): scoring counted
+        # the provisioner as 100m/200Mi. KRR 2026-12-13 (78 h of
+        # VictoriaMetrics, memory = max + 15 %, CPU = p95): 56Mi / 5m ->
+        # 64Mi / 5m. No limits: it provisions every local-path PVC (Garage,
+        # CNPG); an OOM kill stalls provisioning. `yamls` are parsed into
+        # `resources`, so this merges into the imported Deployment.
+        resources.deployments.local-path-provisioner.spec.template.spec.containers.local-path-provisioner.resources.requests =
+          {
+            cpu = "5m";
+            memory = "64Mi";
+          };
+
         resources.storageClasses.local-path = lib.mkForce {
           provisioner = "rancher.io/local-path";
           volumeBindingMode = "WaitForFirstConsumer";

@@ -11,6 +11,17 @@
 
         helm.releases.barman-cloud = {
           chart = charts.cloudnative-pg.plugin-barman-cloud;
+          values = {
+            # No requests before HOM-141: scoring counted the plugin as
+            # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
+            # max + 15 %, CPU = p95): 77Mi / 5m -> 96Mi / 5m. No limits: it
+            # serves every CNPG WAL archive/backup call; an OOM kill breaks
+            # archiving. Runs on luna today.
+            resources.requests = {
+              cpu = "5m";
+              memory = "96Mi";
+            };
+          };
         };
       };
 
