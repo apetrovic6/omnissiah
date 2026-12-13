@@ -6,7 +6,9 @@
 # PrometheusRules without breaking VictoriaMetrics alerting.
 #
 # Plus rule sets written natively here after the switch, with no
-# PrometheusRule twin (so not in _rule-overrides.json `custom_crs`): Backups.
+# PrometheusRule twin (so not in _rule-overrides.json `custom_crs`): Backups,
+# Etcd (RKE2 etcd alerts), Capacity (HOM-189 OOM/eviction/memory-pressure,
+# HOM-182 disk-full predictions).
 {
   cartographa,
   lib,
@@ -1064,4 +1066,189 @@ in
       }
     ];
   };
+
+  # Capacity (HOM-189 + HOM-182). Native only, like Backups: no PrometheusRule
+  # twin, so not in _rule-overrides.json `custom_crs`.
+  #
+  # HOM-189 complements the KPS-ported rules, which exist but do not page:
+  # KubePodCrashLooping (warning, no notify), KubeMemoryOvercommit (warning,
+  # no notify), KubeNodePressure/KubeNodeEviction (severity info, routed to
+  # null), NodeMemoryHighUtilization (warning, no notify). The rules here are
+  # the phone-delivered signals the owner asked for; the ported ones stay as
+  # dashboard context. Descheduler evictions are deliberately NOT alerted
+  # here: they go through the eviction API (the pod is deleted, no Evicted
+  # status remains) and have their own vm-descheduler rules.
+  #
+  # HOM-182: the ported NodeFilesystemSpaceFillingUp only selects
+  # job="node-exporter" (cluster nodes); the clan hosts are scraped as
+  # <host>-node jobs, so they get native rules here, generated from the same
+  # inventory as the scrapes (a new machine is covered automatically).
+  # cerberus keeps its own CerberusFilesystemSpaceFillingUp (24 h) and is
+  # excluded from the clan 24 h rule to avoid double paging; it is still
+  # covered by the 4-day and /boot rules, which cerberus.storage lacks.
+  vm-capacity =
+    let
+      clanHosts = lanHosts ++ offsiteHosts;
+      clanJobSel = lib.concatMapStringsSep "|" nodeJob clanHosts;
+      allJobSel = "node-exporter|${clanJobSel}";
+      # Pseudo filesystems fill and drain with RAM, not with disk growth;
+      # /nix/store is the same device as / on every host here.
+      fsSel = ''job=~"${allJobSel}",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"'';
+      clan24JobSel = lib.concatMapStringsSep "|" nodeJob (builtins.filter (h: h != "cerberus") clanHosts);
+      clan24Sel = ''job=~"${clan24JobSel}",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"'';
+      bootSel = ''job=~"${allJobSel}",mountpoint="/boot"'';
+      fillingUp = sel: horizon: ''
+        (
+          node_filesystem_avail_bytes{${sel}}
+          /
+          node_filesystem_size_bytes{${sel}} < 0.15
+        )
+        and
+        (
+          predict_linear(node_filesystem_avail_bytes{${sel}}[6h], ${horizon}) < 0
+        )
+        and
+        (
+          node_filesystem_readonly{${sel}} == 0
+        )
+      '';
+    in
+    {
+      metadata = meta;
+      spec.groups = [
+        {
+          name = "capacity.oom";
+          rules = [
+            {
+              alert = "KubeContainerOOMKilled";
+              # The restart delta makes a single OOM fire once (for the 10 m
+              # window after the restart), not for as long as KSM keeps
+              # reporting last_terminated_reason=OOMKilled.
+              expr = ''
+                increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[10m]) > 0
+                and on (namespace, pod, container)
+                kube_pod_container_status_last_terminated_reason{job="kube-state-metrics",reason="OOMKilled"} == 1
+              '';
+              "for" = "0m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled";
+                description = "The container restarted and its last termination reason is OOMKilled: it hit its memory limit and the kernel killed it. Check `kubectl --context default -n {{ $labels.namespace }} describe pod {{ $labels.pod }}` (Last State, limits) and `kubectl --context default -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous`. Raise the container's memory limit or fix the leak; if it repeats, look at what changed in the workload.";
+              };
+            }
+          ];
+        }
+        {
+          name = "capacity.evictions";
+          rules = [
+            {
+              alert = "KubePodPressureEvicted";
+              # kubelet node-pressure evictions leave the pod object behind
+              # with status.reason=Evicted. Descheduler evictions use the
+              # eviction API, which deletes the pod, so they never appear
+              # here (they are covered by DeschedulerEvictionSpike).
+              #
+              # Nothing here deletes Failed pods promptly (no descheduler
+              # RemoveFailedPods, terminated-pod-gc threshold 12500), so the
+              # bare gauge would page forever. The unless-offset window fires
+              # only while the eviction is fresh: it resolves on its own once
+              # the pod has been Evicted for an hour.
+              expr = ''
+                kube_pod_status_reason{job="kube-state-metrics",reason="Evicted"} == 1
+                unless
+                (kube_pod_status_reason{job="kube-state-metrics",reason="Evicted"} offset 1h == 1)
+              '';
+              "for" = "0m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "Pod {{ $labels.namespace }}/{{ $labels.pod }} was evicted by node pressure";
+                description = "The kubelet evicted this pod under node pressure (MemoryPressure/DiskPressure); the pod is left in phase Failed with reason Evicted. This is NOT a descheduler eviction (those delete the pod and are alerted by DeschedulerEvictionSpike). The alert fires for the first hour after the eviction and then resolves on its own, but the Failed pod object stays until deleted. Find the node with `kubectl --context default -n {{ $labels.namespace }} get pod {{ $labels.pod }} -o wide`, check `kubectl --context default describe node <node>` for the pressure condition and `kubectl --context default top nodes`, then delete the pod (`kubectl --context default -n {{ $labels.namespace }} delete pod {{ $labels.pod }}`); its controller reschedules it.";
+              };
+            }
+          ];
+        }
+        {
+          name = "capacity.memory";
+          rules = [
+            {
+              alert = "KubeNodeMemoryPressure";
+              # KubeNodePressure (ported) covers this at severity info/10 m
+              # and skips cordoned nodes; this is the paging signal.
+              expr = ''kube_node_status_condition{job="kube-state-metrics",condition="MemoryPressure",status="true"} == 1'';
+              "for" = "5m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "Node {{ $labels.node }} has MemoryPressure";
+                description = "The kubelet on {{ $labels.node }} reports MemoryPressure for over 5 minutes: it is evicting pods to reclaim memory. Check `kubectl --context default describe node {{ $labels.node }}` (conditions, allocatable, allocated resources) and `kubectl --context default top nodes` / `top pods -A --sort-by=memory`. Requests on terra/luna/sol run close to allocatable (KubeMemoryOvercommit); a node above its actual memory is eviction territory.";
+              };
+            }
+            {
+              alert = "KubeNodeMemoryOverAllocatable";
+              expr = ''
+                (
+                  1 -
+                  node_memory_MemAvailable_bytes{job="node-exporter"}
+                  / on (node) group_left ()
+                  kube_node_status_allocatable{job="kube-state-metrics",resource="memory"}
+                ) > 0.95
+              '';
+              "for" = "15m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "Node {{ $labels.node }} has under 5% of allocatable memory available";
+                description = "node_memory_MemAvailable_bytes on {{ $labels.node }} has been under 5% of the kubelet's allocatable memory for 15 minutes: the node is using more memory than Kubernetes thinks it can schedule, so the kubelet will evict or the kernel will OOM regardless of requests. Check `kubectl --context default top nodes` and `top pods -A --sort-by=memory`, and node_memory_MemAvailable_bytes in Grafana; move workload off the node or lower requests/limits elsewhere.";
+              };
+            }
+          ];
+        }
+        {
+          name = "capacity.filesystem";
+          rules = [
+            {
+              alert = "NodeFilesystemFullIn4Days";
+              expr = fillingUp fsSel "4 * 24 * 3600";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.instance }} {{ $labels.mountpoint }} is predicted to fill within 4 days";
+                description = "predict_linear over 6 h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} ({{ $labels.device }}) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node.";
+              };
+            }
+            {
+              alert = "ClanNodeFilesystemSpaceFillingUp";
+              expr = fillingUp clan24Sel "24 * 3600";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }} {{ $labels.mountpoint }} is predicted to fill within 24 hours";
+                description = "predict_linear over 6 h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} ({{ $labels.device }}) crossing zero within 24 hours while available is already under 15%. Check `df -h {{ $labels.mountpoint }}` and `du -xh --max-depth=2 {{ $labels.mountpoint }} | sort -h | tail` on {{ $labels.host }}; nix store/gc margins, runner workspaces and /var/lib volumes are the usual suspects. cerberus has its own CerberusFilesystemSpaceFillingUp; cluster nodes are covered by the ported NodeFilesystemSpaceFillingUp.";
+              };
+            }
+          ];
+        }
+        {
+          name = "capacity.boot";
+          rules = [
+            {
+              alert = "NodeBootSpaceLow";
+              # /boot is small (512 MiB on the cluster nodes) and fills with
+              # kernels/initrds per generation; a full /boot breaks bootctl
+              # updates long before the root disk notices. The generic
+              # 4-day/24-hour predictions above also cover /boot.
+              expr = ''
+                node_filesystem_avail_bytes{${bootSel}}
+                /
+                node_filesystem_size_bytes{${bootSel}} < 0.25
+              '';
+              "for" = "15m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.instance }} /boot is under 25% free";
+                description = "/boot on {{ $labels.instance }} ({{ $labels.device }}) has under 25% available space: NixOS generations accumulate kernels and initrds there, and a full /boot fails switch-to-configuration/bootctl updates. Check `bootctl list` and `df -h /boot` on the host, remove old generations (`nix-collect-garbage -d` or `nix-env --delete-generations` plus the boot entry cleanup the host's boot setup documents), and keep at least two good generations.";
+              };
+            }
+          ];
+        }
+      ];
+    };
 }

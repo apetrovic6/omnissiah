@@ -3409,6 +3409,310 @@
                               summary: "etcd database is over 95% of quota on mars"
                               description: "etcd's database is at 97% of its quota on mars. Writes will be rejected when it reaches the quota, freezing the cluster. Defragment or raise the quota now."
               '';
+              # vm-capacity (HOM-189 OOM/eviction/memory-pressure, HOM-182
+              # disk-full predictions), plus the two HOM-182 rewrites of
+              # ported rules: NodeFilesystemSpaceFillingUp (pseudo-fs
+              # exclusion + notify=phone) and KubePersistentVolumeFillingUp's
+              # four-day warning (notify=phone). The declining filesystem
+              # series sit at 13.6% available at 90m: under the 15%
+              # prediction gate but over the 10%/5% static gates, so only
+              # the intended alerts fire. tmpfs and cerberus are negative
+              # controls (pseudo-fs exclusion; cerberus keeps its own 24 h
+              # rule).
+              capacityUnittest = pkgs.writeText "vm-capacity-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-capacity.yaml
+                  - rules/VMRule-vm-node-exporter.yaml
+                  - rules/VMRule-vm-kubernetes-storage.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      # OOM: census restarts once at 10m with OOMKilled as its
+                      # last termination reason; crashy restarts too but its
+                      # reason is Error, so it must not alert.
+                      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics",namespace="garage-operator",pod="garage-main-block-census-abc",container="census"}'
+                        values: '0x9 1+0x30'
+                      - series: 'kube_pod_container_status_last_terminated_reason{job="kube-state-metrics",namespace="garage-operator",pod="garage-main-block-census-abc",container="census",reason="OOMKilled"}'
+                        values: '1+0x40'
+                      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics",namespace="default",pod="crashy",container="app"}'
+                        values: '0x9 1+0x30'
+                      - series: 'kube_pod_container_status_last_terminated_reason{job="kube-state-metrics",namespace="default",pod="crashy",container="app",reason="Error"}'
+                        values: '1+0x40'
+                      # A kubelet pressure eviction leaves the pod behind with
+                      # reason=Evicted (descheduler evictions delete the pod).
+                      # victim stays Evicted for 3h: the alert must fire while
+                      # the eviction is fresh and resolve on its own after 1h.
+                      - series: 'kube_pod_status_reason{job="kube-state-metrics",namespace="default",pod="victim",reason="Evicted"}'
+                        values: '1+0x180'
+                      # MemoryPressure on terra; the status="false" twin must
+                      # not alert.
+                      - series: 'kube_node_status_condition{job="kube-state-metrics",node="terra",condition="MemoryPressure",status="true"}'
+                        values: '1+0x30'
+                      - series: 'kube_node_status_condition{job="kube-state-metrics",node="terra",condition="MemoryPressure",status="false"}'
+                        values: '1+0x30'
+                      # terra uses 96% of allocatable (0.4 GB available of
+                      # 10 GB); luna is healthy at 50%.
+                      - series: 'node_memory_MemAvailable_bytes{job="node-exporter",node="terra",instance="192.168.1.138:9100"}'
+                        values: '400000000+0x30'
+                      - series: 'kube_node_status_allocatable{job="kube-state-metrics",node="terra",resource="memory"}'
+                        values: '10000000000+0x30'
+                      - series: 'node_memory_MemAvailable_bytes{job="node-exporter",node="luna",instance="192.168.1.232:9100"}'
+                        values: '5000000000+0x30'
+                      - series: 'kube_node_status_allocatable{job="kube-state-metrics",node="luna",resource="memory"}'
+                        values: '10000000000+0x30'
+                      # Declining filesystems: 1450 -> 1360 of 10000 at 90m
+                      # (13.6%), slope -1/min so both the 24 h and 4 d
+                      # predictions cross zero. mars is a cluster node, ryza a
+                      # clan host, cerberus a clan host with its own 24 h rule,
+                      # and the tmpfs twin must be excluded everywhere.
+                      - series: 'node_filesystem_avail_bytes{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+                        values: '1450-1x1000'
+                      - series: 'node_filesystem_size_bytes{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+                        values: '10000+0x1000'
+                      - series: 'node_filesystem_readonly{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+                        values: '0+0x1000'
+                      - series: 'node_filesystem_avail_bytes{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+                        values: '1450-1x1000'
+                      - series: 'node_filesystem_size_bytes{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+                        values: '10000+0x1000'
+                      - series: 'node_filesystem_readonly{job="node-exporter",node="mars",instance="192.168.1.44:9100",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+                        values: '0+0x1000'
+                      - series: 'node_filesystem_avail_bytes{job="ryza-node",host="ryza",instance="ryza",device="/dev/nvme0n1p2",fstype="btrfs",mountpoint="/"}'
+                        values: '1450-1x1000'
+                      - series: 'node_filesystem_size_bytes{job="ryza-node",host="ryza",instance="ryza",device="/dev/nvme0n1p2",fstype="btrfs",mountpoint="/"}'
+                        values: '10000+0x1000'
+                      - series: 'node_filesystem_readonly{job="ryza-node",host="ryza",instance="ryza",device="/dev/nvme0n1p2",fstype="btrfs",mountpoint="/"}'
+                        values: '0+0x1000'
+                      - series: 'node_filesystem_avail_bytes{job="cerberus-node",host="cerberus",instance="cerberus",device="/dev/sda2",fstype="ext4",mountpoint="/"}'
+                        values: '1450-1x1000'
+                      - series: 'node_filesystem_size_bytes{job="cerberus-node",host="cerberus",instance="cerberus",device="/dev/sda2",fstype="ext4",mountpoint="/"}'
+                        values: '10000+0x1000'
+                      - series: 'node_filesystem_readonly{job="cerberus-node",host="cerberus",instance="cerberus",device="/dev/sda2",fstype="ext4",mountpoint="/"}'
+                        values: '0+0x1000'
+                      # /boot: terra at 20% free (under the 25% gate), luna
+                      # healthy at 60%.
+                      - series: 'node_filesystem_avail_bytes{job="node-exporter",node="terra",instance="192.168.1.138:9100",device="/dev/nvme0n1p1",fstype="vfat",mountpoint="/boot"}'
+                        values: '200+0x30'
+                      - series: 'node_filesystem_size_bytes{job="node-exporter",node="terra",instance="192.168.1.138:9100",device="/dev/nvme0n1p1",fstype="vfat",mountpoint="/boot"}'
+                        values: '1000+0x30'
+                      - series: 'node_filesystem_avail_bytes{job="node-exporter",node="luna",instance="192.168.1.232:9100",device="/dev/nvme0n1p1",fstype="vfat",mountpoint="/boot"}'
+                        values: '600+0x30'
+                      - series: 'node_filesystem_size_bytes{job="node-exporter",node="luna",instance="192.168.1.232:9100",device="/dev/nvme0n1p1",fstype="vfat",mountpoint="/boot"}'
+                        values: '1000+0x30'
+                      # PVC with the same 13.6%-at-90m decline: the ported
+                      # four-day warning must fire and carry notify=phone.
+                      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",metrics_path="/metrics",namespace="yarr",persistentvolumeclaim="data-yarr-0"}'
+                        values: '1450-1x1000'
+                      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",metrics_path="/metrics",namespace="yarr",persistentvolumeclaim="data-yarr-0"}'
+                        values: '10000+0x1000'
+                      - series: 'kubelet_volume_stats_used_bytes{job="kubelet",metrics_path="/metrics",namespace="yarr",persistentvolumeclaim="data-yarr-0"}'
+                        values: '8550+1x1000'
+                    alert_rule_test:
+                      - eval_time: 9m
+                        alertname: KubeContainerOOMKilled
+                        exp_alerts: []
+                      - eval_time: 11m
+                        alertname: KubeContainerOOMKilled
+                        exp_alerts:
+                          - exp_labels:
+                              job: kube-state-metrics
+                              namespace: garage-operator
+                              pod: garage-main-block-census-abc
+                              container: census
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Container census in garage-operator/garage-main-block-census-abc was OOMKilled"
+                              description: "The container restarted and its last termination reason is OOMKilled: it hit its memory limit and the kernel killed it. Check `kubectl --context default -n garage-operator describe pod garage-main-block-census-abc` (Last State, limits) and `kubectl --context default -n garage-operator logs garage-main-block-census-abc -c census --previous`. Raise the container's memory limit or fix the leak; if it repeats, look at what changed in the workload."
+                      # The 10 m restart window has passed: a single OOM fires
+                      # once, not for as long as the reason gauge stays 1.
+                      - eval_time: 25m
+                        alertname: KubeContainerOOMKilled
+                        exp_alerts: []
+                      - eval_time: 5m
+                        alertname: KubePodPressureEvicted
+                        exp_alerts:
+                          - exp_labels:
+                              job: kube-state-metrics
+                              namespace: default
+                              pod: victim
+                              reason: Evicted
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Pod default/victim was evicted by node pressure"
+                              description: "The kubelet evicted this pod under node pressure (MemoryPressure/DiskPressure); the pod is left in phase Failed with reason Evicted. This is NOT a descheduler eviction (those delete the pod and are alerted by DeschedulerEvictionSpike). The alert fires for the first hour after the eviction and then resolves on its own, but the Failed pod object stays until deleted. Find the node with `kubectl --context default -n default get pod victim -o wide`, check `kubectl --context default describe node <node>` for the pressure condition and `kubectl --context default top nodes`, then delete the pod (`kubectl --context default -n default delete pod victim`); its controller reschedules it."
+                      # The pod is still Evicted, but the eviction is an hour
+                      # old: the unless-offset window resolves the alert.
+                      - eval_time: 61m
+                        alertname: KubePodPressureEvicted
+                        exp_alerts: []
+                      - eval_time: 180m
+                        alertname: KubePodPressureEvicted
+                        exp_alerts: []
+                      - eval_time: 4m
+                        alertname: KubeNodeMemoryPressure
+                        exp_alerts: []
+                      - eval_time: 6m
+                        alertname: KubeNodeMemoryPressure
+                        exp_alerts:
+                          - exp_labels:
+                              job: kube-state-metrics
+                              node: terra
+                              condition: MemoryPressure
+                              status: "true"
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Node terra has MemoryPressure"
+                              description: "The kubelet on terra reports MemoryPressure for over 5 minutes: it is evicting pods to reclaim memory. Check `kubectl --context default describe node terra` (conditions, allocatable, allocated resources) and `kubectl --context default top nodes` / `top pods -A --sort-by=memory`. Requests on terra/luna/sol run close to allocatable (KubeMemoryOvercommit); a node above its actual memory is eviction territory."
+                      - eval_time: 14m
+                        alertname: KubeNodeMemoryOverAllocatable
+                        exp_alerts: []
+                      - eval_time: 16m
+                        alertname: KubeNodeMemoryOverAllocatable
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Node terra has under 5% of allocatable memory available"
+                              description: "node_memory_MemAvailable_bytes on terra has been under 5% of the kubelet's allocatable memory for 15 minutes: the node is using more memory than Kubernetes thinks it can schedule, so the kubelet will evict or the kernel will OOM regardless of requests. Check `kubectl --context default top nodes` and `top pods -A --sort-by=memory`, and node_memory_MemAvailable_bytes in Grafana; move workload off the node or lower requests/limits elsewhere."
+                      - eval_time: 10m
+                        alertname: NodeBootSpaceLow
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: NodeBootSpaceLow
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              device: /dev/nvme0n1p1
+                              fstype: vfat
+                              mountpoint: /boot
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "192.168.1.138:9100 /boot is under 25% free"
+                              description: "/boot on 192.168.1.138:9100 (/dev/nvme0n1p1) has under 25% available space: NixOS generations accumulate kernels and initrds there, and a full /boot fails switch-to-configuration/bootctl updates. Check `bootctl list` and `df -h /boot` on the host, remove old generations (`nix-collect-garbage -d` or `nix-env --delete-generations` plus the boot entry cleanup the host's boot setup documents), and keep at least two good generations."
+                      - eval_time: 30m
+                        alertname: NodeFilesystemFullIn4Days
+                        exp_alerts: []
+                      - eval_time: 30m
+                        alertname: ClanNodeFilesystemSpaceFillingUp
+                        exp_alerts: []
+                      - eval_time: 30m
+                        alertname: NodeFilesystemSpaceFillingUp
+                        exp_alerts: []
+                      - eval_time: 30m
+                        alertname: KubePersistentVolumeFillingUp
+                        exp_alerts: []
+                      - eval_time: 90m
+                        alertname: NodeFilesystemFullIn4Days
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: mars
+                              instance: 192.168.1.44:9100
+                              device: /dev/sda1
+                              fstype: ext4
+                              mountpoint: /
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "192.168.1.44:9100 / is predicted to fill within 4 days"
+                              description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/sda1) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
+                          - exp_labels:
+                              job: ryza-node
+                              host: ryza
+                              instance: ryza
+                              device: /dev/nvme0n1p2
+                              fstype: btrfs
+                              mountpoint: /
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "ryza / is predicted to fill within 4 days"
+                              description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/nvme0n1p2) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
+                          - exp_labels:
+                              job: cerberus-node
+                              host: cerberus
+                              instance: cerberus
+                              device: /dev/sda2
+                              fstype: ext4
+                              mountpoint: /
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "cerberus / is predicted to fill within 4 days"
+                              description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/sda2) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
+                      # cerberus is excluded (its own CerberusFilesystemSpaceFillingUp
+                      # covers 24 h) and cluster nodes are not clan jobs.
+                      - eval_time: 90m
+                        alertname: ClanNodeFilesystemSpaceFillingUp
+                        exp_alerts:
+                          - exp_labels:
+                              job: ryza-node
+                              host: ryza
+                              instance: ryza
+                              device: /dev/nvme0n1p2
+                              fstype: btrfs
+                              mountpoint: /
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "ryza / is predicted to fill within 24 hours"
+                              description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/nvme0n1p2) crossing zero within 24 hours while available is already under 15%. Check `df -h /` and `du -xh --max-depth=2 / | sort -h | tail` on ryza; nix store/gc margins, runner workspaces and /var/lib volumes are the usual suspects. cerberus has its own CerberusFilesystemSpaceFillingUp; cluster nodes are covered by the ported NodeFilesystemSpaceFillingUp."
+                      # Ported 24 h prediction: now phone-delivered, and the
+                      # tmpfs twin must not produce an alert.
+                      - eval_time: 90m
+                        alertname: NodeFilesystemSpaceFillingUp
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: mars
+                              instance: 192.168.1.44:9100
+                              device: /dev/sda1
+                              fstype: ext4
+                              mountpoint: /
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "Filesystem is predicted to run out of space within the next 24 hours."
+                              description: "Filesystem on /dev/sda1, mounted on /, at 192.168.1.44:9100 has only 13.60% available space left and is filling up."
+                              runbook_url: "https://runbooks.prometheus-operator.dev/runbooks/node/nodefilesystemspacefillingup"
+                      # Ported four-day PVC prediction: now phone-delivered.
+                      - eval_time: 90m
+                        alertname: KubePersistentVolumeFillingUp
+                        exp_alerts:
+                          - exp_labels:
+                              job: kubelet
+                              metrics_path: /metrics
+                              namespace: yarr
+                              persistentvolumeclaim: data-yarr-0
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "PersistentVolume is filling up."
+                              description: "Based on recent sampling, the PersistentVolume claimed by data-yarr-0 in Namespace yarr  is expected to fill up within four days. Currently 13.6% is available."
+                              runbook_url: "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup"
+              '';
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -3442,6 +3746,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
                 cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
+                cp ${capacityUnittest} capacity-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=capacity-unittest.yaml
 
                 # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml

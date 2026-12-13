@@ -3,10 +3,10 @@
   "source_cr_count": 40,
   "summary": {
     "action:inapplicable": 13,
-    "action:preserve": 187,
+    "action:preserve": 184,
     "action:preserve_custom": 49,
     "action:replace": 1,
-    "action:rewrite": 28,
+    "action:rewrite": 31,
     "alert": 192,
     "record": 86,
     "total": 278
@@ -1718,9 +1718,9 @@
       "name": "KubePersistentVolumeFillingUp",
       "occurrence": 1,
       "kind": "alert",
-      "action": "preserve",
+      "action": "rewrite",
       "target_cr": "vm-kubernetes-storage",
-      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+      "reason": "HOM-182: deliver the four-day PVC fill prediction to ntfy (plain warnings route to null). Covers Longhorn, synology-nfs and victoria-local PVCs; local-path PVCs expose no kubelet_volume_stats (hostPath) and are covered via CNPGStorageDiskLow/Critical, GarageDiskCapacityHigh and the node filesystem rules."
     },
     {
       "cr": "prometheus-kubernetes-storage",
@@ -2158,9 +2158,9 @@
       "name": "NodeFilesystemSpaceFillingUp",
       "occurrence": 0,
       "kind": "alert",
-      "action": "preserve",
+      "action": "rewrite",
       "target_cr": "vm-node-exporter",
-      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+      "reason": "HOM-182: exclude pseudo filesystems (tmpfs/ramfs/overlay/nsfs/squashfs) whose fill rate is RAM churn, not disk growth, and deliver the 24 h prediction to ntfy (plain warnings route to null)."
     },
     {
       "cr": "prometheus-node-exporter",
@@ -2168,9 +2168,9 @@
       "name": "NodeFilesystemSpaceFillingUp",
       "occurrence": 1,
       "kind": "alert",
-      "action": "preserve",
+      "action": "rewrite",
       "target_cr": "vm-node-exporter",
-      "reason": "Preserved verbatim from pinned kube-prometheus-stack 94.6.0 render."
+      "reason": "HOM-182: exclude pseudo filesystems (tmpfs/ramfs/overlay/nsfs/squashfs) from the 4 h critical prediction too; critical is already delivered."
     },
     {
       "cr": "prometheus-node-exporter",
