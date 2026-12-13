@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Design and collaborate on files
+    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/figma.svg
+    glance/name: FigCraft
+    glance/url: https://figcraft.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: figcraft-ip-root
+  namespace: figcraft
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: figcraft.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: figcraft
+                port:
+                  number: 47900
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - figcraft.noosphere.uk
+      secretName: figcraft-tls

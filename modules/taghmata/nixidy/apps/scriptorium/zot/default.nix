@@ -61,6 +61,13 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
+              # The FigCraft server image (modules/taghmata/nixidy/apps/cogitator/figcraft):
+              # public upstream binary only, so the kubelet pulls it anonymously
+              # instead of storing a login on every node. Zot is LAN-only.
+              "homelab/figcraft-server" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
             };
         };
         log.level = "info";
