@@ -138,6 +138,7 @@
                 terra
                 sol
                 mars
+                lucius
                 ;
             };
             description = "name -> IPv4 address allowed to reach the proxy: the cluster nodes (see modules/rites/node-exporter.nix for why those and nothing wider).";
