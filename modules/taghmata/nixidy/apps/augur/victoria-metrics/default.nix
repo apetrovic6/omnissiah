@@ -99,6 +99,8 @@
 
       # Terra fails the memory headroom gate (PR 1); keep shadow singletons on
       # luna rather than evicting workloads on pressured nodes (Pending > OOM).
+      # Pinned by hostname only: luna is a worker since HOM-214, so the old
+      # control-plane nodeSelector would leave these Pending.
       lunaAffinity = {
         nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
           {
@@ -616,7 +618,6 @@
               };
               useDefaultResources = false;
               useStrictSecurity = true;
-              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
               affinity = lunaAffinity;
               resources = {
                 requests = {
@@ -652,7 +653,6 @@
               storage.emptyDir.sizeLimit = "256Mi";
               useDefaultResources = false;
               useStrictSecurity = true;
-              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
               affinity = lunaAffinity;
               resources = {
                 requests = {

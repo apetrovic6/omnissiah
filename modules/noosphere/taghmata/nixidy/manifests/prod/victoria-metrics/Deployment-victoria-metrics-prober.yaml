@@ -103,8 +103,6 @@ spec:
             - mountPath: /scripts
               name: scripts
               readOnly: true
-      nodeSelector:
-        node-role.kubernetes.io/control-plane: "true"
       securityContext:
         runAsGroup: 65534
         runAsNonRoot: true

@@ -282,7 +282,6 @@ in
               restartPolicy = "Never";
               automountServiceAccountToken = false;
               # Pure S3 server-side copy; does not need lucius or the TSDB PVC.
-              nodeSelector."node-role.kubernetes.io/control-plane" = "true";
               affinity = lunaAffinity;
               securityContext = {
                 runAsNonRoot = true;

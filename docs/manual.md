@@ -84,9 +84,9 @@ recovery before the next. A machine may hold either role or both:
 
 | Roles held | What the machine runs |
 |---|---|
-| `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra, luna) |
+| `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra) |
 | `fabricator` | RKE2 server, tainted so only the control plane runs there (mars, phobos) |
-| `skitarii` | RKE2 agent (lucius, sol) |
+| `skitarii` | RKE2 agent (lucius, sol, luna) |
 
 `fabricator` is the control plane: etcd, the ArgoCD chart, the cluster's secret
 generators. `skitarii` brings iSCSI and NFS helpers for workloads. The
