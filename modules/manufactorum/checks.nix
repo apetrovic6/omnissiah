@@ -3178,16 +3178,6 @@
                         exp_alerts:
                           - exp_labels:
                               job: node-exporter
-                              node: sol
-                              instance: sol
-                              severity: warning
-                              notify: phone
-                              alert_source: vmalert
-                            exp_annotations:
-                              summary: "sol has never reported a successful etcd snapshot backup"
-                              description: "sol is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on sol. See docs/manual.md \"Backups\"."
-                          - exp_labels:
-                              job: node-exporter
                               node: mars
                               instance: mars
                               severity: warning

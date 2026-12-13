@@ -408,6 +408,10 @@ in
               inherit clusterName;
               serverAddr = joinAddressOf self roles;
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;
+              # Pinned like the servers' (rke2/server.nix nodeIP): the machine's
+              # address in modules/cartographa/_chart.nix, not whatever kubelet
+              # picks among the CI slots' /32s and a second NIC.
+              nodeIP = self.lib.hosts.${config.networking.hostName};
               nodeLabels = [
                 "role=worker"
                 "cluster=${clusterName}"

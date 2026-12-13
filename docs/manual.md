@@ -84,15 +84,45 @@ recovery before the next. A machine may hold either role or both:
 
 | Roles held | What the machine runs |
 |---|---|
-| `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra, luna, sol) |
-| `fabricator` | RKE2 server, tainted so only the control plane runs there (mars) |
-| `skitarii` | RKE2 agent (lucius) |
+| `fabricator` + `skitarii` | RKE2 server that also takes workloads (terra, luna) |
+| `fabricator` | RKE2 server, tainted so only the control plane runs there (mars, phobos) |
+| `skitarii` | RKE2 agent (lucius, sol) |
 
 `fabricator` is the control plane: etcd, the ArgoCD chart, the cluster's secret
 generators. `skitarii` brings iSCSI and NFS helpers for workloads. The
 bare-metal workers also use a swap file on their storage drive. Nodes
 register with the founder (terra) unless `roles.fabricator.settings.joinAddress`
 is set.
+
+#### Demoting a server to an agent (HOM-214)
+
+Removing a machine's `fabricator` tag is only the target state. RKE2 can't
+turn a server into an agent in place, and etcd must lose the member
+deliberately. One node at a time, and only while every other etcd member is
+healthy:
+
+1. **Before:** the `endpoint health --cluster` of every member is healthy;
+   no CNPG primary sits on the node (`kubectl cnpg promote` another instance
+   first; a single-instance cluster just restarts); `kubectl cordon <node>`.
+   A full drain isn't needed: the pods keep running across the RKE2 switch,
+   and the node's local-path and strict-local PVs can't move anyway.
+2. **On the node:** `systemctl stop rke2-server`. Its etcd stops with it; the
+   others keep quorum (4 of 5).
+3. **Remove the etcd member** from a healthy server, never the node itself:
+   `etcdctl member remove <id>` (in `etcd-terra`, with the server-client
+   certs).
+4. **On the node:** delete the server state and the control-plane static pod
+   manifests (an agent never removes them, and kubelet would keep running
+   them):
+   `rm -rf /var/lib/rancher/rke2/server /var/lib/rancher/rke2/agent/pod-manifests/{etcd,kube-apiserver,kube-controller-manager,kube-scheduler,cloud-controller-manager}.yaml`.
+5. **Deploy** the merged change (`clan machines update <node>`): the rke2-agent
+   unit starts, joins through the founder and keeps the node object.
+6. **Relabel:** kubelet doesn't remove the server's labels from an existing
+   node object. `kubectl label node <node> node-role.kubernetes.io/control-plane- node-role.kubernetes.io/etcd- role=worker --overwrite`.
+   The etcd `VMNodeScrape` selects `role=control-plane`, so a stale label
+   is an `etcdMembersDown` alert.
+7. **Check:** the node Ready, the member list without it, every remaining
+   member healthy, then `kubectl uncordon <node>`.
 
 To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
 `NoSchedule` toleration. Do not select it for workloads that need Longhorn
@@ -3271,8 +3301,9 @@ phobos is in `backup.clients` from the start (every fabricator must be, for
 its etcd snapshots): after `clan vars generate phobos`, run
 `nix run .#borg-nas-authorized-keys`, copy the result to the NAS as
 `authorized_keys` and restart the borg-nas container, before phobos's first
-backup at 00:50 or 12:50. Adding phobos to the offsite monitoring scrape list
-(`modules/cartographa/_offsite-monitoring.nix`) is part of HOM-214's cleanup.
+backup at 00:50 or 12:50. It stays out of the offsite monitoring
+`scrapeSources` (`modules/cartographa/_offsite-monitoring.nix`): that list
+admits the nodes whose pods scrape the controllers, and phobos is tainted.
 
 ### Forgejo Actions runners
 
