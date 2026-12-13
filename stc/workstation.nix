@@ -26,10 +26,17 @@
         self.inputs.magos.nixosModules.omp
         self.inputs.magos.nixosModules.agy
         self.inputs.magos.nixosModules.claude-accounts
+        self.inputs.magos.nixosModules.strata-files
         self.nixosModules.bluetooth
         self.nixosModules.virtualisation
         self.inputs.nix-index-database.nixosModules.default
       ];
+
+      # Strata file manager (magos strata-files): the package, and niri's
+      # Super+Shift+E "File Manager" bind. Settings live in the home module
+      # (users/apetrovic/home-configuration.nix); Strata's own preferences UI
+      # can't save over the Nix-managed settings.toml.
+      magos.strata-files.enable = true;
 
       # AWS CLI profiles, one clan vars secret each (modules/rites/awscli.nix).
       # Add `<name> = "sso";` (or "keys"), then: clan vars generate --generator aws-profile-<name>
