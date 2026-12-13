@@ -103,11 +103,26 @@ healthy:
 
 1. **Before:** the `endpoint health --cluster` of every member is healthy;
    no CNPG primary sits on the node (`kubectl cnpg promote` another instance
-   first; a single-instance cluster just restarts); `kubectl cordon <node>`.
-   A full drain isn't needed: the pods keep running across the RKE2 switch,
-   and the node's local-path and strict-local PVs can't move anyway.
-2. **On the node:** `systemctl stop rke2-server`. Its etcd stops with it; the
-   others keep quorum (4 of 5).
+   first; a single-instance cluster just restarts); **pause the node's CI slot
+   and wait until it is idle**, so step 5 never waits on a job;
+   `kubectl cordon <node>`. A full drain isn't needed: the pods keep running
+   across the RKE2 switch, and the node's local-path and strict-local PVs
+   can't move anyway.
+
+   **Steps 2 to 5 are one block, done quickly:** from step 2 the node is
+   NotReady, and after 5 minutes the `unreachable` taint evicts its pods. They
+   come back (to the same node, local PVs) only once it is uncordoned.
+   sol's demotion (2026-12-13) sat NotReady for ~20 minutes behind a CI job,
+   and every pod on it restarted.
+2. **On the node:** `systemctl stop rke2-server`, then stop the control-plane
+   containers. The unit has `KillMode=process`: stopping it ends rke2,
+   kubelet and containerd but leaves every container running under its shim,
+   which keeps the workloads alive and also keeps **etcd and the apiserver
+   running**:
+   `pkill -TERM -x etcd; pkill -TERM -x kube-apiserver; pkill -TERM -x kube-scheduler; pkill -TERM -f '^kube-controller-manager '; pkill -TERM -f '^cloud-controller-manager'`.
+   The apiserver can ignore TERM for its shutdown delay; `kill -KILL` it after
+   ~30 s. Then `endpoint health --cluster` shows this member unhealthy and
+   the rest healthy (quorum held by the others).
 3. **Remove the etcd member** from a healthy server, never the node itself:
    `etcdctl member remove <id>` (in `etcd-terra`, with the server-client
    certs).
