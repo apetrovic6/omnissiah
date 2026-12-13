@@ -21,10 +21,10 @@
 # elsewhere) is skipped, which a diff would not do. A machine that is broken
 # on master is retried by every push until it is fixed (it never reaches ncps).
 #
-# One `nix eval` per machine: a slot guest has 4 GiB of memory, and evaluating
-# every machine in one process is what `ci-vm-checks` and
-# `forgejo-ephemeral-takeover` showed it can't hold. A machine that fails to
-# evaluate is listed, so its build job shows the error.
+# One `nix eval` per machine, but bounded in parallel: a slot guest has
+# limited memory, and evaluating every machine in one process is what
+# `ci-vm-checks` and `forgejo-ephemeral-takeover` showed it can't hold. A
+# machine that fails to evaluate is listed, so its build job shows the error.
 #
 # Usage:  ./rituals/machines-to-build.sh [FLAKE]     (default: .)
 # stdout: a JSON array of check names to build, e.g. ["cerberus","ryza"]
@@ -36,6 +36,24 @@ set -euo pipefail
 flake=${1:-.}
 ncps=${NCPS_URL:-https://ncps.noosphere.uk}
 system=x86_64-linux
+
+# Concurrency, sized for the planner slot (ryza-eph-2, 8 GiB guest;
+# modules/rites/_ci-slots.nix `planner`, HOM-215). Measured peak RSS of one
+# fresh `nix eval` of each machine's toplevel, on a workstation (HOM-215):
+#
+#   enginseer ~5.3 GiB      phalanx ~4.1 GiB      stygies/ryza ~2.2 GiB
+#   the other nine ~1.3-1.7 GiB
+#
+# Two concurrent evals must stay under ~6 GiB, leaving ~2 GiB of the 8 GiB
+# guest for the nix daemon, the rest of this script and the OS. Measured
+# concurrently (not the sum of the isolated peaks above): enginseer plus any
+# peer is ~6.5 GiB (too much), phalanx plus one peer is ~5.7 GiB, and three
+# small machines are ~5.0 GiB. So enginseer is evaluated alone first, then
+# the rest `parallel` at a time (phalanx overlaps at most one peer).
+parallel=2
+# The one machine whose eval must not overlap another (see above). If a
+# machine ever grows a bigger toplevel than enginseer's, it belongs here too.
+alone=enginseer
 
 # HTTP status of a URL. The slot PATH (slotToolset) has curl; the shared
 # minimum (_ci-toolset.nix) does not, so ask node when curl is missing.
@@ -55,6 +73,38 @@ vm=$(nix eval --json "$flake#legacyPackages.$system.ciVmChecks")
 machines=$(jq -r -n --argjson c "$checks" --argjson h "$hosts" --argjson vm "$vm" \
   '$c - ($c - $h) - $vm | .[]')
 
+# Evaluate one machine's toplevel and write its result (OK<tab>drv<tab>out,
+# or FAIL) to $tmp/$m. `nix eval` fails (set -e is off here) for a broken
+# machine; the result file records that so the machine is still listed.
+eval_one() {
+  local m=$1
+  if paths=$(nix eval --json "$flake#checks.$system.$m" \
+    --apply 'd: { drv = d.drvPath; out = d.outPath; }' 2>/dev/null); then
+    printf 'OK\t%s\t%s\n' "$(jq -r .drv <<<"$paths")" "$(jq -r .out <<<"$paths")" >"$tmp/$m"
+  else
+    printf 'FAIL\n' >"$tmp/$m"
+  fi
+}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export flake system tmp
+export -f eval_one
+
+# enginseer first, alone; then the rest in parallel. The order of `machines`
+# (alphabetical, from the checks attrset) is preserved for the output below.
+rest=()
+for m in $machines; do
+  if [ "$m" = "$alone" ]; then
+    eval_one "$m" # too big to share a slot: run it before the parallel pool
+  else
+    rest+=("$m")
+  fi
+done
+if [ ${#rest[@]} -gt 0 ]; then
+  printf '%s\n' "${rest[@]}" |
+    xargs -P "$parallel" -n1 bash -c 'eval_one "$1"' _
+fi
+
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 {
   echo "### Machines to build"
@@ -65,14 +115,12 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 build=()
 for m in $machines; do
-  if ! paths=$(nix eval --json "$flake#checks.$system.$m" \
-    --apply 'd: { drv = d.drvPath; out = d.outPath; }' 2>/dev/null); then
+  IFS=$'\t' read -r ok drv out <"$tmp/$m" || true
+  if [ "$ok" != OK ]; then
     status="eval failed: build"
     drv="-"
     build+=("$m")
   else
-    drv=$(jq -r .drv <<<"$paths")
-    out=$(jq -r .out <<<"$paths")
     hash=$(basename "$out" | cut -c1-32)
     code=$(http_code "$ncps/$hash.narinfo")
     case "$code" in
