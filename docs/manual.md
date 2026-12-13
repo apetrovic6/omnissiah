@@ -143,6 +143,47 @@ To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
 `NoSchedule` toleration. Do not select it for workloads that need Longhorn
 PVCs. Only Luna, Sol and Terra may announce MetalLB's LAN VIPs.
 
+### Scheduler scoring (request headroom)
+
+RKE2 runs kube-scheduler with no `--config` (default profile). For **scoring**
+the scheduler counts every container *without* requests as 100m CPU / 200Mi.
+terra has ~28 such containers, luna ~20, sol ~16, so in scheduler terms terra
+and luna are >100% requested while sol is not. `NodeResourcesFit`
+(LeastAllocated) then scores the over-full nodes ~0, and
+`NodeResourcesBalancedAllocation` caps its fractions at 1, so those same
+over-full nodes look "perfectly balanced" (100) while sol loses points;
+`ImageLocality` tips the result to whichever node already has the image.
+Verified with probe pods (2026-12-13): bare 50m/320Mi pods whose image is on
+every node landed 4/4 on luna and never on sol, and descheduler evictions from
+terra went back to terra.
+
+The fix (`modules/taghmata/rke2/scheduler-scoring.nix`, owner-approved
+2026-12-13) writes `/etc/rancher/rke2/scheduler-config.yaml` and passes
+`--kube-scheduler-arg=config=…` plus `--kube-scheduler-extra-mount=…:…:ro` on
+the fabricators. One `default-scheduler` profile: `NodeResourcesFit` score
+weight raised to 5 (LeastAllocated, cpu/memory weight 1) so request headroom
+dominates, and `NodeResourcesBalancedAllocation` disabled in `score`. Everything
+else stays default. With `--config` the scheduler reads
+`clientConnection.kubeconfig` and `leaderElection` from the file (rke2's
+`--kubeconfig`/`--profiling` are deprecated and ignored), while the
+authn/authz-kubeconfig and TLS/serving flags rke2 sets still apply. The config
+was validated offline with the pinned `v1.35.10+rke2r1` kube-scheduler via
+`--write-config-to` (report `~/.herdr/notes/sched-scoring.md`).
+
+**Verify with a probe pod.** Schedule a bare pod with small requests and an
+image already present on every node, e.g.
+`kubectl --context default run sched-probe --image=<image-on-all-nodes> --restart=Never --overrides='{"spec":{"containers":[{"name":"sched-probe","image":"<image-on-all-nodes>","resources":{"requests":{"cpu":"50m","memory":"320Mi"}}}]}}'`
+then `kubectl --context default get pod sched-probe -o wide`. It should land on
+the node with the most request headroom (sol), not pile onto luna/terra.
+Repeat a few times; delete the pod between runs. Before the fix it landed on
+luna every time.
+
+**Rollout.** The flags rewrite `rke2-server.service` and restart the control
+plane, and a config-content change restarts it via `restartTriggers`. Deploy
+**one fabricator at a time** (like the etcd-metrics flag, PR #385), waiting for
+the node Ready, etcd healthy and the scheduler pod running before the next.
+Only the fabricators (terra, mars, phobos) change; agents are untouched.
+
 ### Off-site metrics (HOM-11)
 
 Prometheus pulls Cypramundi and Alfrost over a separate Clan WireGuard
