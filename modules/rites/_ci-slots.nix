@@ -64,6 +64,11 @@
 #                     dispatcher and serve only pools with non-empty trust.repos
 #                     (requires Forgejo >= 16 run_id, trustedJobs, and
 #                     egress.trusted).
+#     extraLabels     optional list (default []): runner labels this one slot
+#                     serves on top of whatever its class serves. Labels are
+#                     otherwise per POOL and per class, never per slot
+#                     (forgejo-runner-ephemeral.nix `classPoolsFile`); this is
+#                     the one per-slot knob, e.g. ryza-eph-2's `nix-planner`.
 #
 # The takeover (HOM-32 PR 12, operator flip; docs/manual.md "Ryza takeover"): the
 # arguments below. Flip them here, never per machine: dispatcher and slot
@@ -80,10 +85,12 @@
 #   untrustedTakeover the operator's acknowledgement that, with trust or
 #                     trusted egress off, pilot's master publish fails and
 #                     slot-run master builds don't reach ncps.
-#   ryzaSlots         2 or 3. Two 5 GiB std slices plus Hermes's 6 + 2 GiB caps
-#                     use up to 18 of Ryza's 20 GiB. Three cap at 23 GiB:
-#                     _ryza-memory.nix must specify at least 24 GiB for that mode.
-#                     With 3, check host memory pressure under load.
+#   ryzaSlots         2 or 3. Two std slices (ryza-eph-1 at 4 GiB, ryza-eph-2 an
+#                     8 GiB planner) cap at 5 + 9 GiB plus Hermes's 6 + 2 GiB
+#                     caps: 22 of Ryza's 24 GiB. Three add a 4 GiB std slice and
+#                     cap at 27 GiB, so _ryza-memory.nix must specify at least
+#                     28 GiB for that mode. With 3, check host memory pressure
+#                     under load.
 # The fleet module asserts the preconditions (forgejo-runner-ephemeral.nix).
 #
 # The three bare-metal nodes have independent operator gates (docs/manual.md "Large
@@ -124,6 +131,16 @@ let
     memory = 4;
     class = "std";
   };
+  # ryza-eph-2 (HOM-215): a std-class slot with an 8 GiB guest (9 GiB slice)
+  # plus the `nix-planner` label for the Machines workflow's update job. It
+  # keeps `nix` so the slot still takes ordinary std jobs while not planning.
+  planner =
+    index:
+    (std index)
+    // {
+      memory = 8;
+      extraLabels = [ "nix-planner" ];
+    };
   nodeNames = [
     "luna"
     "sol"
@@ -276,10 +293,12 @@ in
           else
             [ ]
         );
-        # After takeover the CI slices plus Hermes cap at 18 GiB for two
-        # slots, leaving a nominal 2 GiB on the 20 GiB VM for the kernel,
-        # Blocky, tor, nix-daemon and sshd. Three cap at 23 GiB and require
-        # at least 24 GiB. Caps, not reservations: the guests balloon.
+        # After takeover the CI slices plus Hermes cap at 22 GiB for two
+        # slots (5 GiB for ryza-eph-1, 9 GiB for the 8 GiB planner), leaving
+        # a nominal 2 GiB on the 24 GiB VM for the kernel, Blocky, tor,
+        # nix-daemon and sshd. Three add another 5 GiB slice and cap at
+        # 27 GiB, requiring at least 28 GiB. Caps, not reservations: the
+        # guests balloon.
         slots = {
           ryza-eph-1 = std 1;
         }
@@ -287,13 +306,13 @@ in
           if !takeover then
             { }
           else if ryzaSlots == 2 then
-            { ryza-eph-2 = std 2; }
+            { ryza-eph-2 = planner 2; }
           else if ryzaSlots == 3 then
             assert
-              ryzaMemory >= 24
-              || throw "3 CI slots on Ryza require at least 24 GiB of VM RAM; set ryzaSlots = 2 or raise Ryza's RAM in _ryza-memory.nix.";
+              ryzaMemory >= 28
+              || throw "3 CI slots on Ryza require at least 28 GiB of VM RAM (two std slices plus the 8 GiB planner slice and Hermes cap at 27 GiB); set ryzaSlots = 2 or raise Ryza's RAM in _ryza-memory.nix.";
             {
-              ryza-eph-2 = std 2;
+              ryza-eph-2 = planner 2;
               ryza-eph-3 = std 3;
             }
           else

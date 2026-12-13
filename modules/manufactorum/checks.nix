@@ -2085,7 +2085,7 @@
               ack = data { untrustedTakeover = true; };
               threeSlots = data {
                 ryzaSlots = 3;
-                ryzaMemory = 24;
+                ryzaMemory = 28;
               };
               off = data { takeover = false; };
               trusted = fleet: fleet // { trustedJobs = true; };
@@ -2153,6 +2153,7 @@
                       slice = sliceOf cfg "forgejo-ephemeral${lib.optionalString (index != 1) (toString index)}";
                     in
                     {
+                      memory = cfg.services.imperium.forgejoEphemeral.inventory.ryza.slots.${slot}.memory;
                       oom = map (unit: cfg.systemd.services.${unit}.serviceConfig.OOMScoreAdjust or null) [
                         "microvm@${slot}"
                         "microvm-virtiofsd@${slot}"
@@ -2182,15 +2183,17 @@
                   builtins.attrNames cfg.sops.secrets
                 ))
                 && builtins.attrNames cfg.services.imperium.forgejoEphemeral.internal.slotctlSlots == slots
-                # Each std slice is 2 vCPU / 5 GiB (L6 in the PR 12 review).
+                # Each std slice is 2 vCPU; ryza-eph-1 is 5 GiB and the
+                # 8 GiB planner ryza-eph-2 is 9 GiB (guest + 1 for QEMU).
                 && lib.all (
                   slot:
                   let
-                    index = cfg.services.imperium.forgejoEphemeral.inventory.ryza.slots.${slot}.index;
+                    spec = cfg.services.imperium.forgejoEphemeral.inventory.ryza.slots.${slot};
+                    index = spec.index;
                     slice = sliceOf cfg "forgejo-ephemeral${lib.optionalString (index != 1) (toString index)}";
                   in
                   slice.CPUQuota == "200%"
-                  && slice.MemoryMax == "5G"
+                  && slice.MemoryMax == "${toString (spec.memory + 1)}G"
                   && cfg.systemd.network.networks ? "20-vm-eph-${toString index}"
                   &&
                     cfg.microvm.vms.${slot}.config.config.systemd.network.networks."10-uplink".address
@@ -2848,12 +2851,16 @@
                 ryza-eph-3 = 3;
               };
             assert on.hosts.ryza.slots.ryza-eph-1 == off.hosts.ryza.slots.ryza-eph-1;
+            assert on.hosts.ryza.slots.ryza-eph-2.memory == 8;
+            assert on.hosts.ryza.slots.ryza-eph-2.extraLabels == [ "nix-planner" ];
+            assert !(on.hosts.ryza.slots.ryza-eph-1 ? extraLabels);
+            assert on.hosts.ryza.slots.ryza-eph-2.vcpu == 2 && on.hosts.ryza.slots.ryza-eph-2.class == "std";
             assert on.hosts.ryza.legacyVMs == off.hosts.ryza.legacyVMs ++ retiredVMs;
             assert
               !(builtins.tryEval
                 (data {
                   ryzaSlots = 3;
-                  ryzaMemory = 23;
+                  ryzaMemory = 27;
                 }).hosts.ryza.slots
               ).success;
             assert !(builtins.tryEval (data { ryzaSlots = 4; }).hosts.ryza.slots).success;
@@ -2881,7 +2888,7 @@
                 null
               ]
               && s.high == null
-              && s.MemoryMax == "5G"
+              && s.MemoryMax == "${toString (s.memory + 1)}G"
             ) (ryzaProtection sc);
             # Ryza's free-space floor is unchanged (std overlay + /var + 10 GiB);
             # the /var share is the std class's (HOM-57), not inventory data.
@@ -2910,8 +2917,8 @@
                 1000
                 1000
               ]
-              && s.high == "4864M"
-              && s.MemoryMax == "5G"
+              && s.high == "${toString (s.memory * 1024 + 768)}M"
+              && s.MemoryMax == "${toString (s.memory + 1)}G"
             ) (ryzaProtection protectedRyza);
             # Ryza keeps its SNAT addresses on its uplink: no dummy, no extra unit.
             assert
