@@ -58,6 +58,7 @@ with `_` are skipped and must be imported explicitly.
 | `alfrost` | VPS |
 | `terra`, `luna`, `sol` | Bare-metal `taghmata` nodes: control plane and workloads. terra founded the cluster |
 | `mars` | `taghmata` control-plane node (Proxmox VM) that takes no workloads |
+| `phobos` | `taghmata` control-plane node (VM on pve, cerberus's Proxmox host) that takes no workloads (HOM-214) |
 | `lucius` | Opt-in `taghmata` worker on pve2; no CI slot, Longhorn storage or VIP announcements |
 | `servitor` | Banana Pi BPI-M5 single-board computer; not part of the cluster |
 | `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
@@ -3232,6 +3233,46 @@ Cerberus Caddy accepts Stygies requests only for the two Forgejo instances,
 NCPS, and Harbor. Stygies pins the three noosphere names to Cerberus, whose
 `*.noosphere.uk` vhost proxies to Traefik. Stygies's Hermes and Nix builder
 egress policy still blocks direct access to the Traefik VIP.
+
+### phobos
+
+phobos is an RKE2 server VM on pve, cerberus's Proxmox host (HOM-214): the
+third etcd failure domain next to a bare-metal server and mars (pve2). It has
+only the `fabricator` tag, so it is tainted to the control plane. It is
+created by hand (pve has no tofunix provider); these are its settings:
+
+| Setting | Value |
+|---|---|
+| Machine, BIOS | q35, SeaBIOS (disko installs BIOS GRUB, like mars) |
+| CPU | 2 cores, type `host` |
+| Memory | 5120 MiB, ballooning off |
+| Disk | 60 GiB, VirtIO SCSI single, `scsi0`, discard on, IO thread on, on the pve NVMe with the low fsync latency (etcd) |
+| Network | VirtIO on `vmbr0`, MAC `BC:24:11:5A:6E:04` |
+| Watchdog | `qm set <id> --watchdog model=i6300esb,action=reset` (the UI can't add one) |
+| Options | QEMU guest agent on; start at boot on |
+
+Its address, 192.168.1.236, is static in networkd and matched by that MAC
+(`machines/phobos/network.nix`); reserve it on the router for the MAC too.
+
+Install, from the operator machine:
+
+1. On the VM console (NixOS minimal ISO): `sudo systemctl start sshd` and
+   `sudo passwd root`. Find its DHCP address by the MAC (`ip neigh`).
+2. `clan vars generate phobos`, then
+   `clan machines install phobos --target-host root@<installer-ip> --update-hardware-config nixos-facter --phases disko,install,reboot`.
+   clan prompts for the root password.
+3. Commit `machines/phobos/facter.json` and the new vars, and push them.
+4. RKE2 joins through the founder: check `kubectl --context default get node phobos`
+   (Ready, tainted), the etcd member list (5 members until HOM-214 demotes two
+   servers), etcd health on every member, and that `ip -4 addr` on phobos shows
+   only 192.168.1.236.
+
+phobos is in `backup.clients` from the start (every fabricator must be, for
+its etcd snapshots): after `clan vars generate phobos`, run
+`nix run .#borg-nas-authorized-keys`, copy the result to the NAS as
+`authorized_keys` and restart the borg-nas container, before phobos's first
+backup at 00:50 or 12:50. Adding phobos to the offsite monitoring scrape list
+(`modules/cartographa/_offsite-monitoring.nix`) is part of HOM-214's cleanup.
 
 ### Forgejo Actions runners
 

@@ -3196,6 +3196,16 @@
                             exp_annotations:
                               summary: "mars has never reported a successful etcd snapshot backup"
                               description: "mars is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars. See docs/manual.md \"Backups\"."
+                          - exp_labels:
+                              job: node-exporter
+                              node: phobos
+                              instance: phobos
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "phobos has never reported a successful etcd snapshot backup"
+                              description: "phobos is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos. See docs/manual.md \"Backups\"."
               '';
               # vm-etcd rules (etcd-metrics): the label set the VMNodeScrape
               # carries in production, job="etcd" plus node=<hostname> and
