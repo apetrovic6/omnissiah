@@ -94,6 +94,7 @@ let
         terra
         sol
         mars
+        lucius
         ;
     };
   };

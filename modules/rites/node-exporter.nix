@@ -91,6 +91,7 @@
               terra
               sol
               mars
+              lucius
               ;
           };
           description = "name -> IPv4 address allowed to scrape: the cluster nodes.";
