@@ -29,6 +29,7 @@ in
     # self.inputs.magos.homeManagerModules.default
     self.inputs.magos.homeModules.skills
     self.inputs.magos.homeModules.herdr
+    self.inputs.magos.homeModules.strata-files
     self.inputs.omnishell.homeManagerModules.default
 
     ./git.nix
@@ -37,6 +38,9 @@ in
   ];
 
   nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
+
+  # Follows the machine: on wherever stc/workstation.nix enables Strata.
+  magos.strata-files.enable = osConfig.magos.strata-files.enable or false;
 
   # PipeASIO (Rocksmith, via nixos-rocksmith overlay applied to HM's own
   # nixpkgs) builds against Wine's MSVC cross-toolchain → xwin-fetch-msvc
