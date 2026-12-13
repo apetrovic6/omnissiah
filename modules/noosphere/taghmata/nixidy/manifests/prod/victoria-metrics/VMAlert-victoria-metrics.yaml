@@ -31,8 +31,6 @@ spec:
   managedMetadata:
     labels:
       app.kubernetes.io/part-of: victoria-metrics
-  nodeSelector:
-    node-role.kubernetes.io/control-plane: "true"
   notifier:
     url: http://vmalertmanager-victoria-metrics.observability.svc.cluster.local:9093
   remoteRead:

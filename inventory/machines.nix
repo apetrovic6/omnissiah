@@ -89,7 +89,6 @@ in
       tags = [
         "base"
         "taghmata"
-        "fabricator"
         "skitarii"
       ];
       deploy.targetHost = "root@${hosts.luna}";

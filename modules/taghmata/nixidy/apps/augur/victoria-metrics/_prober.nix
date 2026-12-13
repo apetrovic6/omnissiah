@@ -86,7 +86,6 @@ in
         spec = {
           serviceAccountName = name;
           automountServiceAccountToken = true;
-          nodeSelector."node-role.kubernetes.io/control-plane" = "true";
           affinity = lunaAffinity;
           securityContext = {
             runAsNonRoot = true;

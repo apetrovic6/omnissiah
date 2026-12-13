@@ -110,7 +110,6 @@ rec {
       # back them up just after, staggered so the NAS (and the pve2 disk under
       # mars) sees one client at a time. Mars took about 31 s for its snapshot.
       terra = "*-*-* 00,12:10:00";
-      luna = "*-*-* 00,12:20:00";
       mars = "*-*-* 00,12:40:00";
       phobos = "*-*-* 00,12:50:00";
     };
