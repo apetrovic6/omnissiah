@@ -102,6 +102,10 @@ spec:
               scheme: HTTPS
             periodSeconds: 10
           name: frr
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -131,6 +135,10 @@ spec:
             - /etc/frr_reloader/frr-reloader.sh
           image: quay.io/frrouting/frr:10.6.2
           name: reloader
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
           volumeMounts:
             - mountPath: /var/run/frr
               name: frr-sockets
@@ -148,6 +156,10 @@ spec:
           ports:
             - containerPort: 9141
               name: frrmetricshttps
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
           volumeMounts:
             - mountPath: /var/run/frr
               name: frr-sockets
@@ -178,6 +190,10 @@ spec:
                   fieldPath: metadata.name
           image: quay.io/frrouting/frr:10.6.2
           name: frr-status
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
           volumeMounts:
             - mountPath: /var/run/frr
               name: frr-sockets

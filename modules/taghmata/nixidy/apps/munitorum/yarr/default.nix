@@ -79,9 +79,17 @@
           # Python, not .NET: no GC tuning (HOM-139).
           dotnetGcTuning = false;
           # Audio-based subtitle sync (ffsubsync) decodes whole audio tracks;
-          # keep it from taking over a 4-core node.
+          # keep it from taking over a 4-core node (the CPU limit predates
+          # HOM-141 and stays).
+          #
+          # No memory request before HOM-141: scoring counted bazarr as
+          # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
+          # max + 15 %, CPU = p95): 326Mi / 211m -> 384Mi / 225m. The CPU
+          # request rises from 100m to its p95 (ffsubsync bursts); no memory
+          # limit, the pattern here never set one.
           resources = {
-            requests.cpu = "100m";
+            requests.cpu = "225m";
+            requests.memory = "384Mi";
             limits.cpu = "1";
           };
         })

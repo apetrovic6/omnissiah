@@ -33,6 +33,30 @@
                 cpu = "10m";
                 memory = "64Mi";
               };
+              # The four sidecar containers of the frr-k8s DaemonSet had no
+              # requests at all (HOM-141): scoring counted each as 100m/200Mi
+              # on every node the DaemonSet covers (luna, sol, terra, mars,
+              # phobos today). KRR 2026-12-13 (78 h, memory = max + 15 %,
+              # CPU = p95), rounded up: frr 51Mi/5m -> 64Mi/5m, frr-metrics
+              # 58Mi/7m -> 64Mi/10m, frr-status 42Mi/5m -> 64Mi/5m, reloader
+              # 16Mi/5m -> 16Mi/5m. No limits: an OOM kill of frr drops BGP
+              # sessions on that node.
+              frr-k8s.frrk8s.frr.resources.requests = {
+                cpu = "5m";
+                memory = "64Mi";
+              };
+              frr-k8s.frrk8s.frrMetrics.resources.requests = {
+                cpu = "10m";
+                memory = "64Mi";
+              };
+              frr-k8s.frrk8s.frrStatus.resources.requests = {
+                cpu = "5m";
+                memory = "64Mi";
+              };
+              frr-k8s.frrk8s.reloader.resources.requests = {
+                cpu = "5m";
+                memory = "16Mi";
+              };
               # The controller was missed in #132 (speaker/frr only). 7 days
               # of VictoriaMetrics ending 2026-12-10: CPU p95 1.6m / max
               # 1.7m, working set p95 94Mi / max 94Mi -> 10m / 128Mi. It

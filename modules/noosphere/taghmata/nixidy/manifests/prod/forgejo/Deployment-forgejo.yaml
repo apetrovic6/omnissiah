@@ -76,7 +76,10 @@ spec:
             periodSeconds: 10
             successThreshold: 1
             timeoutSeconds: 1
-          resources: {}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

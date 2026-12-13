@@ -70,6 +70,15 @@
           values = {
             image.tag = "17.0.3";
             replicaCount = 1; # TODO: Implement Redis / Valkey for high availability
+            # No requests before HOM-141: scoring counted forgejo as
+            # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
+            # max + 15 %, CPU = p95): 348Mi / 50m -> 384Mi / 50m. No limits:
+            # a git push or CI burst must not OOM-kill the forge. Runs on
+            # terra today.
+            resources.requests = {
+              cpu = "50m";
+              memory = "384Mi";
+            };
             containerSecurityContext = {
               allowPrivilegeEscalation = false;
               capabilities = {

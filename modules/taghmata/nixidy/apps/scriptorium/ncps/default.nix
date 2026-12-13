@@ -354,6 +354,15 @@
               enabled = true;
               schedule = "0 3 * * *"; # 3 AM nightly (2 AM is the CNPG backup)
               repair = true;
+              # No requests before HOM-141: scoring counted the nightly job
+              # as 100m/200Mi. KRR has no data for it (short-lived pod), so
+              # the brief's small default: 32Mi / 10m. Note the GOMEMLIMIT
+              # comment above: fsck peaked at ~96Mi once; the request is for
+              # scheduling weight, not a cap, and it runs at 3 AM. No limits.
+              resources.requests = {
+                cpu = "10m";
+                memory = "32Mi";
+              };
             };
 
             # `service` and `ingress` are top-level chart values, NOT part of
