@@ -2955,6 +2955,68 @@ A plain vault member's `fetch` also initialises an empty remote (tested CLI to
 CLI in the VM test, not with the plugin). The admin-assisted first device in
 "Adding a device" stays the documented way until that is tried in Obsidian.
 
+### FigCraft (HOM-219)
+
+FigCraft is a self-hosted Figma clone: the desktop app plus a collaboration
+server that stores files and runs live sessions. The server
+(`apps/cogitator/figcraft`, image from upstream's release binary, built by
+`nix build .#figcraft-server-image` and pushed to **Zot**, not Harbor) runs one
+pod in namespace `figcraft` with a 5 Gi Longhorn volume at `/data`.
+
+- **Server:** `https://figcraft.noosphere.uk`, INTERNAL ONLY, exactly like
+  excalidraw/obsidian: LAN Traefik, Blocky maps noosphere.uk to the Traefik
+  VIP, the newt resource `noosphere` carries it over the Pangolin VPN. Public
+  DNS answers the name too, but Pangolin has no public resource for it, so the
+  VPS answers 404. **Never make it public:** there are no accounts, and a share
+  link (or join code) IS the access. `open_publish = false`.
+- **State:** one data directory (`/data`) with per-file snapshots and logs,
+  `links.json` and a plain-text `server.key`, a LOCK file (one replica). The
+  Longhorn `longhorn` class gives it the default daily snapshot and NAS backup.
+- **Config:** a ConfigMap (`server.toml`) with `listen 0.0.0.0:47900`,
+  `data /data`, `public_url wss://figcraft.noosphere.uk/`,
+  `trusted_proxy 10.42.0.0/16` (the pod CIDR, so only Traefik's X-Forwarded-For
+  is believed) and `open_publish = false`.
+
+**Build and push the image** (Zot is LAN-only; `ci` is the zot-push-auth push
+user, its password read from the clan var, never written down):
+
+```sh
+nix build .#figcraft-server-image
+nix shell nixpkgs#skopeo --command bash -c '
+  ZOT_PASSWORD="$(clan vars get terra zot-push-auth/password)"
+  skopeo copy docker-archive:result \
+    --dest-creds "ci:$ZOT_PASSWORD" \
+    docker://zot.noosphere.uk/homelab/figcraft-server:0.20.0
+'
+# The deployment pins the digest (image@sha256:…). Verify it and, if it ever
+# differs, update the `digest` line in apps/cogitator/figcraft/default.nix:
+skopeo inspect --no-creds --raw docker://zot.noosphere.uk/homelab/figcraft-server:0.20.0 | sha256sum
+```
+
+`homelab/figcraft-server` is anonymous-read (like `homelab/borg-nas`), so the
+kubelet pulls with no imagePullSecret; the nodes reach `zot.noosphere.uk` on the
+LAN with its Let's Encrypt certificate and need no registries.yaml entry.
+
+**Publishing** needs the server key (there are no accounts; with the key anyone
+can publish and manage links, so keep it to yourself). Get the address with the
+key from the pod (or read the raw file from the PVC):
+
+```sh
+kubectl --context default -n figcraft exec deploy/figcraft -- figcraft-server --data /data key
+# prints wss://figcraft.noosphere.uk/?key=…  (the raw key: /data/server.key)
+```
+
+In each desktop app: **File ▸ Publish to server…** with that address, and set
+**Preferences ▸ Server** to `wss://figcraft.noosphere.uk/` (for a private server,
+sharing with join codes needs the key in the address, under
+**Share ▸ Advanced ▸ Publish to another server…**).
+
+**Upgrade:** the app and server must move together (weekly upstream releases; the
+data directory needs no migration). Bump `version` in `services/figcraft/package.nix`,
+rebuild, push the new tag, update the pinned `digest` in
+`apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
+time.
+
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the

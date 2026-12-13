@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: figcraft
+  name: figcraft
+  namespace: figcraft
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: figcraft
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: figcraft
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - image: zot.noosphere.uk/homelab/figcraft-server@sha256:b7f2ed14f7bdb71fcc0864d28cab34f4ff074a743f83fc17adc79264f2aca12b
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+          name: figcraft
+          ports:
+            - containerPort: 47900
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /etc/figcraft
+              name: config
+              readOnly: true
+            - mountPath: /data
+              name: data
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: figcraft-config
+          name: config
+        - name: data
+          persistentVolumeClaim:
+            claimName: figcraft-data

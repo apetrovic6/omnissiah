@@ -1,0 +1,12 @@
+apiVersion: v1
+data:
+  server.toml: |
+    listen = "0.0.0.0:47900"
+    data = "/data"
+    public_url = "wss://figcraft.noosphere.uk/"
+    trusted_proxy = "10.42.0.0/16"
+    open_publish = false
+kind: ConfigMap
+metadata:
+  name: figcraft-config
+  namespace: figcraft
