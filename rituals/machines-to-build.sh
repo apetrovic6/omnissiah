@@ -50,7 +50,14 @@ system=x86_64-linux
 # peer is ~6.5 GiB (too much), phalanx plus one peer is ~5.7 GiB, and three
 # small machines are ~5.0 GiB. So enginseer is evaluated alone first, then
 # the rest `parallel` at a time (phalanx overlaps at most one peer).
-parallel=2
+#
+# parallel=1 on the slot (2026-12-14): those workstation numbers don't hold in
+# the slot guest. Sampled on ryza during a planner run, the pairs filled the
+# guest's 8 GiB, it swapped (~9 GiB written in 16 min, ~10 MB/s) and CPU fell to
+# ~70-80 % of its two vCPUs, so two-at-a-time was no faster than serial
+# (45 min vs 47). One eval at a time peaks at enginseer's ~5.3 GiB and fits.
+# Raise this only with more guest memory, and re-measure in the slot.
+parallel=1
 # The one machine whose eval must not overlap another (see above). If a
 # machine ever grows a bigger toplevel than enginseer's, it belongs here too.
 alone=enginseer

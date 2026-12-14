@@ -18,7 +18,7 @@
 #
 # The build and manifests jobs use nix-machines and run in the nodes'
 # large one-job slots; the update job plans on Ryza's 8 GiB nix-planner
-# slot (HOM-215), because it nix-evals every machine (bounded in parallel,
+# slot (HOM-215), because it nix-evals every machine (one at a time,
 # rituals/machines-to-build.sh), which swaps a 4 GiB slot. The trusted slot
 # signs builds and uploads them to ncps from its Nix post-build hook. The
 # last step fails if the toplevel is not in ncps.
@@ -92,7 +92,7 @@ jobs:
     # On a master push only the last step runs: it plans the builds.
     name: Update flake inputs or plan builds
     # nix-planner is Ryza's 8 GiB std slot (HOM-215): this job nix-evals every
-    # machine, bounded in parallel under the slot's memory
+    # machine, one at a time within the slot's memory
     # (rituals/machines-to-build.sh) -- one at a time it swapped a 4 GiB slot
     # for 30+ min. The std class's 3 h covers this 120 min limit; the build job
     # below (up to 350 min) stays on the large slots' nix-machines.
