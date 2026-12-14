@@ -52,6 +52,7 @@ class _MockState:
         self.k8s_status = 200
         self.k8s_node_ready = "True"
         self.vm_health_status = 200
+        self.vl_health_status = 200
         self.vm_up_ts: float = 1_700_000_000.0
         self.vm_empty_result = False
         self.exporter_status = 200
@@ -106,6 +107,12 @@ def _start_mock_prober_server(
             if parsed.path == "/health":
                 with state.lock:
                     code = state.vm_health_status
+                self._send(code, b"OK" if code == 200 else b"ERR", "text/plain")
+                return
+
+            if parsed.path == "/vl/health":
+                with state.lock:
+                    code = state.vl_health_status
                 self._send(code, b"OK" if code == 200 else b"ERR", "text/plain")
                 return
 
@@ -297,6 +304,46 @@ class TestProber(unittest.TestCase):
             sent = p.run_probe_cycle(now=self.now + 30 + i * 10)
         names = sorted(a["labels"]["alertname"] for a in sent)
         self.assertEqual(names, ["LuciusDataDiskLowSpace", "LuciusDataDiskReadOnly"])
+
+    def test_logs_health_and_mount_alerts_clear_independently(self) -> None:
+        p = self._make_prober(
+            VL_URL=f"{self.base_url}/vl", CHECK_LOGS_MOUNT="true"
+        )
+        self.state.vl_health_status = 503
+        for step in range(3):
+            sent = p.run_probe_cycle(now=self.now + step * 10)
+        firing = {a["labels"]["alertname"]: a for a in sent}
+        self.assertEqual(
+            set(firing), {"LuciusDataDiskMissing", "VictoriaLogsUnavailable"}
+        )
+        self.assertIn(
+            "/mnt/victoria-logs",
+            firing["LuciusDataDiskMissing"]["annotations"]["description"],
+        )
+
+        self.state.vl_health_status = 200
+        now = self.now + 30
+        sent = p.run_probe_cycle(now=now)
+        ends = {a["labels"]["alertname"]: a["endsAt"] for a in sent}
+        self.assertEqual(
+            ends,
+            {
+                "LuciusDataDiskMissing": prober_mod.iso_utc(now + 180),
+                "VictoriaLogsUnavailable": prober_mod.iso_utc(now),
+            },
+        )
+
+        self.state.exporter_body += (
+            '\nnode_filesystem_avail_bytes{mountpoint="/mnt/victoria-logs"} 40000000000'
+            '\nnode_filesystem_size_bytes{mountpoint="/mnt/victoria-logs"} 40000000000'
+            '\nnode_filesystem_readonly{mountpoint="/mnt/victoria-logs"} 0'
+        )
+        now += 10
+        sent = p.run_probe_cycle(now=now)
+        self.assertEqual(
+            [(a["labels"]["alertname"], a["endsAt"]) for a in sent],
+            [("LuciusDataDiskMissing", prober_mod.iso_utc(now))],
+        )
 
     def test_healthz_detects_stall_and_dead_threads(self) -> None:
         p = self._make_prober(

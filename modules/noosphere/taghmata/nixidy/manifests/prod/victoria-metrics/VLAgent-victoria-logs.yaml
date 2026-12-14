@@ -1,0 +1,70 @@
+apiVersion: operator.victoriametrics.com/v1
+kind: VLAgent
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-logs
+  namespace: observability
+spec:
+  disableSelfServiceScrape: true
+  image:
+    tag: v1.55.0
+  k8sCollector:
+    enabled: true
+    includePodLabels: false
+    logsPath: /var/log/vlagent-containers
+    streamFields:
+      - kubernetes.pod_namespace
+      - kubernetes.pod_name
+      - kubernetes.container_name
+  remoteWrite:
+    - maxDiskUsage: 256MiB
+      url: http://vlsingle-victoria-logs.observability.svc.cluster.local:9428/insert/native
+  resources:
+    limits:
+      memory: 256Mi
+    requests:
+      cpu: 25m
+      memory: 64Mi
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsGroup: 0
+    runAsUser: 0
+    seccompProfile:
+      type: RuntimeDefault
+  tmpDataPath: /vlagent-data
+  tolerations:
+    - effect: NoSchedule
+      key: taghmata.omnissiah.uk/node-pool
+      operator: Equal
+      value: pve2
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/control-plane
+      operator: Exists
+  useDefaultResources: false
+  useStrictSecurity: true
+  volumeMounts:
+    - mountPath: /var/log/vlagent-containers
+      name: container-log-links
+      readOnly: true
+    - mountPath: /var/log/pods
+      name: pod-logs
+      readOnly: true
+    - mountPath: /vlagent-data
+      name: agent-data
+  volumes:
+    - hostPath:
+        path: /var/log/containers
+        type: Directory
+      name: container-log-links
+    - hostPath:
+        path: /var/log/pods
+        type: Directory
+      name: pod-logs
+    - emptyDir:
+        sizeLimit: 512Mi
+      name: agent-data

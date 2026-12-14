@@ -22,8 +22,7 @@ Responsibilities (HOM-137):
            * Missing `/mnt/victoria-metrics` mount -> `LuciusDataDiskMissing`
            * `node_filesystem_readonly == 1` -> `LuciusDataDiskReadOnly`
            * Free bytes < MIN_FREE_BYTES or usage > 90% -> `LuciusDataDiskLowSpace`
-       - Optional VictoriaLogs health check when `VL_URL` is configured (PR 8) ->
-         `VictoriaLogsUnavailable` (inactive while `VL_URL` is unset).
+       - VictoriaLogs /health when `VL_URL` is configured -> `VictoriaLogsUnavailable`.
   3. HTTP server on METRICS_PORT (default 9102) exposing `/metrics` for VMAgent
      (`up`/absent alerts) and `/healthz` returning 503 if either worker loop
      exits or has not completed a cycle within 3 intervals.
@@ -241,7 +240,7 @@ class Prober:
             "LuciusDataDiskMissing": AlertState(
                 name="LuciusDataDiskMissing",
                 severity="critical",
-                summary=f"Dedicated data mount {self.metrics_mount} is missing on {self.target_node}",
+                summary=f"A dedicated data mount is missing on {self.target_node}",
                 fail_threshold=self.fail_threshold,
                 extra_labels={"node": self.target_node},
             ),

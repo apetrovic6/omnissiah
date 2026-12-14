@@ -8,13 +8,14 @@
 # Plus rule sets written natively here after the switch, with no
 # PrometheusRule twin (so not in _rule-overrides.json `custom_crs`): Backups,
 # Etcd (RKE2 etcd alerts), Capacity (HOM-189 OOM/eviction/memory-pressure,
-# HOM-182 disk-full predictions).
+# HOM-182 disk-full predictions), and VictoriaLogs ingestion (HOM-71).
 {
   cartographa,
   lib,
   vars,
   namespace,
   partOfLabels,
+  vlService,
 }:
 let
   meta = {
@@ -905,6 +906,39 @@ in
         }
       ];
     };
+
+  # Availability is checked independently by the prober. The logs filesystem
+  # is already covered by LuciusDataDisk{HighUsage,AlmostFull} in _vm-health-rules.nix.
+  vm-victoria-logs = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "victoria-logs.ingestion";
+        rules = [
+          {
+            alert = "VictoriaLogsIngestionErrors";
+            expr = ''increase(vl_http_errors_total{job="${vlService}",namespace="${namespace}",path="/insert/native"}[10m]) > 0'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "VictoriaLogs is reporting native ingestion errors";
+              description = "VLSingle failed to decode native ingestion requests over the last 10 minutes. Check the VLSingle and VLAgent logs.";
+            };
+          }
+          {
+            alert = "VictoriaLogsRowsDropped";
+            expr = ''increase(vl_rows_dropped_total{job="${vlService}",namespace="${namespace}",reason!="debug"}[10m]) > 0'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "VictoriaLogs is dropping log rows ({{ $labels.reason }})";
+              description = "VLSingle dropped log rows over the last 10 minutes. Check agent/source timestamps, field limits, and VLSingle logs.";
+            };
+          }
+        ];
+      }
+    ];
+  };
 
   # Etcd (RKE2's embedded etcd, scraped as job="etcd" by _scrapes.nix once
   # --etcd-expose-metrics=true binds it to 0.0.0.0:2381). Native only: there is

@@ -1,0 +1,66 @@
+apiVersion: operator.victoriametrics.com/v1
+kind: VLSingle
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: victoria-logs
+  namespace: observability
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - lucius
+              - key: taghmata.omnissiah.uk/node-pool
+                operator: In
+                values:
+                  - pve2
+  disableAutomountServiceAccountToken: true
+  extraArgs:
+    storage.minFreeDiskSpaceBytes: 2GiB
+  image:
+    tag: v1.55.0
+  logFormat: json
+  managedMetadata:
+    labels:
+      app.kubernetes.io/part-of: victoria-metrics
+  nodeSelector:
+    kubernetes.io/hostname: lucius
+    taghmata.omnissiah.uk/node-pool: pve2
+  port: "9428"
+  removePvcAfterDelete: false
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  retentionMaxDiskSpaceUsageBytes: 32GiB
+  retentionPeriod: 30d
+  securityContext:
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  storage:
+    accessModes:
+      - ReadWriteOnce
+    resources:
+      requests:
+        storage: 36Gi
+    storageClassName: victoria-local
+    volumeName: victoria-logs-data
+  tolerations:
+    - effect: NoSchedule
+      key: taghmata.omnissiah.uk/node-pool
+      operator: Equal
+      value: pve2
+  useDefaultResources: false
+  useStrictSecurity: true

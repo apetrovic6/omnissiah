@@ -17,7 +17,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/script: bdcc31b1409ef65873fc0cb9ac09f6f9ee99193f5432d3fbc6db2df15161d17a
+        checksum/script: 1ffb9b5500e113a04264248b856dc35640bea74662946254451f03660db8b8ef
       labels:
         app.kubernetes.io/component: prober
         app.kubernetes.io/name: victoria-metrics-prober
@@ -43,6 +43,10 @@ spec:
               value: http://vmalertmanager-victoria-metrics.observability.svc.cluster.local:9093
             - name: VM_URL
               value: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
+            - name: VL_URL
+              value: http://vlsingle-victoria-logs.observability.svc.cluster.local:9428
+            - name: CHECK_LOGS_MOUNT
+              value: "true"
             - name: TARGET_NODE
               value: lucius
             - name: LUCIUS_NODE_EXPORTER_URL

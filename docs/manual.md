@@ -334,6 +334,51 @@ Helpers under `self.lib` (`modules/litanies`):
 - `services.imperium.<name>`: this repo's own service wrappers.
 - `noosphere.*`: flake-wide values such as the base domain and SSO provider.
 
+## VictoriaLogs
+
+`vlsingle-victoria-logs` in `observability` runs only on lucius. Its retained
+36 GiB local PV points at `/mnt/victoria-logs/data` on the dedicated 40 GiB
+disk. If the disk is missing, the pod cannot mount the PV; it does not fall
+back to the root filesystem. Logs age out after 30 days, or sooner as the
+32 GiB retention target removes older daily partitions. This is not a hard
+quota: VictoriaLogs keeps the two newest daily partitions and stops taking
+writes when free space falls below 2 GiB.
+
+The `vlagent-victoria-logs` DaemonSet runs on every node, including tainted
+control-plane nodes and lucius. It follows kubelet's container symlinks
+into `/var/log/pods` using read-only mounts. It sends Kubernetes pod logs
+over the in-cluster native endpoint, with streams keyed by namespace, pod
+and container. The per-pod queue can buffer up to 256 MiB during an outage;
+it drops old buffered logs once full. Queue and checkpoints survive a
+container restart but not pod replacement, so replacement may lose queued
+logs or replay logs still on disk. Host journals are not collected.
+
+No ingress or external Service is configured. For ad-hoc LogsQL queries:
+
+```sh
+kubectl --context default -n observability port-forward svc/vlsingle-victoria-logs 9428:9428
+```
+
+Open [VictoriaLogs VMUI](http://localhost:9428/select/vmui/) and try
+`_time:15m {kubernetes.pod_namespace="observability"}`. Add
+`kubernetes.pod_name` or `kubernetes.container_name` to the stream selector
+to narrow it down. Treat the results as sensitive; the API does not have
+application authentication.
+
+After rollout, check that the PVC is bound, the DaemonSet is ready on every
+node, and VMUI shows recent logs from more than one node:
+
+```sh
+kubectl --context default -n observability get pvc vlsingle-victoria-logs
+kubectl --context default -n observability get daemonset vlagent-victoria-logs
+```
+
+The independent prober sends `VictoriaLogsUnavailable` and checks the
+lucius mount; the existing lucius disk alerts cover high usage. Check
+`up{job="vlsingle-victoria-logs"}` and `rate(vl_rows_ingested_total[5m])`
+in VictoriaMetrics after rollout. Watch lucius disk growth and mars's etcd
+WAL fsync p99: lucius and mars share storage I/O on pve2.
+
 ## Working with it
 
 ```sh

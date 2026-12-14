@@ -1,0 +1,31 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-victoria-logs
+  namespace: observability
+spec:
+  groups:
+    - name: victoria-logs.ingestion
+      rules:
+        - alert: VictoriaLogsIngestionErrors
+          annotations:
+            description: VLSingle failed to decode native ingestion requests over the last 10 minutes. Check the VLSingle and VLAgent logs.
+            summary: VictoriaLogs is reporting native ingestion errors
+          expr: increase(vl_http_errors_total{job="vlsingle-victoria-logs",namespace="observability",path="/insert/native"}[10m]) > 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: VictoriaLogsRowsDropped
+          annotations:
+            description: VLSingle dropped log rows over the last 10 minutes. Check agent/source timestamps, field limits, and VLSingle logs.
+            summary: VictoriaLogs is dropping log rows ({{ $labels.reason }})
+          expr: increase(vl_rows_dropped_total{job="vlsingle-victoria-logs",namespace="observability",reason!="debug"}[10m]) > 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

@@ -10,6 +10,7 @@
   partOfLabels,
   pythonImage,
   lunaAffinity,
+  vlURL,
 }:
 let
   name = "victoria-metrics-prober";
@@ -111,6 +112,14 @@ in
                 {
                   name = "VM_URL";
                   value = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428";
+                }
+                {
+                  name = "VL_URL";
+                  value = vlURL;
+                }
+                {
+                  name = "CHECK_LOGS_MOUNT";
+                  value = "true";
                 }
                 {
                   name = "TARGET_NODE";

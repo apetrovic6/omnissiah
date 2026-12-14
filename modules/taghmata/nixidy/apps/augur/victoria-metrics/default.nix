@@ -49,6 +49,11 @@
       };
 
       vmVersion = "v1.157.0";
+      vlVersion = "v1.55.0";
+      vlName = "victoria-logs";
+      vlService = "vlsingle-${vlName}";
+      vlPort = 9428;
+      vlURL = "http://${vlService}.${namespace}.svc.cluster.local:${toString vlPort}";
       # Same pinned stock Python image used by apps/cogitator/memos (HOM-137 N5).
       pythonImage = "python:3.14-alpine@sha256:9585527f17c3a40b81ccc6ddaedf7c50752e761dab54968009f7a4b634d4cc67";
 
@@ -78,6 +83,18 @@
 
       pve2Pool = import ../../_pve2-pool.nix;
       luciusTolerations = pve2Pool.tolerations;
+      luciusNodeSelector = {
+        "kubernetes.io/hostname" = "lucius";
+        "taghmata.omnissiah.uk/node-pool" = "pve2";
+      };
+      luciusStorageSecurityContext = {
+        runAsNonRoot = true;
+        runAsUser = 1000;
+        runAsGroup = 1000;
+        fsGroup = 1000;
+        fsGroupChangePolicy = "OnRootMismatch";
+        seccompProfile.type = "RuntimeDefault";
+      };
       luciusAffinity = {
         nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
           {
@@ -142,6 +159,7 @@
           partOfLabels
           pythonImage
           lunaAffinity
+          vlURL
           ;
       };
       backup = import ./_backup.nix {
@@ -163,6 +181,7 @@
           vars
           namespace
           partOfLabels
+          vlService
           ;
       };
       vmHealthRules = import ./_vm-health-rules.nix {
@@ -467,18 +486,8 @@
               managedMetadata.labels = partOfLabels;
               useDefaultResources = false;
               useStrictSecurity = true;
-              securityContext = {
-                runAsNonRoot = true;
-                runAsUser = 1000;
-                runAsGroup = 1000;
-                fsGroup = 1000;
-                fsGroupChangePolicy = "OnRootMismatch";
-                seccompProfile.type = "RuntimeDefault";
-              };
-              nodeSelector = {
-                "kubernetes.io/hostname" = "lucius";
-                "taghmata.omnissiah.uk/node-pool" = "pve2";
-              };
+              securityContext = luciusStorageSecurityContext;
+              nodeSelector = luciusNodeSelector;
               affinity = luciusAffinity;
               tolerations = luciusTolerations;
               resources = {
@@ -522,6 +531,172 @@
                   readOnly = true;
                 }
               ];
+            };
+          };
+
+          # ---- VictoriaLogs (HOM-71) ----------------------------------------
+          # lucius prepares this directory only while the data disk is mounted.
+          persistentVolumes.victoria-logs-data = {
+            metadata = {
+              labels = partOfLabels // {
+                "app.kubernetes.io/name" = "vlsingle";
+              };
+              annotations."argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";
+            };
+            spec = {
+              capacity.storage = "36Gi";
+              volumeMode = "Filesystem";
+              accessModes = [ "ReadWriteOnce" ];
+              persistentVolumeReclaimPolicy = "Retain";
+              storageClassName = "victoria-local";
+              local.path = "/mnt/victoria-logs/data";
+              nodeAffinity.required.nodeSelectorTerms = [
+                {
+                  matchExpressions = [
+                    {
+                      key = "kubernetes.io/hostname";
+                      operator = "In";
+                      values = [ "lucius" ];
+                    }
+                  ];
+                }
+              ];
+              # The operator gives the PVC the same name as the Service.
+              claimRef = {
+                inherit namespace;
+                name = vlService;
+              };
+            };
+          };
+
+          vlSingles.${vlName} = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              image.tag = vlVersion;
+              port = toString vlPort;
+              retentionPeriod = "30d";
+              retentionMaxDiskSpaceUsageBytes = "32GiB";
+              removePvcAfterDelete = false;
+              storage = {
+                accessModes = [ "ReadWriteOnce" ];
+                storageClassName = "victoria-local";
+                volumeName = "victoria-logs-data";
+                resources.requests.storage = "36Gi";
+              };
+              # The operator copies these labels to its VMServiceScrape.
+              managedMetadata.labels = partOfLabels;
+              disableAutomountServiceAccountToken = true;
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              securityContext = luciusStorageSecurityContext;
+              nodeSelector = luciusNodeSelector;
+              affinity = luciusAffinity;
+              tolerations = luciusTolerations;
+              resources = {
+                requests = {
+                  cpu = "100m";
+                  memory = "256Mi";
+                };
+                limits.memory = "1Gi";
+              };
+              logFormat = "json";
+              extraArgs."storage.minFreeDiskSpaceBytes" = "2GiB";
+            };
+          };
+
+          vlAgents.${vlName} = {
+            metadata = {
+              inherit namespace;
+              labels = partOfLabels;
+            };
+            spec = {
+              image.tag = vlVersion;
+              k8sCollector = {
+                enabled = true;
+                # A non-default discovery path prevents the operator from
+                # mounting all of /var/log and /var/lib. Kubelet's symlinks
+                # here still resolve to the separate /var/log/pods mount.
+                logsPath = "/var/log/vlagent-containers";
+                includePodLabels = false;
+                streamFields = [
+                  "kubernetes.pod_namespace"
+                  "kubernetes.pod_name"
+                  "kubernetes.container_name"
+                ];
+              };
+              tmpDataPath = "/vlagent-data";
+              remoteWrite = [
+                {
+                  url = "${vlURL}/insert/native";
+                  maxDiskUsage = "256MiB";
+                }
+              ];
+              volumes = [
+                {
+                  name = "container-log-links";
+                  hostPath = {
+                    path = "/var/log/containers";
+                    type = "Directory";
+                  };
+                }
+                {
+                  name = "pod-logs";
+                  hostPath = {
+                    path = "/var/log/pods";
+                    type = "Directory";
+                  };
+                }
+                {
+                  name = "agent-data";
+                  emptyDir.sizeLimit = "512Mi";
+                }
+              ];
+              volumeMounts = [
+                {
+                  name = "container-log-links";
+                  mountPath = "/var/log/vlagent-containers";
+                  readOnly = true;
+                }
+                {
+                  name = "pod-logs";
+                  mountPath = "/var/log/pods";
+                  readOnly = true;
+                }
+                {
+                  name = "agent-data";
+                  mountPath = "/vlagent-data";
+                }
+              ];
+              tolerations = pve2Pool.tolerations ++ [
+                {
+                  key = "node-role.kubernetes.io/control-plane";
+                  operator = "Exists";
+                  effect = "NoSchedule";
+                }
+              ];
+              disableSelfServiceScrape = true;
+              useDefaultResources = false;
+              useStrictSecurity = true;
+              # Read root-owned CRI logs without privilege escalation or write
+              # access to the host. Queue and checkpoints live on emptyDir.
+              securityContext = {
+                runAsUser = 0;
+                runAsGroup = 0;
+                seccompProfile.type = "RuntimeDefault";
+                readOnlyRootFilesystem = true;
+                allowPrivilegeEscalation = false;
+                capabilities.drop = [ "ALL" ];
+              };
+              resources = {
+                requests = {
+                  cpu = "25m";
+                  memory = "64Mi";
+                };
+                limits.memory = "256Mi";
+              };
             };
           };
 
@@ -719,6 +894,42 @@
                         podSelector.matchLabels.app = "glance";
                       }
                       traefikPeer
+                    ];
+                  }
+                ];
+              };
+            };
+
+            ${vlService} = {
+              metadata = {
+                inherit namespace;
+                labels = partOfLabels;
+              };
+              spec = {
+                podSelector.matchLabels = {
+                  "app.kubernetes.io/name" = "vlsingle";
+                  "app.kubernetes.io/instance" = vlName;
+                };
+                policyTypes = [ "Ingress" ];
+                ingress = [
+                  {
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = vlPort;
+                      }
+                    ];
+                    from = [
+                      {
+                        podSelector.matchLabels = {
+                          "app.kubernetes.io/name" = "vlagent";
+                          "app.kubernetes.io/instance" = vlName;
+                        };
+                      }
+                      { podSelector = vmPodSelector "vmagent"; }
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
+                      }
                     ];
                   }
                 ];
