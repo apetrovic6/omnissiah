@@ -1,0 +1,46 @@
+--- a/plugins/in_systemd/systemd_config.c
++++ b/plugins/in_systemd/systemd_config.c
+@@ -44,7 +44,6 @@ struct flb_systemd_config *flb_systemd_config_create(struct flb_input_instance *i
+     struct stat st;
+     struct mk_list *head;
+     int journal_filter_is_and;
+-    size_t size;
+     struct flb_config_map_val *mv;
+ 
+ 
+@@ -119,7 +118,7 @@ struct flb_systemd_config *flb_systemd_config_create(struct flb_input_instance *i
+ #endif
+     }
+     else {
+-        ret = sd_journal_open(&ctx->j, SD_JOURNAL_LOCAL_ONLY);
++        ret = sd_journal_open(&ctx->j, SD_JOURNAL_LOCAL_ONLY | SD_JOURNAL_SYSTEM);
+     }
+     if (ret < 0) {
+         if (ctx->journal_namespace) {
+@@ -313,11 +312,8 @@ struct flb_systemd_config *flb_systemd_config_create(struct flb_input_instance *i
+         return NULL;
+     }
+ 
+-
+-    sd_journal_get_data_threshold(ctx->j, &size);
+-    flb_plg_debug(ctx->ins,
+-                  "sd_journal library may truncate values "
+-                  "to sd_journal_get_data_threshold() bytes: %zu", size);
++    /* Preserve large fields such as COREDUMP_PROC_MAPS. */
++    sd_journal_set_data_threshold(ctx->j, 0);
+ 
+     return ctx;
+ }
+--- a/plugins/out_http/http.c
++++ b/plugins/out_http/http.c
+@@ -372,8 +372,9 @@ static int http_request(struct flb_out_http *ctx,
+                 flb_plg_error(ctx->ins, "%s:%i, HTTP status=%i",
+                               ctx->host, ctx->port, c->resp.status);
+             }
++            /* Keep the queue while host and server credentials are rotated. */
+             if (c->resp.status >= 400 && c->resp.status < 500 &&
+-                c->resp.status != 429 && c->resp.status != 408) {
++                c->resp.status != 429 && c->resp.status != 408 && c->resp.status != 401) {
+                 flb_plg_warn(ctx->ins, "could not flush records to %s:%i (http_do=%i), "
+                                 "chunk will not be retried",
+                                 ctx->host, ctx->port, ret);

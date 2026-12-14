@@ -65,12 +65,10 @@ in
         ;
       inherit (shipping) host;
       annotations."traefik.ingress.kubernetes.io/router.priority" = "10";
-      paths = [
-        {
-          path = shipping.uploadPath;
-          pathType = "Exact";
-        }
-      ];
+      paths = map (path: {
+        inherit path;
+        pathType = "Exact";
+      }) shipping.ingestPaths;
     };
 
     resources = {
@@ -101,7 +99,7 @@ in
               targetRefs = [
                 {
                   static.url = vlURL;
-                  paths = [ shipping.uploadPath ];
+                  paths = shipping.ingestPaths;
                   headers = [ "Authorization:" ];
                 }
               ];

@@ -15,6 +15,7 @@ spec:
         - 'Authorization:'
       paths:
         - /insert/journald/upload
+        - /insert/jsonline
       static:
         url: http://vlsingle-victoria-logs.observability.svc.cluster.local:9428
   username: alfrost

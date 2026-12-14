@@ -67,7 +67,7 @@ in
             bind ${lib.concatMapStringsSep " " (peer: "[${peer.address}]") journalPeers}
             @upload {
               method POST
-              path ${shipping.uploadPath}
+              path ${lib.concatStringsSep " " shipping.ingestPaths}
             }
             handle @upload {
               reverse_proxy https://${self.lib.vips.traefik} {
@@ -171,7 +171,7 @@ in
           };
 
           # No forwarding and no general-purpose proxy: only the two WireGuard
-          # peers can POST the exact upload path to the fixed, TLS-verified VIP.
+          # peers can POST the exact ingest paths to the fixed, TLS-verified VIP.
           systemd.services.offsite-journal-relay = {
             description = "Relay off-site journals to VictoriaLogs";
             bindsTo = [ firewallUnit ];
