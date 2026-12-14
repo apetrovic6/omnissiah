@@ -1,0 +1,20 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: zot
+  namespace: zot
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: zot
+        namespace: garage-operator
+      owner: false
+      read: true
+      write: true
+  clusterRef:
+    name: garage-main
+    namespace: garage-operator
+  secretTemplate:
+    accessKeyIdKey: MINIO_ACCESS_KEY_ID
+    name: zot-s3-secret-key
+    secretAccessKeyKey: MINIO_SECRET_ACCESS_KEY

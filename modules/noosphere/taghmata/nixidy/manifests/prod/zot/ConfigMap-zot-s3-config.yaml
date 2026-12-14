@@ -1,0 +1,9 @@
+apiVersion: v1
+data:
+  config.json: '{"distSpecVersion":"1.1.1","extensions":{"metrics":{"enable":true,"prometheus":{"path":"/metrics"}},"search":{"enable":true},"sync":{"downloadDir":"/tmp/zot-sync","enable":true,"registries":[{"content":[{"destination":"/docker.io","prefix":"**"}],"maxRetries":3,"onDemand":true,"retryDelay":"15m","tlsVerify":true,"urls":["https://index.docker.io"]},{"content":[{"destination":"/ghcr.io","prefix":"**"}],"maxRetries":3,"onDemand":true,"retryDelay":"15m","tlsVerify":true,"urls":["https://ghcr.io"]}]},"ui":{"enable":true}},"http":{"accessControl":{"repositories":{"**":{"policies":[{"actions":["read","create","update","delete"],"users":["ci","manjo"]}]},"homelab/borg-nas":{"anonymousPolicy":["read"],"policies":[{"actions":["read","create","update","delete"],"users":["ci","manjo"]}]},"homelab/figcraft-server":{"anonymousPolicy":["read"],"policies":[{"actions":["read","create","update","delete"],"users":["ci","manjo"]}]}}},"address":"0.0.0.0","auth":{"htpasswd":{"path":"/etc/zot-auth/htpasswd"}},"compat":["docker2s2"],"port":"5000"},"log":{"level":"info"},"storage":{"dedupe":false,"gc":true,"remoteCache":false,"rootDirectory":"/var/lib/registry","storageDriver":{"bucket":"zot","forcepathstyle":true,"name":"s3","region":"main","regionendpoint":"http://garage-main.garage-operator.svc.cluster.local:3900","secure":false}}}'
+kind: ConfigMap
+metadata:
+  labels:
+    app: zot
+  name: zot-s3-config
+  namespace: zot
