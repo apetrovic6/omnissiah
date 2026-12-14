@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/instance: trivy-server
+    app.kubernetes.io/name: trivy-server
+  name: trivy-server
+  namespace: trivy-system
+spec:
+  podManagementPolicy: Parallel
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: trivy-server
+      app.kubernetes.io/name: trivy-server
+  serviceName: trivy-server
+  template:
+    metadata:
+      annotations:
+        checksum/config: 7fcc66ace3f98462349856795765021e7bf7a0106f28439a9f6dc74257404370
+      labels:
+        app.kubernetes.io/instance: trivy-server
+        app.kubernetes.io/name: trivy-server
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - server
+          envFrom:
+            - configMapRef:
+                name: trivy-operator-trivy-config
+            - secretRef:
+                name: trivy-operator-trivy-config
+          image: mirror.gcr.io/aquasec/trivy:0.77.0
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 10
+            httpGet:
+              path: /healthz
+              port: trivy-http
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+          name: trivy-server
+          ports:
+            - containerPort: 4954
+              name: trivy-http
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: trivy-http
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+            requests:
+              cpu: 200m
+              memory: 512Mi
+          securityContext:
+            privileged: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-data
+              readOnly: false
+            - mountPath: /home/scanner/.cache
+              name: data
+              readOnly: false
+      initContainers:
+        - args:
+            - |
+              while true; do
+                # Stage on the same filesystem so readers never see a partial DB.
+                rm -f /java/.refresh/java-db/trivy-java.db /java/.refresh/java-db/metadata.json
+                if trivy image --cache-dir /java/.refresh --download-java-db-only \
+                  --java-db-repository ghcr.io/aquasecurity/trivy-java-db --no-progress --timeout 15m \
+                  && mv -f /java/.refresh/java-db/trivy-java.db /java/trivy-java.db \
+                  && mv -f /java/.refresh/java-db/metadata.json /java/metadata.json; then
+                  sleep 86400
+                else
+                  sleep 300
+                fi
+              done
+          command:
+            - /bin/sh
+            - -ec
+          image: mirror.gcr.io/aquasec/trivy:0.77.0
+          imagePullPolicy: IfNotPresent
+          name: java-db
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          restartPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - test -s /java/trivy-java.db && test -s /java/metadata.json
+            failureThreshold: 120
+            periodSeconds: 10
+          volumeMounts:
+            - mountPath: /java
+              name: trivy-java-db
+            - mountPath: /tmp
+              name: tmp-data
+      priorityClassName: best-effort-apps
+      securityContext:
+        fsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+      serviceAccountName: trivy-operator
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
+      volumes:
+        - emptyDir: {}
+          name: tmp-data
+        - emptyDir:
+            sizeLimit: 5Gi
+          name: data
+        - name: trivy-java-db
+          persistentVolumeClaim:
+            claimName: trivy-java-db

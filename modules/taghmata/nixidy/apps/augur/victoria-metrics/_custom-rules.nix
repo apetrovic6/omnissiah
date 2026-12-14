@@ -389,6 +389,71 @@ in
     ];
   };
 
+  vm-trivy-operator =
+    let
+      # Match the registry manifest digest, not a mutable tag or a ReplicaSet
+      # name. Keep the running side instant so stopped images stop alerting.
+      runningImages = ''
+        max by (namespace, image_digest) (
+          label_replace(
+            (
+              kube_pod_container_info{image_id=~".+@sha256:[a-f0-9]{64}"}
+              and on (namespace, pod, uid, container) (kube_pod_container_status_running == 1)
+            ) or (
+              kube_pod_init_container_info{image_id=~".+@sha256:[a-f0-9]{64}"}
+              and on (namespace, pod, uid, container) (kube_pod_init_container_status_running == 1)
+            ),
+            "image_digest", "$1", "image_id", ".+@(sha256:[a-f0-9]{64})"
+          )
+        )
+      '';
+    in
+    {
+      metadata = meta;
+      spec.groups = [
+        {
+          name = "trivy.images";
+          rules = [
+            {
+              alert = "TrivyRunningImageFixableCritical";
+              # Bridge brief report gaps during rescan; ignore metadata and
+              # report-owner changes when assigning alert identity.
+              expr = ''
+                max by (namespace, image_registry, image_repository, image_digest, vuln_id) (
+                  max_over_time(trivy_vulnerability_id{severity="Critical",fixed_version!="",image_digest!=""}[15m])
+                ) and on (namespace, image_digest) (${runningImages})
+              '';
+              "for" = "1h";
+              labels = {
+                severity = "critical";
+                notify = "phone";
+              };
+              annotations = {
+                summary = "Fix available for {{ $labels.vuln_id }} on {{ $labels.image_repository }}";
+                description = "{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} is running in {{ $labels.namespace }}. Open its VulnerabilityReport to find the affected package and fixed version.";
+              };
+            }
+            {
+              alert = "TrivyRunningImageHigh";
+              expr = ''
+                (
+                  max by (namespace, image_registry, image_repository, image_digest) (
+                    max_over_time(trivy_image_vulnerabilities{severity="High",image_digest!=""}[15m])
+                  ) > 0
+                ) and on (namespace, image_digest) (${runningImages})
+              '';
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.image_repository }} has High vulnerabilities";
+                description = "{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} has {{ $value }} High findings and is running in {{ $labels.namespace }}. Review its VulnerabilityReport during triage.";
+              };
+            }
+          ];
+        }
+      ];
+    };
+
   # ---- Descheduler (HOM-200 follow-up) -----------------------------------
   # The descheduler Deployment serves its own metrics (port 10258 https, job
   # `descheduler` via VMServiceScrape). `descheduler_pods_evicted_total` carries
