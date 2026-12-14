@@ -31,8 +31,9 @@
 # New native keys (docs/manual.md "Garage keys"): a brand-new key has no app
 # Secret to import from and no access key ID yet, so declare it with
 # `importKey = false` and no `accessKeyId`. The operator then mints the key and
-# writes the Secret. Once the key is Ready, add `accessKeyId` and drop the
-# `importKey = false` line to add the permanent fence and start importing.
+# writes the Secret. Once the key is Ready, add `accessKeyId` and KEEP
+# `importKey = false`: the operator rejects adding importKey after creation,
+# and the recorded id alone renders the permanent fence annotation.
 {
   lib,
   config,
@@ -282,7 +283,13 @@ let
     # the first import would reject a mismatching annotation. Disaster recovery
     # onto a fresh cluster must drop it for the first import (docs/manual.md
     # "Garage keys").
-    // optionalAttrs key.importKey {
+    #
+    # Also on an operator-minted key (`importKey = false`) once its id is
+    # recorded: the operator rejects adding `importKey` after creation
+    # ("importKey is immutable", zot 2026-12-14), but the annotation alone is
+    # the fence (Batch 0). So such keys keep `importKey = false` and get
+    # `accessKeyId`.
+    // optionalAttrs (key.importKey || key.accessKeyId != null) {
       annotations."garage.rajsingh.info/resolved-import-access-key-id" = "FENCED-${key.accessKeyId}";
     };
     spec = {
