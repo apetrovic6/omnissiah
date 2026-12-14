@@ -3528,7 +3528,7 @@ Only the large slots on Terra, Luna and Sol serve `nix-machines`, on both
 forges; only Ryza's 8 GiB `ryza-eph-2` serves `nix-planner`. The large slot
 class and Forgejo ceilings are six hours; the workflow's build limit is five.
 The update job only plans (it never builds): `rituals/machines-to-build.sh`
-evaluates every machine's toplevel one at a time in the slot's 8 GiB
+evaluates every machine's toplevel one at a time, read-only (no .drv writes), in the slot's 8 GiB
 (HOM-215). Two at a time was tried and swapped the guest (no faster); the
 `parallel` variable in the script records the measurements. A plan takes
 roughly 25-35 min. The std class's three hours cover its
