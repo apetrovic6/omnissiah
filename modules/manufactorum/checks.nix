@@ -3720,6 +3720,85 @@
                               description: "Based on recent sampling, the PersistentVolume claimed by data-yarr-0 in Namespace yarr  is expected to fill up within four days. Currently 13.6% is available."
                               runbook_url: "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup"
               '';
+              victoriaLogsUnittest = pkgs.writeText "vm-victoria-logs-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-victoria-logs.yaml
+                  - rules/VMRule-vm-victoria-metrics-health.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'vl_http_errors_total{job="vlsingle-victoria-logs",namespace="observability",path="/insert/native"}'
+                        values: '0x4 1+0x20'
+                      - series: 'vl_http_errors_total{job="vlsingle-victoria-logs",namespace="observability",path="/select/logsql/query"}'
+                        values: '0+1x25'
+                      - series: 'vl_rows_dropped_total{job="vlsingle-victoria-logs",namespace="observability",reason="too_many_fields"}'
+                        values: '0x4 1+0x20'
+                      - series: 'vl_rows_dropped_total{job="vlsingle-victoria-logs",namespace="observability",reason="debug"}'
+                        values: '0+1x25'
+                      - series: 'node_filesystem_size_bytes{job="node-exporter",node="lucius",mountpoint="/mnt/victoria-logs"}'
+                        values: '100+0x25'
+                      - series: 'node_filesystem_avail_bytes{job="node-exporter",node="lucius",mountpoint="/mnt/victoria-logs"}'
+                        values: '25+0x4 15+0x20'
+                    alert_rule_test:
+                      - eval_time: 9m
+                        alertname: VictoriaLogsIngestionErrors
+                        exp_alerts: []
+                      - eval_time: 9m
+                        alertname: VictoriaLogsRowsDropped
+                        exp_alerts: []
+                      - eval_time: 10m
+                        alertname: VictoriaLogsIngestionErrors
+                        exp_alerts:
+                          - exp_labels:
+                              job: vlsingle-victoria-logs
+                              namespace: observability
+                              path: /insert/native
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "VictoriaLogs is reporting native ingestion errors"
+                              description: "VLSingle failed to decode native ingestion requests over the last 10 minutes. Check the VLSingle and VLAgent logs."
+                      - eval_time: 10m
+                        alertname: VictoriaLogsRowsDropped
+                        exp_alerts:
+                          - exp_labels:
+                              job: vlsingle-victoria-logs
+                              namespace: observability
+                              reason: too_many_fields
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "VictoriaLogs is dropping log rows (too_many_fields)"
+                              description: "VLSingle dropped log rows over the last 10 minutes. Check agent/source timestamps, field limits, and VLSingle logs."
+                      - eval_time: 19m
+                        alertname: LuciusDataDiskHighUsage
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: LuciusDataDiskHighUsage
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: lucius
+                              mountpoint: /mnt/victoria-logs
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "lucius data disk /mnt/victoria-logs is over 80% full"
+                              description: "/mnt/victoria-logs on lucius has been above 80% used for 15 minutes (85%). Size up the disk in manufactorum.nix rather than shortening retention."
+                      - eval_time: 20m
+                        alertname: LuciusDataDiskAlmostFull
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: VictoriaLogsIngestionErrors
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: VictoriaLogsRowsDropped
+                        exp_alerts: []
+              '';
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -3755,6 +3834,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
                 cp ${capacityUnittest} capacity-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=capacity-unittest.yaml
+                cp ${victoriaLogsUnittest} victoria-logs-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
 
                 # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml
