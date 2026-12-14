@@ -204,3 +204,58 @@ func TestSystemdListenerRequiresEnv(t *testing.T) {
 		t.Fatal("expected error without LISTEN_FDS/LISTEN_PID")
 	}
 }
+
+func TestDriveArgsUseIoUring(t *testing.T) {
+	d := drive{path: "/proc/self/fd/3", readonly: false, serial: "work"}
+	args := driveArgs(1, d)
+	if len(args) != 4 || args[0] != "-drive" || args[2] != "-device" {
+		t.Fatalf("unexpected args: %v", args)
+	}
+	spec := args[1]
+	if !strings.Contains(spec, "aio=io_uring") {
+		t.Fatalf("drive spec missing aio=io_uring: %s", spec)
+	}
+	if !strings.Contains(spec, "readonly=off") {
+		t.Fatalf("drive spec missing readonly=off: %s", spec)
+	}
+	if !strings.Contains(args[3], "serial=artifact-work") {
+		t.Fatalf("device arg missing serial: %s", args[3])
+	}
+
+	ro := drive{path: "/nix/store/base", readonly: true, serial: "base"}
+	roSpec := driveArgs(0, ro)[1]
+	if !strings.Contains(roSpec, "readonly=on") {
+		t.Fatalf("readonly drive spec missing readonly=on: %s", roSpec)
+	}
+}
+
+func TestBoundedBufferKeepsTail(t *testing.T) {
+	b := newBoundedBuffer(8)
+	if got := b.String(); got != "" {
+		t.Fatalf("empty buffer = %q", got)
+	}
+	if n, err := b.Write([]byte("abc")); n != 3 || err != nil {
+		t.Fatalf("write = %d, %v", n, err)
+	}
+	if got := b.String(); got != "abc" {
+		t.Fatalf("buffer = %q", got)
+	}
+	if n, err := b.Write([]byte("defghij")); n != 7 || err != nil {
+		t.Fatalf("write = %d, %v", n, err)
+	}
+	if got := b.String(); got != "cdefghij" {
+		t.Fatalf("tail after wrap = %q", got)
+	}
+	if n, err := b.Write([]byte("kl")); n != 2 || err != nil {
+		t.Fatalf("write = %d, %v", n, err)
+	}
+	if got := b.String(); got != "efghijkl" {
+		t.Fatalf("tail after second wrap = %q", got)
+	}
+	// A single write larger than the buffer keeps only the trailing bytes.
+	big := newBoundedBuffer(4)
+	_, _ = big.Write([]byte("0123456789"))
+	if got := big.String(); got != "6789" {
+		t.Fatalf("oversized write = %q", got)
+	}
+}
