@@ -15,8 +15,17 @@ in
       machine = config.networking.hostName;
       offsite = import ../cartographa/_offsite-monitoring.nix { inherit lib; };
       relayed = offsite.enableHosts && offsite.controllers ? ${machine};
-      unit = "systemd-journal-upload";
       credential = "journal-auth.conf";
+      stateDir = "/var/lib/fluent-bit";
+      start = pkgs.writeShellScript "start-journal-fluent-bit" ''
+        if ! { read -r section && read -r header; } < "$CREDENTIALS_DIRECTORY/${credential}" ||
+           [[ $section != '[Upload]' || $header != 'Header=Authorization: Basic '?* ]]; then
+          echo "Invalid journal shipping credential" >&2
+          exit 1
+        fi
+        export JOURNAL_BASIC_AUTH="''${header#Header=Authorization: Basic }"
+        exec ${lib.getExe config.services.fluent-bit.package} --config ${config.services.fluent-bit.configurationFile}
+      '';
       generator =
         (self.lib.mkSopsGenerators pkgs {
           ${shipping.generator} = {
@@ -39,7 +48,7 @@ in
             ${credential} = {
               secret = true;
               mode = "0400";
-              restartUnits = [ "${unit}.service" ];
+              restartUnits = [ "fluent-bit.service" ];
             };
           };
           script = generator.script + ''
@@ -48,41 +57,77 @@ in
           '';
         };
 
-        services.journald.upload = {
+        services.fluent-bit = {
           enable = true;
-          settings.Upload = {
-            # journal-upload appends /upload and defaults to port 19532 unless explicit.
-            URL =
-              if relayed then
-                "http://[${offsite.peerAddress machine}]:${toString shipping.relayPort}${shipping.basePath}"
-              else
-                "https://${shipping.host}:443${shipping.basePath}";
-            TrustedCertificateFile = "/etc/ssl/certs/ca-certificates.crt";
-            # No TLS client certificate: auth is the Basic header above. Unset,
-            # journal-upload loads /etc/ssl/certs/journal-upload.pem and exits
-            # when it's missing (every host, 2026-12-14); "-" disables it.
-            ServerKeyFile = "-";
-            ServerCertificateFile = "-";
-            NetworkTimeoutSec = "30min";
+          # The systemd input has no system-only flag or field-size setting.
+          # The HTTP output also drops 401s by default, losing logs during rotation.
+          package = pkgs.fluent-bit.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./_fluent-bit-journal.patch ];
+          });
+          settings = {
+            service = {
+              log_level = "warn";
+              "storage.path" = "${stateDir}/chunks";
+              "storage.sync" = "full";
+              "storage.max_chunks_up" = 8;
+              "storage.backlog.mem_limit" = "8M";
+            };
+            pipeline.inputs = [
+              {
+                name = "systemd";
+                tag = "journal";
+                # No Path: read both runtime and persistent local system journals.
+                read_from_tail = false;
+                strip_underscores = false;
+                db = "${stateDir}/journal.db";
+                "db.sync" = "full";
+                "storage.type" = "filesystem";
+                mem_buf_limit = "4M";
+              }
+            ];
+            pipeline.outputs = [
+              (
+                {
+                  name = "http";
+                  match = "journal";
+                  host = if relayed then offsite.peerAddress machine else shipping.host;
+                  port = if relayed then shipping.relayPort else 443;
+                  tls = !relayed;
+                  uri = shipping.jsonlinePath;
+                  format = "json_lines";
+                  json_date_key = "date";
+                  json_date_format = "iso8601";
+                  header = [
+                    "Authorization Basic \${JOURNAL_BASIC_AUTH}"
+                    "VL-Msg-Field MESSAGE"
+                    "VL-Time-Field date"
+                    "VL-Stream-Fields _HOSTNAME,_SYSTEMD_UNIT"
+                  ];
+                  log_response_payload = false;
+                  retry_limit = "no_limits";
+                  "storage.total_limit_size" = "256M";
+                  workers = 1;
+                }
+                // lib.optionalAttrs (!relayed) {
+                  "tls.ca_file" = "/etc/ssl/certs/ca-certificates.crt";
+                  "tls.verify" = true;
+                  "tls.verify_hostname" = true;
+                }
+              )
+            ];
           };
         };
-        systemd.services.${unit} = {
-          # Ryza already persists both the logical path and its DynamicUser backing directory.
-          unitConfig.RequiresMountsFor = [
-            "/var/lib/systemd"
-            "/var/lib/private"
-          ];
+        systemd.services.fluent-bit = {
+          # DynamicUser state is backed by /var/lib/private, already persisted
+          # on ryza. Both workstations persist all of /var/lib.
+          unitConfig.RequiresMountsFor = [ "/var/lib/private" ];
           serviceConfig = {
-            ExecStart = [
-              ""
-              "${config.systemd.package}/lib/systemd/${unit} --system --save-state"
-            ];
-            RestartSec = lib.mkForce "30s";
+            ExecStart = lib.mkForce "${start}";
+            RestartSec = "10s";
+            StateDirectory = "fluent-bit";
+            StateDirectoryMode = "0700";
             LoadCredential = [
               "${credential}:${config.clan.core.vars.generators.${shipping.generator}.files.${credential}.path}"
-            ];
-            BindReadOnlyPaths = [
-              "%d/${credential}:/run/systemd/journal-upload.conf.d/90-auth.conf"
             ];
           };
         };

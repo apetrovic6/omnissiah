@@ -20,6 +20,13 @@ spec:
                   number: 8427
             path: /insert/journald/upload
             pathType: Exact
+          - backend:
+              service:
+                name: vmauth-victoria-logs-journal
+                port:
+                  number: 8427
+            path: /insert/jsonline
+            pathType: Exact
   tls:
     - hosts:
         - logs-ingest.noosphere.uk

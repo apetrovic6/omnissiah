@@ -77,6 +77,7 @@
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
         "incus-reconcile-vm"
+        "journal-fluent-bit"
         "obsidian-vaults"
         "offsite-monitoring-vm"
         "openrig-guest"
@@ -110,6 +111,7 @@
             self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.boundaryTest;
           renovate-artifacts-tests = pkgs.callPackage ../rites/renovate-artifacts/_package.nix { };
           dependency-images-tests = self'.packages.dependency-images;
+          journal-fluent-bit = import ../rites/_journal-fluent-bit-test.nix { inherit self pkgs; };
 
           # Fails at eval if a Forgejo one-job slot unit names a mandatory
           # path the installer doesn't create first (HOM-30), or class deadlines,
