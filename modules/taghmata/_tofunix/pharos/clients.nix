@@ -3,7 +3,7 @@
 { noosphere, ... }:
 let
   inherit (noosphere) domain;
-  inherit (import ../../../cartographa/_cartographa.nix) lab;
+  inherit (import ../../../cartographa/_cartographa.nix) hosts lab titanUI;
 in
 {
   pharos.clients = {
@@ -17,6 +17,17 @@ in
       groups = [ "admin" ];
       public = true;
       clientId = "hermes";
+    };
+
+    # Incus grants OIDC users full control without an external authorizer.
+    # Restrict the public PKCE client at Pocket ID, not only in the UI.
+    incus_titan = {
+      name = "Incus (titan)";
+      url = "https://${hosts.titan}:${toString titanUI.port}";
+      callbacks = [ "/oidc/callback" ];
+      groups = [ "admin" ];
+      public = true;
+      inherit (titanUI) clientId;
     };
 
     argocd = {

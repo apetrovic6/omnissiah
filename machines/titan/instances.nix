@@ -1,0 +1,93 @@
+let
+  ryzaMemory = import ../../modules/taghmata/_tofunix/_ryza-memory.nix;
+in
+{
+  services.imperium.incus = {
+    enable = true;
+    instances = {
+      ryza = {
+        description = "CI microVM host, Hermes, Blocky, and Renovate";
+        cpu = 8;
+        memory = "${toString ryzaMemory}GiB";
+        mac = "bc:24:11:5a:6e:01";
+        nesting = true;
+        autostart = {
+          priority = 90;
+          delay = 5;
+        };
+        # Discard is paced inside the guest (machines/ryza/discard.nix).
+        disks.root.size = "350GiB";
+      };
+
+      mars = {
+        description = "RKE2 control plane and etcd member";
+        cpu = 2;
+        memory = "6000MiB";
+        mac = "bc:24:11:0d:aa:bc";
+        watchdog = true;
+        autostart = {
+          priority = 80;
+          delay = 5;
+        };
+        # The source VM boots SeaBIOS; switch its bootloader only at cutover.
+        disks.root.size = "128GiB";
+      };
+
+      lucius = {
+        description = "RKE2 worker for VictoriaMetrics, VictoriaLogs, and Glance";
+        cpu = 6;
+        memory = "10GiB";
+        mac = "bc:24:11:5a:6e:03";
+        watchdog = true;
+        autostart = {
+          priority = 70;
+          delay = 5;
+        };
+        # Copy the pve2 disk limits from manufactorum.nix (HOM-50, HOM-137).
+        disks = {
+          root = {
+            size = "100GiB";
+            ioLimits = {
+              readMib = 150;
+              readIops = 1500;
+              writeMib = 40;
+              writeBurstMib = 80;
+              writeIops = 400;
+              writeBurstIops = 800;
+            };
+          };
+          vmdata = {
+            size = "60GiB";
+            zfsReserveSpace = true;
+            ioLimits = {
+              readMib = 100;
+              readIops = 1000;
+              writeMib = 20;
+              writeIops = 200;
+            };
+          };
+          vldata = {
+            size = "40GiB";
+            zfsReserveSpace = true;
+            ioLimits = {
+              readMib = 50;
+              readIops = 500;
+              writeMib = 10;
+              writeIops = 100;
+            };
+          };
+        };
+      };
+
+      stygies = {
+        description = "OpenRig microVM host and development VM";
+        cpu = 6;
+        memory = "16GiB";
+        mac = "bc:24:11:5a:6e:02";
+        nesting = true;
+        autostart.priority = 60;
+        disks.root.size = "250GiB";
+      };
+    };
+  };
+}

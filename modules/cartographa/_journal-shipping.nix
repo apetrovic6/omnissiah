@@ -1,6 +1,9 @@
 let
   inherit (import ./_noosphere-values.nix) domain;
-  inventory = (import ../../inventory/machines.nix { }).inventory.machines;
+  inherit (import ./_chart.nix) pendingCutover;
+  inventory =
+    builtins.removeAttrs (import ../../inventory/machines.nix { }).inventory.machines
+      pendingCutover;
   jsonlinePath = "/insert/jsonline";
 in
 {

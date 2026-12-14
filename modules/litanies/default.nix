@@ -28,10 +28,12 @@ let
 in
 {
   flake.lib = {
+    # Existing consumers publish these addresses in DNS and SSH aliases.
+    hosts = builtins.removeAttrs cartographa.hosts cartographa.pendingCutover;
+
     # The network chart and the vars store, see modules/cartographa.
     inherit (cartographa)
       lan
-      hosts
       vips
       vars
       lab
