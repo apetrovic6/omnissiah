@@ -19,9 +19,6 @@ spec:
   serviceName: seerr
   template:
     metadata:
-      annotations:
-        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
-        checksum/script: f19fdb3465ec51667c446a1d421f8df0f885c738bbf762b8b83a9d604ccf24f8
       labels:
         app.kubernetes.io/instance: seerr
         app.kubernetes.io/managed-by: Helm
@@ -91,43 +88,6 @@ spec:
             - mountPath: /app/config
               name: config
       hostUsers: true
-      initContainers:
-        - command:
-            - /usr/local/bin/node
-            - /scripts/patch-api-keys.js
-            - /app/config/settings.json
-          env:
-            - name: SONARR_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  key: SONARR_API_KEY
-                  name: arr-api-keys
-            - name: RADARR_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  key: RADARR_API_KEY
-                  name: arr-api-keys
-          image: docker.io/seerr/seerr:v3.5.2
-          imagePullPolicy: IfNotPresent
-          name: patch-api-keys
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            privileged: false
-            readOnlyRootFilesystem: true
-            runAsGroup: 1000
-            runAsNonRoot: true
-            runAsUser: 1000
-            seccompProfile:
-              type: RuntimeDefault
-          volumeMounts:
-            - mountPath: /app/config
-              name: config
-            - mountPath: /scripts
-              name: init-scripts
-              readOnly: true
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
@@ -136,6 +96,3 @@ spec:
         - name: config
           persistentVolumeClaim:
             claimName: seerr-pvc
-        - configMap:
-            name: seerr-init
-          name: init-scripts

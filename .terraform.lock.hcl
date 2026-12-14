@@ -41,6 +41,14 @@ provider "registry.opentofu.org/devopsarr/radarr" {
   ]
 }
 
+provider "registry.opentofu.org/devopsarr/seerr" {
+  version     = "1.0.0"
+  constraints = "1.0.0"
+  hashes = [
+    "h1:Ku2vx3PFJg/iLXjCqaPSBZVN/8iSo7Xr+xzhoEzWOwI=",
+  ]
+}
+
 provider "registry.opentofu.org/devopsarr/sonarr" {
   version     = "3.6.0"
   constraints = "3.6.0"

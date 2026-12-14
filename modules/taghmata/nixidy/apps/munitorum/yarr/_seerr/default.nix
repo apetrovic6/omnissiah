@@ -15,15 +15,9 @@
 }:
 let
   domain = config.noosphere.domain;
-  initScript = builtins.readFile ./patch-api-keys.js;
 in
 {
   applications.seerr = {
-    resources.configMaps.seerr-init = {
-      metadata = { inherit (yarr) namespace; };
-      data."patch-api-keys.js" = initScript;
-    };
-
     resources.persistentVolumeClaims.seerr-pvc = {
       metadata = {
         inherit (yarr) namespace;
@@ -46,42 +40,7 @@ in
       # the application's namespace, which defaults to its name (seerr). Setting
       # applications.seerr.namespace instead would also move the Application's
       # destination, so the objects get yarr here, like the resources below.
-      transformer = map (
-        object:
-        lib.recursiveUpdate { metadata.namespace = yarr.namespace; } (
-          if object.kind == "StatefulSet" then
-            let
-              pod = object.spec.template.spec;
-              app = builtins.head pod.containers;
-            in
-            lib.recursiveUpdate object {
-              spec.template.spec.initContainers = (pod.initContainers or [ ]) ++ [
-                {
-                  name = "patch-api-keys";
-                  inherit (app) image imagePullPolicy;
-                  command = [
-                    "/usr/local/bin/node"
-                    "/scripts/patch-api-keys.js"
-                    "/app/config/settings.json"
-                  ];
-                  env = yarr.sonarrRadarrKeyEnv;
-                  securityContext = app.securityContext // {
-                    readOnlyRootFilesystem = true;
-                  };
-                  volumeMounts = (builtins.filter (mount: mount.name == "config") app.volumeMounts) ++ [
-                    {
-                      name = "init-scripts";
-                      mountPath = "/scripts";
-                      readOnly = true;
-                    }
-                  ];
-                }
-              ];
-            }
-          else
-            object
-        )
-      );
+      transformer = map (lib.recursiveUpdate { metadata.namespace = yarr.namespace; });
       # Drops the chart's test-connection Pod (a helm test hook).
       extraOpts = [ "--skip-tests" ];
 
@@ -114,17 +73,6 @@ in
         serviceAccount.automount = false;
 
         config.persistence.existingClaim = "seerr-pvc";
-
-        podAnnotations = {
-          "checksum/arr-api-keys" = yarr.apiKeysChecksum;
-          "checksum/script" = builtins.hashString "sha256" initScript;
-        };
-        volumes = [
-          {
-            name = "init-scripts";
-            configMap.name = "seerr-init";
-          }
-        ];
 
         extraEnv = [
           {

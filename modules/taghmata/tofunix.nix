@@ -87,8 +87,13 @@
               version = "3.2.2";
               hash = "sha256-Zyjk5G1r5O5PG/Fs6RjJNkaA/l6WpSBVYuRNlTTqIUw=";
             };
+            "devopsarr/seerr" = {
+              version = "1.0.0";
+              hash = "sha256-JCothBVu4Pu9fbZzlfTD4EWKU12UTC5RCGykVw34hOM=";
+            };
             # Lidarr 1.13.0 cannot decode the live API's UsenetDownloadProtocol.
           };
+          providerRegistry = "registry.opentofu.org";
           providerArgs = lib.mapAttrs (
             source: pin:
             let
@@ -97,13 +102,36 @@
             {
               owner = lib.head parts;
               repo = lib.last parts;
-              registry = "registry.opentofu.org";
+              # Seerr 1.0.0 is published only on the Terraform registry.
+              registry = if source == "devopsarr/seerr" then "registry.terraform.io" else providerRegistry;
               inherit (pin) version hash;
             }
           ) providers;
-          plugins = lib.mapAttrsToList (_: tofu.mkOpentofuProvider) providerArgs ++ [
-            (pkgs.callPackage (inputs.synology-provider + "/package.nix") { })
-          ];
+          providerSpecs = lib.mapAttrs (_: tofu.fetchProviderSpec) providerArgs;
+          plugins =
+            lib.mapAttrsToList (
+              source: pin:
+              if pin.registry == providerRegistry then
+                tofu.mkOpentofuProvider pin
+              else
+                let
+                  # nixpkgs' OpenTofu wrapper maps Terraform registry packages
+                  # into the OpenTofu registry's mirror directory.
+                  platform = "${pkgs.go.GOOS}_${pkgs.go.GOARCH}";
+                  spec = builtins.fromJSON (builtins.readFile "${providerSpecs.${source}}/${platform}.json");
+                in
+                tofu.mkTerraformProvider {
+                  inherit (pin) owner repo version;
+                  registry = providerRegistry;
+                  src = pkgs.fetchurl {
+                    url = spec.download_url;
+                    sha256 = spec.shasum;
+                  };
+                }
+            ) providerArgs
+            ++ [
+              (pkgs.callPackage (inputs.synology-provider + "/package.nix") { })
+            ];
 
           cli = tofu.mkCliAio {
             inherit plugins;
@@ -210,6 +238,23 @@
                 done
               done
 
+              # Use Seerr's effective key from the running pod. Capture it only
+              # in this process and pass it to the provider via its env var.
+              SEERR_API_KEY=$(kubectl --context default -n yarr --request-timeout=10s \
+                exec sts/seerr -- /usr/local/bin/node -e '
+                  try {
+                    const key = process.env.API_KEY || JSON.parse(
+                      require("node:fs").readFileSync("/app/config/settings.json", "utf8")
+                    ).main.apiKey;
+                    if (typeof key !== "string" || !key) throw new Error();
+                    process.stdout.write(key);
+                  } catch {
+                    console.error("tofunix: could not read the Seerr API key");
+                    process.exitCode = 1;
+                  }
+                ')
+              export SEERR_API_KEY
+
               "$@"
             '';
           };
@@ -245,7 +290,7 @@
           offline = offlineCli // {
             # The exact fixed-output input used by mkOpentofuProvider; expose it
             # so a fake-hash build can target just the provider being updated.
-            sources = lib.mapAttrs (_: tofu.fetchProviderSpec) providerArgs;
+            sources = providerSpecs;
           };
         };
     };

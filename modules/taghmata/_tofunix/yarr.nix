@@ -1,8 +1,9 @@
-# Adopt the existing yarr DB entries; the wrapper forwards only provider API
-# traffic. Prowlarr and the download clients use the cluster Services directly.
+# Adopt the existing yarr integrations. The wrapper forwards provider API
+# traffic; the apps use Kubernetes Services to talk to each other.
 {
   config,
   lib,
+  noosphere,
   pkgs,
   relic,
   vars,
@@ -37,6 +38,22 @@ let
     remove_failed_downloads = true;
     tags = [ ];
     use_ssl = false;
+  };
+
+  seerrConnection = app: {
+    name = lib.toSentenceCase app;
+    hostname = service app;
+    port = 80;
+    api_key = apiKey app;
+    use_ssl = false;
+    active_profile_id = 7;
+    is_4k = false;
+    is_default = true;
+    external_url = "https://${app}.${noosphere.domain}";
+    sync_enabled = true;
+    prevent_search = false;
+    tag_requests = true;
+    tags = [ ];
   };
 
   syncIndexers = pkgs.writeShellApplication {
@@ -75,6 +92,7 @@ in
     sonarr.default = providerFor "sonarr";
     radarr.default = providerFor "radarr";
     prowlarr.default = providerFor "prowlarr";
+    seerr.default.url = "http://127.0.0.1:${toString ports.seerr}";
   };
 
   resource = {
@@ -127,6 +145,21 @@ in
     };
     # Lidarr's provider rejects UsenetDownloadProtocol when reading the
     # existing client; rotate its SABnzbd key in the Lidarr UI instead.
+
+    seerr_sonarr.sonarr = seerrConnection "sonarr" // {
+      active_profile_name = "WEB-1080p";
+      active_directory = "/data/media/tv";
+      anime_series_type = "anime";
+      anime_tags = [ ];
+      enable_season_folders = true;
+      monitor_new_items = "all";
+      series_type = "standard";
+    };
+    seerr_radarr.radarr = seerrConnection "radarr" // {
+      active_profile_name = "HD Bluray + WEB";
+      active_directory = "/data/media/movies";
+      minimum_availability = "released";
+    };
   };
 
   # The normal application update treats downstream masked apiKey fields as
@@ -173,6 +206,14 @@ in
     {
       to = "radarr_download_client_sabnzbd.sabnzbd";
       id = "1";
+    }
+    {
+      to = "seerr_sonarr.sonarr";
+      id = "0";
+    }
+    {
+      to = "seerr_radarr.radarr";
+      id = "0";
     }
   ];
 }
