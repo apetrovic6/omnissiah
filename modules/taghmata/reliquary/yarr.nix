@@ -17,17 +17,12 @@
               namespace = "yarr";
               secretName = "pg-${app}-password";
               labels."cnpg.io/reload" = "true";
-              prompts."pg-${app}-username" = {
-                description = "DB Username";
-                type = "line";
-                var = "username";
-              };
-              prompts."pg-${app}-password" = {
-                description = "DB Password";
-                var = "password";
-              };
+              # rotate: clan vars generate --regenerate --generator pg-${app}-sopssecret + deploy (CNPG reloads the role; the ${app} pod restarts)
+              # The role is always the app name and the password is generated
+              # (same as pg-bazarr-sopssecret below).
+              random.password = "-hex 32";
               data = {
-                username = "$username";
+                username = app;
                 password = "$password";
               };
             }

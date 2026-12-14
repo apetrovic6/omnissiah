@@ -13,19 +13,6 @@
           password = "$password";
         };
       };
-
-      forgejo-keycloak-oauth-secret = {
-        namespace = "forgejo";
-        prompts.key = {
-          description = "Enter Access Key ID: ";
-          type = "line";
-        };
-        prompts.secret.description = "Enter Access Key Secret: ";
-        data = {
-          key = "$key";
-          secret = "$secret";
-        };
-      };
     };
   };
 }
