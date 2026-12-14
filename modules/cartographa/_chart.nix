@@ -8,6 +8,15 @@
 # name with cerberus's address, so a hostname here would silently point at the
 # wrong machine.
 rec {
+  # Machines with a reserved address but no live service yet. Do not publish
+  # their DNS, deploy targets or monitoring until the cutover (HOM-209).
+  pendingCutover = [ "titan" ];
+
+  titanUI = {
+    port = 8443;
+    clientId = "incus-titan";
+  };
+
   lan = {
     cidr = "192.168.1.0/24";
     gateway = "192.168.1.1";
@@ -60,6 +69,7 @@ rec {
     # high address, which the router hands out least.
     stygies = "192.168.1.248";
     lucius = "192.168.1.234"; # Proxmox worker on pve2; reserved outside DHCP for BC:24:11:5A:6E:03.
+    titan = "192.168.1.11"; # Incus hypervisor; shares pve2's address at cutover.
     # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
     phobos = "192.168.1.236";
     cypramundi = "152.53.34.16";
@@ -106,6 +116,7 @@ rec {
       ryza = "*-*-* 04:30:00";
       # Before Hermes on ryza; the agents on stygies are idle at night.
       stygies = "*-*-* 03:30:00";
+      titan = "*-*-* 01:50:00";
       # RKE2 writes its etcd snapshots at 00:00 and 12:00 local time, then we
       # back them up just after, staggered so the NAS (and the pve2 disk under
       # mars) sees one client at a time. Mars took about 31 s for its snapshot.

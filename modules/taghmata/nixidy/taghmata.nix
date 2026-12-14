@@ -9,6 +9,8 @@ let
   global = config.noosphere;
   ingress = import ./_modules/ingress.nix { inherit lib; };
   vars = import ../../cartographa/_vars.nix;
+  chart = import ../../cartographa/_cartographa.nix;
+  live = attrs: builtins.removeAttrs attrs chart.pendingCutover;
 
   # The SSO URL, derived from provider and domain unless it is set.
   ssoUrl =
@@ -48,7 +50,14 @@ in
     # The network chart and the vars store (modules/cartographa), and the
     # ingress annotation helper, as arguments of every module.
     extraSpecialArgs = {
-      cartographa = import ../../cartographa/_cartographa.nix;
+      # Inactive machines must not change CoreDNS, node scrapes, or the backup
+      # rules (which alert on missing clients and count their NAS repositories).
+      cartographa = chart // {
+        hosts = live chart.hosts;
+        backup = chart.backup // {
+          clients = live chart.backup.clients;
+        };
+      };
       inherit vars;
       inherit (ingress) ingressAnnotations;
     };

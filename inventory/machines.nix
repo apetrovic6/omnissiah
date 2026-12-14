@@ -1,6 +1,6 @@
 { ... }:
 let
-  inherit (import ../modules/cartographa/_chart.nix) hosts;
+  inherit (import ../modules/cartographa/_chart.nix) hosts pendingCutover;
 in
 {
   inventory.machines = {
@@ -62,6 +62,13 @@ in
     stygies = {
       tags = [ "base" ];
       deploy.targetHost = "root@${hosts.stygies}";
+      deploy.buildHost = "localhost";
+    };
+
+    titan = {
+      tags = [ "base" ];
+      deploy.targetHost = if builtins.elem "titan" pendingCutover then null else "root@${hosts.titan}";
+      # Never build on ryza: it runs inside this machine.
       deploy.buildHost = "localhost";
     };
 
