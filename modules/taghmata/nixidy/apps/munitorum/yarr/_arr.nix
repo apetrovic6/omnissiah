@@ -33,6 +33,9 @@
 }:
 let
   domain = config.noosphere.domain;
+  image = "lscr.io/linuxserver/${name}:latest";
+  isBazarr = dbEnv == "bazarr";
+  bazarrInitScript = builtins.readFile ./_patch-bazarr.py;
 
   secretEnv = envName: key: {
     name = envName;
@@ -122,6 +125,11 @@ in
       };
     };
 
+    resources.configMaps.bazarr-init = lib.mkIf isBazarr {
+      metadata = { inherit (yarr) namespace; };
+      data."patch-api-keys.py" = bazarrInitScript;
+    };
+
     resources.deployments.${name} = {
       metadata = {
         inherit (yarr) namespace;
@@ -129,6 +137,8 @@ in
       };
 
       spec = {
+        # The previous Bazarr must stop writing config before its replacement patches it.
+        strategy.type = lib.mkIf isBazarr "Recreate";
         selector = {
           matchLabels = {
             app = "${name}";
@@ -137,7 +147,50 @@ in
       };
 
       spec.template = {
-        metadata.labels.app = "${name}";
+        metadata = {
+          labels.app = "${name}";
+          annotations = {
+            "checksum/arr-api-keys" = yarr.apiKeysChecksum;
+            "checksum/script" = lib.mkIf isBazarr (builtins.hashString "sha256" bazarrInitScript);
+          };
+        };
+        spec.initContainers = lib.mkIf isBazarr [
+          {
+            name = "patch-api-keys";
+            inherit image;
+            command = [
+              "/lsiopy/bin/python3"
+              "-B"
+              "/scripts/patch-api-keys.py"
+              "/config/config/config.yaml"
+            ];
+            env = yarr.sonarrRadarrKeyEnv ++ [
+              {
+                name = "PYTHONPATH";
+                value = "/app/bazarr/bin/libs";
+              }
+            ];
+            securityContext = {
+              runAsUser = 1031;
+              runAsGroup = 65537;
+              runAsNonRoot = true;
+              allowPrivilegeEscalation = false;
+              readOnlyRootFilesystem = true;
+              capabilities.drop = [ "ALL" ];
+            };
+            volumeMounts = [
+              {
+                name = "config";
+                mountPath = "/config";
+              }
+              {
+                name = "init-scripts";
+                mountPath = "/scripts";
+                readOnly = true;
+              }
+            ];
+          }
+        ];
         spec.volumes = [
           {
             name = "config";
@@ -152,6 +205,12 @@ in
               path = "/volume1/data/";
             };
           }
+        ]
+        ++ lib.optionals isBazarr [
+          {
+            name = "init-scripts";
+            configMap.name = "bazarr-init";
+          }
         ];
 
         spec.containers = [
@@ -159,7 +218,7 @@ in
             {
               name = "${name}";
 
-              image = "lscr.io/linuxserver/${name}:latest";
+              inherit image;
               volumeMounts = [
                 {
                   name = "config";

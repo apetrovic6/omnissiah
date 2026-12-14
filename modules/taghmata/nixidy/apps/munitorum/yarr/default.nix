@@ -11,7 +11,7 @@
 { self, ... }: {
 
   nixidy.envs.prod.apps.yarr =
-    { lib, ... }:
+    { lib, vars, ... }:
     let
       namespace = "yarr";
       db-cluster-name = "pg-yarr-2";
@@ -99,6 +99,20 @@
       _module.args.yarr = {
         inherit namespace;
         dbClusterName = db-cluster-name;
+        apiKeysChecksum = builtins.hashFile "sha256" (vars.shared "arr-api-keys" "arr-api-keys");
+        sonarrRadarrKeyEnv =
+          map
+            (key: {
+              name = key;
+              valueFrom.secretKeyRef = {
+                name = "arr-api-keys";
+                inherit key;
+              };
+            })
+            [
+              "SONARR_API_KEY"
+              "RADARR_API_KEY"
+            ];
       };
 
       applications.seerr = {

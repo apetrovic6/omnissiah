@@ -9,8 +9,11 @@ spec:
   selector:
     matchLabels:
       app: radarr
+  strategy: {}
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
       labels:
         app: radarr
     spec:

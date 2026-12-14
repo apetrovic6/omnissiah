@@ -3305,50 +3305,54 @@ rebuild, push the new tag, update the pinned `digest` in
 `apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
 time.
 
-### yarr API keys (HOM-220 step 1)
+### yarr API key rotation (HOM-220)
 
-The *arr apps (Sonarr, Radarr, Lidarr, Prowlarr) and SABnzbd used to mint their
-API keys in each app's UI; Sonarr/Radarr's were then pasted into clan vars for
-Recyclarr. They are now generated and injected, so rotation is
-`clan vars generate --regenerate --generator arr-api-keys` + deploy — nothing
-is pasted. The generator (`modules/taghmata/reliquary/arr-api-keys.nix`) writes
-one SopsSecret, `arr-api-keys`, in the yarr namespace.
+`arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.
+Sonarr, Radarr, Lidarr and Prowlarr read their own generated key from the
+environment. SABnzbd's init writes its own key to `sabnzbd.ini`. Bazarr,
+Seerr and Recyclarr use the generated Sonarr and Radarr keys; Bazarr's own
+`auth.apikey` is unchanged. For first-time Bazarr/Seerr setup, create the
+connections in their UIs: the init containers update existing settings only.
 
-- **Sonarr/Radarr/Lidarr/Prowlarr** read theirs from `arr-api-keys` via the
-  `<APP>__AUTH__APIKEY` environment variable (Servarr's config.xml override:
-  the generated value is the effective key whatever config.xml holds). Radarr's
-  prefix is lowercase `radarr` (kept as deployed); the .NET config binder is
-  case-insensitive.
-- **Recyclarr** reads `SONARR_API_KEY` / `RADARR_API_KEY` from the same Secret.
-- **SABnzbd** has no environment override: its init container writes
-  `SABNZBD_API_KEY` into sabnzbd.ini (idempotent, rest of the file untouched).
-- **Bazarr** is a follow-up: its key is config.yaml `auth.apikey`, and an
-  init-container patch is not clean because config.yaml holds several
-  `apikey` keys (sonarr/radarr/plex/jellyfin) at the same indent. Bazarr's
-  Dynaconf config may support an env-var override (`DYNACONF_AUTH__APIKEY`);
-  verify the exact name against the running version before wiring it.
+1. Regenerate: `clan vars generate terra --generator arr-api-keys --regenerate`.
+2. Run `nix run .#render-prod`, commit the encrypted var and render, and deploy
+   through ArgoCD. The encrypted var checksum rolls the deployments and Seerr
+   StatefulSet and applies to the next Recyclarr job (not one already running).
+   Sync Recyclarr (which owns the SopsSecret) and wait for the operator to
+   create or update the `arr-api-keys` Secret before rolling the consumers.
+   Auto-sync can roll a pod before the operator updates the Secret. If that
+   happens, restart the affected deployments/StatefulSet after reconciliation,
+   then wait for the yarr rollouts to finish.
+3. Run `nix run .#tofunix -- init` on the first rollout or after a provider lock
+   change, then `nix run .#tofunix -- plan`. The first plan must **import** the
+   existing Sonarr and Radarr SABnzbd clients and the three Prowlarr applications
+   (Sonarr, Radarr and Lidarr), not create or replace them. Creating or replacing
+   `terraform_data.yarr_indexer_key_sync` is expected. After reviewing the plan,
+   run `nix run .#tofunix -- apply`. This updates the existing database objects
+   and forces Prowlarr to send its new key to the synced indexers. Check
+   Prowlarr's application health afterward: it can complete a sync command even
+   if an individual application rejects an update. The wrapper opens and closes
+   loopback-only Kubernetes service forwards for Sonarr, Radarr and Prowlarr;
+   it needs access to `kubectl --context default` and changes no ingress.
+4. Update the manual consumers below. Until then, they still hold the old keys.
 
-Read a key (the decrypted SopsSecret; each value is under
-`spec.secretTemplates[0].stringData.<APP>_API_KEY`):
+The database imports use the live object IDs. For a rebuilt instance, check
+the IDs before using that plan. No Prowlarr SABnzbd client exists. The stale
+Lidarr provider (1.13.0) cannot read the live download-client API's
+`UsenetDownloadProtocol`, so it is not configured in tofunix; Prowlarr's
+application for Lidarr is still managed.
 
-```sh
-clan vars get terra arr-api-keys/arr-api-keys
-# keys: SONARR_API_KEY, RADARR_API_KEY, LIDARR_API_KEY, PROWLARR_API_KEY, SABNZBD_API_KEY
-```
+**Manual updates:**
 
-**Rollout: every app's API key CHANGES on deploy, so every consumer still
-holding an old key breaks until it is updated.**
+- **Lidarr** — Settings ▸ Download Clients ▸ SABnzbd: set the new SABnzbd key.
+- **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
+  the key in encrypted plugin settings, with no environment override.
+- **nzb360** (phone) and **sabnzbd-tui** — update each service's key locally.
 
-- **Prowlarr** — Settings ▸ Apps ▸ Sonarr / Radarr / Lidarr: paste each new key.
-- **Seerr** — Settings ▸ Services ▸ Sonarr / Radarr: paste the new keys.
-- **Bazarr** — Settings ▸ Sonarr / Radarr: paste the new keys.
-- **Aurral** — Settings ▸ Plugins ▸ Lidarr: paste the new Lidarr key.
-- **SABnzbd consumers** — Sonarr/Radarr/Lidarr Settings ▸ Download Clients ▸
-  SABnzbd (paste the new SABnzbd key); `sabnzbd-tui`; nzb360.
-- **nzb360** (mobile) — update each service's API key.
-- **Recyclarr** — nothing: it reads the generated Secret.
-- **Glance** — nothing: no widget holds an *arr API key (the dashboard links the
-  apps and tracks their image releases only).
+On the owner workstation, `clan vars get terra arr-api-keys/arr-api-keys`
+returns the decrypted SopsSecret; keys are under
+`spec.secretTemplates[0].stringData`. Do not paste that output into tickets
+or logs. Treat OpenTofu state and saved plans as secrets, too.
 
 ## OpenTofu
 

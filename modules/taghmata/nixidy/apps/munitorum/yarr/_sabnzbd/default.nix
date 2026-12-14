@@ -65,11 +65,16 @@ in
       };
 
       spec = {
+        # Do not let the old SABnzbd save its INI after the init container patches it.
+        strategy.type = "Recreate";
         selector.matchLabels = labels;
       };
 
       spec.template = {
-        metadata = { inherit labels; };
+        metadata = {
+          inherit labels;
+          annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
+        };
         spec.initContainers = [
           {
             name = "init-config";

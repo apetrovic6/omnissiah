@@ -9,6 +9,7 @@
 #   fabricata.nix  per-product wiring, from ../_products.nix
 #   manufactorum.nix  Proxmox VMs that clan machines are installed onto
 #   nas.nix        Synology shared folders and their NFS exports
+#   yarr.nix       media applications and download clients
 #
 # The state holds resources by type and name (`forgejo_repository.nvf`),
 # never by file, so moving a declaration between these files changes nothing.
@@ -30,6 +31,7 @@
     ./fabricata.nix
     ./manufactorum.nix
     ./nas.nix
+    ./yarr.nix
   ];
 
   terraform.backend.s3 = {

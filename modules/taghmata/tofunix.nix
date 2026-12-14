@@ -75,6 +75,19 @@
               version = "3.2.1";
               hash = "sha256-U9ZcNapbdiR0xzb/1j8Q2bPO4U2kh+VWse9OaSdehKs=";
             };
+            "devopsarr/sonarr" = {
+              version = "3.6.0";
+              hash = "sha256-3tkENzL/3jxwl0gyE2tW9Muf4Eot5VFTHySNryawptw=";
+            };
+            "devopsarr/radarr" = {
+              version = "2.6.0";
+              hash = "sha256-+Uk91im4uYLbOSDDnIlORupgJvfQ3kiksdobB5Df1eE=";
+            };
+            "devopsarr/prowlarr" = {
+              version = "3.2.2";
+              hash = "sha256-Zyjk5G1r5O5PG/Fs6RjJNkaA/l6WpSBVYuRNlTTqIUw=";
+            };
+            # Lidarr 1.13.0 cannot decode the live API's UsenetDownloadProtocol.
           };
           providerArgs = lib.mapAttrs (
             source: pin:
@@ -145,6 +158,61 @@
               fi
             '';
           };
+
+          withYarrForward = pkgs.writeShellApplication {
+            name = "with-yarr-forward";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.gnugrep
+              pkgs.kubectl
+            ];
+            text = ''
+              logs=$(mktemp -d)
+              apps=(${
+                lib.concatStringsSep " " (
+                  lib.mapAttrsToList (app: port: "${app}:${toString port}") (import ./_yarr-endpoints.nix)
+                )
+              })
+              pids=()
+              cleanup() {
+                if (( ''${#pids[@]} )); then
+                  kill "''${pids[@]}" 2>/dev/null || true
+                  wait "''${pids[@]}" 2>/dev/null || true
+                fi
+                rm -rf -- "$logs"
+              }
+              trap cleanup EXIT
+              trap 'exit 130' INT
+              trap 'exit 143' TERM
+
+              for endpoint in "''${apps[@]}"; do
+                app=''${endpoint%:*}
+                port=''${endpoint#*:}
+                kubectl --context default -n yarr port-forward --address 127.0.0.1 \
+                  --pod-running-timeout=10s "svc/$app" "$port:80" > "$logs/$app" 2>&1 &
+                pids+=("$!")
+              done
+
+              # Wait for each kubectl to bind its own socket. Probing the port
+              # alone could mistake an unrelated listener for a ready forward.
+              deadline=$((SECONDS + 12))
+              for i in "''${!apps[@]}"; do
+                app=''${apps[i]%:*}
+                port=''${apps[i]#*:}
+                log="$logs/$app"
+                until [[ -f $log ]] && grep -qF "Forwarding from 127.0.0.1:$port ->" "$log"; do
+                  if ! kill -0 "''${pids[i]}" 2>/dev/null || (( SECONDS >= deadline )); then
+                    echo "tofunix: could not forward yarr/$app to 127.0.0.1:$port" >&2
+                    if [[ -f $log ]]; then cat "$log" >&2; fi
+                    exit 1
+                  fi
+                  sleep 0.1
+                done
+              done
+
+              "$@"
+            '';
+          };
         in
         # The state bucket's S3 keys are decrypted here, per run, into this
         # process only. They used to be exported by .envrc, which put them in
@@ -162,12 +230,18 @@
             AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret")
             AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret")
             export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            case "''${1:-}" in
+              plan|apply|destroy|refresh|import)
+                exec ${lib.getExe withYarrForward} ${lib.getExe' cli "tofunix"} "$@"
+                ;;
+            esac
             exec ${lib.getExe' cli "tofunix"} "$@"
           '';
         })
         # mkCliAio attaches these with `//`; keeps `nix build .#tofunix.tfjson`.
         // {
           inherit (cli) module tfjson gitlab;
+          yarrForward = withYarrForward;
           offline = offlineCli // {
             # The exact fixed-output input used by mkOpentofuProvider; expose it
             # so a fake-hash build can target just the provider being updated.

@@ -103,7 +103,10 @@ in
             backoffLimit = 1;
             activeDeadlineSeconds = 3600;
             template = {
-              metadata.labels = labels;
+              metadata = {
+                inherit labels;
+                annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
+              };
               spec = {
                 restartPolicy = "Never";
                 automountServiceAccountToken = false;
@@ -126,21 +129,7 @@ in
                       "recyclarr"
                       "sync"
                     ];
-                    env = [
-                      {
-                        name = "SONARR_API_KEY";
-                        valueFrom.secretKeyRef = {
-                          name = "arr-api-keys";
-                          key = "SONARR_API_KEY";
-                        };
-                      }
-                      {
-                        name = "RADARR_API_KEY";
-                        valueFrom.secretKeyRef = {
-                          name = "arr-api-keys";
-                          key = "RADARR_API_KEY";
-                        };
-                      }
+                    env = yarr.sonarrRadarrKeyEnv ++ [
                       # v9 one-shot: an empty (non-set) server URL makes the
                       # CLI start its own ephemeral server instead of dialling
                       # the image's RECYCLARR_SERVER_URL default.
