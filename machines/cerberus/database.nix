@@ -37,21 +37,29 @@
     users.vaultwarden = {
       databases = [ "vaultwarden" ];
       ensureDBOwnership = true;
+      # rotate: clan vars generate --regenerate --generator postgresql-vaultwarden cerberus + deploy (postgresql-password-init re-ALTERs the role; vaultwarden.service restarts)
+      generatePassword = true;
     };
 
     users.forgejo = {
       databases = [ "forgejo" ];
       ensureDBOwnership = true;
+      # rotate: clan vars generate --regenerate --generator postgresql-forgejo cerberus + deploy (postgresql-password-init re-ALTERs the role; forgejo.service restarts)
+      generatePassword = true;
     };
 
     users.hass = {
       databases = [ "hass" ];
       ensureDBOwnership = true;
+      # rotate: clan vars generate --regenerate --generator postgresql-hass cerberus + deploy (postgresql-password-init re-ALTERs the role; home-assistant.service restarts)
+      generatePassword = true;
     };
 
     users.immich = {
       databases = [ "immich" ];
       ensureDBOwnership = true;
+      # rotate: clan vars generate --regenerate --generator postgresql-immich cerberus + deploy (postgresql-password-init re-ALTERs the role; immich restarts)
+      generatePassword = true;
       extensions = [
         "unaccent"
         "uuid-ossp"

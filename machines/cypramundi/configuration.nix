@@ -146,6 +146,9 @@ in
     users.matrix-synapse = {
       databases = [ "matrix-synapse" ];
       ensureDBOwnership = true;
+      # Socket/peer auth only, so nothing ever types it (see pilot); it exists because every imperium user gets one.
+      # rotate: clan vars generate --regenerate --generator postgresql-matrix-synapse cypramundi + deploy
+      generatePassword = true;
     };
   };
 

@@ -42,6 +42,32 @@
           description = "DB backend Vaultwarden will use";
         };
 
+        database = {
+          host = mkOption {
+            type = types.str;
+            default = "127.0.0.1";
+            description = "PostgreSQL host for Vaultwarden";
+          };
+
+          port = mkOption {
+            type = types.port;
+            default = 5432;
+            description = "PostgreSQL port for Vaultwarden";
+          };
+
+          name = mkOption {
+            type = types.str;
+            default = serviceName;
+            description = "PostgreSQL database name for Vaultwarden";
+          };
+
+          user = mkOption {
+            type = types.str;
+            default = serviceName;
+            description = "PostgreSQL username for Vaultwarden";
+          };
+        };
+
         backupDir = mkOption {
           type = types.str;
           default = "";
@@ -132,39 +158,15 @@
             mode = "0400";
           };
 
-          prompts.db-host = {
-            description = "PostgreSQL host for Vaultwarden";
-            type = "line";
-          };
+          # The password is generated once by the `postgresql-vaultwarden` generator
+          # (machines/cerberus/database.nix sets `users.vaultwarden.generatePassword`);
+          # this generator only writes the DATABASE_URL Vaultwarden reads.
+          dependencies = [ "postgresql-vaultwarden" ];
 
-          prompts.db-port = {
-            description = "PostgreSQL port for Vaultwarden";
-            type = "line";
-          };
-
-          prompts.db-name = {
-            description = "PostgreSQL database name for Vaultwarden";
-            type = "line";
-          };
-
-          prompts.db-username = {
-            description = "PostgreSQL username for Vaultwarden";
-            type = "line";
-          };
-
-          prompts.db-password = {
-            description = "PostgreSQL password for Vaultwarden";
-            type = "hidden";
-            persist = false;
-          };
-
+          # rotate: clan vars generate --regenerate --generator postgresql-vaultwarden cerberus + deploy (postgresql-password-init re-ALTERs the role; vaultwarden.service restarts)
           script = ''
-            DB_HOST=$(cat "$prompts/db-host")
-            DB_PORT=$(cat "$prompts/db-port")
-            DB_NAME=$(cat "$prompts/db-name")
-            DB_USER=$(cat "$prompts/db-username")
-            DB_PASS=$(cat "$prompts/db-password")
-            echo "DATABASE_URL=postgresql://$DB_USER:$DB_PASS@$DB_HOST:$DB_PORT/$DB_NAME" > "$out/vaultwarden-db-env"
+            DB_PASS=$(cat "$in/postgresql-vaultwarden/password")
+            echo "DATABASE_URL=postgresql://${cfg.database.user}:$DB_PASS@${cfg.database.host}:${toString cfg.database.port}/${cfg.database.name}" > "$out/vaultwarden-db-env"
           '';
         };
 

@@ -16,7 +16,6 @@
       db-cluster-name = "pg-${name}";
       objectStoreName = "${name}-object-store";
       forgejo-admin-secret = "forgejo-admin-secret";
-      forgejo-keycloak-oauth-secret = "forgejo-keycloak-oauth-secret";
     in
     {
       # Its tile on the Glance Services page, drawn by the same template as
@@ -42,7 +41,6 @@
 
         sopsSecrets = [
           forgejo-admin-secret
-          forgejo-keycloak-oauth-secret
         ];
 
         templates.garageObjectStore."${objectStoreName}" = {

@@ -53,17 +53,12 @@
       pg-harbor-postgres-secret = {
         namespace = "harbor";
         labels."cnpg.io/reload" = "true";
-        prompts.pg-harbor-username = {
-          description = "DB Username";
-          type = "line";
-          var = "username";
-        };
-        prompts.pg-harbor-password = {
-          description = "DB Password";
-          var = "password";
-        };
+        # rotate: clan vars generate --regenerate --generator pg-harbor-postgres-secret + deploy (CNPG reloads the role; harbor-core restarts)
+        # The role is always `harbor` (see the CNPG Cluster managed.roles and the
+        # chart's database.external.username), so only the password is generated.
+        random.password = "-hex 32";
         data = {
-          username = "$username";
+          username = "harbor";
           password = "$password";
         };
       };

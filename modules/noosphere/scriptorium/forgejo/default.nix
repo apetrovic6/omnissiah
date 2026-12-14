@@ -262,14 +262,14 @@
               mode = "0400";
             };
 
-            prompts.password = {
-              description = "Database password for Forgejo (${cfg.database.user}@${cfg.database.host}/${cfg.database.name})";
-              type = "hidden";
-              persist = true;
-            };
+            # The password is generated once by the `postgresql-forgejo` generator
+            # (machines/cerberus/database.nix sets `users.forgejo.generatePassword`);
+            # this generator only copies it into the file `services.forgejo` reads.
+            dependencies = [ "postgresql-forgejo" ];
 
+            # rotate: clan vars generate --regenerate --generator postgresql-forgejo cerberus + deploy (postgresql-password-init re-ALTERs the role; forgejo.service restarts)
             script = ''
-              cp "$prompts/password" "$out/db-password"
+              cp "$in/postgresql-forgejo/password" "$out/db-password"
             '';
           };
         })
