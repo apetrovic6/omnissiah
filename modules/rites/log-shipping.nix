@@ -58,6 +58,11 @@ in
               else
                 "https://${shipping.host}:443${shipping.basePath}";
             TrustedCertificateFile = "/etc/ssl/certs/ca-certificates.crt";
+            # No TLS client certificate: auth is the Basic header above. Unset,
+            # journal-upload loads /etc/ssl/certs/journal-upload.pem and exits
+            # when it's missing (every host, 2026-12-14); "-" disables it.
+            ServerKeyFile = "-";
+            ServerCertificateFile = "-";
             NetworkTimeoutSec = "30min";
           };
         };
