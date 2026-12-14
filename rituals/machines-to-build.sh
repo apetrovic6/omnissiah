@@ -51,12 +51,12 @@ system=x86_64-linux
 # small machines are ~5.0 GiB. So enginseer is evaluated alone first, then
 # the rest `parallel` at a time (phalanx overlaps at most one peer).
 #
-# parallel=1 on the slot (2026-12-14): those workstation numbers don't hold in
-# the slot guest. Sampled on ryza during a planner run, the pairs filled the
-# guest's 8 GiB, it swapped (~9 GiB written in 16 min, ~10 MB/s) and CPU fell to
-# ~70-80 % of its two vCPUs, so two-at-a-time was no faster than serial
-# (45 min vs 47). One eval at a time peaks at enginseer's ~5.3 GiB and fits.
-# Raise this only with more guest memory, and re-measure in the slot.
+# parallel=1 on the slot (2026-12-14). Sampled on ryza, both two-at-a-time and
+# one-at-a-time runs took ~45 min with the guest's disk writing ~12 GiB at
+# ~8 MB/s and CPU at ~70-140 % of two vCPUs: the evals were waiting on the
+# slot's capped disk, writing every instantiated .drv into the guest store.
+# `--read-only` below removes those writes (same drvPath and outPath, checked
+# for mars and stygies). Re-measure before raising this.
 parallel=1
 # The one machine whose eval must not overlap another (see above). If a
 # machine ever grows a bigger toplevel than enginseer's, it belongs here too.
@@ -85,7 +85,11 @@ machines=$(jq -r -n --argjson c "$checks" --argjson h "$hosts" --argjson vm "$vm
 # machine; the result file records that so the machine is still listed.
 eval_one() {
   local m=$1
-  if paths=$(nix eval --json "$flake#checks.$system.$m" \
+  # --read-only: compute drvPath/outPath without writing the .drv files to
+  # the store (nothing here builds them; the build jobs instantiate their
+  # own). Without it each machine wrote its whole derivation closure to the
+  # slot's capped disk.
+  if paths=$(nix eval --read-only --json "$flake#checks.$system.$m" \
     --apply 'd: { drv = d.drvPath; out = d.outPath; }' 2>/dev/null); then
     printf 'OK\t%s\t%s\n' "$(jq -r .drv <<<"$paths")" "$(jq -r .out <<<"$paths")" >"$tmp/$m"
   else
