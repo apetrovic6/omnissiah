@@ -76,6 +76,7 @@
         "forgejo-ephemeral-node-firewall"
         "forgejo-ephemeral-sccache"
         "forgejo-ephemeral-slot-io"
+        "incus-reconcile-vm"
         "obsidian-vaults"
         "offsite-monitoring-vm"
         "openrig-guest"
@@ -97,6 +98,11 @@
             _: machine: machine.pkgs.stdenv.hostPlatform.system == system
           ) self.nixosConfigurations
         )
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          incus-reconcile = self'.packages.incus-reconcile;
+          # Nested KVM: run locally on phalanx, not inside a Machines slot.
+          incus-reconcile-vm = import ../rites/_incus-test.nix { inherit self pkgs lib; };
+        }
         // lib.optionalAttrs (system == "x86_64-linux" && self.nixosConfigurations ? ryza) {
           renovate-omnissiah-managers =
             self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.managerTest;

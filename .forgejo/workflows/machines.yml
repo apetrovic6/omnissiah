@@ -283,8 +283,10 @@ jobs:
           # job timeout or slot class would have saved it. There is nothing for
           # ncps in it either; run it on a workstation with the other
           # forgejo-ephemeral checks when the CI slot code changes.
+          # incus-reconcile-vm boots an L2 QEMU guest itself. Even manual runs
+          # must not put that test inside a slot VM; run it on phalanx instead.
           all=$(nix eval --json .#checks.x86_64-linux \
-            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan" "forgejo-ephemeral-takeover"])')
+            --apply 'cs: builtins.attrNames (builtins.removeAttrs cs ["treefmt" "ci-vm-checks" "secret-scan" "forgejo-ephemeral-takeover" "incus-reconcile-vm"])')
           # The NixOS VM tests (checks.nix `vmChecks`) run only when named: on
           # a large slot their disk and nested VM sit under the slot's own
           # limits (40 MB/s writes), and the timing tests' bounds were
