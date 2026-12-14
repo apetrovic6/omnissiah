@@ -21,6 +21,7 @@ spec:
                   - pve2
   disableAutomountServiceAccountToken: true
   extraArgs:
+    maxConcurrentInserts: "4"
     storage.minFreeDiskSpaceBytes: 2GiB
   image:
     tag: v1.55.0
@@ -35,10 +36,10 @@ spec:
   removePvcAfterDelete: false
   resources:
     limits:
-      memory: 1Gi
+      memory: 2Gi
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 512Mi
   retentionMaxDiskSpaceUsageBytes: 32GiB
   retentionPeriod: 30d
   securityContext:
