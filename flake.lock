@@ -2311,11 +2311,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1797168558,
-        "narHash": "sha256-/xZwVlzmHnEPTCDcAt8Al7nLYMl3g44Bx95laA8e7SQ=",
+        "lastModified": 1797175976,
+        "narHash": "sha256-d4vi34YkOzRQYGzGzEigLoyBgRctT9M1yaZLCS94lns=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "174cc3969549c0912718536e4463c1505ff6d313",
+        "rev": "e5c8486f0003e3d3ce2839c8c2a738c292ac0b73",
         "type": "github"
       },
       "original": {
