@@ -143,6 +143,8 @@
         cluster = "main";
         owner = false;
         importKey = false;
+        # Recorded after the first apply: renders the permanent deletion fence.
+        accessKeyId = "GKf9d3016ca5bce5540c5363c8";
         secret.namespace = namespace;
       };
 
