@@ -40,6 +40,11 @@ spec:
               value: sonarr-logs
             - name: SONARR__SERVER__PORT
               value: "8989"
+            - name: SONARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: SONARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/sonarr:latest

@@ -36,6 +36,11 @@ spec:
               value: prowlarr-logs
             - name: PROWLARR__SERVER__PORT
               value: "9696"
+            - name: PROWLARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: PROWLARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/prowlarr:latest

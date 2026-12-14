@@ -40,6 +40,11 @@ spec:
               value: lidarr-logs
             - name: LIDARR__SERVER__PORT
               value: "8686"
+            - name: LIDARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: LIDARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/lidarr:latest

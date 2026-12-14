@@ -39,6 +39,12 @@ spec:
         - command:
             - sh
             - /scripts/init-config.sh
+          env:
+            - name: SABNZBD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: SABNZBD_API_KEY
+                  name: arr-api-keys
           image: busybox:latest
           name: init-config
           volumeMounts:

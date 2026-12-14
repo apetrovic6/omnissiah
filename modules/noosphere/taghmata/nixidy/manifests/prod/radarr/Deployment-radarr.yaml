@@ -40,6 +40,11 @@ spec:
               value: radarr-logs
             - name: radarr__SERVER__PORT
               value: "7878"
+            - name: radarr__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: RADARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/radarr:latest

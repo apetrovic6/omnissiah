@@ -30,12 +30,12 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       key: SONARR_API_KEY
-                      name: recyclarr-arr-keys
+                      name: arr-api-keys
                 - name: RADARR_API_KEY
                   valueFrom:
                     secretKeyRef:
                       key: RADARR_API_KEY
-                      name: recyclarr-arr-keys
+                      name: arr-api-keys
                 - name: RECYCLARR_SERVER_URL
                   value: ""
                 - name: RECYCLARR_CONFIG_DIR
