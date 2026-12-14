@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: victoria-logs-journal-mars
+    namespace: observability
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:iTF1NaizxEjey27d+pBZ/gSZ62eHJk2SEyw=,iv:MWS0P03hXAgkXqi7bN9Mx+fYTW5HYaSVvZfAEAGbyfg=,tag:BisRhW+7Ba/+5C+H2vjIIg==,type:str]
+          stringData:
+            password: ENC[AES256_GCM,data:TDUnYvXmUwAbgeQtAkQOEb7/JY88IpejFg9U/PgKyqrE9Y14Ft9+CR2P/nqC1C4Zf6fjSD1tnYeQIWTkoT6S7w==,iv:gddETbmA5UCg1aSQrTlIczyjwKW0484mkAX6QENeo6E=,tag:tsveWty2+aY91lOppYXtNQ==,type:str]
+          type: ENC[AES256_GCM,data:T+D56I0C,iv:bAK9w6qRoivC5Y1QxsFkWMVjb2wEqKKaM6cENlcmoOM=,tag:DM2p0ZwHeMkuXJCcyPjbWw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBjK2lPbCttWVJzQklBSXZ5
+            MnV5YW9jWlVJeVNjOVZOTnJjekdZOWk5dWhZCk0vb0p1a01iYXR1TUhPa0wvelVl
+            NG5Ra21vbi94ZzFiclVZMzR5UjVnTGsKLS0tIEFuTktMUDAzTi9DWmkxbWNqSHZa
+            Zk1EZXl4bXFSQk0xbkZTT2ZTeWVjbFUKHIwiQmAdI3tqbSKMbIH41DJnXmmhWACf
+            PqvlHbVw2lJTefkIAqC/Tu66pWXMEXvxs9PMYHMNgTRjvXcVax+HAg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-14T14:41:12Z"
+    mac: ENC[AES256_GCM,data:sgnFDjAKHlh2Nw63VDz280JzyRhIbIgV04LboWptSdDXmJu0wvjpLvdlhL/6xOm7PPz/Yy5wjKqxMJ3AQZq0q9xTGjU8RoiyTo8lB2LRSc+foj+qshUKieQeCRQhXZypSMwL6i0GmvOOWd7xPtuZcDNX6AzlXpN9CqiINW92tPQ=,iv:D5V16daPMvjValVWrdUswWZ/UWF3lQCR1J+QKrSEK8M=,tag:fT8VDI2A1t1t/WpL6T6bRA==,type:str]
+    version: 3.13.3
