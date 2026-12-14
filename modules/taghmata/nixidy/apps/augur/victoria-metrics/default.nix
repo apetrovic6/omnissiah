@@ -605,15 +605,21 @@
               nodeSelector = luciusNodeSelector;
               affinity = luciusAffinity;
               tolerations = luciusTolerations;
+              # 1Gi OOM-looped under the Fluent Bit first-start backfill from 14 hosts
+              # (2026-12-14). Fewer concurrent inserts bound ingest memory; senders
+              # queue and retry. docs/manual.md "VictoriaLogs".
               resources = {
                 requests = {
                   cpu = "100m";
-                  memory = "256Mi";
+                  memory = "512Mi";
                 };
-                limits.memory = "1Gi";
+                limits.memory = "2Gi";
               };
               logFormat = "json";
-              extraArgs."storage.minFreeDiskSpaceBytes" = "2GiB";
+              extraArgs = {
+                "storage.minFreeDiskSpaceBytes" = "2GiB";
+                maxConcurrentInserts = "4";
+              };
             };
           };
 

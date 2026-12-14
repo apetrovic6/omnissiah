@@ -376,7 +376,12 @@ servitor's relay before switching the VPSes to Fluent Bit. Check the
 `vmauth-victoria-logs-journal` Deployment and ingress certificate are ready;
 from the public path the hostname must not reach vmauth. First start reads
 all available journal history, including entries the old uploader may have
-sent. Watch the initial backlog and lucius disk usage.
+sent. Watch the initial backlog and lucius disk usage. The fleet-wide
+first start OOM-killed the VLSingle at its old 1 GiB limit (2026-12-14): it
+now has 2 GiB and `-maxConcurrentInserts=4`, so a backlog queues (Fluent Bit
+retries 503s and keeps its disk queue) instead of growing ingest memory. If
+it restarts with `OOMKilled` again, lower that flag before raising the limit;
+lucius memory limits are already fully committed.
 
 To rotate one machine, run
 `clan vars generate <machine> --generator victoria-logs-journal --regenerate`,
