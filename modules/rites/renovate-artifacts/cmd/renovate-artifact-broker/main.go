@@ -19,7 +19,79 @@ import (
 	"renovate-artifacts/internal/proto"
 )
 
-const workspaceBytes = 24 * 1024 * 1024 * 1024
+const (
+	workspaceBytes  = 24 * 1024 * 1024 * 1024
+	qemuStderrLimit = 64 * 1024
+)
+
+// boundedBuffer retains the trailing n bytes written to it, so a child
+// process's stderr can be captured for diagnostics without unbounded growth.
+// It is only written from the single os/exec copy goroutine and read after
+// Wait returns, so it needs no locking.
+type boundedBuffer struct {
+	buf  []byte
+	next int
+	n    int
+}
+
+func newBoundedBuffer(n int) *boundedBuffer {
+	return &boundedBuffer{buf: make([]byte, n)}
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	total := len(p)
+	for len(p) > 0 {
+		c := copy(b.buf[b.next:], p)
+		b.next = (b.next + c) % len(b.buf)
+		p = p[c:]
+	}
+	b.n += total
+	return total, nil
+}
+
+func (b *boundedBuffer) String() string {
+	if b.n < len(b.buf) {
+		return string(b.buf[:b.n])
+	}
+	// The ring is full: the oldest retained byte sits at b.next.
+	out := make([]byte, 0, len(b.buf))
+	out = append(out, b.buf[b.next:]...)
+	out = append(out, b.buf[:b.next]...)
+	return string(out)
+}
+
+func qemuStderrDetail(capture *boundedBuffer) string {
+	return strings.TrimSpace(capture.String())
+}
+
+// drive is one QEMU block drive.
+type drive struct {
+	path     string
+	readonly bool
+	serial   string
+}
+
+// driveArgs returns the -drive/-device pair for one drive. aio=io_uring keeps
+// block I/O out of QEMU's thread pool. With the default aio=auto for
+// cache=writeback QEMU falls back to aio=threads, whose pool grows to
+// THREAD_POOL_MAX_THREADS_DEFAULT (64) workers under a heavy render's
+// fsync/read I/O. Those 64 workers plus the fixed threads (-smp 4 vCPUs,
+// main, slirp, RCU, KVM page helper) exceed the unit's TasksMax=64, so
+// pthread_create fails with EAGAIN and QEMU aborts (SIGABRT,
+// "qemu_thread_create: Resource temporarily unavailable"). io_uring performs
+// the same buffered I/O without worker threads (measured: 0 workers, ~10
+// threads), keeping the process within TasksMax=64 while the sandbox stays
+// intact.
+func driveArgs(i int, d drive) []string {
+	ro := "off"
+	if d.readonly {
+		ro = "on"
+	}
+	return []string{
+		"-drive", fmt.Sprintf("if=none,id=d%d,file=%s,format=raw,cache=writeback,aio=io_uring,readonly=%s", i, d.path, ro),
+		"-device", fmt.Sprintf("virtio-blk-pci,drive=d%d,serial=artifact-%s,addr=%#x", i, d.serial, 5+i),
+	}
+}
 
 type Config struct {
 	VMSeconds      int    `json:"vm_seconds"`
@@ -197,25 +269,14 @@ func runVM(cfg Config, disk, request, response *os.File) error {
 		"-object", "rng-random,id=seed,filename=/dev/urandom",
 		"-device", "virtio-rng-pci,rng=seed,addr=0xa",
 	}
-	drives := []struct {
-		path     string
-		readonly bool
-		serial   string
-	}{
+	drives := []drive{
 		{path: cfg.Image, readonly: true, serial: "base"},
 		{path: "/proc/self/fd/3", readonly: false, serial: "work"},
 		{path: "/proc/self/fd/4", readonly: true, serial: "request"},
 		{path: "/proc/self/fd/5", readonly: false, serial: "response"},
 	}
 	for i, d := range drives {
-		ro := "off"
-		if d.readonly {
-			ro = "on"
-		}
-		args = append(args,
-			"-drive", fmt.Sprintf("if=none,id=d%d,file=%s,format=raw,cache=writeback,readonly=%s", i, d.path, ro),
-			"-device", fmt.Sprintf("virtio-blk-pci,drive=d%d,serial=artifact-%s,addr=%#x", i, d.serial, 5+i),
-		)
+		args = append(args, driveArgs(i, d)...)
 	}
 
 	vmCtx, vmCancel := context.WithTimeout(context.Background(), time.Duration(cfg.VMSeconds)*time.Second)
@@ -223,7 +284,12 @@ func runVM(cfg Config, disk, request, response *os.File) error {
 	vmCmd := exec.CommandContext(vmCtx, cfg.QEMU, args...)
 	vmCmd.Env = []string{"PATH=" + cfg.HostPath}
 	vmCmd.ExtraFiles = []*os.File{disk, request, response}
+	qemuStderr := newBoundedBuffer(qemuStderrLimit)
+	vmCmd.Stderr = qemuStderr
 	if err := vmCmd.Run(); err != nil {
+		if detail := qemuStderrDetail(qemuStderr); detail != "" {
+			return fmt.Errorf("artifact VM failed: %w (qemu stderr: %s)", err, detail)
+		}
 		return fmt.Errorf("artifact VM failed: %w", err)
 	}
 	return nil
@@ -286,6 +352,10 @@ func handleConn(cfg Config, conn net.Conn, vmRunner func(Config, *os.File, *os.F
 		return bw.Flush()
 	}()
 	if err != nil {
+		// The broker's stderr is the systemd journal; record the full error
+		// (including any captured QEMU stderr) so aborts are explained even
+		// when the client cannot relay the protocol-truncated copy.
+		fmt.Fprintf(os.Stderr, "renovate-artifact-broker: %v\n", err)
 		detail := err.Error()
 		var guestErr *proto.GuestError
 		if errors.As(err, &guestErr) {
