@@ -54,6 +54,15 @@
       vlService = "vlsingle-${vlName}";
       vlPort = 9428;
       vlURL = "http://${vlService}.${namespace}.svc.cluster.local:${toString vlPort}";
+      journalIngest = import ./_journal-ingest.nix {
+        inherit
+          lib
+          vars
+          traefikPeer
+          vlURL
+          vmVersion
+          ;
+      };
       # Same pinned stock Python image used by apps/cogitator/memos (HOM-137 N5).
       pythonImage = "python:3.14-alpine@sha256:9585527f17c3a40b81ccc6ddaedf7c50752e761dab54968009f7a4b634d4cc67";
 
@@ -344,6 +353,7 @@
       };
 
       applications.victoria-metrics = {
+        imports = [ journalIngest.module ];
         inherit namespace;
         syncPolicy.retry = retry;
 
@@ -927,6 +937,7 @@
                         };
                       }
                       { podSelector = vmPodSelector "vmagent"; }
+                      { inherit (journalIngest) podSelector; }
                       {
                         podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
                       }

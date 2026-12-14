@@ -21,6 +21,7 @@ let
   trustedSources = sources "trusted";
   guard = args.ciGuard or self.lib.ciGuard;
   s3Host = "${sccacheCiKey.endpointPrefix}.${config.noosphere.domain}";
+  journalIngestHost = (import ../../modules/cartographa/_journal-shipping.nix).host;
   roKeyIdPath = self.lib.vars.shared sccacheCiKey.roGeneratorName "access-key-id";
   roKeyId =
     args.ciSccacheRoKeyId
@@ -180,10 +181,18 @@ in
   services.caddy.virtualHosts = {
     "*.noosphere.uk" = {
       extraConfig = ''
-        reverse_proxy https://${self.lib.vips.traefik} {
-          header_up Host {http.request.host}
-          transport http {
-            tls_server_name {http.request.host}
+        # Keep journal ingest off the public Pangolin wildcard. LAN uses the
+        # Traefik VIP directly; off-site hosts use the WireGuard journal relay.
+        @journalIngest host ${journalIngestHost}
+        handle @journalIngest {
+          respond 404
+        }
+        handle {
+          reverse_proxy https://${self.lib.vips.traefik} {
+            header_up Host {http.request.host}
+            transport http {
+              tls_server_name {http.request.host}
+            }
           }
         }
         tls {

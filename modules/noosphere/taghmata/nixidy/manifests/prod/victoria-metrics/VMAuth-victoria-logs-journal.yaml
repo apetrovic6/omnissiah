@@ -1,0 +1,19 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAuth
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-logs-journal
+  name: victoria-logs-journal
+  namespace: observability
+spec:
+  disableSelfServiceScrape: true
+  image:
+    tag: v1.157.0
+  internalListenPort: "8428"
+  podMetadata:
+    labels:
+      app.kubernetes.io/part-of: victoria-logs-journal
+  port: "8427"
+  userSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-logs-journal

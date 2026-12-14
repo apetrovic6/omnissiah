@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.priority: "10"
+  name: logs-ingest
+  namespace: observability
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: logs-ingest.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: vmauth-victoria-logs-journal
+                port:
+                  number: 8427
+            path: /insert/journald/upload
+            pathType: Exact
+  tls:
+    - hosts:
+        - logs-ingest.noosphere.uk
+      secretName: logs-ingest-tls

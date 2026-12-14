@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-logs-journal
+  name: vmauth-victoria-logs-journal
+  namespace: observability
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: rke2-traefik-kube-system
+              app.kubernetes.io/name: rke2-traefik
+      ports:
+        - port: 8427
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: victoria-logs-journal
+      app.kubernetes.io/name: vmauth
+  policyTypes:
+    - Ingress

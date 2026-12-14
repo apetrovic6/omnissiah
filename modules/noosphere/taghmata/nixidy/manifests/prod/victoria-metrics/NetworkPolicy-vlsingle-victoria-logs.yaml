@@ -18,6 +18,10 @@ spec:
               app.kubernetes.io/name: vmagent
         - podSelector:
             matchLabels:
+              app.kubernetes.io/instance: victoria-logs-journal
+              app.kubernetes.io/name: vmauth
+        - podSelector:
+            matchLabels:
               app.kubernetes.io/name: victoria-metrics-prober
       ports:
         - port: 9428
