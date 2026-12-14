@@ -391,6 +391,31 @@ nix fmt
 `checks` contains every NixOS machine for the system, so new machines are
 built by CI without being listed anywhere.
 
+### Comparing machine builds (drv-compare)
+
+`rituals/drv-compare.sh <base-ref> [<head-ref>]` compares every machine's
+toplevel drvPath between two commits (head defaults to HEAD; both refs are
+evaluated as `git+file://…?rev=<sha>`, so an uncommitted flake.lock cannot
+leak in). One line per machine (`same` / `DIFF` / `eval-failed:<ref>`), then
+for each DIFF the first ~40 lines of `nix-diff`. Exit 0 all same, 1 any DIFF,
+2 any eval failure. `--hosts a,b` limits it; `--quiet` prints only the
+summary; `--json` emits a summary for CI.
+
+Use it for refactors and "should not change any machine" PRs, and before a
+host change to confirm every other host's toplevel drvPath is unchanged
+(that is also the check the owner runs by hand). It only evaluates: it never
+builds, and it never touches the working tree.
+
+Reading `nix-diff` output: each `-` line is the base derivation, each `+` the
+head. The two `- / +` paths at the top are the toplevel `.drv`s themselves;
+the tree below descends into whichever inputs differ, ending at a "The set of
+input derivation names do not match" or an environment diff. One small host
+change cascades: turning off NetworkManager on mars also dropped
+`wpa_supplicant`, `modemmanager` and `wireless-regdb` from the closure, so a
+diff is the change *and* everything it pulled in. Look for the first
+name-level mismatch (the `-`/`+` list of inputs) — that is usually the root
+cause; the lower layers are its consequences.
+
 ### Editor: nixd
 
 nixd evaluates this flake and offers completion, hover docs and
