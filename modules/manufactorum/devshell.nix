@@ -26,6 +26,9 @@
           # Structural search and rewrite by syntax tree, Nix included
           # (`ast-grep run -l nix -p 'lib.mkIf $C $B'`); see the ast-grep skill.
           ast-grep
+          # rituals/drv-compare.sh compares two machine drvPaths; see its docs
+          # entry in docs/manual.md.
+          nix-diff
           # modules/rites/secret-scan.nix; the shellHook below installs its hook.
           self'.packages.secret-scan
         ];
