@@ -433,6 +433,39 @@ lucius mount; the existing lucius disk alerts cover high usage. Check
 in VictoriaMetrics after rollout. Watch lucius disk growth and mars's etcd
 WAL fsync p99: lucius and mars share storage I/O on pve2.
 
+## trivy-operator (HOM-222)
+
+`trivy-operator` checks workload images for CVEs and exposed secrets in all
+namespaces except `trivy-system`, including `kube-system`. It scans CronJob
+templates rather than scanning each generated Job. Configuration, RBAC,
+infrastructure and compliance scans are off. Reports are refreshed on a
+24-hour TTL. One scan Job runs at a time; it uses the shared CVE server and
+a shared Java index instead of each Job downloading databases.
+
+```sh
+kubectl --context default get vulnerabilityreports -A
+kubectl --context default -n <namespace> get vulnerabilityreport <name> \
+  -o jsonpath='{range .report.vulnerabilities[*]}{.vulnerabilityID}{"\t"}{.resource}{"\t"}{.installedVersion}{"\t"}{.fixedVersion}{"\n"}{end}'
+kubectl --context default get exposedsecretreports -A
+```
+
+Read the affected package, installed version and fixed version together. An
+empty fixed version means the report has no known fix. Treat exposed-secret
+report contents as sensitive; do not paste them into tickets or chat.
+
+The Grafana **Trivy Operator Dashboard** shows report counts. The phone alert
+`TrivyRunningImageFixableCritical` requires a Critical finding with a known
+fix and a currently running matching image digest for an hour. It does not
+page for unfixed Critical findings. `TrivyRunningImageHigh` uses the existing
+lower-priority warning notification, grouped by alert name. The rules bridge
+short report gaps during rescans; reports without a digest match still appear
+in the CRs and dashboard, but do not notify.
+
+The Argo app is manual-sync. To pause new scans without deleting reports or
+databases, run `kubectl --context default -n trivy-system scale deployment/trivy-operator --replicas=0`.
+In-flight Jobs can finish; existing reports stop refreshing. To resume, scale
+back to `1` or sync the app. Do not delete the report CRDs to pause scanning.
+
 ## Working with it
 
 ```sh

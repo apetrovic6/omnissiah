@@ -468,6 +468,40 @@ in
       };
     };
 
+    trivy-operator = {
+      metadata = meta;
+      spec = {
+        jobLabel = "app.kubernetes.io/name";
+        namespaceSelector.matchNames = [ "trivy-system" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/name" = "trivy-operator";
+          "app.kubernetes.io/instance" = "trivy-operator";
+        };
+        endpoints = [
+          {
+            port = "metrics";
+            interval = "2m";
+            scrapeTimeout = "30s";
+            # Keep the report's namespace rather than the exporter namespace.
+            honorLabels = true;
+            metricRelabelConfigs = [
+              {
+                # Keep detailed series only for the fixable Critical alert.
+                # Aggregate counts still include all severities and unfixed CVEs.
+                action = "drop";
+                sourceLabels = [
+                  "__name__"
+                  "severity"
+                  "fixed_version"
+                ];
+                regex = "trivy_vulnerability_id;((High|Medium|Low|Unknown);.*|Critical;)";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
     descheduler = {
       metadata = meta;
       spec = {

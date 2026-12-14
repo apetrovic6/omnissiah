@@ -1,0 +1,28 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: trivy-operator
+  namespace: observability
+spec:
+  endpoints:
+    - honorLabels: true
+      interval: 2m
+      metricRelabelConfigs:
+        - action: drop
+          regex: trivy_vulnerability_id;((High|Medium|Low|Unknown);.*|Critical;)
+          sourceLabels:
+            - __name__
+            - severity
+            - fixed_version
+      port: metrics
+      scrapeTimeout: 30s
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - trivy-system
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: trivy-operator
+      app.kubernetes.io/name: trivy-operator
