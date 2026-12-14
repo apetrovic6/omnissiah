@@ -6,6 +6,12 @@
 # This file was automatically generated!
 # CHANGING this configuration requires wiping and reinstalling the machine
 {
+  boot.initrd.availableKernelModules = [
+    "virtio_pci"
+    "virtio_scsi"
+    "sd_mod"
+  ];
+
   boot.loader.grub = {
     efiInstallAsRemovable = true;
     efiSupport = true;

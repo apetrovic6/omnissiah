@@ -22,6 +22,19 @@ in
   networking.useDHCP = lib.mkForce false;
   networking.useNetworkd = true;
 
+  # Pin the LAN NIC's name to `ens18` by MAC. Proxmox's q35 already names it
+  # `ens18` (machines/ryza/facter.json), which _ci-slots.nix hardcodes for
+  # `ryza.uplink`; Incus's q35 puts the NIC on a pcie-root-port, which
+  # networkd would otherwise name `enp5s0`, breaking `egressAddressPreflight`
+  # (`ip addr show dev ens18`, `arping -I ens18`) for both CI slots (HOM-209).
+  systemd.network.links."10-lan" = {
+    matchConfig = {
+      MACAddress = "bc:24:11:5a:6e:01";
+      Type = "ether";
+    };
+    linkConfig.Name = "ens18";
+  };
+
   # Sorts before any per-interface file the hardware config generates, and
   # networkd applies the first file that matches.
   systemd.network.networks."10-lan" = {
