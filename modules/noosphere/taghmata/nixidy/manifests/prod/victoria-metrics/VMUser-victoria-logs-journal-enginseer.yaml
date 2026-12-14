@@ -1,0 +1,20 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-logs-journal
+  name: victoria-logs-journal-enginseer
+  namespace: observability
+spec:
+  disable_secret_creation: true
+  passwordRef:
+    key: password
+    name: victoria-logs-journal-enginseer
+  targetRefs:
+    - headers:
+        - 'Authorization:'
+      paths:
+        - /insert/journald/upload
+      static:
+        url: http://vlsingle-victoria-logs.observability.svc.cluster.local:9428
+  username: enginseer

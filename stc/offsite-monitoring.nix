@@ -1,6 +1,7 @@
 { topology }:
 let
   firewallUnit = "offsite-monitoring-firewall.service";
+  shipping = import ../modules/cartographa/_journal-shipping.nix;
   provisioned = {
     assertion = topology.ready;
     message = "Off-site monitoring hosts are enabled: provision the Clan WireGuard network and key vars for every participant before building these hosts.";
@@ -52,6 +53,33 @@ in
       let
         cfg = config.services.imperium.offsiteTunnelWatchdog;
         inherit (topology) interface gatewayPort gatewayAltPort;
+        journalPeers = lib.mapAttrsToList (host: _: {
+          source = topology.controllerAddress host;
+          address = topology.peerAddress host;
+        }) topology.controllers;
+        journalRelayConfig = pkgs.writeText "offsite-journal-relay.Caddyfile" ''
+          {
+            admin off
+            persist_config off
+          }
+
+          http://:${toString shipping.relayPort} {
+            bind ${lib.concatMapStringsSep " " (peer: "[${peer.address}]") journalPeers}
+            @upload {
+              method POST
+              path ${shipping.uploadPath}
+            }
+            handle @upload {
+              reverse_proxy https://${self.lib.vips.traefik} {
+                header_up Host ${shipping.host}
+                transport http {
+                  tls_server_name ${shipping.host}
+                }
+              }
+            }
+            respond 404
+          }
+        '';
         # Self-heal for the home router keeping a stale NAT/SNAT entry for the
         # gateway's WireGuard source port after a home public-IP change. A new
         # source port is a new 5-tuple, so the router builds a fresh NAT entry
@@ -117,7 +145,13 @@ in
 
         imports = [
           self.nixosModules.offsite-scrape-proxy
-          (import ../modules/rites/_offsite-firewall.nix { inherit (topology) interface; })
+          (import ../modules/rites/_offsite-firewall.nix {
+            inherit interface;
+            journalRelay = {
+              port = shipping.relayPort;
+              peers = journalPeers;
+            };
+          })
         ];
         config = {
           assertions = [ provisioned ];
@@ -134,6 +168,26 @@ in
             bindsTo = [ firewallUnit ];
             after = [ firewallUnit ];
             wantedBy = lib.mkForce [ firewallUnit ];
+          };
+
+          # No forwarding and no general-purpose proxy: only the two WireGuard
+          # peers can POST the exact upload path to the fixed, TLS-verified VIP.
+          systemd.services.offsite-journal-relay = {
+            description = "Relay off-site journals to VictoriaLogs";
+            bindsTo = [ firewallUnit ];
+            after = [ firewallUnit ];
+            wantedBy = [ firewallUnit ];
+            # Networkd may assign the /128s after the firewall raises the link.
+            unitConfig.StartLimitIntervalSec = 0;
+            serviceConfig = {
+              ExecStart = "${lib.getExe pkgs.caddy} run --config ${journalRelayConfig} --adapter caddyfile";
+              Restart = "on-failure";
+              RestartSec = "10s";
+              DynamicUser = true;
+              NoNewPrivileges = true;
+              ProtectSystem = "strict";
+              ProtectHome = true;
+            };
           };
 
           # Timer-driven oneshot; it never runs on the controller (VPS) roles.

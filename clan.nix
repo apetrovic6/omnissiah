@@ -17,9 +17,27 @@ in
   modules."@imperium/dev" = import ./stc/dev.nix;
   modules."@imperium/gaming" = import ./stc/gaming.nix;
   modules."@imperium/taghmata" = import ./stc/taghmata.nix;
+  modules."@imperium/log-shipping" = {
+    _class = "clan.service";
+    manifest.name = "log-shipping";
+    manifest.readme = "Ship the local system journal to VictoriaLogs.";
+    roles.client = {
+      description = "Upload the system journal using this host's credentials.";
+      perInstance.nixosModule = { self, ... }: {
+        imports = [ self.nixosModules.log-shipping ];
+        services.imperium.logShipping.enable = true;
+      };
+    };
+  };
 
   # Docs: See https://docs.clan.lol/reference/clanServices
   inventory.instances = {
+    log-shipping = {
+      module.input = "self";
+      module.name = "@imperium/log-shipping";
+      roles.client.tags.nixos = { };
+    };
+
     # Backups (docs/manual.md "Backups", HOM-24): every machine in `backup.clients`
     # (modules/cartographa/_chart.nix) sends its `clan.core.state` folders to its
     # own repository on the NAS's append-only borg container. The NAS is not a

@@ -1,6 +1,7 @@
 {
   interface,
   exporter ? null,
+  journalRelay ? null,
   enable ? true,
 }:
 {
@@ -11,13 +12,18 @@
   ...
 }:
 let
-  inherit (lib) mkIf optionalString;
+  inherit (lib) mkIf optionalString concatMapStrings;
   inherit (config.networking) firewall wireguard;
   device = "${utils.escapeSystemdPath "/sys/subsystem/net/devices/${interface}"}.device";
   chain = "offsite-mon-input";
   iptExporter = optionalString (exporter != null) ''
     -A ${chain} -s ${exporter.source}/128 -d ${exporter.address}/128 -p tcp --dport ${toString exporter.port} -j ACCEPT
   '';
+  iptJournalRelay = optionalString (journalRelay != null) (
+    concatMapStrings (peer: ''
+      -A ${chain} -s ${peer.source}/128 -d ${peer.address}/128 -p tcp --dport ${toString journalRelay.port} -j ACCEPT
+    '') journalRelay.peers
+  );
   firewallScript = ''
     # Restore atomically, replacing only our input chain and inserting
     # missing hooks without flushing any other chains or changing policy.
@@ -30,7 +36,7 @@ let
     -A ${chain} -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT
     -A ${chain} -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT
     -A ${chain} -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT
-    ${iptExporter}
+    ${iptExporter}${iptJournalRelay}
     -A ${chain} -j DROP
     RULES
       if ! ip6tables -w -C INPUT -i ${interface} -j ${chain} 2>/dev/null; then
