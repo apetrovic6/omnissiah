@@ -1,0 +1,14 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageReferenceGrant
+metadata:
+  name: garagekeys-from-zot
+  namespace: garage-operator
+spec:
+  from:
+    - kind: GarageKey
+      namespace: zot
+  to:
+    - kind: GarageCluster
+      name: garage-main
+    - kind: GarageBucket
+      name: zot

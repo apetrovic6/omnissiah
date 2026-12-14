@@ -18,7 +18,18 @@ spec:
         app: zot
     spec:
       containers:
-        - image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24-nonroot@sha256:5c28eb570d00ed949e740bc4cfde4ee596e65f88322c8027d115fdc8179a0635
+        - env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_ACCESS_KEY_ID
+                  name: zot-s3-secret-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: MINIO_SECRET_ACCESS_KEY
+                  name: zot-s3-secret-key
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24-nonroot@sha256:5c28eb570d00ed949e740bc4cfde4ee596e65f88322c8027d115fdc8179a0635
           livenessProbe:
             httpGet:
               path: /livez
@@ -74,7 +85,7 @@ spec:
           type: RuntimeDefault
       volumes:
         - configMap:
-            name: zot-config
+            name: zot-s3-config
           name: config
         - name: auth
           secret:
@@ -83,9 +94,9 @@ spec:
               - key: htpasswd
                 path: htpasswd
             secretName: zot-push-auth
-        - name: data
-          persistentVolumeClaim:
-            claimName: zot-pvc
         - emptyDir:
             sizeLimit: 2Gi
+          name: data
+        - emptyDir:
+            sizeLimit: 10Gi
           name: tmp
