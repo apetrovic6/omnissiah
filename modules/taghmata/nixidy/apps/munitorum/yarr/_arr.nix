@@ -66,6 +66,19 @@ let
         name = "${envPrefix}__SERVER__PORT";
         value = toString port;
       }
+      {
+        # Servarr config.xml environment override (wiki.servarr.com): the app's
+        # effective API key is the generated one, whatever config.xml holds, so
+        # rotation is `clan vars generate --regenerate --generator arr-api-keys`
+        # + deploy. Radarr's prefix is deliberately lowercase (kept as
+        # deployed); the .NET config binder is case-insensitive, and the Secret
+        # key is always uppercase <APP>_API_KEY.
+        name = "${envPrefix}__AUTH__APIKEY";
+        valueFrom.secretKeyRef = {
+          name = "arr-api-keys";
+          key = "${lib.toUpper name}_API_KEY";
+        };
+      }
     ];
 
     bazarr = [

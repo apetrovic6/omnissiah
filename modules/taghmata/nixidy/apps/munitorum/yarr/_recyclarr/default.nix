@@ -30,8 +30,8 @@ let
   # Four TRaSH Guides profiles, ADDED alongside the existing stock profiles
   # (nothing is deleted, renamed or reset; reset_unmatched_scores is
   # deliberately absent). base_url uses the in-cluster Service port 80
-  # (targetPort 8989/7878). API keys are injected from the recyclarr-arr-keys
-  # Secret with !env_var.
+  # (targetPort 8989/7878). API keys are injected from the arr-api-keys Secret
+  # (generated, taghmata/reliquary/arr-api-keys.nix) with !env_var.
   recyclarrYml = ''
     sonarr:
       tv:
@@ -77,7 +77,7 @@ let
 in
 {
   applications.recyclarr = {
-    sopsSecrets = [ "recyclarr-arr-keys" ];
+    sopsSecrets = [ "arr-api-keys" ];
 
     resources.configMaps.recyclarr-config = {
       metadata = {
@@ -130,14 +130,14 @@ in
                       {
                         name = "SONARR_API_KEY";
                         valueFrom.secretKeyRef = {
-                          name = "recyclarr-arr-keys";
+                          name = "arr-api-keys";
                           key = "SONARR_API_KEY";
                         };
                       }
                       {
                         name = "RADARR_API_KEY";
                         valueFrom.secretKeyRef = {
-                          name = "recyclarr-arr-keys";
+                          name = "arr-api-keys";
                           key = "RADARR_API_KEY";
                         };
                       }

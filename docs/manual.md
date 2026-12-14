@@ -3305,6 +3305,51 @@ rebuild, push the new tag, update the pinned `digest` in
 `apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
 time.
 
+### yarr API keys (HOM-220 step 1)
+
+The *arr apps (Sonarr, Radarr, Lidarr, Prowlarr) and SABnzbd used to mint their
+API keys in each app's UI; Sonarr/Radarr's were then pasted into clan vars for
+Recyclarr. They are now generated and injected, so rotation is
+`clan vars generate --regenerate --generator arr-api-keys` + deploy — nothing
+is pasted. The generator (`modules/taghmata/reliquary/arr-api-keys.nix`) writes
+one SopsSecret, `arr-api-keys`, in the yarr namespace.
+
+- **Sonarr/Radarr/Lidarr/Prowlarr** read theirs from `arr-api-keys` via the
+  `<APP>__AUTH__APIKEY` environment variable (Servarr's config.xml override:
+  the generated value is the effective key whatever config.xml holds). Radarr's
+  prefix is lowercase `radarr` (kept as deployed); the .NET config binder is
+  case-insensitive.
+- **Recyclarr** reads `SONARR_API_KEY` / `RADARR_API_KEY` from the same Secret.
+- **SABnzbd** has no environment override: its init container writes
+  `SABNZBD_API_KEY` into sabnzbd.ini (idempotent, rest of the file untouched).
+- **Bazarr** is a follow-up: its key is config.yaml `auth.apikey`, and an
+  init-container patch is not clean because config.yaml holds several
+  `apikey` keys (sonarr/radarr/plex/jellyfin) at the same indent. Bazarr's
+  Dynaconf config may support an env-var override (`DYNACONF_AUTH__APIKEY`);
+  verify the exact name against the running version before wiring it.
+
+Read a key (the decrypted SopsSecret; each value is under
+`spec.secretTemplates[0].stringData.<APP>_API_KEY`):
+
+```sh
+clan vars get terra arr-api-keys/arr-api-keys
+# keys: SONARR_API_KEY, RADARR_API_KEY, LIDARR_API_KEY, PROWLARR_API_KEY, SABNZBD_API_KEY
+```
+
+**Rollout: every app's API key CHANGES on deploy, so every consumer still
+holding an old key breaks until it is updated.**
+
+- **Prowlarr** — Settings ▸ Apps ▸ Sonarr / Radarr / Lidarr: paste each new key.
+- **Seerr** — Settings ▸ Services ▸ Sonarr / Radarr: paste the new keys.
+- **Bazarr** — Settings ▸ Sonarr / Radarr: paste the new keys.
+- **Aurral** — Settings ▸ Plugins ▸ Lidarr: paste the new Lidarr key.
+- **SABnzbd consumers** — Sonarr/Radarr/Lidarr Settings ▸ Download Clients ▸
+  SABnzbd (paste the new SABnzbd key); `sabnzbd-tui`; nzb360.
+- **nzb360** (mobile) — update each service's API key.
+- **Recyclarr** — nothing: it reads the generated Secret.
+- **Glance** — nothing: no widget holds an *arr API key (the dashboard links the
+  apps and tracks their image releases only).
+
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the
