@@ -176,7 +176,13 @@ in
             description = "Relay off-site journals to VictoriaLogs";
             bindsTo = [ firewallUnit ];
             after = [ firewallUnit ];
-            wantedBy = [ firewallUnit ];
+            # The firewall unit pulls it in at boot; multi-user.target makes a
+            # deploy start it too, since switching never re-runs the already
+            # active firewall oneshot (#418 added the unit but never ran it).
+            wantedBy = [
+              firewallUnit
+              "multi-user.target"
+            ];
             # Networkd may assign the /128s after the firewall raises the link.
             unitConfig.StartLimitIntervalSec = 0;
             serviceConfig = {
