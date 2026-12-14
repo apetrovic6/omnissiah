@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: victoria-logs-journal-stygies
+    namespace: observability
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:8viaYcRzlZDRzWKix2ZjUn1PkNGn+1nttjSU8pk=,iv:P/ay/TDaoYN16b2Me8Psc7panrDSkH6GQ0Ib2NPddtA=,tag:3AaPbrJptv/7AtTIRiBuqQ==,type:str]
+          stringData:
+            password: ENC[AES256_GCM,data:jTr2JY7KbHMcumo7MO287R6aDHLFCOBjKtxfajtq2V7EuK8to5vc3bK8uCF5a6rYWuqXTN1Qt35qD3d9JKqeSg==,iv:iqFle63eATGHm3LjdATwAbgod7rUVOZD/ms+Anx1qqw=,tag:dEoxplgRAumo6Yt/1xU/Iw==,type:str]
+          type: ENC[AES256_GCM,data:ei43jMtu,iv:/eGtICkRCsGqeElQdpOcC6S2/rJoOnCZ9q1xm5gMKR0=,tag:D/J3O+KplsWxSRi5pwI1OA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAramFpRWVZTFVtQWNiL0x5
+            VzFUVlAxNUJ6QUxUaGxlejc2WWVUbTZmL1hzCnB6aFpEd3RjbzI4Z3BzNmROWGNS
+            Wkc5TEo0S0czc1ZMVGxOb0UzMjlCTHMKLS0tIDhDaC9memxzeTRIMnI4aWZISU5m
+            S1pQWCtMeTBKRUh4WDJscmlrbmFSWkEKUKr8CpBZTJmmpFTNJbKb//Cw7+t5O/h8
+            GN6tsPKnTDwtVMQW4eUaW0dt5gnR2J8aGLshrSw/bbW1OTrdC3QgIQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1juzhlapy63msgtzzelusuqqq0hy24907eh0zd7xxzpkjtt5m053sv6a38g
+    encrypted_suffix: Templates
+    lastmodified: "2026-12-14T14:41:13Z"
+    mac: ENC[AES256_GCM,data:d8lcus5m3Tv4TaIE7Ig3q5f9v1Ms0f+STi4fUdFTAGiw7hTxy4piSwPq9sj1zl16FzIeUEmCF/KH6UpebgNFU2jFyUmcC6NHo+UY5aMNvWsHmPe7w7Ja8ASlcVJCKXaAjW2fFURYK0YKnBrHmqNU08v9alIHLxkvLyPLcY/e5Nk=,iv:XacSOA+islRtsji8MjlUi7JzFlNYpG9QQGaRsWB3tYU=,tag:o0KDdOoifwc6BdwcWVMmdA==,type:str]
+    version: 3.13.3
