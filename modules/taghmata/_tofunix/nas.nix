@@ -59,15 +59,10 @@ in
             enable_share_compress = false;
           };
           nfsRules = [
-            (allAdmin "192.168.1.81")
             (lib.recursiveUpdate (allAdmin hosts.phalanx) { security_flavor.kerberos_privacy = true; })
             (rule hosts.keksic)
           ]
-          ++ map rule clusterClients
-          ++ [
-            (allAdmin "192.168.1.16")
-            (rule "192.168.1.48")
-          ];
+          ++ map rule clusterClients;
         };
         media.nfsRules = [ (rule hosts.keksic) ];
         postgres_backup.nfsRules = map rule (
@@ -87,13 +82,12 @@ in
           ]
         );
         programica.nfsRules = [ (rule hosts.keksic) ];
-        programica2.nfsRules = [
-          (rule "192.168.1.180")
-          (allAdmin "192.168.1.16")
-        ];
+        # Its clients (.180, .16) are gone; keep the share, export it nowhere.
+        programica2.nfsRules = [ ];
         nextcloud = {
           settings.enable_share_compress = false;
-          nfsRules = [ ((rule "192.168.1.81") // { insecure = false; }) ];
+          # Nextcloud is retired; keep the data, export it nowhere.
+          nfsRules = [ ];
         };
       };
 }
