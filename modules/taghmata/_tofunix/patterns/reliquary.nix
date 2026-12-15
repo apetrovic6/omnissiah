@@ -31,6 +31,11 @@ in
               default = config.generator;
               description = "The generator's file; named after the generator unless set.";
             };
+            sourceFile = mkOption {
+              type = types.str;
+              default = "${vars.shared config.generator config.file}";
+              description = "The ciphertext path or OpenTofu expression. Defaults to the store copy of the clan var.";
+            };
           };
         }
       )
@@ -45,9 +50,8 @@ in
       else
         throw "tofunix: relic `${name}` is not declared in `reliquary`";
 
-    # Interpolating the path copies that one file to the store (cartographa/_vars.nix).
     data.sops_file = lib.mapAttrs (_: relic: {
-      source_file = "${vars.shared relic.generator relic.file}";
+      source_file = relic.sourceFile;
       input_type = "yaml";
     }) config.reliquary;
   };

@@ -19,6 +19,12 @@ in
     secrets.generator = "tofunix-harbor-secrets";
     pocket_api_key.generator = "tofunix-pocketid-secret";
     proxmox_secrets.generator = "tofunix-proxmox-secret";
+    synology_secrets = {
+      generator = "tofunix-synology-secret";
+      # The owner provisions this ciphertext separately; the flake can build
+      # and validate the configuration before it exists.
+      sourceFile = "\${path.cwd}/vars/shared/tofunix-synology-secret/tofunix-synology-secret/value";
+    };
   };
 
   provider = {
@@ -74,6 +80,16 @@ in
       endpoint = "https://192.168.1.11:8006/";
       api_token = "tofu@pam!tofunix=${relic "proxmox_secrets" "api_token"}";
       insecure = true;
+    };
+
+    # manjaca, with its LAN certificate and a dedicated DSM administrator.
+    synology.default = {
+      host = "https://192.168.1.61:5001";
+      user = relic "synology_secrets" "user";
+      password = relic "synology_secrets" "password";
+      otp_secret = relic "synology_secrets" "otp_secret";
+      skip_cert_check = true;
+      session_cache.mode = "file";
     };
 
     # taghmata, for the Secrets that hand OIDC credentials to the apps. The

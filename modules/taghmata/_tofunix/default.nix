@@ -8,6 +8,7 @@
 #   pharos/        identity: Pocket ID groups, users and OIDC clients
 #   fabricata.nix  per-product wiring, from ../_products.nix
 #   manufactorum.nix  Proxmox VMs that clan machines are installed onto
+#   nas.nix        Synology shared folders and their NFS exports
 #
 # The state holds resources by type and name (`forgejo_repository.nvf`),
 # never by file, so moving a declaration between these files changes nothing.
@@ -21,12 +22,14 @@
     ./patterns/robots.nix
     ./patterns/clients.nix
     ./patterns/vms.nix
+    ./patterns/nas.nix
     ./scriptorium/forge-noosphere.nix
     ./scriptorium/forge-cerberus.nix
     ./scriptorium/harbor.nix
     ./pharos
     ./fabricata.nix
     ./manufactorum.nix
+    ./nas.nix
   ];
 
   terraform.backend.s3 = {

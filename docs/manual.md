@@ -3230,6 +3230,7 @@ the state in the `opentofu` Garage bucket.
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
 | `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies, lucius) and their installer ISO |
+| `nas.nix` | Synology shared folders and their ordered NFS rules |
 
 | Option | Declares |
 |---|---|
@@ -3237,6 +3238,7 @@ the state in the `opentofu` Garage bucket.
 | `scriptorium.repos.<name>` | A Forgejo repository, with `mirrors.<where>` for push mirrors |
 | `scriptorium.robots.<name>` | A Harbor robot that pushes and pulls |
 | `pharos.clients.<name>` | A Pocket ID client, and with `secret.namespace` the Kubernetes Secret carrying its credentials |
+| `nas.shares.<name>` | A protected Synology shared folder and optionally one ordered NFS rule list |
 
 Anything else is written as a plain `resource.<type>.<name>`. The state knows
 resources by type and name, not by file, so declarations can move freely.
@@ -3254,6 +3256,37 @@ t=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$t" ] \
 
 Then deploy cerberus: `forgejo-oidc-config.service` updates the existing
 "Pocket ID" login source (ID 2) in place.
+
+### Adopting existing Synology NFS exports
+
+Before publishing the omnissiah change, publish the provider fork and repoint
+`synology-provider` in `flake.nix` to the exact fork commit on the forge.
+Run `nix flake update synology-provider`, then refresh the OpenTofu lock from
+the packaged plugins with `nix run .#tofunix.offline -- lock .terraform.lock.hcl`.
+This lock command uses no remote state or DSM credentials.
+
+Use a dedicated `tofu` DSM administrator with TOTP. Encrypt a YAML document
+with `user`, `password`, and `otp_secret` (the base32 seed, not a one-time
+code or URI) with SOPS to the same age recipient as the other
+`tofunix-*` generators. Then set the shared var from the ciphertext, not the
+plaintext:
+
+```sh
+clan vars set terra tofunix-synology-secret/tofunix-synology-secret < /path/to/encrypted.yaml
+```
+
+Set the shared var before deploying any machine with the reliquary module.
+Run `tofunix` from the checkout root so it can find that ciphertext. Do not
+copy plaintext credentials into the checkout. As with other conduits, the
+SOPS data source decrypts into OpenTofu state; keep state access restricted.
+
+After provisioning the credential, use `nix run .#tofunix -- init -lockfile=readonly`
+to install the pinned plugin in the working directory. The first owner-run,
+read-only plan should show only Synology imports, with no creates, updates,
+or deletes. Stop on any other Synology action.
+Each share has `prevent_destroy`; NFS rules are authoritative and ordered,
+and removing an NFS resource from state does not clear its live rules by
+default. Keep the existing rules as captured until the imports are reviewed.
 
 ### Disk limits on pve2
 

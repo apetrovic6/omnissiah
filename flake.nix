@@ -110,6 +110,13 @@
       url = "gitlab:TECHNOFAB/tofunix?dir=lib";
     };
 
+    synology-provider = {
+      # Our soft fork (HOM-199): upstream main plus the `omni` stack. Pinned by rev;
+      # bump with `nix flake update synology-provider` after reviewing the stack.
+      url = "git+https://forge.ugalabugala.org/manjo/terraform-provider-synology?ref=omni&rev=a81614fd756c617eaa70f32e3b875a0c355967da";
+      flake = false;
+    };
+
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
 
     nixos-rocksmith = {
