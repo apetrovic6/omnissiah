@@ -273,6 +273,17 @@
                 group_wait: 0s
                 group_interval: 1m
                 repeat_interval: 1m
+              # Trivy (HOM-222): one notification listing every running image
+              # with fixable Critical CVEs; re-sent when the list changes, else
+              # weekly. Before the generic routes so it never repeats every 3h/12h.
+              - receiver: ntfy-warning
+                matchers:
+                  - alertname = "TrivyRunningImageFixableCritical"
+                group_by:
+                  - alertname
+                group_wait: 5m
+                group_interval: 1h
+                repeat_interval: 168h
               - receiver: ntfy-critical
                 matchers:
                   - severity = "critical"

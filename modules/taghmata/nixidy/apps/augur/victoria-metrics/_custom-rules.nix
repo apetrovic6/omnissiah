@@ -416,21 +416,24 @@ in
           rules = [
             {
               alert = "TrivyRunningImageFixableCritical";
-              # Bridge brief report gaps during rescan; ignore metadata and
-              # report-owner changes when assigning alert identity.
+              # One alert per running image, valued by its number of fixable
+              # Critical CVEs (one per CVE paged ~50 times on the first full
+              # scan, 2026-12-15). Alertmanager groups them into one phone
+              # notification, re-sent weekly (route in default.nix). Bridge brief
+              # report gaps during rescan with max_over_time. Harbor is excluded
+              # until it is retired (HOM-121).
               expr = ''
-                max by (namespace, image_registry, image_repository, image_digest, vuln_id) (
-                  max_over_time(trivy_vulnerability_id{severity="Critical",fixed_version!="",image_digest!=""}[15m])
+                count by (namespace, image_registry, image_repository, image_digest) (
+                  max by (namespace, image_registry, image_repository, image_digest, vuln_id) (
+                    max_over_time(trivy_vulnerability_id{severity="Critical",fixed_version!="",image_digest!="",namespace!="harbor"}[15m])
+                  )
                 ) and on (namespace, image_digest) (${runningImages})
               '';
               "for" = "1h";
-              labels = {
-                severity = "critical";
-                notify = "phone";
-              };
+              labels = phoneWarn;
               annotations = {
-                summary = "Fix available for {{ $labels.vuln_id }} on {{ $labels.image_repository }}";
-                description = "{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} is running in {{ $labels.namespace }}. Open its VulnerabilityReport to find the affected package and fixed version.";
+                summary = "{{ $labels.image_repository }}: {{ $value }} fixable Critical CVEs";
+                description = "{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} is running in {{ $labels.namespace }} with {{ $value }} Critical vulnerabilities that have a fixed version. Its VulnerabilityReport lists them; the Grafana \"Trivy Operator\" dashboard has the overview.";
               };
             }
             {
@@ -443,7 +446,9 @@ in
                 ) and on (namespace, image_digest) (${runningImages})
               '';
               "for" = "1h";
-              labels = phoneWarn;
+              # Dashboard only: no `notify` label, so Alertmanager's root route
+              # drops it (null receiver). Review in Grafana during triage.
+              labels.severity = "warning";
               annotations = {
                 summary = "{{ $labels.image_repository }} has High vulnerabilities";
                 description = "{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} has {{ $value }} High findings and is running in {{ $labels.namespace }}. Review its VulnerabilityReport during triage.";
