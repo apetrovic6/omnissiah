@@ -13,11 +13,9 @@
         runtimeInputs = [ pkgs.openssl ];
       };
 
-      garage-backup-ui-oidc-secret = {
-        namespace = "garage-operator";
-        prompts.client-secret.description = "Keycloak Client Secret for Garage Backup UI";
-        data.client-secret = "$client_secret";
-      };
+      # The OIDC client secret used to be prompted here; it is now written by
+      # OpenTofu, which owns the Pocket ID client and its Secret
+      # (modules/taghmata/_tofunix/pharos/clients.nix `garage_backup_ui`).
     };
   };
 }
