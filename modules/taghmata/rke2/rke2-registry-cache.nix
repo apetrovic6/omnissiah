@@ -76,10 +76,14 @@
           description = "Restart rke2 when /etc/rancher/rke2/registries.yaml changes";
           serviceConfig = {
             Type = "oneshot";
-            ExecStart = "${pkgs.bash}/bin/bash -lc ''
-          ${pkgs.systemd}/bin/systemctl try-restart rke2-server.service || true
-          ${pkgs.systemd}/bin/systemctl try-restart rke2-agent.service || true
-        ''";
+            # Was `bash -lc ''…''` inside a "…" string: Nix kept the '' as literal
+            # quotes, so the unit ran `bash -lc ''` (a no-op) and systemd ignored
+            # the two command lines as malformed. rke2 never restarted on a
+            # registries.yaml change.
+            ExecStart = pkgs.writeShellScript "rke2-restart-on-registries-change" ''
+              ${pkgs.systemd}/bin/systemctl try-restart rke2-server.service || true
+              ${pkgs.systemd}/bin/systemctl try-restart rke2-agent.service || true
+            '';
           };
         };
 
