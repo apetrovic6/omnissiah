@@ -93,6 +93,12 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
+              # The CNPG Backup pruner (apps/enginarium/cloudnative-pg): one
+              # static binary from services/cnpg-backup-pruner, no secrets.
+              "homelab/cnpg-backup-pruner" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
             };
         };
         log.level = "info";
