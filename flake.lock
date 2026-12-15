@@ -4181,6 +4181,7 @@
         "pilot": "pilot",
         "rustfs": "rustfs",
         "steam-config-nix": "steam-config-nix",
+        "synology-provider": "synology-provider",
         "tofunix": "tofunix",
         "treefmt-nix": "treefmt-nix_7"
       }
@@ -4465,6 +4466,23 @@
         "owner": "nix-community",
         "repo": "stylix",
         "type": "github"
+      }
+    },
+    "synology-provider": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797327828,
+        "narHash": "sha256-wlf4h6JQCnyYDQiHIRJt5o0tRINVsJYc34ebP62P5ME=",
+        "ref": "omni",
+        "rev": "a81614fd756c617eaa70f32e3b875a0c355967da",
+        "revCount": 493,
+        "type": "git",
+        "url": "file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology"
+      },
+      "original": {
+        "ref": "omni",
+        "type": "git",
+        "url": "file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology"
       }
     },
     "systems": {

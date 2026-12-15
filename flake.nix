@@ -110,6 +110,13 @@
       url = "gitlab:TECHNOFAB/tofunix?dir=lib";
     };
 
+    synology-provider = {
+      # Local integration pin. Before publishing, use the fork's full commit:
+      # git+https://forge.ugalabugala.org/manjo/terraform-provider-synology?ref=omni&rev=<commit>
+      url = "git+file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology?ref=omni";
+      flake = false;
+    };
+
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
 
     nixos-rocksmith = {

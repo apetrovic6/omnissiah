@@ -65,6 +65,14 @@ provider "registry.opentofu.org/integrations/github" {
   ]
 }
 
+provider "registry.opentofu.org/manjo/synology" {
+  version     = "0.6.12-omni.1"
+  constraints = "0.6.12-omni.1"
+  hashes = [
+    "h1:8UJSv/irz/dmjJgN/Rn5185pD2D1wxiw1mH2e+UQsYY=",
+  ]
+}
+
 provider "registry.opentofu.org/trozz/pocketid" {
   version     = "2.5.0"
   constraints = "2.5.0"

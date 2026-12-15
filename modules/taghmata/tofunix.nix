@@ -88,7 +88,9 @@
               inherit (pin) version hash;
             }
           ) providers;
-          plugins = lib.mapAttrsToList (_: tofu.mkOpentofuProvider) providerArgs;
+          plugins = lib.mapAttrsToList (_: tofu.mkOpentofuProvider) providerArgs ++ [
+            (pkgs.callPackage (inputs.synology-provider + "/package.nix") { })
+          ];
 
           cli = tofu.mkCliAio {
             inherit plugins;
