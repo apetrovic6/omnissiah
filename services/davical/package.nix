@@ -5,18 +5,18 @@
 }:
 buildGoModule rec {
   pname = "davical-go";
-  version = "1.0.1";
+  version = "1.0.6";
 
   src = fetchFromGitLab {
     owner = "davical-project";
     repo = "davical-go";
     rev = "v${version}";
-    hash = "sha256-3G15xr/12BYkrvh9cHeN63fn+vrV4b/N6y27yYVZHBg=";
+    hash = "sha256-SiSCIZb1z7VWRPyN8DKWLxP7V4Y56EYLRsorMXNk7ro=";
   };
 
   # Update both hashes with `nix-update davical-go` (or `nix build` prints the
   # expected value on a mismatch).
-  vendorHash = "sha256-z6e3HBW4T0ZqlMmTFInsjoGRfXgvfleO9C6thpZV8t0=";
+  vendorHash = "sha256-3tx1C6tHRYc58RYzsQCrXh7gi56vXH3LVN2gD2NO3/A=";
 
   # The server, the maintenance runner and the admin CLI. cmd/davical-test and
   # cmd/fbtest are the upstream regression harness / free-busy probe and need a
@@ -25,7 +25,7 @@ buildGoModule rec {
     "cmd/davicald"
     "cmd/davical-cron"
     "cmd/davical-admin"
-    "cmd/cfg2env"
+    "cmd/davical-cfg2env"
   ];
 
   # Fully static binaries (pure-Go postgres driver, tzdata embedded via
@@ -34,10 +34,12 @@ buildGoModule rec {
   # buildGoModule reads CGO_ENABLED from `env`, not from the derivation args.
   env.CGO_ENABLED = 0;
 
-  # Same as upstream's Dockerfile: -trimpath (added by buildGoModule) + -s -w.
+  # Same as upstream's Dockerfile: -trimpath (added by buildGoModule) + -s -w,
+  # and the version stamp `-version` prints.
   ldflags = [
     "-s"
     "-w"
+    "-X gitlab.com/davical-project/davical-go/internal/version.Version=${version}"
   ];
 
   # Upstream `make test` / `davical-test run` replays the regression suite

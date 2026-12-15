@@ -44,7 +44,7 @@ spec:
                 secretKeyRef:
                   key: secret-key
                   name: davical-secret-key
-          image: harbor.noosphere.uk/davical/davical-go@sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a
+          image: zot.noosphere.uk/homelab/davical-go@sha256:4ff0073a7b45ead4d612e48543cbc1b6564fc3aa597e7f55ddd4e288beceec76
           livenessProbe:
             httpGet:
               path: /

@@ -37,8 +37,8 @@ var (
 	// leave image availability to the owner.
 	firstParty = map[string]bool{
 		"forge.ugalabugala.org/manjo/nopresh":      true,
-		"harbor.noosphere.uk/davical/davical-go":   true,
 		"harbor.noosphere.uk/pilot/api":            true,
+		"zot.noosphere.uk/homelab/davical-go":      true,
 		"zot.noosphere.uk/homelab/figcraft-server": true,
 	}
 

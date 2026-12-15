@@ -9,9 +9,12 @@
       # 0 fences the HTTP writer and both maintenance writers (docs/manual.md "DAViCal cutover from Cerberus").
       replicas = 1; # live since 2026-12-08: restored from cerberus, parity identical (348 rows, fingerprint 0a158b6c)
       labels.app = "davical";
-      # Replace only after pushing the Nix image. Use the registry manifest digest.
-      digest = "sha256:6fef02ecd21c900688ddf85720f35ffff41fa7fb3a8bf7abb81e14e8d8dbb75a"; # pushed 2026-12-08 from .#davical-go-image (davical-go 1.0.1)
-      image = "harbor.noosphere.uk/davical/davical-go@${digest}";
+      # Replace only after pushing the Nix image to Zot (docs/manual.md
+      # "Upgrading davical-go"). Use the registry manifest digest. The repository
+      # is anonymous-read like homelab/figcraft-server: public upstream binaries
+      # and a CA bundle only, so no imagePullSecret.
+      digest = "sha256:4ff0073a7b45ead4d612e48543cbc1b6564fc3aa597e7f55ddd4e288beceec76"; # pushed 2026-12-15 from .#davical-go-image (davical-go 1.0.6)
+      image = "zot.${config.noosphere.domain}/homelab/davical-go@${digest}";
       dbCluster = "pg-davical";
       objectStore = "davical-object-store";
       backupBucket = "davical-backup";
@@ -62,7 +65,7 @@
       };
     in
     assert lib.assertMsg (builtins.match "sha256:[0-9a-f]{64}" digest != null)
-      "DAViCal: push .#davical-go-image to harbor.noosphere.uk/davical/davical-go:1.0.1 and pin its manifest digest in modules/taghmata/nixidy/apps/cogitator/davical/default.nix.";
+      "DAViCal: push .#davical-go-image to zot.noosphere.uk/homelab/davical-go:<version> and pin its manifest digest in modules/taghmata/nixidy/apps/cogitator/davical/default.nix.";
     {
       imports = [
         ../../../_modules/templates/database-template.nix

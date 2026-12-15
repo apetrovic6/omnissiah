@@ -23,7 +23,7 @@ dockerTools.buildLayeredImage {
   extraCommands = ''
     # Mirror the upstream image layout, so the documented commands
     # (`docker exec davical /davical-admin user list`, …) work unchanged.
-    for b in davicald davical-admin davical-cron cfg2env; do
+    for b in davicald davical-admin davical-cron davical-cfg2env; do
       ln -s ${davical-go}/bin/$b ./$b
     done
   '';
