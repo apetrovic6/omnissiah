@@ -3700,6 +3700,7 @@ mars before importing or starting any other guest.
 | sha256 of the 250 GiB source LV (37.5 % allocated) | 1264 s | ~200 MiB/s, pve2 disk |
 | `qemu-img convert` to qcow2 on the NAS (91 GiB) | 1183 s | ~79 MiB/s, NAS link |
 | sha256 of the qcow2 over NFS | 1058 s | ~88 MiB/s, NAS link |
+| `qemu-nbd --cache=none` decode + sha256 (default readahead) | 2047 s | ~45 MiB/s; **matched the source hash** |
 
 `qemu-img check` was clean. Run serially, the original phase 2 would have
 taken 100–120 min for the five volumes (~149 GiB allocated), so phase 2
@@ -3876,7 +3877,7 @@ pacing while mars still shares the thin pool.
 original Longhorn scheduling, uncordon lucius, restore deliberately stopped
 services and remove only the pauses and silence added for this window.
 
-#### Phase 2 — Stop and export the three copied guests (40–60 min)
+#### Phase 2 — Stop and export the three copied guests (50–70 min)
 
 Leave mars running while the exports complete to minimize the two-member
 window. The 2026-12-15 dry run (below) puts the NAS link at ~80 MiB/s
@@ -3927,6 +3928,9 @@ while read -r name id slot volume gib; do
     qemu-nbd --read-only --cache=none --format=qcow2 -c "$nbd" "$name.qcow2"
     trap 'qemu-nbd -d "$nbd"' EXIT
     udevadm settle
+    # --cache=none disables page-cache readahead; without this the decode
+    # read ran at ~45 MiB/s, half the NAS link (dry run).
+    blockdev --setra 16384 "$nbd"
     test "$(blockdev --getsize64 "$nbd")" -eq "$bytes"
     sha256sum "$nbd" | awk -v n="$name" '{ print $1 "  " n }' > "$name.staged.sha256"
     cmp "$name.raw.sha256" "$name.staged.sha256"
