@@ -1,6 +1,7 @@
 # Existing manjaca exports. Keep every rule in DSM order during adoption.
 { lib, ... }:
 let
+  inherit (import ../../cartographa/_cartographa.nix) hosts;
   rule = client: {
     inherit client;
     privilege = "rw";
@@ -16,10 +17,15 @@ let
     };
   };
   allAdmin = client: (rule client) // { root_squash = "all_admin"; };
-  clusterClients = [
-    "192.168.1.138"
-    "192.168.1.232"
-    "192.168.1.42"
+  # Every RKE2 node can run a csi-driver-nfs mount or a Longhorn backup.
+  # The adopted three come first so their DSM order is unchanged.
+  clusterClients = with hosts; [
+    terra
+    luna
+    sol
+    mars # runs the csi-driver-nfs controller
+    lucius
+    phobos
   ];
   settings = {
     vol_path = "/volume1";
@@ -54,8 +60,8 @@ in
           };
           nfsRules = [
             (allAdmin "192.168.1.81")
-            (lib.recursiveUpdate (allAdmin "192.168.1.46") { security_flavor.kerberos_privacy = true; })
-            (rule "192.168.1.243")
+            (lib.recursiveUpdate (allAdmin hosts.phalanx) { security_flavor.kerberos_privacy = true; })
+            (rule hosts.keksic)
           ]
           ++ map rule clusterClients
           ++ [
@@ -63,18 +69,24 @@ in
             (rule "192.168.1.48")
           ];
         };
-        media.nfsRules = [ (rule "192.168.1.243") ];
-        postgres_backup.nfsRules = map rule [
-          "192.168.1.105"
-          "192.168.1.243"
-        ];
-        git.nfsRules = [ (rule "192.168.1.105") ];
-        photos.nfsRules = [ (rule "192.168.1.105") ];
-        iso.nfsRules = map allAdmin [
-          "192.168.1.10"
-          "192.168.1.11"
-        ];
-        programica.nfsRules = [ (rule "192.168.1.243") ];
+        media.nfsRules = [ (rule hosts.keksic) ];
+        postgres_backup.nfsRules = map rule (
+          with hosts;
+          [
+            cerberus
+            keksic
+          ]
+        );
+        git.nfsRules = [ (rule hosts.cerberus) ];
+        photos.nfsRules = [ (rule hosts.cerberus) ];
+        iso.nfsRules = map allAdmin (
+          with hosts;
+          [
+            proxmox
+            titan # pve2 until the HOM-209 cutover, same address
+          ]
+        );
+        programica.nfsRules = [ (rule hosts.keksic) ];
         programica2.nfsRules = [
           (rule "192.168.1.180")
           (allAdmin "192.168.1.16")
