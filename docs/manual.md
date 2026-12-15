@@ -2955,7 +2955,10 @@ does not apply itself.
 3. After merge (Zot syncs itself; the DAViCal app is manual-sync), take an
    on-demand CNPG backup of `pg-davical`, then apply pending schema patches
    with the **new** image before the new server starts. The `app` role owns
-   the database, so its URI is the owner DSN:
+   the database, so pass its URI as `DATABASE`: davical-admin then runs in
+   single-role mode and re-grants to `app`. (`OWNER_DSN` alone makes it grant
+   to a default `davical` role, which fails after the patch is applied.) The
+   pod needs the Deployment's securityContext (restricted namespace):
 
    ```bash
    kubectl --context default -n davical run davical-db-upgrade --rm -i --restart=Never \
@@ -2963,11 +2966,16 @@ does not apply itself.
      --overrides='{"spec":{"containers":[{"name":"davical-db-upgrade",
        "image":"zot.noosphere.uk/homelab/davical-go@<digest>",
        "command":["/davical-admin","db","upgrade"],
-       "env":[{"name":"OWNER_DSN","valueFrom":{"secretKeyRef":{"name":"pg-davical-app","key":"uri"}}}]}]}}'
+       "securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true},
+       "env":[{"name":"DATABASE","valueFrom":{"secretKeyRef":{"name":"pg-davical-app","key":"uri"}}}]}],
+       "securityContext":{"runAsNonRoot":true,"runAsUser":65532,"runAsGroup":65532,"seccompProfile":{"type":"RuntimeDefault"}}}}'
    ```
 
-   Patches are additive, so the old server keeps working on the new schema.
-4. Sync the DAViCal app, then check `/davicald -version` in the pod, the
+   Run it with `status` instead of `upgrade` first to see the pending
+   patches. Patches are additive, so the old server keeps working on the new
+   schema. 1.0.6 (2026-12-15) applied patch 1.5.0.
+4. Sync only the Deployment and the two CronJobs of the DAViCal app (its
+   `Cluster/pg-davical` shows a cosmetic annotation drift; leave it), then check `/davicald -version` in the pod, the
    readiness probe and a CalDAV client.
 
 ### Obsidian sync (HOM-53)
