@@ -31,7 +31,7 @@ in
 
   # CI can evaluate and build without the installer's facter.json.
   nixpkgs.hostPlatform = "x86_64-linux";
-  system.stateVersion = "25.11";
+  system.stateVersion = "27.05";
 
   # pve2 still owns the address. Do not fall back to Clan's DNS-derived target.
   clan.core.deployment.requireExplicitUpdate = true;
