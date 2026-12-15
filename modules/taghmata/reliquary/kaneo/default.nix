@@ -19,27 +19,28 @@ in
       (self.lib.mkSopsGenerators pkgs {
         kaneo-auth = {
           namespace = "kaneo";
-          # Persist the existing value so regeneration doesn't rotate it.
-          prompts.auth-secret = {
-            description = "Existing Kaneo AUTH_SECRET, 64 hex characters";
-            persist = true;
-          };
-          # cerberus generated it with `openssl rand -hex 32`. Refuse anything
-          # else, such as a value piped in with the `AUTH_SECRET=` prefix still
-          # on, or an empty one from a `clan vars get` that failed.
+          # Mint the same shape cerberus generated with `openssl rand -hex 32`
+          # (64 hex chars). The existing value is not regenerated on merge
+          # (HOM-97: no `validation`), so nothing rotates by itself.
+          random.auth_secret = "-hex 32";
+          # Refuse anything else, such as a value piped in with the
+          # `AUTH_SECRET=` prefix still on, or an empty one from a
+          # `clan vars get` that failed.
           setup = ''
             if ! [[ "$auth_secret" =~ ^[0-9a-f]{64}$ ]]; then
               echo "kaneo-auth: expected 64 lowercase hex characters, got ''${#auth_secret} characters" >&2
               exit 1
             fi
           '';
+          # rotate: `clan vars generate --regenerate --generator kaneo-auth`
+          # mints a new AUTH_SECRET. Since HOM-107 the SopsSecret is only the
+          # disaster-recovery copy of the GarageKey pair, so this alone does not
+          # change the live app; rotating the LIVE value logs everyone out
+          # (Better Auth signs sessions with it).
           data.auth-secret = "$auth_secret";
         };
       })
       {
-        # The persisted copy only exists to be reused. The cluster gets the value
-        # from the SopsSecret, so it is never placed on the servers.
-        kaneo-auth.files.auth-secret.deploy = false;
         # Do not --regenerate kaneo-s3-key. GarageKey snapshots the imported
         # credentials on creation; regenerating this Secret won't rotate the key.
         ${fileName} = {
