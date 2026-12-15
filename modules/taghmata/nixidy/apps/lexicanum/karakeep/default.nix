@@ -72,6 +72,10 @@
                 pod = {
                   inherit (pve2Pool) tolerations affinity;
                   priorityClassName = "best-effort-apps";
+                  # Chrome is PID 1 and never reaps its exited helpers; with a
+                  # shared namespace the pause container is PID 1 and reaps them
+                  # (76 zombies on lucius, 2026-12-15, HOM-223).
+                  shareProcessNamespace = true;
                 };
               };
               karakeep = {
