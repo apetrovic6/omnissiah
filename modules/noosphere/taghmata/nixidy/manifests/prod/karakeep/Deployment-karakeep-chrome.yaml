@@ -88,6 +88,7 @@ spec:
       hostPID: false
       priorityClassName: best-effort-apps
       serviceAccountName: default
+      shareProcessNamespace: true
       tolerations:
         - effect: NoSchedule
           key: taghmata.omnissiah.uk/node-pool
