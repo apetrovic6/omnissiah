@@ -22,7 +22,6 @@
         sopsSecrets = [
           "karakeep-meilisearch-secret"
           "karakeep-secret"
-          "karakeep-sso-secret"
         ];
 
         helm.releases.karakeep = {

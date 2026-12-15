@@ -1987,6 +1987,40 @@ credentials and carries the fence.
 first import after a rebuild, the Secret named in `importKey.secretRef` must exist again (restored)
 and the fence must be removed until the key is Ready; then put it back.
 
+### Generated secrets (HOM-218)
+
+Prompt-based clan vars generators are being replaced by minted values, in
+stages (the audit is ~/.herdr/notes/hom218-prompt-audit.md). PR 1 generated the
+Postgres/CNPG passwords; PR 3 covers Kaneo's auth secret, the S3 keys and the
+Pocket ID OIDC client secrets. The rule for every change is HOM-97: no
+`validation` is set, so clan's validation hash is null and none of these vars
+are regenerated on merge — the committed value stays until a deliberate
+`clan vars generate --regenerate` or a `clan vars set`.
+
+| Generator | Before | After |
+|---|---|---|
+| `kaneo-auth` | prompt `auth-secret` (persist) | `random.auth_secret = "-hex 32"` (64 hex), same file/name and `setup` validation. Rotation logs everyone out (Better Auth sessions). |
+| `s3-longhorn-backup` | prompted S3 key + endpoint | removed — Longhorn backs up to NFS (`BackupTarget`), nothing consumed the S3 key. |
+| `tofunix-s3-secrets` | prompted access key id + secret | self-mints a Garage-format pair (`GK` + 24 hex / 64 hex), same file/keys. Do **not** `--regenerate` until the `opentofu` GarageKey imports the key. |
+| `garage-main-ui-oidc-secret`, `garage-backup-ui-oidc-secret` | prompted client secret | removed — OpenTofu writes these Secrets (`pharos/clients.nix`). |
+| `karakeep-sso-secret` | prompted client id + secret | removed — OpenTofu writes `karakeep-oidc`, which the app reads via envFrom. |
+| `forgejo-oidc` (cerberus) | prompted client id + secret | set from tofunix outputs (`forgejo_nix_client_id`, `forgejo_nix_client_secret`) via `clan vars set`. |
+| `openrig-<name>-forgejo-token` | prompted token | set from tofunix output `rig_<name>_forgejo_token` via `clan vars set`. |
+
+**`tofunix-s3-secrets` cut-over (deliberate, not at merge).** Today the
+`opentofu` GarageKey generates its own key deterministically and the operator
+typed the same pair into this var. Unifying them is a two-step owner action:
+
+1. Have the `opentofu` GarageKey import the key instead of generating it:
+   generate a SopsSecret `opentofu-s3-import` in `garage-operator` holding the
+   *current* pair (`access-key-id`/`secret-access-key`), list it in the
+   garage-operator app's `sopsSecrets`, and set
+   `garage.keys.opentofu.importSecret = "opentofu-s3-import"`.
+2. Only then may `clan vars generate --regenerate --generator tofunix-s3-secrets`
+   mint a fresh pair: OpenTofu uses the fresh key and the GarageKey imports it,
+   so they stay in step. Regenerating before step 1 leaves OpenTofu on a key
+   Garage has not granted to the state bucket.
+
 ### Kaneo on the cluster
 
 Kaneo runs at `https://kaneo.noosphere.uk` on taghmata (LAN/VPN only), with
@@ -3306,8 +3340,10 @@ secret reaches cerberus through the clan var `cerberus/forgejo-oidc`, set from
 tofu (never typed in) and refusing an empty output:
 
 ```sh
-t=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$t" ] \
-  && printf %s "$t" | clan vars set cerberus forgejo-oidc/client-secret; unset t
+i=$(nix run .#tofunix -- output -raw forgejo_nix_client_id) && [ -n "$i" ] \
+  && printf %s "$i" | clan vars set cerberus forgejo-oidc/client-id; unset i
+s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
+  && printf %s "$s" | clan vars set cerberus forgejo-oidc/client-secret; unset s
 ```
 
 Then deploy cerberus: `forgejo-oidc-config.service` updates the existing

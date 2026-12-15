@@ -292,21 +292,22 @@
               mode = "0400";
             };
 
-            prompts.client-id = {
-              description = "OIDC client ID for Forgejo (${cfg.sso.providerName})";
-              type = "line";
-              persist = true;
-            };
-
-            prompts.client-secret = {
-              description = "OIDC client secret for Forgejo (${cfg.sso.providerName})";
-              type = "hidden";
-              persist = true;
-            };
-
+            # The Pocket ID client is minted by OpenTofu (pharos/clients.nix
+            # `forgejo_nix`); both files are set from its outputs, never typed
+            # (a hand-copied value that never matched Pocket ID broke the SSO on
+            # 2026-12-11):
+            #   i=$(nix run .#tofunix -- output -raw forgejo_nix_client_id) && [ -n "$i" ] \
+            #     && printf %s "$i" | clan vars set cerberus forgejo-oidc/client-id
+            #   s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
+            #     && printf %s "$s" | clan vars set cerberus forgejo-oidc/client-secret
+            # rotate: `nix run .#tofunix -- apply -replace=pocketid_client.forgejo_nix`,
+            # then set both files again and deploy cerberus; forgejo-oidc-config
+            # updates the "Pocket ID" login source in place.
             script = ''
-              cp "$prompts/client-id"     "$out/client-id"
-              cp "$prompts/client-secret" "$out/client-secret"
+              # Empty until set from tofunix; forgejo-oidc-config has nothing to
+              # configure until the files hold real values.
+              : > "$out/client-id"
+              : > "$out/client-secret"
             '';
           };
 

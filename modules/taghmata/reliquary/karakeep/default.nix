@@ -19,18 +19,9 @@
         };
       };
 
-      karakeep-sso-secret = {
-        namespace = "karakeep";
-        prompts.client-id = {
-          description = "Client ID";
-          type = "line";
-        };
-        prompts.client-secret.description = "Client Secret";
-        data = {
-          OAUTH_CLIENT_ID = "$client_id";
-          OAUTH_CLIENT_SECRET = "$client_secret";
-        };
-      };
+      # The Pocket ID OIDC client id/secret used to be prompted here; OpenTofu
+      # now writes them to the `karakeep-oidc` Secret (clients.nix `karakeep`),
+      # which the app already reads via envFrom.
     };
   };
 }

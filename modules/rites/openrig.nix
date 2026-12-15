@@ -406,37 +406,29 @@
                 '';
               };
               # The instance account's Forgejo token. tofunix mints it
-              # (forge-cerberus.nix, gitea_token.rig-<name>); set it from there:
+              # (forge-cerberus.nix, gitea_token.rig-<name>) and exports it as
+              # `rig_<name>_forgejo_token`; the value reaches this var through
+              # `clan vars set`, never a prompt:
               #   t=$(nix run .#tofunix -- output -raw rig_<name>_forgejo_token) && [ -n "$t" ] \
               #     && printf %s "$t" | clan vars set stygies openrig-<name>-forgejo-token/token
-              # (`clan vars set` stores what it reads; this script runs only
-              # for `clan vars generate`). Until then an empty answer is fine:
-              # the guest then has no Forgejo login, and a deploy doesn't
-              # stop to ask again. The guest checks it either way.
+              # (`clan vars set` stores what it reads and commits the var.) This
+              # script only runs for `clan vars generate`; it writes an empty
+              # placeholder so the file always exists. Until the value is set the
+              # guest has no Forgejo login, and a deploy doesn't stop to ask.
+              # The guest checks it either way.
               ${tokenGenerator name} = {
-                prompts.token = {
-                  description = "Forgejo token of rig-${name} (`tofunix output -raw rig_${name}_forgejo_token`); empty = none yet";
-                  type = "hidden";
-                };
                 files.token = {
                   owner = "microvm";
                   group = "kvm";
                   mode = "0400";
                 };
-                runtimeInputs = [
-                  pkgs.coreutils
-                  pkgs.gnugrep
-                ];
+                # rotate: `nix run .#tofunix -- apply -replace=gitea_token.rig-<name>`,
+                # then set the var again and deploy stygies (restart the VM).
                 script = ''
-                  token=$(tr -d '[:space:]' < "$prompts/token")
-                  # Forgejo access tokens are 40 hex characters.
-                  if [ -n "$token" ] && ! printf '%s' "$token" | grep -Eqx '[0-9a-f]{40}'; then
-                    echo "expected rig-${name}'s 40-character hex Forgejo token (or nothing)" >&2
-                    exit 1
-                  fi
-                  # Never an empty file: QEMU passes it in over fw_cfg, and
-                  # the guest strips the newline.
-                  printf '%s\n' "$token" > "$out/token"
+                  # Empty placeholder: the value is set from tofunix. Never an
+                  # empty file, though: QEMU passes it over fw_cfg and the guest
+                  # strips the newline.
+                  printf '%s\n' "" > "$out/token"
                 '';
               };
             }) cfg.instances
