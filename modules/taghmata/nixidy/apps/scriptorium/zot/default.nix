@@ -86,6 +86,13 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
+              # The DAViCal server image (modules/taghmata/nixidy/apps/cogitator/davical):
+              # upstream's public binaries and a CA bundle, no secrets (those come
+              # from Kubernetes Secrets), so the kubelet pulls it anonymously too.
+              "homelab/davical-go" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
             };
         };
         log.level = "info";

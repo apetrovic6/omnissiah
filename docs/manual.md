@@ -2922,6 +2922,54 @@ Before resuming phone sync, check the old URL on LAN/VPN against the
 restored Cerberus writer. Require expected data and DAV responses; keep
 the failed target fenced until a new cutover.
 
+#### Upgrading davical-go
+
+The image is built from upstream's release by `.#davical-go-image`
+(`services/davical`) and lives on Zot at `homelab/davical-go`, which is
+anonymous-read, so the kubelet needs no pull secret. Read upstream's commits
+on every bump: they ship schema patches (`dba/patches/*.sql`) that davicald
+does not apply itself.
+
+1. Bump `version` in `services/davical/package.nix` and let Nix print both
+   hashes (`services/davical/README.md` "Updating"). Scan the image locally:
+   `nix run nixpkgs#trivy -- image --input "$(nix build --no-link --print-out-paths .#davical-go-image)"`.
+2. Push it with the Zot `ci` user (the password never leaves the pipe):
+
+   ```bash
+   (
+     set +x; set -euo pipefail; umask 077
+     tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+     version=$(nix eval --raw .#davical-go.version)
+     sops decrypt --input-type yaml \
+       --extract '["spec"]["secretTemplates"][0]["stringData"]["password"]' \
+       vars/shared/zot-push-auth/zot-push-auth/value \
+       | skopeo login --authfile "$tmp/auth.json" --username ci --password-stdin zot.noosphere.uk
+     ref=docker://zot.noosphere.uk/homelab/davical-go:$version
+     skopeo copy --dest-authfile "$tmp/auth.json" \
+       "docker-archive:$(nix build --no-link --print-out-paths .#davical-go-image)" "$ref"
+     printf 'sha256:%s\n' "$(skopeo inspect --no-creds --raw "$ref" | sha256sum | cut -d' ' -f1)"
+   )
+   ```
+
+   Pin that digest in `apps/cogitator/davical/default.nix`, render, PR.
+3. After merge (Zot syncs itself; the DAViCal app is manual-sync), take an
+   on-demand CNPG backup of `pg-davical`, then apply pending schema patches
+   with the **new** image before the new server starts. The `app` role owns
+   the database, so its URI is the owner DSN:
+
+   ```bash
+   kubectl --context default -n davical run davical-db-upgrade --rm -i --restart=Never \
+     --image="zot.noosphere.uk/homelab/davical-go@<digest>" \
+     --overrides='{"spec":{"containers":[{"name":"davical-db-upgrade",
+       "image":"zot.noosphere.uk/homelab/davical-go@<digest>",
+       "command":["/davical-admin","db","upgrade"],
+       "env":[{"name":"OWNER_DSN","valueFrom":{"secretKeyRef":{"name":"pg-davical-app","key":"uri"}}}]}]}}'
+   ```
+
+   Patches are additive, so the old server keeps working on the new schema.
+4. Sync the DAViCal app, then check `/davicald -version` in the pod, the
+   readiness probe and a CalDAV client.
+
 ### Obsidian sync (HOM-53)
 
 Obsidian vaults sync between devices with the community plugin

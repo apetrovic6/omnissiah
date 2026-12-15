@@ -19,7 +19,7 @@ holding those binaries.
 
 | file | purpose |
 |---|---|
-| `package.nix` | `buildGoModule` package → `davicald`, `davical-admin`, `davical-cron`, `cfg2env` |
+| `package.nix` | `buildGoModule` package → `davicald`, `davical-admin`, `davical-cron`, `davical-cfg2env` |
 | `image.nix` | `dockerTools.buildLayeredImage` — scratch-equivalent image (`/davicald` etc. + CA bundle) |
 | `default.nix` | aggregates the package and the image |
 | `docker-compose.yml` | reference deployment: `davicald` + PostgreSQL 17 + one-shot `admin`/`cron` tools |
@@ -140,7 +140,7 @@ dav.example.org {
 
 1. `pg_dump` the old DAViCal database and restore it into the new PostgreSQL.
 2. `davical-admin db status` (as an owner DSN) → `db upgrade` if patches are pending.
-3. `cfg2env /etc/davical/config.php > davical.env` converts the old config on a
+3. `davical-cfg2env /etc/davical/config.php > davical.env` converts the old config on a
    best-effort basis (settings without a davical-go equivalent are emitted as
    comments) — review before using.
 4. Run both servers against the same database if you want to compare client
@@ -164,7 +164,7 @@ Read `CHANGES.md` on every bump — upstream is still moving quickly (1.0.x).
   `copyToRoot` (that one is `buildImage`-only and is not forwarded).
 - `buildGoModule` reads `CGO_ENABLED` from its **`env`** attribute, not from the
   derivation args (passing it as a top-level attr is an overlapping-attr error).
-- `go.mod` declares `go 1.26`; `pkgs.go` at this nixpkgs pin is 1.26.7. Go's
+- `go.mod` declares `go 1.27`; `pkgs.go` at this nixpkgs pin is 1.27.4. Go's
   `GOTOOLCHAIN=local` in nixpkgs means an older `go` would fail the build.
 - The image has no shell, `curl` or `nc`, so an in-container `HEALTHCHECK` is
   impossible — probe `:8080` from outside.

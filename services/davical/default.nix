@@ -4,7 +4,7 @@
 # `pullImage`. The binaries are static, so the container image is the Nix store
 # subtree plus a CA bundle (see image.nix).
 #
-#   nix build .#davical-go     # davicald, davical-admin, davical-cron, cfg2env
+#   nix build .#davical-go     # davicald, davical-admin, davical-cron, davical-cfg2env
 #   nix build .#davical-image  # docker/podman image tarball
 #
 # See README.md for the manual deployment steps (schema bootstrap, first user,
@@ -19,7 +19,7 @@ in
 {
   inherit davical-go;
 
-  # The package itself (davicald + davical-admin + davical-cron + cfg2env).
+  # The package itself (davicald + davical-admin + davical-cron + davical-cfg2env).
   package = davical-go;
 
   # `docker load < $(nix build .#davical-image)` — or pipe it straight in with
