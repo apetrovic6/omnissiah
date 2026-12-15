@@ -111,9 +111,9 @@
     };
 
     synology-provider = {
-      # Local integration pin. Before publishing, use the fork's full commit:
-      # git+https://forge.ugalabugala.org/manjo/terraform-provider-synology?ref=omni&rev=<commit>
-      url = "git+file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology?ref=omni";
+      # Our soft fork (HOM-199): upstream main plus the `omni` stack. Pinned by rev;
+      # bump with `nix flake update synology-provider` after reviewing the stack.
+      url = "git+https://forge.ugalabugala.org/manjo/terraform-provider-synology?ref=omni&rev=a81614fd756c617eaa70f32e3b875a0c355967da";
       flake = false;
     };
 

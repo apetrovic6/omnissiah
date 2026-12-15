@@ -4477,12 +4477,13 @@
         "rev": "a81614fd756c617eaa70f32e3b875a0c355967da",
         "revCount": 493,
         "type": "git",
-        "url": "file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology"
+        "url": "https://forge.ugalabugala.org/manjo/terraform-provider-synology"
       },
       "original": {
         "ref": "omni",
+        "rev": "a81614fd756c617eaa70f32e3b875a0c355967da",
         "type": "git",
-        "url": "file:///home/apetrovic/.herdr/worktrees/terraform-provider-synology"
+        "url": "https://forge.ugalabugala.org/manjo/terraform-provider-synology"
       }
     },
     "systems": {
