@@ -2,6 +2,7 @@
   nixidy.envs.prod.apps.cloudnative-pg =
     {
       charts,
+      config,
       pkgs,
       ...
     }:
@@ -129,12 +130,11 @@
           # ones older than 35 days, keeping the newest 7 completed per
           # cluster and never touching running/started/pending ones.
           #
-          # Image: bitnamilegacy/kubectl is the continuation of the former
-          # docker.io/bitnami/kubectl (whose version tags are gone; :latest is
-          # a floating tag with kubectl 1.37). This is the last version-pinned
-          # tag, has bash+jq+kubectl, and docker.io goes through the Harbor
-          # mirror (stc/taghmata.nix). Digest verified with
-          # skopeo inspect --raw | sha256sum on 2026-12-08.
+          # The pruner is a stdlib-only Go binary (services/cnpg-backup-pruner)
+          # in a one-binary image on Zot (homelab/cnpg-backup-pruner,
+          # anonymous-read). It replaced a bash+jq script on bitnamilegacy/kubectl
+          # (23 Critical / 94 High in Trivy, 2026-12-15); on the live Backup list
+          # both select the same objects. `-dry-run` prints without deleting.
           resources.serviceAccounts.cnpg-backup-pruner = { };
 
           resources.clusterRoles.cnpg-backup-pruner = {
@@ -179,12 +179,20 @@
                 restartPolicy = "Never";
                 serviceAccountName = "cnpg-backup-pruner";
                 containers.pruner = {
-                  image = "docker.io/bitnamilegacy/kubectl:1.33.4-debian-12-r0@sha256:ed0b31a0508da84ee655c5c6e01bd3897fc56ad6cf69debb27fa1893a06d2246";
-                  command = [
-                    "/bin/bash"
-                    "-c"
+                  # Replace only after pushing .#cnpg-backup-pruner-image to Zot;
+                  # use the registry manifest digest.
+                  image = "zot.${config.noosphere.domain}/homelab/cnpg-backup-pruner@sha256:c586f810a0d64e3146ede21f35f1a5966878de75f171fd9645c6658e7e554212";
+                  args = [
+                    "-max-age-days=35"
+                    "-keep=7"
                   ];
-                  args = [ (builtins.readFile ./prune-backups.sh) ];
+                  securityContext = {
+                    runAsNonRoot = true;
+                    allowPrivilegeEscalation = false;
+                    readOnlyRootFilesystem = true;
+                    capabilities.drop = [ "ALL" ];
+                    seccompProfile.type = "RuntimeDefault";
+                  };
                   resources = {
                     requests = {
                       cpu = "10m";

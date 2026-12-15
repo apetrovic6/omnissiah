@@ -36,10 +36,11 @@ var (
 	// Forgejo's first-party publisher. Keep checking their render/host config, but
 	// leave image availability to the owner.
 	firstParty = map[string]bool{
-		"forge.ugalabugala.org/manjo/nopresh":      true,
-		"harbor.noosphere.uk/pilot/api":            true,
-		"zot.noosphere.uk/homelab/davical-go":      true,
-		"zot.noosphere.uk/homelab/figcraft-server": true,
+		"forge.ugalabugala.org/manjo/nopresh":         true,
+		"harbor.noosphere.uk/pilot/api":               true,
+		"zot.noosphere.uk/homelab/cnpg-backup-pruner": true,
+		"zot.noosphere.uk/homelab/davical-go":         true,
+		"zot.noosphere.uk/homelab/figcraft-server":    true,
 	}
 
 	allowedHosts = map[string]bool{
