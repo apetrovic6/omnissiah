@@ -285,13 +285,19 @@ func (r *reconciler) update(ctx context.Context, name string, vm instanceSpec, v
 			r.reportConfig(name, k)
 		}
 	}
-	if dev, want := live.Devices["eth0"], desired.Devices["eth0"]; dev["type"] != "nic" ||
-		!strings.EqualFold(dev["hwaddr"], want["hwaddr"]) || dev["parent"] != want["parent"] || dev["nictype"] != want["nictype"] {
-		r.result.drift(name, "mac")
-	}
-	for k, v := range live.Devices["eth0"] {
-		if _, declared := desired.Devices["eth0"][k]; (!declared && v != "") || (k == "name" && v != "eth0") {
-			r.result.drift(name, "devices")
+	for device, want := range desired.Devices {
+		if want["type"] != "nic" {
+			continue
+		}
+		dev := live.Devices[device]
+		if dev["type"] != "nic" || !strings.EqualFold(dev["hwaddr"], want["hwaddr"]) ||
+			dev["parent"] != want["parent"] || dev["nictype"] != want["nictype"] {
+			r.result.drift(name, "mac")
+		}
+		for k, v := range dev {
+			if _, declared := want[k]; (!declared && v != "") || (k == "name" && v != device) {
+				r.result.drift(name, "devices")
+			}
 		}
 	}
 	for _, devices := range []map[string]map[string]string{live.Devices, live.ExpandedDevices} {

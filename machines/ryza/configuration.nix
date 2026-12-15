@@ -2,7 +2,8 @@
 # mars. The VM itself is declared in tofunix
 # (modules/taghmata/_tofunix/manufactorum.nix); this is what runs inside it.
 # Meant for CI runners for both forges and for the always-on agent.
-{ self, ... }: {
+{ lib, self, ... }:
+{
   imports = [
     self.nixosModules.blocky
     self.nixosModules.impermanence
@@ -78,9 +79,8 @@
   # directory, rather than on the bind mount.
   systemd.tmpfiles.rules = [ "h /persist/var/lib/microvms - - - - +C" ];
 
-  # tofunix enables the agent on the VM; Proxmox reads IPs and shuts the guest
-  # down cleanly through it.
-  services.qemuGuest.enable = true;
+  virtualisation.incus.agent.enable = true;
+  services.qemuGuest.enable = lib.mkForce false;
 
   nix.settings = {
     # CI fills the store quickly. The base tag's daily gc only drops paths

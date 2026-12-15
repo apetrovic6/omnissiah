@@ -85,6 +85,7 @@
           };
         };
       };
+      macType = types.strMatching "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}";
       instanceOptions = {
         options = {
           type = mkOption {
@@ -107,10 +108,25 @@
           };
           memory = size "RAM allocation (`limits.memory`). Reconciled while stopped.";
           mac = mkOption {
-            type = types.strMatching "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}";
+            type = macType;
             description = "MAC pinned on eth0. Set at creation; drift-only thereafter.";
           };
           bridge = text "Host bridge for eth0. Set at creation; drift-only thereafter." "br0";
+          extraNics = mkOption {
+            type = types.attrsOf (
+              types.submodule {
+                options = {
+                  mac = mkOption {
+                    type = macType;
+                    description = "Pinned MAC for this NIC.";
+                  };
+                  bridge = text "Host bridge for this NIC." "br0";
+                };
+              }
+            );
+            default = { };
+            description = "Additional bridged NICs keyed by Incus device name. Set at creation; drift-only thereafter.";
+          };
           secureboot = bool "Use UEFI Secure Boot (VMs only). Set at creation; drift-only thereafter." false;
           nesting = bool "Enable Incus security.nesting. Set at creation; drift-only thereafter." false;
           watchdog = bool "Attach an Intel i6300esb watchdog with reset action (VMs only). Set at creation; drift-only thereafter." false;
@@ -140,7 +156,9 @@
           instance: v: lib.mapAttrsToList (device: disk: { inherit instance device disk; }) v.disks
         ) cfg.instances
       );
-      macs = map (v: lib.toLower v.mac) (builtins.attrValues cfg.instances);
+      macs = lib.concatMap (
+        vm: map lib.toLower ([ vm.mac ] ++ lib.mapAttrsToList (_: nic: nic.mac) vm.extraNics)
+      ) (builtins.attrValues cfg.instances);
       customVolumes = map (
         {
           instance,
@@ -218,6 +236,12 @@
               assertion =
                 vm.type == "vm" || (!vm.watchdog && !vm.secureboot && builtins.attrNames vm.disks == [ "root" ]);
               message = "Incus instance ${name}: watchdog, Secure Boot and custom block volumes require a VM.";
+            }
+            {
+              assertion = lib.all (
+                device: !(builtins.hasAttr device vm.disks) && builtins.match "eth[1-9][0-9]*" device != null
+              ) (builtins.attrNames vm.extraNics);
+              message = "Incus instance ${name}: extra NIC names must be eth1 or higher and not collide with disks.";
             }
             {
               assertion = lib.all (

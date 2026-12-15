@@ -29,7 +29,7 @@ in
           priority = 80;
           delay = 5;
         };
-        # The source VM boots SeaBIOS; switch its bootloader only at cutover.
+        # Install into this empty UEFI disk; do not copy the old etcd state.
         disks.root.size = "128GiB";
       };
 
@@ -38,6 +38,8 @@ in
         cpu = 6;
         memory = "10GiB";
         mac = "bc:24:11:5a:6e:03";
+        # Matches the guest's enp2s0 link rule and Proxmox net1.
+        extraNics.eth1.mac = "bc:24:11:5a:6e:13";
         watchdog = true;
         autostart = {
           priority = 70;

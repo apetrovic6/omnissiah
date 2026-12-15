@@ -32,6 +32,11 @@ type instanceSpec struct {
 	}
 	RawConfig map[string]string
 	Disks     map[string]diskSpec
+	ExtraNics map[string]nicSpec
+}
+
+type nicSpec struct {
+	MAC, Bridge string
 }
 
 type diskSpec struct {
@@ -54,6 +59,7 @@ var (
 	instanceName = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 	objectName   = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
 	diskName     = regexp.MustCompile(`^[a-z][a-z0-9]{0,14}$`)
+	extraNICName = regexp.MustCompile(`^eth[1-9][0-9]*$`)
 	macAddress   = regexp.MustCompile(`(?i)^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 	desiredSize  = regexp.MustCompile(`^[1-9][0-9]*(MiB|GiB)$`)
 )
@@ -87,6 +93,18 @@ func (s spec) validate() error {
 			return fmt.Errorf("instances %q and %q share MAC %s", other, name, mac)
 		}
 		macs[mac] = name
+		for _, device := range sortedKeys(vm.ExtraNics) {
+			nic := vm.ExtraNics[device]
+			_, disk := vm.Disks[device]
+			if !extraNICName.MatchString(device) || disk || nic.Bridge == "" || !macAddress.MatchString(nic.MAC) {
+				return fmt.Errorf("instance %q NIC %q: invalid or conflicting name, bridge or MAC", name, device)
+			}
+			mac := strings.ToLower(nic.MAC)
+			if other, ok := macs[mac]; ok {
+				return fmt.Errorf("instance %q NIC %q shares MAC %s with %q", name, device, mac, other)
+			}
+			macs[mac] = name + "/" + device
+		}
 		if _, ok := vm.Disks["root"]; !ok {
 			return fmt.Errorf("instance %q: root disk is required", name)
 		}
@@ -191,9 +209,10 @@ func (vm instanceSpec) writable(name string) instancePut {
 			conf["raw.qemu"] = watchdogArgs
 		}
 	}
-	devices := make(map[string]map[string]string, len(vm.Disks)+1)
-	devices["eth0"] = map[string]string{
-		"type": "nic", "name": "eth0", "nictype": "bridged", "parent": vm.Bridge, "hwaddr": strings.ToLower(vm.MAC),
+	devices := make(map[string]map[string]string, len(vm.Disks)+len(vm.ExtraNics)+1)
+	devices["eth0"] = bridgedNIC("eth0", vm.Bridge, vm.MAC)
+	for name, nic := range vm.ExtraNics {
+		devices[name] = bridgedNIC(name, nic.Bridge, nic.MAC)
 	}
 	for device, disk := range vm.Disks {
 		dev := map[string]string{"type": "disk", "pool": disk.Pool}
@@ -217,6 +236,12 @@ func (vm instanceSpec) writable(name string) instancePut {
 		profiles = []string{}
 	}
 	return instancePut{Config: conf, Devices: devices, Description: vm.Description, Profiles: profiles}
+}
+
+func bridgedNIC(name, bridge, mac string) map[string]string {
+	return map[string]string{
+		"type": "nic", "name": name, "nictype": "bridged", "parent": bridge, "hwaddr": strings.ToLower(mac),
+	}
 }
 
 func (d diskSpec) volumeConfig() map[string]string {

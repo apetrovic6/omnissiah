@@ -13,7 +13,8 @@
 
   nixpkgs.hostPlatform = "x86_64-linux";
   system.stateVersion = "26.05";
-  services.qemuGuest.enable = true;
+  virtualisation.incus.agent.enable = true;
+  services.qemuGuest.enable = lib.mkForce false;
 
   # The single root disk has no dedicated /mnt/storage swap device.
   swapDevices = lib.mkForce [ ];

@@ -3,7 +3,8 @@
 # kept, and configuration.nix lists what is bind-mounted from /persist. No
 # LUKS: an unattended VM has no one to type a passphrase at boot.
 #
-# CHANGING this configuration requires wiping and reinstalling the machine.
+# CHANGING this partition layout requires wiping and reinstalling the machine.
+{ lib, ... }:
 {
   boot.initrd.availableKernelModules = [
     "virtio_pci"
@@ -14,10 +15,11 @@
   boot.loader.grub = {
     efiInstallAsRemovable = true;
     efiSupport = true;
+    devices = lib.mkForce [ "nodev" ];
   };
 
   disko.devices.disk.main = {
-    device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0";
+    device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_root";
     type = "disk";
     content = {
       type = "gpt";
