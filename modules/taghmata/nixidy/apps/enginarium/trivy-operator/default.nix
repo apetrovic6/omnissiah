@@ -77,11 +77,13 @@
             };
             compliance.specs = [ ];
             resources = {
+              # The vuln_id metrics (metricsVulnIdEnabled) over ~260 reports sit
+              # at ~250 MiB: a 256 MiB limit OOM-killed it every ~15 min.
               requests = {
                 cpu = "50m";
-                memory = "128Mi";
+                memory = "384Mi";
               };
-              limits.memory = "256Mi";
+              limits.memory = "768Mi";
             };
             trivyOperator = {
               scanJobAffinity = affinity;

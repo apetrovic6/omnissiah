@@ -37,9 +37,6 @@ let
     {{- if .Annotations.description }}
       {{ .Annotations.description }}
     {{- end }}
-    {{- if .GeneratorURL }}
-      {{ .GeneratorURL }}
-    {{- end }}
     {{- end }}
   '';
 in
@@ -49,7 +46,13 @@ name: priority: tags: {
     {
       url = "https://ntfy.${labDomain}/";
       send_resolved = true;
-      max_alerts = 8; # ntfy defaults to a 4 KiB message limit.
+      # Stay under ntfy's 4 KiB message limit: a longer JSON message is turned
+      # into an attachment and ntfy 2.x then fails the publish with HTTP 500
+      # "content length mismatch", so the notification is lost (15 phalanx
+      # NodeFilesystemFullIn4Days alerts, 2026-12-15). Annotations run up to
+      # ~550 bytes, so 4 alerts leave headroom. The vmalert generator URL is a
+      # pod hostname, unreachable from the phone, so it is not sent either.
+      max_alerts = 4;
       http_config.authorization = {
         type = "Bearer";
         credentials_file = credentialsFile;
