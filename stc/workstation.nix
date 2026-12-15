@@ -90,9 +90,15 @@
       # ~/.gemini/antigravity-cli. Its terminal sandbox can't run on NixOS (it
       # re-execs itself in a namespace without /nix, where its /nix/store
       # dynamic linker doesn't exist), so herdr starts it with
-      # `--mode accept-edits`. The magos wrapper merges a curated command
-      # allowlist into its settings on every launch (magos modules/features/agy).
-      magos.agents.agy.enable = true;
+      # `--mode accept-edits`. The magos wrapper merges its command allow and
+      # deny lists into its settings on every launch (magos modules/features/agy).
+      # allowAll (owner, 2026-12-15): no permission prompts, like pi and omp; the
+      # default deny list still blocks secret reads, git push, deploys and
+      # tofunix apply (best effort: leading-word matching only).
+      magos.agents.agy = {
+        enable = true;
+        allowAll = true;
+      };
 
       # Per-session Claude subscription: `claude-as <id>` (or the launcher
       # entries / herdr prefix+alt+c picker). Signing in stays a runtime step:
