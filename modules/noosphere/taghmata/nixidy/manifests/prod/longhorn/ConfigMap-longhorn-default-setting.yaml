@@ -6,6 +6,7 @@ data:
     priority-class: "longhorn-critical"
     node-down-pod-deletion-policy: "delete-both-statefulset-and-deployment-pod"
     disable-revision-counter: "{\"v1\":\"true\"}"
+    concurrent-automatic-engine-upgrade-per-node-limit: "1"
     storage-network: "longhorn-system/longhorn-storage-network"
 kind: ConfigMap
 metadata:

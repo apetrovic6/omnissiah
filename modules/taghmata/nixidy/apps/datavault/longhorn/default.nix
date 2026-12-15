@@ -59,6 +59,12 @@
               defaultSettings = {
                 storageNetwork = "longhorn-system/longhorn-storage-network";
 
+                # Live-upgrade volume engines to the current engine image, one volume
+                # per node at a time. Was 0 (off): every Longhorn upgrade left the old
+                # engine image running for the volumes that kept it (six images in
+                # use on 2026-12-15). Unused engine images are then deleted by hand.
+                concurrentAutomaticEngineUpgradePerNodeLimit = 1;
+
                 # Opt in via node.longhorn.io/create-default-disk. Compute
                 # workers like Lucius must not create disks on their root VM volume.
                 createDefaultDiskLabeledNodes = true;
