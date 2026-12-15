@@ -3637,6 +3637,21 @@ mars before importing or starting any other guest.
 
 ##### Timed dry run: stygies stays up
 
+**Done 2026-12-15** (stygies kept running; pool 12.06 → 12.20 %):
+
+| Step | Wall time | Rate |
+|---|---|---|
+| sha256 of the 250 GiB source LV (37.5 % allocated) | 1264 s | ~200 MiB/s, pve2 disk |
+| `qemu-img convert` to qcow2 on the NAS (91 GiB) | 1183 s | ~79 MiB/s, NAS link |
+| sha256 of the qcow2 over NFS | 1058 s | ~88 MiB/s, NAS link |
+
+`qemu-img check` was clean. Run serially, the original phase 2 would have
+taken 100–120 min for the five volumes (~149 GiB allocated), so phase 2
+now overlaps the hashing and verifies by a single decode read. If the
+leader is mars during the export, move it first: mars's WAL fsync p99 rose
+from ~40 ms to 187 ms under the dry run's reads (terra and phobos stayed
+at 4–8 ms).
+
 **Owner approval required.** Run before the weekend, off peak, not during
 scheduled trims or Borg backups. This is a crash-consistent read-only thin
 snapshot of VM 121's root disk, not a backup or a source for the real
@@ -3805,10 +3820,17 @@ pacing while mars still shares the thin pool.
 original Longhorn scheduling, uncordon lucius, restore deliberately stopped
 services and remove only the pauses and silence added for this window.
 
-#### Phase 2 — Stop and export the three copied guests (25–45 min)
+#### Phase 2 — Stop and export the three copied guests (40–60 min)
 
 Leave mars running while the exports complete to minimize the two-member
-window. On pve2 as root, after phase 1:
+window. The 2026-12-15 dry run (below) puts the NAS link at ~80 MiB/s
+written and ~88 MiB/s read, and pve2's disk at ~200 MiB/s, so the export
+is network-bound: about 149 GiB of allocated data across the five volumes
+takes ~32 min to write. Each source is hashed while it converts (local disk
+vs network), and each staged copy is verified by decoding it once from the
+NAS (`qemu-nbd --cache=none` bypasses pve2's page cache) while the next
+volume converts. That decode check is the pre-wipe proof that the staging
+holds the exact source bytes. On pve2 as root, after phase 1:
 
 ```bash
 set -euo pipefail
@@ -3818,6 +3840,8 @@ stage=/mnt/pve/iso/hom209-migration
 umask 077
 for id in 121 120 122; do
   qm config "$id" > "$stage/qm-$id.conf"
+  # Drop stale blocks first; it helps only disks with discard enabled.
+  qm guest exec "$id" --timeout 600 -- fstrim -av || true
   qm set "$id" --onboot 0
   qm shutdown "$id" --timeout 120
   qm status "$id" | grep -Fx 'status: stopped'
@@ -3826,6 +3850,9 @@ qm config 100 > "$stage/qm-100.conf"
 cp /etc/pve/storage.cfg "$stage/storage.cfg"
 cp /etc/network/interfaces "$stage/pve2-interfaces"
 cd "$stage"
+modprobe nbd nbds_max=8 max_part=0
+i=0
+verifiers=()
 while read -r name id slot volume gib; do
   qm status "$id" | grep -Fx 'status: stopped'
   qm config "$id" | grep -Eq "^${slot}: ${volume}([,[:space:]]|$)"
@@ -3833,10 +3860,23 @@ while read -r name id slot volume gib; do
   bytes=$(blockdev --getsize64 "$lv")
   test "$bytes" -eq "$((gib * 1024**3))"
   printf '%s %s\n' "$name" "$bytes" >> raw.bytes
-  sha256sum "$lv" | awk -v n="$name" '{ print $1 "  " n }' >> raw.sha256
-  qemu-img convert -p -f raw -O qcow2 "$lv" "$name.qcow2"
-  qemu-img check -f qcow2 "$name.qcow2"
-  sha256sum "$name.qcow2" >> qcow2.sha256
+  sha256sum "$lv" < /dev/null | awk -v n="$name" '{ print $1 "  " n }' > "$name.raw.sha256" &
+  hasher=$!
+  qemu-img convert -p -f raw -O qcow2 "$lv" "$name.qcow2" < /dev/null
+  wait "$hasher"
+  qemu-img check -f qcow2 "$name.qcow2" < /dev/null
+  nbd=/dev/nbd$i
+  (
+    set -euo pipefail
+    qemu-nbd --read-only --cache=none --format=qcow2 -c "$nbd" "$name.qcow2"
+    trap 'qemu-nbd -d "$nbd"' EXIT
+    udevadm settle
+    test "$(blockdev --getsize64 "$nbd")" -eq "$bytes"
+    sha256sum "$nbd" | awk -v n="$name" '{ print $1 "  " n }' > "$name.staged.sha256"
+    cmp "$name.raw.sha256" "$name.staged.sha256"
+  ) < /dev/null &
+  verifiers+=("$!")
+  i=$((i + 1))
 done <<'VOLUMES'
 stygies-root 121 scsi0 storage:vm-121-disk-0 250
 ryza-root 120 scsi0 storage:vm-120-disk-0 350
@@ -3844,13 +3884,20 @@ lucius-root 122 scsi0 storage:vm-122-disk-0 100
 lucius-vmdata 122 scsi1 storage:vm-122-disk-1 60
 lucius-vldata 122 scsi2 storage:vm-122-disk-2 40
 VOLUMES
+for pid in "${verifiers[@]}"; do wait "$pid"; done
+cat stygies-root.raw.sha256 ryza-root.raw.sha256 lucius-root.raw.sha256 \
+  lucius-vmdata.raw.sha256 lucius-vldata.raw.sha256 > raw.sha256
 sync
 ```
 
+Biggest volume first, so the last verification is short. `set -e` stops
+at the first failed hash, size or decode check: **no wipe**.
+
 If a volume ID differs, resolve the exact `qm config` / destination mapping
 with the owner before changing the command. Do not guess LVs from disk
-suffixes. From a second host, verify `sha256sum -c qcow2.sha256`, the five
-size and raw hash entries, and all four saved configs. Confirm staging
+suffixes. From a second host, run `qemu-img check` on each qcow2 (metadata
+only, seconds) and check the five size and raw hash entries, the five
+matching `*.staged.sha256` files and all four saved configs. Confirm staging
 remains readable with pve2 unavailable. **No wipe on any mismatch.**
 
 **Rollback:** start the three original VMs in order (121, 120, 122), using
@@ -4045,7 +4092,8 @@ set -euo pipefail
 install -d /mnt/hom209-nas
 mount -t nfs -o ro "$nas_export" /mnt/hom209-nas
 cd /mnt/hom209-nas/hom209-migration
-sha256sum -c qcow2.sha256
+# No separate qcow2 hash pass: phase 2 proved each copy decodes to the source
+# bytes, and each import below is checked against the source raw hash.
 
 import_volume() (
   set -euo pipefail
