@@ -72,11 +72,12 @@ assertLocations(literalDeps, [
   'datavault/garage-operator/_block-census.nix docker.io/library/busybox',
   'datavault/garage-operator/_cluster-backup/default.nix dxflrs/garage',
   'datavault/garage-operator/_cluster-main/default.nix dxflrs/garage',
-  'enginarium/cloudnative-pg/default.nix docker.io/bitnamilegacy/kubectl',
   'lexicanum/searxng/default.nix docker.io/searxng/searxng',
-  'lexicanum/searxng/default.nix docker.io/valkey/valkey',
   'librarium/tautulli/default.nix docker.io/tautulli/tautulli',
-  'scriptorium/ncps/_redis.nix quay.io/opstree/redis-exporter',
+  'munitorum/yarr/_recyclarr/default.nix ghcr.io/recyclarr/recyclarr',
+  'pharos/kanidm/_whoami.nix docker.io/library/busybox',
+  'pharos/kanidm/default.nix kanidm/server',
+  'scriptorium/zot/default.nix ghcr.io/project-zot/zot-linux-amd64',
 ]);
 assertLocations(repositoryDeps, [
   'cogitator/obsidian/default.nix busybox',
@@ -87,7 +88,6 @@ assertLocations(tagDeps, [
   'cogitator/kaneo/default.nix ghcr.io/usekaneo/kaneo',
   'enginarium/redis-operator/default.nix quay.io/opstree/redis-operator',
   'pharos/pocket-id/default.nix ghcr.io/pocket-id/pocket-id',
-  'scriptorium/ncps/_redis-haproxy.nix docker.io/haproxytech/haproxy-alpine',
 ]);
 assert.deepEqual(providerDeps.map(({ depName }) => depName).sort(), [
   'adyxax/forgejo', 'bpg/proxmox', 'carlpett/sops', 'go-gitea/gitea', 'goharbor/harbor',
@@ -171,7 +171,8 @@ for (const depName of ['codeberg.org/forgejo/forgejo', 'ghcr.io/cloudnative-pg/c
   assert.equal((await policy('images', dep, 'major')).enabled, false, depName);
   assert.equal((await policy('images', dep, 'patch')).enabled, true, depName);
 }
-const valkey = byName('docker.io/valkey/valkey');
+// searxng no longer runs valkey; keep the valkey rule covered with a stand-in.
+const valkey = { ...searxng, depName: 'docker.io/valkey/valkey' };
 for (const type of ['major', 'pinDigest', 'digest']) assert.equal((await policy('images', valkey, type)).enabled, false);
 assert.equal((await policy('images', valkey, 'patch')).pinDigests, false);
 
