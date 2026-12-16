@@ -8,6 +8,8 @@ metadata:
   name: pg-yarr-2
   namespace: yarr
 spec:
+  affinity:
+    podAntiAffinityType: required
   backup:
     target: prefer-standby
   bootstrap:
@@ -20,7 +22,7 @@ spec:
         parameters:
           barmanObjectName: yarr-object-store
           serverName: pg-yarr-1
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd
   instances: 2
   managed:
     roles:
@@ -90,7 +92,7 @@ spec:
       memory: 336Mi
   storage:
     size: 10Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
   walStorage:
     size: 20Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
