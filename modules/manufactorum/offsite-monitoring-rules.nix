@@ -37,17 +37,21 @@
         machines.third.tags = [ "offsite" ];
         hosts.third = "203.0.113.42";
       };
-      rules = lib.concatMap (
-        group:
-        builtins.filter (
-          rule:
-          builtins.elem rule.labels.host [
-            "alfrost"
-            "cypramundi"
-            "servitor"
-          ]
-        ) group.rules
-      ) (import (vmDir + "/_custom-rules.nix") (fixture true true)).vm-clan-nodes.spec.groups;
+      rules =
+        lib.concatMap
+          (
+            group:
+            builtins.filter (
+              rule:
+              builtins.elem rule.labels.host [
+                "alfrost"
+                "cypramundi"
+                "servitor"
+              ]
+            ) group.rules
+          )
+          (import (vmDir + "/_custom-rules.nix") (fixture true true // { vlService = "vlsingle-test"; }))
+          .vm-clan-nodes.spec.groups;
       groups = [
         {
           name = "offsite";
