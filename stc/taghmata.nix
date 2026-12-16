@@ -285,7 +285,16 @@ in
                 # earlier. Watch go_memstats_heap_alloc_bytes after a change:
                 # a live heap near the limit costs GC CPU (mars has 2 vCPU).
                 # Its request: rke2.server.apiserverMemoryRequest, per node.
-                "--kube-apiserver-extra-env=GOMEMLIMIT=1800MiB"
+                #
+                # 1800MiB became that trap by 2026-12-14 (HOM-226): heap
+                # 1.65 GiB plus ~10k goroutine stacks reached the limit, the
+                # GC ran 1.3x/s on terra and phobos (0.05x/s on mars, just
+                # under it) at the same 15 MiB/s allocation rate, and the
+                # apiservers burned 2.7 (terra) and 1.8 (phobos, 2 vCPU) cores
+                # at ~25 req/s. 2400MiB gives ~600 MiB of GC headroom; RSS can
+                # grow by that much (phobos has ~1.6 GiB available of 4.8).
+                # Changing it restarts rke2-server: one server at a time.
+                "--kube-apiserver-extra-env=GOMEMLIMIT=2400MiB"
                 # The metrics API is served by the metrics-server ArgoCD app
                 # (enginarium); rke2's copy only cost a pod. Its helm uninstall
                 # deletes APIService v1beta1.metrics.k8s.io (still annotated
