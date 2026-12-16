@@ -31,6 +31,7 @@ in
     self.inputs.magos.homeModules.herdr
     self.inputs.magos.homeModules.strata-files
     self.inputs.omnishell.homeManagerModules.default
+    self.inputs.sabnzbd-tui.homeModules.default
 
     ./git.nix
     ./firefox
@@ -207,6 +208,16 @@ in
     enable = true;
     enableBashIntegration = true;
     # enableZshIntegration = true;
+  };
+
+  # ── sabnzbd-tui: SABnzbd from the terminal, no login form ──
+  #
+  # The key is the workstation's sabnzbd-tui-api-key clan var
+  # (stc/workstation.nix), owned by apetrovic and read when the program starts.
+  programs.sabnzbd-tui = lib.mkIf (osConfig.clan.core.vars.generators ? sabnzbd-tui-api-key) {
+    enable = true;
+    host = "https://sab.${noosphere.domain}";
+    apiKeyFile = osConfig.clan.core.vars.generators.sabnzbd-tui-api-key.files.api-key.path;
   };
 
   # ── sccache: shared compile cache in the `sccache` bucket on garage-main ──

@@ -3352,12 +3352,30 @@ application for Lidarr is still managed.
 - **Lidarr** — Settings ▸ Download Clients ▸ SABnzbd: set the new SABnzbd key.
 - **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
   the key in encrypted plugin settings, with no environment override.
-- **nzb360** (phone) and **sabnzbd-tui** — update each service's key locally.
+- **sabnzbd-tui** — the workstations' `sabnzbd-tui-api-key` clan var
+  (`stc/workstation.nix`) holds a copy of the SABnzbd key. Set it again and
+  deploy phalanx and enginseer:
 
-On the owner workstation, `clan vars get terra arr-api-keys/arr-api-keys`
-returns the decrypted SopsSecret; keys are under
-`spec.secretTemplates[0].stringData`. Do not paste that output into tickets
-or logs. Treat OpenTofu state and saved plans as secrets, too.
+  ```bash
+  nix run nixpkgs#sops -- decrypt --input-type yaml \
+    --extract '["spec"]["secretTemplates"][0]["stringData"]["SABNZBD_API_KEY"]' \
+    vars/shared/arr-api-keys/arr-api-keys/value \
+    | clan vars set phalanx sabnzbd-tui-api-key/api-key
+  ```
+
+To read the keys on the owner workstation, decrypt the var file itself.
+`clan vars get` is not enough: it removes clan's layer and leaves the
+SopsSecret, whose values are encrypted again for the cluster. The file has no
+extension, so sops needs the format:
+
+```bash
+nix run nixpkgs#sops -- decrypt --input-type yaml --output-type yaml \
+  --extract '["spec"]["secretTemplates"][0]["stringData"]' \
+  vars/shared/arr-api-keys/arr-api-keys/value
+```
+
+Do not paste that output into tickets or logs. Treat OpenTofu state and saved
+plans as secrets, too.
 
 ## OpenTofu
 
