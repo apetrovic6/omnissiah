@@ -38,8 +38,11 @@ in
         cpu = 6;
         memory = "10GiB";
         mac = "bc:24:11:5a:6e:03";
-        # Matches the guest's enp2s0 link rule and Proxmox net1.
-        extraNics.eth1.mac = "bc:24:11:5a:6e:13";
+        # No second NIC yet: the Lucius Longhorn companion (net1, MAC
+        # bc:24:11:5a:6e:13) is deferred to its own window. An unused NIC on
+        # br0 would come up in the guest and answer ARP for lucius's address
+        # (luna's enp2s0 problem). Add it then, live, with
+        # `incus config device add` plus `extraNics.eth1` here.
         watchdog = true;
         autostart = {
           priority = 70;
