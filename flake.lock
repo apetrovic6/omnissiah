@@ -4462,11 +4462,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797421904,
-        "narHash": "sha256-rapp5nB1eoAGCY7W0Xwe+abMSNfb3Bznk+BvHjQes4s=",
-        "ref": "refs/pull/1/head",
-        "rev": "6eb1c1ddf1df179654b564020a5ae6aed82ce783",
-        "revCount": 40,
+        "lastModified": 1797422975,
+        "narHash": "sha256-4dHFBEr+EYPscYLuwfgd+TWIpk56A8iVqlSXlzmaM7s=",
+        "ref": "refs/heads/master",
+        "rev": "5bdc5432087048f1a8c73a24096175cdb56641b3",
+        "revCount": 42,
         "type": "git",
         "url": "https://forge.noosphere.uk/manjo/sabnzbd-tui"
       },
