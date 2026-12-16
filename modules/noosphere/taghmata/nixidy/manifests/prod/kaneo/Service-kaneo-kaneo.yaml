@@ -6,8 +6,8 @@ metadata:
     app.kubernetes.io/instance: kaneo
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: kaneo
-    app.kubernetes.io/version: 2.52.0
-    helm.sh/chart: kaneo-2.52.0
+    app.kubernetes.io/version: 2.53.0
+    helm.sh/chart: kaneo-2.53.0
   name: kaneo-kaneo
   namespace: kaneo
 spec:
