@@ -79,6 +79,9 @@ in
           [
             proxmox
             titan # pve2 until the HOM-209 cutover, same address
+            # Read-write from the workstation: uploads ISOs and images, and
+            # verifies the HOM-209 staging images independently of pve2.
+            phalanx
           ]
         );
         programica.nfsRules = [ (rule hosts.keksic) ];
