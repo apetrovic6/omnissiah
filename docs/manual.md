@@ -3353,7 +3353,7 @@ application for Lidarr is still managed.
 - **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
   the key in encrypted plugin settings, with no environment override.
 - **sabnzbd-tui** — the workstations' `sabnzbd-tui-api-key` clan var
-  (`stc/workstation.nix`) holds a copy of the SABnzbd key. Set it again and
+  (`modules/rites/sabnzbd-tui.nix`) holds a copy of the SABnzbd key. Set it again and
   deploy phalanx and enginseer:
 
   ```bash

@@ -21,6 +21,8 @@
         # `fj` (forgejo-cli), logged in to both forges from the fj-tokens var.
         self.nixosModules.fj-login
         self.nixosModules.awscli
+        # The sabnzbd-tui-api-key var (users/apetrovic/home-configuration.nix).
+        self.nixosModules.sabnzbd-tui
         self.inputs.magos.nixosModules.desktop
         self.inputs.magos.nixosModules.pi
         self.inputs.magos.nixosModules.omp
@@ -161,25 +163,6 @@
       # See users/apetrovic/home-configuration.nix.
       services.imperium.sccache.enable = true;
       clan.core.vars.generators.sccache-garage-key.files.credentials.owner = "apetrovic";
-
-      # SABnzbd's API key for sabnzbd-tui (users/apetrovic/home-configuration.nix).
-      # Prompted, not derived: arr-api-keys holds the key only sops-encrypted to
-      # the cluster. Shared, so one answer serves every workstation. After
-      # rotating arr-api-keys, set it again (docs/manual.md "yarr API key
-      # rotation (HOM-220)").
-      clan.core.vars.generators.sabnzbd-tui-api-key = {
-        share = true;
-        prompts.api-key = {
-          description = "SABnzbd API key (SABNZBD_API_KEY in the arr-api-keys var)";
-          type = "hidden";
-        };
-        files.api-key.owner = "apetrovic";
-        runtimeInputs = [ pkgs.coreutils ];
-        script = ''
-          tr -d '[:space:]' < "$prompts/api-key" > "$out/api-key"
-          test -s "$out/api-key"
-        '';
-      };
 
       services.imperium.virtualisation.podman = {
         enable = true;
