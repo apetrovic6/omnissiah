@@ -2018,6 +2018,10 @@ let
           description = "";
           type = (types.nullOr types.str);
         };
+        "engineRestoreError" = mkOption {
+          description = "EngineRestoreError is set when a backup restore fails with an error\nthat cannot be attributed to a current replica, for example when the\nbackup target is unreachable or the replica that failed has already\nbeen removed from the engine. It is cleared when the next restore\nattempt starts, and set again if that attempt fails. Longhorn retries\nthe restore within a time budget and then gives up. Only the V2 Data\nEngine reports it.\n\nErrors attributed to a current replica appear in that replica's\nRestoreStatus entry instead and fail only that replica.";
+          type = (types.nullOr types.str);
+        };
         "instanceManagerName" = mkOption {
           description = "";
           type = (types.nullOr types.str);
@@ -2133,6 +2137,7 @@ let
         "currentSize" = mkOverride 1002 null;
         "currentState" = mkOverride 1002 null;
         "endpoint" = mkOverride 1002 null;
+        "engineRestoreError" = mkOverride 1002 null;
         "instanceManagerName" = mkOverride 1002 null;
         "ip" = mkOverride 1002 null;
         "isExpanding" = mkOverride 1002 null;
@@ -3127,6 +3132,12 @@ let
     "longhorn.io.v1beta2.RecurringJobStatus" = {
 
       options = {
+        "conditions" = mkOption {
+          description = "Records the outcome of the latest run of the recurring job.";
+          type = (
+            types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.RecurringJobStatusConditions"))
+          );
+        };
         "executionCount" = mkOption {
           description = "The number of jobs that have been triggered.";
           type = (types.nullOr types.int);
@@ -3138,8 +3149,48 @@ let
       };
 
       config = {
+        "conditions" = mkOverride 1002 null;
         "executionCount" = mkOverride 1002 null;
         "ownerID" = mkOverride 1002 null;
+      };
+
+    };
+    "longhorn.io.v1beta2.RecurringJobStatusConditions" = {
+
+      options = {
+        "lastProbeTime" = mkOption {
+          description = "Last time we probed the condition.";
+          type = (types.nullOr types.str);
+        };
+        "lastTransitionTime" = mkOption {
+          description = "Last time the condition transitioned from one status to another.";
+          type = (types.nullOr types.str);
+        };
+        "message" = mkOption {
+          description = "Human-readable message indicating details about last transition.";
+          type = (types.nullOr types.str);
+        };
+        "reason" = mkOption {
+          description = "Unique, one-word, CamelCase reason for the condition's last transition.";
+          type = (types.nullOr types.str);
+        };
+        "status" = mkOption {
+          description = "Status is the status of the condition.\nCan be True, False, Unknown.";
+          type = (types.nullOr types.str);
+        };
+        "type" = mkOption {
+          description = "Type is the type of the condition.";
+          type = (types.nullOr types.str);
+        };
+      };
+
+      config = {
+        "lastProbeTime" = mkOverride 1002 null;
+        "lastTransitionTime" = mkOverride 1002 null;
+        "message" = mkOverride 1002 null;
+        "reason" = mkOverride 1002 null;
+        "status" = mkOverride 1002 null;
+        "type" = mkOverride 1002 null;
       };
 
     };
@@ -5121,7 +5172,7 @@ let
           type = (types.nullOr types.int);
         };
         "topologyRequirement" = mkOption {
-          description = "TopologyRequirement lists the failure domains the volume's replicas must\nbe scheduled in, derived from the CSI accessible topology at creation —\nthe same failure domains as the PV nodeAffinity terms (a node must match\nat least one term). Empty means unconstrained.";
+          description = "TopologyRequirement lists the failure domains the volume's replicas must\nbe scheduled in, derived from the CSI accessible topology at creation -\nthe same failure domains as the PV nodeAffinity terms (a node must match\nat least one term). Empty means unconstrained.";
           type = (
             types.nullOr (types.listOf (submoduleOf "longhorn.io.v1beta2.VolumeSpecTopologyRequirement"))
           );
