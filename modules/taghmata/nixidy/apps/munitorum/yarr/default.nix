@@ -129,11 +129,21 @@
           };
         };
 
+        # HOM-138: never both instances on one node (the migration rolls the
+        # cluster anyway).
+        resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";
+
         templates.cnpg-database-cluster.yarr-2 = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
+          # HOM-138: off Longhorn strict-local.
+          storageClass = "local-path-cnpg";
           cluster = {
             spec = {
+              # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 one. A minor
+              # update: same data directory, CNPG rolls it in place.
+              imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
+
               # Two instances (was 3; user decision 2026-12-01): the *arr apps
               # and seerr, 8 databases, 1.3 GB in total. primaryUpdateMethod
               # stays at CNPG's default (restart): a rolling update restarts the
