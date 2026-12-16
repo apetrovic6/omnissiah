@@ -3788,16 +3788,19 @@ until PR 5.
 - **#436 (PR 4) is the install checkout, not master.** Titan and mars are
   installed from a dedicated checkout of #436 (its own worktree, not a
   shared one: Clan writes `machines/{titan,mars}/facter.json` into it). It
-  carries titan's `system.stateVersion = "27.05"`, lucius's inert `eth1`
-  (`extraNics`, MAC `bc:24:11:5a:6e:13`; the reconciler creates NICs only at
-  instance creation) and mars's EFI-only Disko. **#436 merges to master only
+  carries titan's `system.stateVersion = "27.05"`, titan's `qemu-img` and
+  NFS client for Phase 5, and mars's EFI-only Disko. Lucius gets **one** NIC
+  (its LAN `eth0`). **#436 merges to master only
   after Phase 5** (all guests boot on titan), and is never deployed to a
   Proxmox guest: it turns off `qemu-guest-agent`, which Phase 2's
   `qm guest exec` and `qm shutdown` use, and moves lucius's data mounts to
   Incus by-id paths that do not exist on Proxmox.
 - The **Lucius Longhorn companion is deferred** to its own later window
-  (every Longhorn volume detached). This cutover only creates titan's
-  `eth1` for lucius and checks it stays down and unconfigured (Phase 5).
+  (every Longhorn volume detached). Its second NIC (`net1`, MAC
+  `bc:24:11:5a:6e:13`) is **not** created now: an unused NIC on `br0`
+  would come up in the guest and answer ARP for `.234` (luna's `enp2s0`
+  pattern). That window adds it live with `incus config device add` and
+  `extraNics.eth1` in `machines/titan/instances.nix`.
 - **Freeze from Friday evening until Phase 6 is done.** Merge nothing to
   master: ArgoCD auto-syncs it, and a moving master invalidates the
   pre-builds. Renovate: `ssh root@192.168.1.45 'systemctl stop
@@ -3811,13 +3814,11 @@ until PR 5.
 - After the freeze starts, rebase #436 onto the frozen `origin/master`,
   update it with its original topic, and pin that head SHA. From that
   checkout, on the orchestrator (not ryza, not a CI slot), build the
-  install and guest closures and pre-stage Phase 5's tools (titan's closure
-  has no `qemu-img` and no NFS client); record the tool paths:
+  install and guest closures:
 
   ```bash
   nix build --no-link .#nixosConfigurations.{titan,mars,ryza,stygies,lucius}.config.system.build.toplevel
   nix build --no-link .#checks.x86_64-linux.incus-reconcile
-  nix build --no-link --print-out-paths --inputs-from . nixpkgs#qemu-utils nixpkgs#nfs-utils
   ```
 
   The nested Incus VM test, if needed, runs on phalanx with KVM, not CI slots.
@@ -4420,20 +4421,14 @@ grep -E 'incus_reconcile_(last_exit_status|instance_drifted|drift_info)' \
 
 Require four stopped VM shells, both custom block volumes, last exit
 status 0 and no drift. Confirm mars is the empty 128 GiB shell with
-`eth0` MAC `bc:24:11:0d:aa:bc` on `br0`. Confirm lucius already has its
-two bridged devices (`incus config show lucius --expanded`). Phase 5
+`eth0` MAC `bc:24:11:0d:aa:bc` on `br0`. Confirm lucius has exactly
+one bridged NIC, `eth0` MAC `bc:24:11:5a:6e:03` on `br0`
+(`incus config show lucius --expanded`). Phase 5
 requires space for both local data volumes: verify physical
 `refreservation` on both Lucius data zvols, not just
 `zfs.reserve_space=true` in Incus. If sparse, do not count reservations
 as present. The floor is **20 % free** on `tank` (owner, 2026-12-16);
 Phase 5 checks it before importing.
-
-From the orchestrator, copy the pre-staged Phase 5 tools (the store paths
-recorded Friday) to titan:
-
-```bash
-nix copy --to ssh://root@192.168.1.11 "$qemu_utils" "$nfs_utils"
-```
 
 On titan as root, attach the verified ISO at `$mars_iso` to mars only:
 
@@ -4516,11 +4511,7 @@ time if the dry-run rate is lower than planned.
 On titan, mount the independently verified NAS export at `/mnt/hom209-nas`
 with **NFSv3, read-only, `nolock`** (titan runs no `rpc.statd`); set
 `nas_export` to the actual `host:/path` recorded in the preflight.
-Titan's closure has neither `qemu-img` nor an NFS client: as root, put the
-tools copied in Phase 4 first on `PATH`
-(`export PATH=$qemu_utils/bin:$nfs_utils/bin:$PATH`; only if titan can
-fetch them, `nix shell nixpkgs#qemu-utils nixpkgs#nfs-utils -c bash`).
-Call `mount.nfs` directly: plain `mount -t nfs` may not find the helper.
+Titan has `qemu-img` and the NFS client from its own configuration (#436).
 Recheck 3/3 quorum. While all three copied VMs are stopped, run:
 
 ```bash
@@ -4610,16 +4601,10 @@ against mars.
   formatter logs saying the filesystems were skipped. Require `incus exec`,
   healthy `rke2-agent` and node Ready.
 
-  **Lucius's `eth1` is inert** (the Longhorn companion is a separate, later
-  window). After each boot, the guest NIC with MAC `bc:24:11:5a:6e:13`
-  (`eth1` in Incus, likely `enp2s0` in the guest) must exist, be DOWN or
-  unmanaged, and carry no address:
-  `incus exec lucius -- ip -br link`, `ip -br addr` and `networkctl list`.
-  From another LAN host, `arping -c 3 -I <lan-nic> 192.168.1.234` must get
-  answers only from `bc:24:11:5a:6e:03` (the luna `enp2s0` ARP flux
-  pattern). If the inert NIC is UP (facter's `40-enp2s0.network` can bring
-  it up unnumbered), `incus exec lucius -- ip link set dev <nic> down`,
-  recheck ARP and record it for the companion window. Then uncordon.
+  Lucius has exactly one NIC: `incus config show lucius --expanded` lists
+  only `eth0` (MAC `bc:24:11:5a:6e:03`), and from another LAN host
+  `arping -c 3 -I <lan-nic> 192.168.1.234` answers only from that MAC.
+  Then uncordon.
   Verify VMSingle/VLSingle use their historical data, vmagent drains its
   backlog and Glance returns. Keep `taghmata.omnissiah.uk/node-pool=pve2`.
 
