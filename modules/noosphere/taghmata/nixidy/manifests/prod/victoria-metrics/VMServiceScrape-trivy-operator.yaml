@@ -9,6 +9,7 @@ spec:
   endpoints:
     - honorLabels: true
       interval: 2m
+      max_scrape_size: 64MiB
       metricRelabelConfigs:
         - action: drop
           regex: trivy_vulnerability_id;((High|Medium|Low|Unknown);.*|Critical;)
