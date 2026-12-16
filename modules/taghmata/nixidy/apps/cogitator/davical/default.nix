@@ -244,7 +244,12 @@
         templates.cnpg-database-cluster.davical = {
           inherit namespace;
           overrideObjectStore = objectStore;
+          # HOM-138: off Longhorn strict-local.
+          storageClass = "local-path-cnpg";
           cluster.spec = {
+            # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 one. A minor
+            # update: same data directory, CNPG rolls it in place.
+            imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
             instances = 2;
             postgresql.parameters = {
               shared_buffers = "64MB";
