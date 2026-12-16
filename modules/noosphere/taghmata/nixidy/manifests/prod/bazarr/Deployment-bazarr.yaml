@@ -9,8 +9,13 @@ spec:
   selector:
     matchLabels:
       app: bazarr
+  strategy:
+    type: Recreate
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
+        checksum/script: 79c6d2bb720d981a8c7b32a67b1b081474772d59e0eef287473ac2a2ae5e5638
       labels:
         app: bazarr
     spec:
@@ -53,6 +58,42 @@ spec:
               name: config
             - mountPath: /data
               name: data
+      initContainers:
+        - command:
+            - /lsiopy/bin/python3
+            - -B
+            - /scripts/patch-api-keys.py
+            - /config/config/config.yaml
+          env:
+            - name: SONARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: SONARR_API_KEY
+                  name: arr-api-keys
+            - name: RADARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: RADARR_API_KEY
+                  name: arr-api-keys
+            - name: PYTHONPATH
+              value: /app/bazarr/bin/libs
+          image: lscr.io/linuxserver/bazarr:latest
+          name: patch-api-keys
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 65537
+            runAsNonRoot: true
+            runAsUser: 1031
+          volumeMounts:
+            - mountPath: /config
+              name: config
+            - mountPath: /scripts
+              name: init-scripts
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
@@ -61,3 +102,6 @@ spec:
           nfs:
             path: /volume1/data/
             server: 192.168.1.61
+        - configMap:
+            name: bazarr-init
+          name: init-scripts

@@ -9,8 +9,11 @@ spec:
   selector:
     matchLabels:
       app: lidarr
+  strategy: {}
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
       labels:
         app: lidarr
     spec:
@@ -40,6 +43,11 @@ spec:
               value: lidarr-logs
             - name: LIDARR__SERVER__PORT
               value: "8686"
+            - name: LIDARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: LIDARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/lidarr:latest

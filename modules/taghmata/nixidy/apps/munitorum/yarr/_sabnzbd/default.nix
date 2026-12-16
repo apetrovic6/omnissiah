@@ -44,6 +44,18 @@ in
           sed -i '/^\[misc\]/a host_whitelist = sab.${domain}' "$INI"
         fi
         echo "host_whitelist patched"
+        # The generated API key (arr-api-keys Secret), written in place of the
+        # one SABnzbd minted in its UI. Idempotent: replaces the line when
+        # present, inserts it under [misc] otherwise; the rest of the file is
+        # untouched.
+        if [ -n "$SABNZBD_API_KEY" ]; then
+          if grep -q '^api_key' "$INI"; then
+            sed -i "s|^api_key.*|api_key = $SABNZBD_API_KEY|" "$INI"
+          else
+            sed -i '/^\[misc\]/a api_key = '"$SABNZBD_API_KEY" "$INI"
+          fi
+          echo "api_key patched"
+        fi
       '';
     };
 
@@ -53,11 +65,16 @@ in
       };
 
       spec = {
+        # Do not let the old SABnzbd save its INI after the init container patches it.
+        strategy.type = "Recreate";
         selector.matchLabels = labels;
       };
 
       spec.template = {
-        metadata = { inherit labels; };
+        metadata = {
+          inherit labels;
+          annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
+        };
         spec.initContainers = [
           {
             name = "init-config";
@@ -65,6 +82,15 @@ in
             command = [
               "sh"
               "/scripts/init-config.sh"
+            ];
+            env = [
+              {
+                name = "SABNZBD_API_KEY";
+                valueFrom.secretKeyRef = {
+                  name = "arr-api-keys";
+                  key = "SABNZBD_API_KEY";
+                };
+              }
             ];
             volumeMounts = [
               {

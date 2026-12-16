@@ -25,6 +25,38 @@ provider "registry.opentofu.org/carlpett/sops" {
   ]
 }
 
+provider "registry.opentofu.org/devopsarr/prowlarr" {
+  version     = "3.2.2"
+  constraints = "3.2.2"
+  hashes = [
+    "h1:9L4MICzOSu5YSIaZqQ3ZynFAbhccZnKk2Eez5MuoI+s=",
+  ]
+}
+
+provider "registry.opentofu.org/devopsarr/radarr" {
+  version     = "2.6.0"
+  constraints = "2.6.0"
+  hashes = [
+    "h1:QFHOnW9AAtbvFoG5ox/wJAkwPAIuIFneWAezdPz8dPo=",
+  ]
+}
+
+provider "registry.opentofu.org/devopsarr/seerr" {
+  version     = "1.0.0"
+  constraints = "1.0.0"
+  hashes = [
+    "h1:Ku2vx3PFJg/iLXjCqaPSBZVN/8iSo7Xr+xzhoEzWOwI=",
+  ]
+}
+
+provider "registry.opentofu.org/devopsarr/sonarr" {
+  version     = "3.6.0"
+  constraints = "3.6.0"
+  hashes = [
+    "h1:CtLbsprPYCnPBF4ycISOjOCW88rVFjSHIbQLZuYgcjs=",
+  ]
+}
+
 provider "registry.opentofu.org/go-gitea/gitea" {
   version     = "0.8.1"
   constraints = "0.8.1"

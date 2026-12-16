@@ -9,8 +9,11 @@ spec:
   selector:
     matchLabels:
       app: radarr
+  strategy: {}
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
       labels:
         app: radarr
     spec:
@@ -40,6 +43,11 @@ spec:
               value: radarr-logs
             - name: radarr__SERVER__PORT
               value: "7878"
+            - name: radarr__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: RADARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/radarr:latest

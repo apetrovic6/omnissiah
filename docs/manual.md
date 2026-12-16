@@ -3305,6 +3305,60 @@ rebuild, push the new tag, update the pinned `digest` in
 `apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
 time.
 
+### yarr API key rotation (HOM-220)
+
+`arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.
+Sonarr, Radarr, Lidarr and Prowlarr read their own generated key from the
+environment. SABnzbd's init writes its own key to `sabnzbd.ini`. Bazarr and
+Recyclarr use the generated Sonarr and Radarr keys; Bazarr's own `auth.apikey`
+is unchanged. For first-time Bazarr setup, create its connections in the UI.
+Seerr's existing Sonarr and Radarr connections are managed through its API,
+so Seerr does not need to restart on key rotation.
+
+1. Regenerate: `clan vars generate terra --generator arr-api-keys --regenerate`.
+2. Run `nix run .#render-prod`, commit the encrypted var and render, and deploy
+   through ArgoCD. The encrypted var checksum rolls the affected deployments
+   and applies to the next Recyclarr job (not one already running).
+   Sync Recyclarr (which owns the SopsSecret) and wait for the operator to
+   create or update the `arr-api-keys` Secret before rolling the consumers.
+   Auto-sync can roll a pod before the operator updates the Secret. If that
+   happens, restart the affected deployments after reconciliation,
+   then wait for the yarr rollouts to finish.
+3. Run `nix run .#tofunix -- init` on the first rollout or after a provider lock
+   change, then `nix run .#tofunix -- plan`. The first plan must **import** the
+   existing Sonarr and Radarr SABnzbd clients and the three Prowlarr applications
+   (Sonarr, Radarr and Lidarr), plus Seerr's existing Sonarr and Radarr
+   connections. It must not create or replace any of those integrations.
+   Creating or replacing `terraform_data.yarr_indexer_key_sync` is expected.
+   After reviewing the plan, run `nix run .#tofunix -- apply`. This updates
+   those connections and forces Prowlarr to send its new key to the synced
+   indexers. Check Prowlarr's application health afterward: it can complete a
+   sync command even if an individual application rejects an update. The
+   wrapper opens and closes loopback-only Kubernetes service forwards for
+   Sonarr, Radarr, Prowlarr and Seerr. It also reads Seerr's own key from the
+   running pod into the provider process's environment. It needs `port-forward`
+   and `exec` access in `yarr` via `kubectl --context default`, and changes no
+   ingress. Do not enable provider debug logging during rotation.
+4. Update the manual consumers below. Until then, they still hold the old keys.
+
+The database imports use the live object IDs. For a rebuilt instance, check
+the IDs before using that plan. No Prowlarr SABnzbd client exists. The stale
+Lidarr provider (1.13.0) cannot read the live download-client API's
+`UsenetDownloadProtocol`, so it is not configured in tofunix; Prowlarr's
+application for Lidarr is still managed.
+
+**Manual updates:**
+
+- **Lidarr** — Settings ▸ Download Clients ▸ SABnzbd: set the new SABnzbd key.
+- **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
+  the key in encrypted plugin settings, with no environment override.
+- **nzb360** (phone) and **sabnzbd-tui** — update each service's key locally.
+
+On the owner workstation, `clan vars get terra arr-api-keys/arr-api-keys`
+returns the decrypted SopsSecret; keys are under
+`spec.secretTemplates[0].stringData`. Do not paste that output into tickets
+or logs. Treat OpenTofu state and saved plans as secrets, too.
+
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the

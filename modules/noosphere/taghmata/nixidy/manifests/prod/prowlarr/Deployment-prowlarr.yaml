@@ -9,8 +9,11 @@ spec:
   selector:
     matchLabels:
       app: prowlarr
+  strategy: {}
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
       labels:
         app: prowlarr
     spec:
@@ -36,6 +39,11 @@ spec:
               value: prowlarr-logs
             - name: PROWLARR__SERVER__PORT
               value: "9696"
+            - name: PROWLARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  key: PROWLARR_API_KEY
+                  name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
           image: lscr.io/linuxserver/prowlarr:latest

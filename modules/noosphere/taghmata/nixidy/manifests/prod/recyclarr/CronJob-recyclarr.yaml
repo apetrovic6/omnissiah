@@ -17,6 +17,8 @@ spec:
       backoffLimit: 1
       template:
         metadata:
+          annotations:
+            checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
           labels:
             app: recyclarr
         spec:
@@ -30,12 +32,12 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       key: SONARR_API_KEY
-                      name: recyclarr-arr-keys
+                      name: arr-api-keys
                 - name: RADARR_API_KEY
                   valueFrom:
                     secretKeyRef:
                       key: RADARR_API_KEY
-                      name: recyclarr-arr-keys
+                      name: arr-api-keys
                 - name: RECYCLARR_SERVER_URL
                   value: ""
                 - name: RECYCLARR_CONFIG_DIR
