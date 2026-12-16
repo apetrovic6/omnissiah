@@ -21,6 +21,8 @@
         # `fj` (forgejo-cli), logged in to both forges from the fj-tokens var.
         self.nixosModules.fj-login
         self.nixosModules.awscli
+        # The sabnzbd-tui-api-key var (users/apetrovic/home-configuration.nix).
+        self.nixosModules.sabnzbd-tui
         self.inputs.magos.nixosModules.desktop
         self.inputs.magos.nixosModules.pi
         self.inputs.magos.nixosModules.omp
