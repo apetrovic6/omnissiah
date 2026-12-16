@@ -122,6 +122,17 @@ let
           default = [ ];
           description = "Names from `apps` to leave out of this environment.";
         };
+
+        apiTargetVersion = mkOption {
+          type = types.nullOr (types.strMatching "v[0-9]+\\.[0-9]+\\.[0-9]+");
+          default = null;
+          example = "v1.37.0";
+          description = ''
+            Kubernetes version the committed manifests must already be valid for:
+            the manifest check fails on any API removed in it (pluto).
+            Deprecations alone pass. `null` skips the API check.
+          '';
+        };
       };
     }
   );
@@ -306,9 +317,20 @@ in
             {
               rendered = config.nixidyEnvs.${envName}.environmentPackage;
               committed = "${self}/${env.rootPath}";
+              nativeBuildInputs = lib.optional (env.apiTargetVersion != null) pkgs.pluto;
             }
             ''
               if diff -r "$rendered" "$committed" > diff.txt; then
+                ${lib.optionalString (env.apiTargetVersion != null) ''
+                  # Removed APIs fail (pluto exits non-zero); deprecations alone
+                  # pass with --ignore-deprecations.
+                  if ! pluto detect-files -d "$committed" -o wide --ignore-deprecations \
+                    --target-versions k8s=${env.apiTargetVersion}; then
+                    echo
+                    echo "${env.rootPath} uses Kubernetes APIs removed in ${env.apiTargetVersion}."
+                    exit 1
+                  fi
+                ''}
                 touch "$out"
                 exit 0
               fi

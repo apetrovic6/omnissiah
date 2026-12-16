@@ -3,6 +3,7 @@
 {
   lib,
   config,
+  self,
   ...
 }:
 let
@@ -11,6 +12,15 @@ let
   vars = import ../../cartographa/_vars.nix;
   chart = import ../../cartographa/_cartographa.nix;
   live = attrs: builtins.removeAttrs attrs chart.pendingCutover;
+
+  # HOM-181: the manifests must already be valid for the Kubernetes minor two
+  # past the one the nodes run, so an API removal fails CI before an RKE2
+  # upgrade (HOM-224), not during it. Follows `services.rke2.package` in
+  # stc/taghmata.nix (one package for every node), read from terra.
+  rke2Version = self.nixosConfigurations.terra.config.services.rke2.package.version;
+  apiTargetVersion = "v${lib.versions.major rke2Version}.${
+    toString (lib.toInt (lib.versions.minor rke2Version) + 2)
+  }.0";
 
   # The SSO URL, derived from provider and domain unless it is set.
   ssoUrl =
@@ -77,6 +87,7 @@ in
       # The sources are in modules/taghmata, the rendered manifests are not:
       # see modules/noosphere/taghmata/README.md.
       rootPath = "modules/noosphere/taghmata/nixidy/manifests/prod";
+      inherit apiTargetVersion;
     };
   };
 
