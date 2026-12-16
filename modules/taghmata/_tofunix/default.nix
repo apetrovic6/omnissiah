@@ -24,6 +24,7 @@
     ./patterns/clients.nix
     ./patterns/vms.nix
     ./patterns/nas.nix
+    ./patterns/imports.nix
     ./scriptorium/forge-noosphere.nix
     ./scriptorium/forge-cerberus.nix
     ./scriptorium/harbor.nix

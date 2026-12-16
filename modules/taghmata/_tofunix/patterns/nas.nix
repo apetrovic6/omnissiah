@@ -52,7 +52,6 @@ in
       clear_on_destroy = false;
     }) nfsShares;
 
-    # The pinned tofunix module has no import option; final adds top-level JSON blocks.
-    final.import = importsFor "synology_share" shares ++ importsFor "synology_nfs_rules" nfsShares;
+    importBlocks = importsFor "synology_share" shares ++ importsFor "synology_nfs_rules" nfsShares;
   };
 }
