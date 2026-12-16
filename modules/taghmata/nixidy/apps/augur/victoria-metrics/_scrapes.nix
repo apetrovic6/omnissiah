@@ -482,6 +482,11 @@ in
             port = "metrics";
             interval = "2m";
             scrapeTimeout = "30s";
+            # The vuln_id series (all severities, before the relabel below)
+            # make the response ~31 MB for ~260 reports; vmagent's global
+            # -promscrape.maxScrapeSize (16MiB) failed every scrape (TargetDown,
+            # VMAgentScrapeLimitHit) and left the Trivy alerts without data.
+            max_scrape_size = "64MiB";
             # Keep the report's namespace rather than the exporter namespace.
             honorLabels = true;
             metricRelabelConfigs = [
