@@ -186,7 +186,7 @@ in
     }
   );
 
-  final.import = [
+  importBlocks = [
     {
       to = "prowlarr_application_sonarr.sonarr";
       id = "1";
