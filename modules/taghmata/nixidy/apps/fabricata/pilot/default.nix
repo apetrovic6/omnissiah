@@ -54,6 +54,9 @@
           # promoted 2026-12-10; the Longhorn pg-pilot-1 removed by the scale-down).
           storageClass = "local-path-cnpg";
           cluster.spec = {
+            # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 none (scan 2026-12-17). A minor
+            # update: same data directory, CNPG rolls it in place.
+            imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
             # A canary with no real data: one instance, small buffers.
             instances = 1;
             # HOM-52: 7-day usage (VictoriaMetrics): memory p95 206 Mi / max
