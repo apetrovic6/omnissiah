@@ -36,6 +36,7 @@ in
     ./git.nix
     ./firefox
     ./ssh.nix
+    ./go-cache-trim.nix
   ];
 
   nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
