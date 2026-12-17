@@ -358,14 +358,15 @@
         templates.cnpg-database-cluster.memos = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
-          # HOM-138: off Longhorn strict-local. A second instance on local-path for the move,
-          # switched over to, then back to one instance (2026-12-17).
+          # HOM-138: off Longhorn strict-local (2026-12-17). Moved without a restore: a second
+          # instance on local-path, a switchover to it, then back to one instance; CNPG's
+          # scale-down never removes the primary, so the Longhorn one went.
           storageClass = "local-path-cnpg";
           cluster.spec = {
             # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 none (scan 2026-12-17). A minor
             # update: same data directory, CNPG rolls it in place.
             imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
-            instances = 2;
+            instances = 1;
             storage.size = "2Gi";
             walStorage.size = "2Gi";
             postgresql.parameters = {
@@ -381,8 +382,7 @@
               limits.memory = "512Mi";
             };
             smartShutdownTimeout = 10;
-            # Switchover while there are two instances; back to restart with one.
-            primaryUpdateMethod = "switchover";
+            primaryUpdateMethod = "restart";
             plugins = [
               {
                 isWALArchiver = true;
