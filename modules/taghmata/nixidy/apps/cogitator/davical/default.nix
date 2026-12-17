@@ -85,6 +85,9 @@
           autoSync.enable = false;
           syncOptions.serverSideApply = true;
         };
+        # Server-side apply wants a server-side diff: the client-side one cannot predict the
+        # fields the CNPG webhook defaults on the Cluster, so the app showed OutOfSync forever.
+        compareOptions.serverSideDiff = true;
         sopsSecrets = [ "davical-k8s-secret-key" ];
 
         resources.deployments.davical = {

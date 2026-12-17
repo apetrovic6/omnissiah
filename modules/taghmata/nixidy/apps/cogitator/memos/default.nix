@@ -103,6 +103,9 @@
         inherit namespace;
         createNamespace = true;
         syncPolicy.syncOptions.serverSideApply = true;
+        # Server-side apply wants a server-side diff: the client-side one cannot predict the
+        # fields the CNPG webhook defaults on the Cluster, so the app showed OutOfSync forever.
+        compareOptions.serverSideDiff = true;
 
         resources.persistentVolumeClaims.${dataClaim} = {
           metadata = {
