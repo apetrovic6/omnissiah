@@ -105,10 +105,10 @@ provider "registry.opentofu.org/manjo/synology" {
   ]
 }
 
-provider "registry.opentofu.org/trozz/pocketid" {
-  version     = "2.5.0"
-  constraints = "2.5.0"
+provider "registry.opentofu.org/pocket-id/pocketid" {
+  version     = "2.6.0"
+  constraints = "2.6.0"
   hashes = [
-    "h1:ASTmj27Cxeu2upP6kM0wcoJV+98R9QYEtC0WWb82iE0=",
+    "h1:fAykvNOr09H6RxpUr72iwvjFDZonL/kB/4b3QqZfreA=",
   ]
 }

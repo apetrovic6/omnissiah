@@ -63,9 +63,9 @@
               version = "6.6.0";
               hash = "sha256-4YaFJfGo7NPRGS51musdgGTtDTeYUtkkZYjDW7ISgHE=";
             };
-            "trozz/pocketid" = {
-              version = "2.5.0";
-              hash = "sha256-YsQLxyZg1iBYIFylo1RBtgpLdr7EOUNtqibbp+niNlo=";
+            "pocket-id/pocketid" = {
+              version = "2.6.0";
+              hash = "sha256-bjv5DWh5KUACZY1xFNALx4WU7SreZ/eOwnEXaZQU534=";
             };
             "bpg/proxmox" = {
               version = "0.122.0";
