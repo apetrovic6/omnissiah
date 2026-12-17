@@ -89,7 +89,13 @@ in
       password = relic "synology_secrets" "password";
       otp_secret = relic "synology_secrets" "otp_secret";
       skip_cert_check = true;
-      session_cache.mode = "file";
+      # The provider's default directory, named so it stops warning that the
+      # path is missing. File mode keeps the DSM session between plan and
+      # apply: each new login spends a TOTP code.
+      session_cache = {
+        mode = "file";
+        path = "\${pathexpand(\"~/.cache/terraform-provider-synology/sessions\")}";
+      };
     };
 
     # taghmata, for the Secrets that hand OIDC credentials to the apps. The
