@@ -434,9 +434,13 @@
         resources.cronJobs.ncps-fsck.spec.jobTemplate.spec.template.spec.containers.fsck.env.CACHE_DATABASE_URL =
           databaseURL;
 
+        # HOM-138: never both instances on one node (the template has no affinity option).
+        resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";
         templates.cnpg-database-cluster.${db-cluster-instance} = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
+          # HOM-138: off Longhorn strict-local (2026-12-17).
+          storageClass = "local-path-cnpg";
 
           cluster = {
             annotations = {
@@ -449,7 +453,9 @@
               # instances (primary + one standby) suffice; 3 was for the
               # Redis-backed HA that is now gone.
               instances = 2;
-              imageName = "ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie";
+              # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 none (scan
+              # 2026-12-17). A minor update: same data directory, CNPG rolls it in place.
+              imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
               storage.size = "10Gi";
               walStorage.size = "10Gi";
               plugins = [
