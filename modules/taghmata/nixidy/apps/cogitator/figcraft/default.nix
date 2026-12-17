@@ -160,10 +160,12 @@
                       periodSeconds = 20;
                       timeoutSeconds = 3;
                     };
+                    # 7d working set 8Mi (p95 and max, 2026-12-17): 64Mi leaves room for
+                    # real use; the limit stays for bursts.
                     resources = {
                       requests = {
                         cpu = "100m";
-                        memory = "256Mi";
+                        memory = "64Mi";
                       };
                       limits.memory = "1Gi";
                     };
