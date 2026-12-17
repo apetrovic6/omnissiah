@@ -247,7 +247,10 @@
       services.imperium.bluetooth.enable = true;
 
       # Default browser. Without this, links fall through to whichever handler
-      # xdg finds first (the Waterfox flatpak).
+      # xdg finds first. Apps in their own FHS sandbox (JetBrains Toolbox's
+      # bwrap) don't see /etc/xdg, so they read only ~/.config/mimeapps.list
+      # and the desktop files' caches; with Waterfox (a Flatpak) gone, LibreWolf
+      # is the only browser left for them to find.
       xdg.mime.defaultApplications = lib.genAttrs [
         "text/html"
         "application/xhtml+xml"
