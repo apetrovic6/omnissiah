@@ -9,10 +9,12 @@ metadata:
   name: pg-forgejo
   namespace: forgejo
 spec:
+  affinity:
+    podAntiAffinityType: required
   backup:
     target: prefer-standby
   failoverDelay: 30
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd
   instances: 3
   monitoring:
     customQueriesConfigMap:
@@ -45,7 +47,7 @@ spec:
   smartShutdownTimeout: 10
   storage:
     size: 5Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
   walStorage:
     size: 10Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
