@@ -11,7 +11,7 @@ spec:
   backup:
     target: prefer-standby
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
-  instances: 1
+  instances: 2
   monitoring:
     customQueriesConfigMap:
       - key: queries
@@ -27,7 +27,7 @@ spec:
       log_statement: ddl
       max_connections: "100"
       shared_buffers: 128MB
-  primaryUpdateMethod: restart
+  primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
   resources:
     limits:
@@ -38,7 +38,7 @@ spec:
   smartShutdownTimeout: 10
   storage:
     size: 2Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
   walStorage:
     size: 2Gi
-    storageClass: longhorn-cnpg-strict-local
+    storageClass: local-path-cnpg
