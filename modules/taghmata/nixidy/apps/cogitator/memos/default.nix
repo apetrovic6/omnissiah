@@ -358,8 +358,11 @@
         templates.cnpg-database-cluster.memos = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
+          # HOM-138: off Longhorn strict-local. A second instance on local-path for the move,
+          # switched over to, then back to one instance (2026-12-17).
+          storageClass = "local-path-cnpg";
           cluster.spec = {
-            instances = 1;
+            instances = 2;
             storage.size = "2Gi";
             walStorage.size = "2Gi";
             postgresql.parameters = {
@@ -375,7 +378,8 @@
               limits.memory = "512Mi";
             };
             smartShutdownTimeout = 10;
-            primaryUpdateMethod = "restart";
+            # Switchover while there are two instances; back to restart with one.
+            primaryUpdateMethod = "switchover";
             plugins = [
               {
                 isWALArchiver = true;
