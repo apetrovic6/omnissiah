@@ -87,7 +87,7 @@ spec:
               memory: 1Gi
             requests:
               cpu: 50m
-              memory: 256Mi
+              memory: 160Mi
           volumeMounts:
             - mountPath: /opt/couchdb/etc/default.d
               name: config-storage

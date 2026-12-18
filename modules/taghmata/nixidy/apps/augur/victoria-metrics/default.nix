@@ -619,10 +619,11 @@
               # 1Gi OOM-looped under the Fluent Bit first-start backfill from 14 hosts
               # (2026-12-14). Fewer concurrent inserts bound ingest memory; senders
               # queue and retry. docs/manual.md "VictoriaLogs".
+              # The request follows real use: 7d p95 and max 1023Mi (2026-12-17).
               resources = {
                 requests = {
                   cpu = "100m";
-                  memory = "512Mi";
+                  memory = "1Gi";
                 };
                 limits.memory = "2Gi";
               };

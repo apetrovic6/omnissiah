@@ -39,7 +39,7 @@ spec:
       memory: 2Gi
     requests:
       cpu: 100m
-      memory: 512Mi
+      memory: 1Gi
   retentionMaxDiskSpaceUsageBytes: 32GiB
   retentionPeriod: 30d
   securityContext:

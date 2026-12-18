@@ -205,12 +205,11 @@
             };
 
             # HOM-52: a request so the pod is not BestEffort, a memory limit, no
-            # CPU limit. A guess for a new service: re-measure after 14 days
-            # (p95 and max) and adjust.
+            # CPU limit. Re-measured 2026-12-17: 7d p95 124Mi, max 127Mi.
             resources = {
               requests = {
                 cpu = "50m";
-                memory = "256Mi";
+                memory = "160Mi";
               };
               limits.memory = "1Gi";
             };
