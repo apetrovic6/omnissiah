@@ -404,6 +404,17 @@ in
             matchSourceUrls = [ "https://github.com/wasm-bindgen/wasm-bindgen" ];
             enabled = false;
           }
+          {
+            # textwrap stays below 0.16.3 (the template's ADR 0021): from 0.16.3
+            # its default features pull icu_segmenter_data into Cargo.lock, which
+            # `cargo xtask check` refuses, and facet_generate leaves no way to turn
+            # them off. On 2026-12-13 the non-breaking group widened the
+            # template's `<0.16.3` ceiling to `<0.16.5` (#220). Lift this together
+            # with the ceiling in the template's Cargo.toml.
+            matchManagers = [ "cargo" ];
+            matchPackageNames = [ "textwrap" ];
+            allowedVersions = "<0.16.3";
+          }
         ];
     };
   };
