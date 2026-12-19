@@ -17,6 +17,7 @@
         terra = "192.168.50.12";
         sol = "192.168.50.13";
         mars = "192.168.50.14";
+        lucius = "192.168.50.15";
       };
       machines = {
         alfrost.tags = [ "offsite" ];
