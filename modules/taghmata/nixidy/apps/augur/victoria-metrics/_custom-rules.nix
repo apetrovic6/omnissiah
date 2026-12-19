@@ -475,13 +475,25 @@ in
         rules = [
           {
             alert = "IncusInstanceDrift";
-            expr = ''incus_reconcile_drift_info{job="titan-node"} == 1'';
+            expr = ''incus_reconcile_drift_info{job="titan-node",category!="cpu_memory_pending_restart"} == 1'';
             "for" = "15m";
             labels.severity = "warning";
             annotations = {
               # The node scrape reserves `instance` for the scrape target.
               summary = "Incus VM {{ $labels.exported_instance }} has {{ $labels.category }} drift on titan";
               description = "The reconciler reports but does not apply this change. Compare the expanded Incus config (or list of managed VMs) with machines/titan/instances.nix.";
+            };
+          }
+          {
+            # Increases are already written; Incus applies them when QEMU next starts.
+            alert = "IncusInstanceRestartPending";
+            expr = ''incus_reconcile_drift_info{job="titan-node",category="cpu_memory_pending_restart"} == 1'';
+            "for" = "15m";
+            # Not "info": the always-firing InfoInhibitor would silence it.
+            labels.severity = "warning";
+            annotations = {
+              summary = "Incus VM {{ $labels.exported_instance }} needs a reboot to get its new vCPU/memory";
+              description = "Reboot the guest (drain it first if it's a k8s node); a reboot from inside the guest is enough. See docs/manual.md \"Incus CPU and memory changes\".";
             };
           }
           {

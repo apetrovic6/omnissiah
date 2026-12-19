@@ -35,7 +35,16 @@ spec:
           annotations:
             description: The reconciler reports but does not apply this change. Compare the expanded Incus config (or list of managed VMs) with machines/titan/instances.nix.
             summary: Incus VM {{ $labels.exported_instance }} has {{ $labels.category }} drift on titan
-          expr: incus_reconcile_drift_info{job="titan-node"} == 1
+          expr: incus_reconcile_drift_info{job="titan-node",category!="cpu_memory_pending_restart"} == 1
+          for: 15m
+          labels:
+            alert_source: vmalert
+            severity: warning
+        - alert: IncusInstanceRestartPending
+          annotations:
+            description: Reboot the guest (drain it first if it's a k8s node); a reboot from inside the guest is enough. See docs/manual.md "Incus CPU and memory changes".
+            summary: Incus VM {{ $labels.exported_instance }} needs a reboot to get its new vCPU/memory
+          expr: incus_reconcile_drift_info{job="titan-node",category="cpu_memory_pending_restart"} == 1
           for: 15m
           labels:
             alert_source: vmalert
