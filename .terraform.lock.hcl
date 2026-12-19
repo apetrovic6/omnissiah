@@ -9,14 +9,6 @@ provider "registry.opentofu.org/adyxax/forgejo" {
   ]
 }
 
-provider "registry.opentofu.org/bpg/proxmox" {
-  version     = "0.122.0"
-  constraints = "0.122.0"
-  hashes = [
-    "h1:N+LZ6ac5gu76uf00K3oWwRpKfQEJmNZOYJ096r8YPW0=",
-  ]
-}
-
 provider "registry.opentofu.org/carlpett/sops" {
   version     = "1.4.1"
   constraints = "1.4.1"

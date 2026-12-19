@@ -7,7 +7,6 @@
 #   scriptorium/   code hosting: both forges, their GitHub mirrors, Harbor
 #   pharos/        identity: Pocket ID groups, users and OIDC clients
 #   fabricata.nix  per-product wiring, from ../_products.nix
-#   manufactorum.nix  Proxmox VMs that clan machines are installed onto
 #   nas.nix        Synology shared folders and their NFS exports
 #   yarr.nix       media applications and download clients
 #
@@ -22,7 +21,6 @@
     ./patterns/repos.nix
     ./patterns/robots.nix
     ./patterns/clients.nix
-    ./patterns/vms.nix
     ./patterns/nas.nix
     ./patterns/imports.nix
     ./scriptorium/forge-noosphere.nix
@@ -30,7 +28,6 @@
     ./scriptorium/harbor.nix
     ./pharos
     ./fabricata.nix
-    ./manufactorum.nix
     ./nas.nix
     ./yarr.nix
   ];

@@ -90,7 +90,7 @@ assertLocations(tagDeps, [
   'pharos/pocket-id/default.nix ghcr.io/pocket-id/pocket-id',
 ]);
 assert.deepEqual(providerDeps.map(({ depName }) => depName).sort(), [
-  'adyxax/forgejo', 'bpg/proxmox', 'carlpett/sops', 'devopsarr/prowlarr', 'devopsarr/radarr',
+  'adyxax/forgejo', 'carlpett/sops', 'devopsarr/prowlarr', 'devopsarr/radarr',
   'devopsarr/seerr', 'devopsarr/sonarr', 'go-gitea/gitea', 'goharbor/harbor',
   'hashicorp/kubernetes', 'hashicorp/local', 'integrations/github', 'pocket-id/pocketid',
 ]);
