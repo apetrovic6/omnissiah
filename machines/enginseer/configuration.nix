@@ -82,7 +82,7 @@ in
   boot.loader.grub.devices = [ diskId ];
 
   # ── DNS: Blocky (cerberus) for the internal zones, Quad9 for the rest ────
-  # This machine only. stc/workstation.nix pins the LAN resolvers (Blocky)
+  # This machine only. modules/stc/_workstation.nix pins the LAN resolvers (Blocky)
   # alone, which is right for a desktop that never leaves the LAN; this is a
   # laptop, and with a single unreachable nameserver it loses DNS entirely on
   # any other network.

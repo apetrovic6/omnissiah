@@ -1,5 +1,5 @@
 # What the workstations (phalanx, enginseer) share as hosts, as opposed to the
-# desktop and tooling the `workstation` role (stc/workstation.nix) puts on
+# desktop and tooling the `workstation` role (modules/stc/_workstation.nix) puts on
 # them: the encrypted btrfs root with secure boot and impermanence, the NVIDIA
 # driver settings, and the NAS shares.
 #

@@ -1,5 +1,5 @@
 # Etcd snapshot backups on the fabricators (docs/manual.md "Backups", HOM-163).
-# Imported by roles.fabricator's nixosModule in stc/taghmata.nix, so only on
+# Imported by roles.fabricator's nixosModule in modules/stc/_taghmata.nix, so only on
 # control-plane nodes. (Underscore prefix: import-tree would otherwise load it as
 # a flake module.)
 #

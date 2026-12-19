@@ -281,7 +281,7 @@
         ];
       };
 
-      # ArgoCD itself is installed by RKE2's autoDeployCharts (stc/taghmata.nix,
+      # ArgoCD itself is installed by RKE2's autoDeployCharts (modules/stc/_taghmata.nix,
       # argo-cd chart 10.9.6, bootstrap HelmChart argo-cd in kube-system). This
       # HelmChartConfig merges into that release exactly like calico-config and
       # ingress-traefik-load-balancer-config do for rke2's own charts, so the

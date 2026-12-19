@@ -51,7 +51,7 @@ in
         nameOverride = "seerr";
 
         # docker.io goes through the Harbor mirror; ghcr.io, the chart default,
-        # does not (stc/taghmata.nix).
+        # does not (modules/stc/_taghmata.nix).
         image = {
           registry = "docker.io";
           repository = "seerr/seerr";

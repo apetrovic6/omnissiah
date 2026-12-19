@@ -52,7 +52,7 @@
         # pi's auth.json and sessions. Its settings, models and mcp files
         # are relinked by the magos wrapper on every launch.
         ".pi"
-        # Hermes desktop (stc/workstation.nix): ~/.hermes is its home --
+        # Hermes desktop (modules/stc/_workstation.nix): ~/.hermes is its home --
         # auth.json (provider logins), config.yaml, sessions, memory, cron
         # -- and .config/Hermes the Electron profile (connections, active
         # profile, window state). ~/.local/state/hermes holds only gateway

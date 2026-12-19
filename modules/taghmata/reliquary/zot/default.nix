@@ -8,7 +8,7 @@
 # /etc/zot/htpasswd; the `username`/`password` keys are there for the owner (or
 # a later CI hook) to read with `clan vars get` / `kubectl get secret`.
 #
-# Imported by the taghmata servers (stc/taghmata.nix imports nixosModules.reliquary),
+# Imported by the taghmata servers (modules/stc/_taghmata.nix imports nixosModules.reliquary),
 # so `clan vars generate terra --generator zot-push-auth` creates it. Anonymous
 # access is off: the Zot config has no anonymousPolicy, only this user.
 { self, ... }: {

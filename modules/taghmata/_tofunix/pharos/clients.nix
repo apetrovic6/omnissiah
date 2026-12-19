@@ -48,7 +48,7 @@ in
 
     # The argocd CLI (`argocd login --sso`) and the Argo CD mobile app's
     # native login: public PKCE, no secret on the laptop or phone. Argo CD
-    # accepts its tokens through `cliClientID` in stc/taghmata.nix.
+    # accepts its tokens through `cliClientID` in modules/stc/_taghmata.nix.
     argocd-cli = {
       name = "ArgoCD CLI";
       url = "https://argocd.${domain}";

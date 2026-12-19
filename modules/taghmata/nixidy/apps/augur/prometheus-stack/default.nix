@@ -123,7 +123,7 @@
             image.distroless = true;
             # Read host textfile metrics (the borg jobs, HOM-24/163): the chart
             # already mounts the host root at /host/root, and every RKE2 node
-            # creates /var/lib/node-exporter-textfile (stc/taghmata.nix `common`).
+            # creates /var/lib/node-exporter-textfile (modules/stc/_taghmata.nix `common`).
             extraArgs = [
               "--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile"
             ];

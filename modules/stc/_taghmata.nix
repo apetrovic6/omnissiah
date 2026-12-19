@@ -182,7 +182,7 @@ in
             imports = [
               common
               self.nixosModules.reliquary
-              ../modules/taghmata/rke2/_etcd-snapshot-backup.nix
+              ../taghmata/rke2/_etcd-snapshot-backup.nix
             ];
 
             # A machine that is only a fabricator has none of skitarii's

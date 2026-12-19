@@ -46,19 +46,18 @@ Each machine has a directory under `machines/` and an entry in
 
 The cluster roles come from tags: `fabricator` is the control plane (etcd,
 ArgoCD, the cluster's secret generators) and `skitarii` takes workloads
-(`stc/taghmata.nix`). Addresses are not written in modules; every one comes
-from `modules/cartographa/_chart.nix`, and a new host or device gets one line
-there.
+(`modules/stc/_taghmata.nix`). Addresses are not written in modules; every
+one comes from `modules/cartographa/_chart.nix`, and a new host or device gets
+one line there.
 
 ## Repository layout
 
 | Path | What it holds |
 |---|---|
 | `flake.nix`, `flake.lock` | Inputs and the flake-parts entry point |
-| `clan.nix` | The clan: inventory imports and the service instances (roles) |
+| `clan.nix` | The clan: its name, the inventory import and the instances of clan-core services (admin, users, borgbackup, tor) |
 | `inventory/` | Which machines exist, their tags and deploy targets; the off-site monitoring switches |
 | `machines/<name>/` | One directory per host: its configuration, disk layout and hardware report |
-| `stc/` | Standard Template Constructs: clan services used as roles (`base`, `workstation`, `dev`, `gaming`, `laptop`, `taghmata`, off-site monitoring), attached by tag |
 | `modules/` | Flake-parts modules, loaded automatically (below) |
 | `overlays/` | Nixpkgs overlays, exported as `overlays.<name>` |
 | `services/` | Software packaged from source here (DAViCal) |
@@ -75,6 +74,7 @@ explicitly.
 
 | Module directory | Meaning |
 |---|---|
+| `modules/stc/` | Standard Template Constructs: clan services used as roles (`base`, `workstation`, `dev`, `gaming`, `laptop`, `taghmata`, log shipping, off-site monitoring). Each `<role>.nix` registers `@imperium/<role>` and its instance, attached by tag; the service is in `_<role>.nix` |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
 | `modules/litanies/` | Helper functions under `self.lib` |
 | `modules/noosphere/` | Self-hosted services on NixOS hosts, grouped by domain: `pharos` (edge and access), `librarium` (media), `munitorum` (acquisition), `lexicanum` (search), `scriptorium` (code hosting), `vox` (messaging) |

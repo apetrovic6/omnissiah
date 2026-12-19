@@ -6,7 +6,7 @@
   ...
 }:
 {
-  # A static address through networkd, and no NetworkManager. stc/base.nix
+  # A static address through networkd, and no NetworkManager. modules/stc/_base.nix
   # enables NetworkManager and the hardware config enables DHCP on ens18 in
   # networkd, so this host ran two DHCP clients on one NIC: NetworkManager got
   # .105, networkd .163, and both pushed the router's DNS onto the link. This
@@ -30,7 +30,7 @@
   };
 
   # Only the LAN's Blocky resolvers (this host is one of them), as on the
-  # workstations (stc/workstation.nix). The router and 9.9.9.9 both give the public answer
+  # workstations (modules/stc/_workstation.nix). The router and 9.9.9.9 both give the public answer
   # for the split-horizon names: ncps.noosphere.uk resolved to the VPS, which
   # served Traefik's default certificate, and CI substitution from ncps failed.
   networking.nameservers = self.lib.lan.resolvers;

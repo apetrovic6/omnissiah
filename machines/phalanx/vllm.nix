@@ -57,7 +57,7 @@ in
 {
   # Wires hardware.nvidia-container-toolkit.enable (modules/rites/virtualisation.nix),
   # which generates the CDI spec behind --device=nvidia.com/gpu=all. podman
-  # itself is already on for every workstation via stc/workstation.nix.
+  # itself is already on for every workstation via modules/stc/_workstation.nix.
   services.imperium.virtualisation.podman.enableNvidia = true;
 
   # `/` is a btrfs subvolume rolled back to root-blank on every boot

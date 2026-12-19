@@ -12,7 +12,7 @@
     self.inputs.magos.darwinModules.claude-accounts
   ];
 
-  # Per-session Claude subscription (`claude-as <id>`); see stc/workstation.nix.
+  # Per-session Claude subscription (`claude-as <id>`); see modules/stc/_workstation.nix.
   magos.claudeAccounts = {
     enable = true;
     accounts = {
@@ -175,7 +175,7 @@
   # nix-daemon only reads this at start: restart it after a change.
   #
   # `pipe-operator` is Lix's name for what Nix calls `pipe-operators`
-  # (stc/base.nix): `|>` in this repository's Nix, which genetor evaluates
+  # (modules/stc/_base.nix): `|>` in this repository's Nix, which genetor evaluates
   # too. The client reads it on every run, so it needs no daemon restart.
   environment.etc."nix/nix.custom.conf" = {
     # The installer's original file (a comment header only), so the first

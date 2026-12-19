@@ -9,7 +9,7 @@
 let
   # sccache on garage-main. The NixOS half (generator, credentials owner,
   # wrapper on the system path) is in modules/rites/sccache.nix and
-  # stc/workstation.nix; the values are read through osConfig so the
+  # modules/stc/_workstation.nix; the values are read through osConfig so the
   # machines and the bucket cannot drift apart. The wrapper scrubs what
   # used to need a separate sccache-garage script here: it unsets
   # CARGO_INSTALL_ROOT (devenv exports it per checkout, and sccache 0.19
@@ -41,7 +41,7 @@ in
 
   nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];
 
-  # Follows the machine: on wherever stc/workstation.nix enables Strata.
+  # Follows the machine: on wherever modules/stc/_workstation.nix enables Strata.
   magos.strata-files.enable = osConfig.magos.strata-files.enable or false;
 
   # PipeASIO (Rocksmith, via nixos-rocksmith overlay applied to HM's own
@@ -53,7 +53,7 @@ in
   # flake input (github:apetrovic6/helix) rather than pkgs.helix, so
   # self.overlays.helix never reaches it. The result was a second, unconfigured
   # editor built and installed next to the magos-wrapped helix that
-  # stc/workstation.nix already puts in systemPackages -- two full helix builds
+  # modules/stc/_workstation.nix already puts in systemPackages -- two full helix builds
   # per rebuild, and whichever won $PATH decided which config you got.
   # `hx` still resolves after this, to the magos build.
   programs.helix.enable = lib.mkForce false;
@@ -77,7 +77,7 @@ in
       ];
       # No trusted-public-keys here. A user nix.conf replaces the system list
       # instead of extending it, and as a trusted user the daemon honours it,
-      # so any list here silently drops ncps's key (stc/base.nix) and every
+      # so any list here silently drops ncps's key (modules/stc/_base.nix) and every
       # ncps substitute is rejected as "not signed by any of the keys".
     };
   };
@@ -166,14 +166,14 @@ in
   # Agent Skills from magos (the herdr orchestration skill, so far) for Claude
   # Code, pi and omp at once, and herdr's Claude Code lifecycle integration.
   # pi's and omp's herdr integrations come with magos.agents.pi / .omp in
-  # stc/workstation.nix.
+  # modules/stc/_workstation.nix.
   magos.skills.enable = true;
   magos.herdr.claude.enable = true;
 
   programs.claude-code = {
     enable = true;
     # claude-code itself comes from environment.systemPackages in
-    # stc/workstation.nix; only manage its config here.
+    # modules/stc/_workstation.nix; only manage its config here.
     package = null;
 
     mcpServers = {
@@ -223,7 +223,7 @@ in
 
   # ── sccache: shared compile cache in the `sccache` bucket on garage-main ──
   #
-  # Here rather than in environment.sessionVariables (stc/workstation.nix):
+  # Here rather than in environment.sessionVariables (modules/stc/_workstation.nix):
   # this is user environment. Session variables in the NixOS module leak to
   # every user, every service and every root shell -- which cannot even read
   # the 0400 user-owned credentials file -- while home.sessionVariables is

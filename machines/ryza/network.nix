@@ -1,6 +1,6 @@
 # A static address through networkd, and no NetworkManager.
 #
-# stc/base.nix enables NetworkManager, and the facter hardware config enables
+# modules/stc/_base.nix enables NetworkManager, and the facter hardware config enables
 # DHCP in networkd. Left alone, that is two DHCP clients on one NIC, the
 # cerberus incident (see machines/cerberus/network.nix): two leases, and the
 # router's DNS pushed onto the link so split-horizon names resolve to the VPS.
