@@ -4,8 +4,8 @@
   ...
 }:
 {
-  # Shared by every workstation's home-manager config: home-configuration.nix
-  # (NixOS) and home-configuration-darwin.nix (genetor).
+  # Shared by every workstation's home-manager config: _home-configuration.nix
+  # (NixOS) and _home-configuration-darwin.nix (genetor).
 
   # ── SSH client config and public keys ────────────────────────────────────
   # Declarative so every workstation gets the same ~/.ssh/config instead of it

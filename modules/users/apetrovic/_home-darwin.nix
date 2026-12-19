@@ -15,7 +15,7 @@
 
   home-manager.users.apetrovic = {
     imports = [
-      ./home-configuration-darwin.nix
+      self.homeModules.apetrovic-darwin
     ];
   };
 }

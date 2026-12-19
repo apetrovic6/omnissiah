@@ -1,5 +1,5 @@
 # SABnzbd's API key for sabnzbd-tui, whose home-manager module
-# (programs.sabnzbd-tui in users/apetrovic/home-configuration.nix) reads it
+# (programs.sabnzbd-tui in modules/users/apetrovic/_home-configuration.nix) reads it
 # at start through apiKeyFile.
 #
 # Prompted, not derived: the arr-api-keys var holds SABnzbd's key only

@@ -6,7 +6,7 @@
 {
   imports = [
     self.inputs.home-manager.nixosModules.default
-    ./persistence.nix
+    ./_persistence.nix
   ];
 
   home-manager.extraSpecialArgs = { inherit self; };
@@ -21,7 +21,7 @@
 
   home-manager.users.apetrovic = {
     imports = [
-      (if pkgs.stdenv.isDarwin then ./home-darwin.nix else ./home-configuration.nix)
+      (if pkgs.stdenv.isDarwin then ./_home-darwin.nix else self.homeModules.apetrovic)
     ];
   };
 }

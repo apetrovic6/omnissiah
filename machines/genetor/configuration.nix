@@ -8,7 +8,7 @@
 {
   imports = [
     self.inputs.nix-homebrew.darwinModules.nix-homebrew
-    ../../users/apetrovic/home-darwin.nix
+    ../../modules/users/apetrovic/_home-darwin.nix
     self.inputs.magos.darwinModules.claude-accounts
   ];
 
@@ -63,7 +63,7 @@
       "ilok-license-manager"
       "microsoft-teams"
       "native-access"
-      # No "librewolf": programs.librewolf (users/apetrovic/firefox) installs
+      # No "librewolf": programs.librewolf (modules/users/apetrovic/_firefox) installs
       # it. NEVER let cleanup = "zap" remove a librewolf cask: its zap trashes
       # ~/Library/Application Support/LibreWolf, which on case-insensitive
       # APFS is the home-manager profile directory. `brew uninstall --cask`

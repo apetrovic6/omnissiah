@@ -84,7 +84,7 @@ in
         # pollution that break the shared cache (per-checkout CARGO_* in every
         # cache key; ambient AWS_* beating the credentials file). Defined once
         # here so the workstations (modules/stc/_workstation.nix,
-        # users/apetrovic/home-configuration.nix) cannot drift apart, and shipped
+        # modules/users/apetrovic/_home-configuration.nix) cannot drift apart, and shipped
         # under the name `sccache` so that no plain invocation on any PATH can
         # bypass it.
         wrapper = lib.mkOption {

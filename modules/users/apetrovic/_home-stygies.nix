@@ -21,7 +21,7 @@
 
     users.apetrovic = {
       imports = [
-        ./git.nix
+        self.homeModules.apetrovic-git
         self.inputs.magos.homeModules.herdr
       ];
 

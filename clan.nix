@@ -52,42 +52,6 @@ in
       };
     };
 
-    apetrovic-user = {
-      module.name = "users";
-      roles.default.tags.workstation = { };
-      roles.default.settings = {
-        user = "apetrovic";
-        prompt = true;
-        share = true;
-        groups = [
-          "wheel" # Allow using 'sudo'
-          "networkmanager" # Allows to manage network connections.
-          "video" # Allows to access video devices.
-          "input" # Allows to access input devices.
-          "qemu"
-          "libvirtd"
-          "kvm"
-          "adb"
-          "podman"
-          "docker"
-          "dialout"
-        ];
-      };
-
-      roles.default.extraModules = [ ./users/apetrovic/home.nix ];
-    };
-
-    stygies-user = {
-      module.name = "users";
-      roles.default.machines.stygies = { };
-      roles.default.settings = {
-        user = "apetrovic";
-        prompt = true;
-        groups = [ "wheel" ];
-      };
-      roles.default.extraModules = [ ./users/apetrovic/home-stygies.nix ];
-    };
-
     # Docs: https://docs.clan.lol/reference/clanServices/zerotier/
     # The lines below will define a zerotier network and add all machines as 'peer' to it.
     # !!! Manual steps required:

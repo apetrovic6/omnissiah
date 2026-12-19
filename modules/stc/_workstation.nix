@@ -21,7 +21,7 @@
         # `fj` (forgejo-cli), logged in to both forges from the fj-tokens var.
         self.nixosModules.fj-login
         self.nixosModules.awscli
-        # The sabnzbd-tui-api-key var (users/apetrovic/home-configuration.nix).
+        # The sabnzbd-tui-api-key var (modules/users/apetrovic/_home-configuration.nix).
         self.nixosModules.sabnzbd-tui
         self.inputs.magos.nixosModules.desktop
         self.inputs.magos.nixosModules.pi
@@ -36,7 +36,7 @@
 
       # Strata file manager (magos strata-files): the package, and niri's
       # Super+Shift+E "File Manager" bind. Settings live in the home module
-      # (users/apetrovic/home-configuration.nix); Strata's own preferences UI
+      # (modules/users/apetrovic/_home-configuration.nix); Strata's own preferences UI
       # can't save over the Nix-managed settings.toml.
       magos.strata-files.enable = true;
 
@@ -105,7 +105,7 @@
       # Per-session Claude subscription: `claude-as <id>` (or the launcher
       # entries / herdr prefix+alt+c picker). Signing in stays a runtime step:
       # `claude-as add <Name>`. On nixarchy this is the agents widget's registry;
-      # elsewhere ~/.local/state/claude-accounts (persisted in users/apetrovic/persistence.nix).
+      # elsewhere ~/.local/state/claude-accounts (persisted in modules/users/apetrovic/_persistence.nix).
       # Keep in step with machines/genetor/configuration.nix.
       magos.claudeAccounts = {
         enable = true;
@@ -160,7 +160,7 @@
       # home-manager: it is per-user session state, and putting it in
       # environment.sessionVariables would leak it to every service and root
       # shell on the box, which cannot read the user-owned credentials anyway.
-      # See users/apetrovic/home-configuration.nix.
+      # See modules/users/apetrovic/_home-configuration.nix.
       services.imperium.sccache.enable = true;
       clan.core.vars.generators.sccache-garage-key.files.credentials.owner = "apetrovic";
 

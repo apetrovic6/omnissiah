@@ -34,7 +34,7 @@
     treefmt-nix.url = "github:numtide/treefmt-nix";
 
     # Terminal UI for SABnzbd; its home-manager module is enabled for apetrovic
-    # in users/apetrovic/home-configuration.nix.
+    # in modules/users/apetrovic/_home-configuration.nix.
     sabnzbd-tui = {
       url = "git+https://forge.noosphere.uk/manjo/sabnzbd-tui";
       inputs.nixpkgs.follows = "nixpkgs";
