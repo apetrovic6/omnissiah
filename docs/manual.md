@@ -3476,12 +3476,37 @@ For reconcile alerts, check `journalctl -u incus-reconcile.service`,
 `/var/lib/node-exporter-textfile/incus-reconcile.prom`. A successful
 oneshot is normally **inactive**, not failed. For drift, compare
 `incus config show <vm> --expanded` with `machines/titan/instances.nix`.
-Reconcile may resize CPU/memory, apply I/O limits and grow disks; it reports
-but does not fix topology or shrink drift. Investigate before changing a
+Reconcile may resize CPU/memory (see below), apply I/O limits and grow
+disks; it reports but does not fix topology or shrink drift. Investigate before changing a
 disk or device. For `TitanZfsPoolDegraded` or `TitanZfsPoolSpaceHigh`, check
 `zpool status tank` and `zpool list -o name,size,alloc,free,cap tank`. The
 capacity alert uses physical allocation across the entire pool, not only
 `tank/incus`, and fires above 80% used for 15 minutes.
+
+#### Incus CPU and memory changes
+
+Incus applies `limits.cpu` and `limits.memory` when it starts QEMU. A reboot
+from inside the guest counts: Incus starts a new QEMU process for it, with
+the stored limits (tested on 7.0.2, 2026-12-19). The reconciler therefore:
+
+- **Stopped VM:** applies every change.
+- **Running VM, increase:** writes it straight away and records the QEMU
+  run (`started_at` and pid from `/1.0/instances/<vm>/state`) in
+  `user.nix.limits-pending-run`. Until that run ends it reports
+  `cpu_memory_pending_restart` (alert `IncusInstanceRestartPending`). Incus
+  hotplugs the extra vCPUs into the running guest, where they stay offline;
+  memory is unchanged until the reboot.
+- **Running VM, decrease** (or a value that isn't a plain count or size,
+  such as a CPU range): leaves it until the VM is stopped and reports
+  `cpu_memory_pending_stop`.
+- **titan boot:** `incus-reconcile` runs before `incus-startup.service`, so
+  pending limits apply before autostart.
+
+So, to resize a VM: change `machines/titan/instances.nix`, deploy titan,
+then reboot the guest. For an RKE2 node, drain it, check that the other two
+etcd members are healthy, reboot it (`ssh root@<node> systemctl reboot`),
+wait for Ready, and uncordon. kubelet and etcd read the CPU and memory
+size only at start, so the reboot is needed anyway.
 
 #### Disk limits on pve2 (historical)
 

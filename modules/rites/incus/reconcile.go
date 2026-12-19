@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -280,7 +281,7 @@ func (r *reconciler) update(ctx context.Context, name string, vm instanceSpec, v
 		}
 	}
 	for k, current := range live.Config {
-		if _, declared := desired.Config[k]; !declared && current != "" &&
+		if _, declared := desired.Config[k]; !declared && current != "" && k != pendingRunKey &&
 			!strings.HasPrefix(k, "volatile.") && !strings.HasPrefix(k, "image.") {
 			r.reportConfig(name, k)
 		}
@@ -312,15 +313,8 @@ func (r *reconciler) update(ctx context.Context, name string, vm instanceSpec, v
 	// the approved keys in that copy; PUT replaces, rather than merges, maps.
 	changed := false
 	if typeMatches {
-		for _, k := range []string{"limits.cpu", "limits.memory"} {
-			if live.Config[k] != desired.Config[k] {
-				if live.Status == "Stopped" {
-					live.Config[k] = desired.Config[k]
-					changed = true
-				} else {
-					r.result.drift(name, "cpu_memory_pending_stop")
-				}
-			}
+		if changed, err = r.updateLimits(ctx, name, path, &live, desired.Config); err != nil {
+			return err
 		}
 	}
 	for _, device := range sortedKeys(vm.Disks) {
@@ -385,6 +379,78 @@ func (r *reconciler) update(ctx context.Context, name string, vm instanceSpec, v
 		return nil
 	}
 	return r.mutate(ctx, http.MethodPut, path, etag, live.instancePut)
+}
+
+// pendingRunKey records the QEMU run during which CPU/memory increases were
+// written to a running VM. Incus applies them when it next starts QEMU, which
+// includes a reboot from inside the guest.
+const pendingRunKey = "user.nix.limits-pending-run"
+
+// updateLimits changes CPU and memory in live.Config. A stopped VM gets every
+// change. A running VM gets increases now, effective at its next restart, and
+// is reported as cpu_memory_pending_restart until that run has ended.
+// Decreases (and limits that aren't plain numbers) wait for a stop, because
+// Incus would try to remove CPUs or memory from the running guest.
+// docs/manual.md "Incus CPU and memory changes".
+func (r *reconciler) updateLimits(ctx context.Context, name, path string, live *instance, desired map[string]string) (bool, error) {
+	keys := []string{"limits.cpu", "limits.memory"}
+	stopped := live.Status == "Stopped"
+	pending := live.Config[pendingRunKey]
+	differs := slices.ContainsFunc(keys, func(k string) bool { return live.Config[k] != desired[k] })
+	run := ""
+	if !stopped && (pending != "" || differs) {
+		var state struct {
+			PID       int64  `json:"pid"`
+			StartedAt string `json:"started_at"`
+		}
+		if _, err := r.client.get(ctx, path+"/state", &state); err != nil {
+			return false, err
+		}
+		if state.PID > 0 && state.StartedAt != "" {
+			run = fmt.Sprintf("%s pid %d", state.StartedAt, state.PID)
+		}
+	}
+
+	changed := false
+	// Without a known run, keep the marker rather than lose the pending restart.
+	if pending != "" && (stopped || (run != "" && pending != run)) {
+		delete(live.Config, pendingRunKey)
+		pending = ""
+		changed = true
+	}
+	for _, k := range keys {
+		current, want := live.Config[k], desired[k]
+		switch {
+		case current == want:
+		case stopped:
+			live.Config[k] = want
+			changed = true
+		case run != "" && increases(k, current, want):
+			live.Config[k] = want
+			live.Config[pendingRunKey] = run
+			pending = run
+			changed = true
+		default:
+			r.result.drift(name, "cpu_memory_pending_stop")
+		}
+	}
+	if pending != "" {
+		r.result.drift(name, "cpu_memory_pending_restart")
+	}
+	return changed, nil
+}
+
+// increases reports whether want is a strictly larger plain CPU count or byte
+// size than current. Anything else, such as a CPU pinning range, isn't.
+func increases(key, current, want string) bool {
+	if key == "limits.cpu" {
+		c, errC := strconv.ParseUint(current, 10, 64)
+		w, errW := strconv.ParseUint(want, 10, 64)
+		return errC == nil && errW == nil && w > c
+	}
+	c, errC := parseSize(current)
+	w, errW := parseSize(want)
+	return errC == nil && errW == nil && w > c
 }
 
 func sameDisk(live, want map[string]string) bool {

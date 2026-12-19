@@ -48,6 +48,9 @@ type fakeInstance struct {
 	Status          string                       `json:"status"`
 	Source          map[string]string            `json:"source,omitempty"`
 	ExpandedDevices map[string]map[string]string `json:"expanded_devices,omitempty"`
+	// Served by GET <instance>/state only: the current QEMU run.
+	PID       int64  `json:"-"`
+	StartedAt string `json:"-"`
 }
 
 type fakeVolumePut struct {
@@ -166,6 +169,13 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				complete()
 				f.sync(w, map[string]any{"id": id, "status": "Success", "status_code": 200})
 			}
+			return
+		}
+	}
+	if base, ok := strings.CutSuffix(path, "/state"); ok && r.Method == http.MethodGet && r.URL.RawQuery == "" {
+		if name, ok := itemName(base, instancesAPI); ok && f.instances[name] != nil {
+			v := f.instances[name]
+			f.sync(w, map[string]any{"status": v.Status, "pid": v.PID, "started_at": v.StartedAt})
 			return
 		}
 	}
@@ -614,35 +624,122 @@ func TestUpdateOnlyCpuMemoryAndIOLimitsWhenStopped(t *testing.T) {
 	f.invoke(s, 0, 0, nil)
 }
 
-func TestRunningVMAppliesIOLimitsAndDefersCpuMemory(t *testing.T) {
+// running marks lucius as a running VM in the given QEMU run.
+func running(f *reconcileFixture, pid int64, startedAt string) {
+	f.state(func(state *fakeIncus) {
+		v := state.instances["lucius"]
+		v.Status, v.PID, v.StartedAt = "Running", pid, startedAt
+	})
+}
+
+func requireLimits(t *testing.T, f *reconcileFixture, cpu, memory, pendingRun string) {
+	t.Helper()
+	f.state(func(state *fakeIncus) {
+		cfg := state.instances["lucius"].Config
+		if cfg["limits.cpu"] != cpu || cfg["limits.memory"] != memory || cfg[pendingRunKey] != pendingRun {
+			t.Errorf("limits = cpu %q, memory %q, pending run %q; want %q, %q, %q",
+				cfg["limits.cpu"], cfg["limits.memory"], cfg[pendingRunKey], cpu, memory, pendingRun)
+		}
+	})
+}
+
+func TestRunningVMGetsIncreasesForItsNextRestart(t *testing.T) {
 	f, s := newReconcileFixture(t), luciusSpec()
 	f.invoke(s, 0, 1, []string{"POST " + instancesAPI})
-	f.state(func(state *fakeIncus) { state.instances["lucius"].Status = "Running" })
+	running(f, 100, "2026-12-19T16:00:00Z")
 	s["lucius"]["cpu"], s["lucius"]["memory"] = 4, "12GiB"
 	s.disk("root")["ioLimits"] = map[string]any{"writeMib": 55, "writeIops": 500}
 	s.disk("root")["size"] = "120GiB"
 	m := f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"})
-	m.requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_stop"}})
+	m.requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart"}})
 	m.requireDrifted(t, "lucius", 1)
+	requireLimits(t, f, "4", "12GiB", "2026-12-19T16:00:00Z pid 100")
 	f.state(func(state *fakeIncus) {
-		v := state.instances["lucius"]
-		if v.Config["limits.cpu"] != "2" || v.Config["limits.memory"] != "10GiB" {
-			t.Errorf("running VM CPU/memory changed: %v", v.Config)
-		}
-		if root := v.Devices["root"]; root["limits.write"] != "55MiB,500iops" || root["size"] != "120GiB" {
+		if root := state.instances["lucius"].Devices["root"]; root["limits.write"] != "55MiB,500iops" || root["size"] != "120GiB" {
 			t.Errorf("running VM disk changes not applied: %v", root)
 		}
 	})
-	f.invoke(s, 0, 0, nil).requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_stop"}})
+
+	// The same QEMU run hasn't picked the limits up yet.
+	f.invoke(s, 0, 0, nil).requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart"}})
+
+	// A reboot from inside the guest starts a new QEMU run.
+	running(f, 200, "2026-12-19T16:30:00Z")
+	m = f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"})
+	m.requireDrift(t, nil)
+	m.requireDrifted(t, "lucius", 0)
+	requireLimits(t, f, "4", "12GiB", "")
+	f.invoke(s, 0, 0, nil).requireDrift(t, nil)
+}
+
+func TestStopEndsPendingRestart(t *testing.T) {
+	f, s := newReconcileFixture(t), luciusSpec()
+	f.invoke(s, 0, 1, []string{"POST " + instancesAPI})
+	running(f, 100, "2026-12-19T16:00:00Z")
+	s["lucius"]["cpu"] = 4
+	f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"}).
+		requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart"}})
+	f.state(func(state *fakeIncus) { state.instances["lucius"].Status = "Stopped" })
+	f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"}).requireDrift(t, nil)
+	requireLimits(t, f, "4", "10GiB", "")
+}
+
+func TestRunningVMDefersDecreasesUntilStopped(t *testing.T) {
+	f, s := newReconcileFixture(t), luciusSpec()
+	f.invoke(s, 0, 1, []string{"POST " + instancesAPI})
+	running(f, 100, "2026-12-19T16:00:00Z")
+	// One increase and one decrease: only the increase is written while running.
+	s["lucius"]["cpu"], s["lucius"]["memory"] = 4, "8GiB"
+	m := f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"})
+	m.requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart", "cpu_memory_pending_stop"}})
+	requireLimits(t, f, "4", "10GiB", "2026-12-19T16:00:00Z pid 100")
+
+	s["lucius"]["cpu"] = 1
+	f.invoke(s, 0, 0, nil).
+		requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart", "cpu_memory_pending_stop"}})
+	requireLimits(t, f, "4", "10GiB", "2026-12-19T16:00:00Z pid 100")
+
 	f.state(func(state *fakeIncus) { state.instances["lucius"].Status = "Stopped" })
 	m = f.invoke(s, 0, 1, []string{"PUT " + instancesAPI + "/lucius"})
 	m.requireDrift(t, nil)
 	m.requireDrifted(t, "lucius", 0)
-	f.state(func(state *fakeIncus) {
-		if cfg := state.instances["lucius"].Config; cfg["limits.cpu"] != "4" || cfg["limits.memory"] != "12GiB" {
-			t.Errorf("stopped VM did not apply pending CPU/memory: %v", cfg)
+	requireLimits(t, f, "1", "8GiB", "")
+}
+
+func TestRunningVMWithoutKnownRunDefersLimits(t *testing.T) {
+	f, s := newReconcileFixture(t), luciusSpec()
+	f.invoke(s, 0, 1, []string{"POST " + instancesAPI})
+	running(f, 0, "")
+	s["lucius"]["cpu"] = 4
+	f.invoke(s, 0, 0, nil).requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_stop"}})
+	requireLimits(t, f, "2", "10GiB", "")
+
+	// A marker from an earlier run stays until the current run is known.
+	f.state(func(state *fakeIncus) { state.instances["lucius"].Config[pendingRunKey] = "earlier pid 7" })
+	f.invoke(s, 0, 0, nil).
+		requireDrift(t, map[string][]string{"lucius": {"cpu_memory_pending_restart", "cpu_memory_pending_stop"}})
+	requireLimits(t, f, "2", "10GiB", "earlier pid 7")
+}
+
+func TestIncreases(t *testing.T) {
+	for _, tt := range []struct {
+		key, current, want string
+		up                 bool
+	}{
+		{"limits.cpu", "2", "4", true},
+		{"limits.cpu", "4", "2", false},
+		{"limits.cpu", "2", "2", false},
+		{"limits.cpu", "0-1", "4", false},
+		{"limits.cpu", "", "4", false},
+		{"limits.memory", "6000MiB", "8192MiB", true},
+		{"limits.memory", "8GiB", "8192MiB", false},
+		{"limits.memory", "10GiB", "8GiB", false},
+		{"limits.memory", "50%", "8GiB", false},
+	} {
+		if got := increases(tt.key, tt.current, tt.want); got != tt.up {
+			t.Errorf("increases(%q, %q, %q) = %v, want %v", tt.key, tt.current, tt.want, got, tt.up)
 		}
-	})
+	}
 }
 
 func TestReportOnlyDriftNeverMutates(t *testing.T) {

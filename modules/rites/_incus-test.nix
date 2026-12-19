@@ -383,20 +383,37 @@ pkgs.testers.runNixOSTest {
           reconcile()
           expect_no_drift()
 
-      with subtest("Grow an attached ZFS volume live; defer vCPU and RAM changes until stop"):
+      with subtest("Grow an attached ZFS volume live; vCPU and RAM increases apply at the guest's next reboot"):
           switch("scaleAndGrow")
-          titan.wait_until_succeeds(metric_command(drift("cpu_memory_pending_stop")), timeout=timedelta(minutes=1))
+          titan.wait_until_succeeds(metric_command(drift("cpu_memory_pending_restart")), timeout=timedelta(minutes=1))
           metric("incus_reconcile_last_exit_status 0")
           assert data_size() == 2 << 30
           live = instance()
-          assert (live["config"]["limits.cpu"], live["config"]["limits.memory"]) == ("1", "512MiB"), live
+          assert (live["config"]["limits.cpu"], live["config"]["limits.memory"]) == ("2", "768MiB"), live
+          assert live["config"]["user.nix.limits-pending-run"], live
           assert live["status"] == "Running" and guest_boot_id() == boot_id
+          # Same QEMU run: still pending.
+          reconcile()
+          metric(drift("cpu_memory_pending_restart"))
+
+          # A reboot from inside the guest makes Incus start a new QEMU process.
+          titan.succeed("incus exec tinyvm -- systemctl reboot || true")
+          # A failed exec during the reboot must not count as a new boot.
+          titan.wait_until_succeeds(
+              "b=$(timeout 10 incus exec tinyvm -- cat /proc/sys/kernel/random/boot_id)"
+              + f' && [ -n "$b" ] && [ "$b" != {boot_id} ]',
+              timeout=timedelta(minutes=3),
+          )
+          titan.succeed("test $(incus exec tinyvm -- nproc) = 2")
+          reconcile()
+          live = instance()
+          assert "user.nix.limits-pending-run" not in live["config"], live
+          assert live["status"] == "Running", live
+          expect_no_drift()
 
           titan.succeed("incus stop tinyvm --timeout 60")
           reconcile()
-          live = instance()
-          assert (live["config"]["limits.cpu"], live["config"]["limits.memory"]) == ("2", "768MiB"), live
-          assert live["status"] == "Stopped", live
+          assert instance()["status"] == "Stopped"
           expect_no_drift()
 
       with subtest("Unmanaged and orphaned instances are left untouched"):

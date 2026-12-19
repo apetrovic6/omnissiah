@@ -307,6 +307,9 @@
             "incus.service"
             "incus-preseed.service"
           ];
+          # At boot, apply pending limits while the VMs are still stopped,
+          # before Incus autostarts them. docs/manual.md "Incus CPU and memory changes".
+          before = [ "incus-startup.service" ];
           restartTriggers = [
             spec
             cfg.package
