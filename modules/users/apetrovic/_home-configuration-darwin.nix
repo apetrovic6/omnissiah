@@ -6,8 +6,8 @@
 }:
 {
   imports = [
-    ./firefox
-    ./ssh.nix
+    self.homeModules.apetrovic-firefox
+    self.homeModules.apetrovic-ssh
   ];
 
   home.packages = [ ];

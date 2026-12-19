@@ -22,7 +22,7 @@ let
 
   # The workstations do not import the noosphere NixOS module, so the domain
   # comes from the data in cartographa, as in machines/ryza/hermes.nix.
-  inherit (import ../../modules/cartographa/_cartographa.nix) noosphere;
+  inherit (import ../../cartographa/_cartographa.nix) noosphere;
 in
 {
   imports = [
@@ -33,10 +33,10 @@ in
     self.inputs.omnishell.homeManagerModules.default
     self.inputs.sabnzbd-tui.homeModules.default
 
-    ./git.nix
-    ./firefox
-    ./ssh.nix
-    ./go-cache-trim.nix
+    self.homeModules.apetrovic-git
+    self.homeModules.apetrovic-firefox
+    self.homeModules.apetrovic-ssh
+    self.homeModules.go-cache-trim
   ];
 
   nixpkgs.config.permittedInsecurePackages = [ "electron-39.8.10" ];

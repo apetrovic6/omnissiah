@@ -55,13 +55,12 @@ one line there.
 | Path | What it holds |
 |---|---|
 | `flake.nix`, `flake.lock` | Inputs and the flake-parts entry point |
-| `clan.nix` | The clan: its name, the inventory import and the instances of clan-core services (admin, users, borgbackup, tor) |
+| `clan.nix` | The clan: its name, the inventory import and the instances of clan-core services (admin, borgbackup, tor); the user instances are in `modules/users/` |
 | `inventory/` | Which machines exist, their tags and deploy targets; the off-site monitoring switches |
 | `machines/<name>/` | One directory per host: its configuration, disk layout and hardware report |
 | `modules/` | Flake-parts modules, loaded automatically (below) |
 | `overlays/` | Nixpkgs overlays, exported as `overlays.<name>` |
 | `services/` | Software packaged from source here (DAViCal) |
-| `users/` | Home Manager configuration |
 | `relics/` | Vendored binary assets: wallpapers, a patched game DLL |
 | `rituals/` | Operational scripts, run by hand or by CI |
 | `tests/` | Python tests for helper scripts |
@@ -76,6 +75,7 @@ explicitly.
 |---|---|
 | `modules/stc/` | Standard Template Constructs: clan services used as roles (`base`, `workstation`, `dev`, `gaming`, `laptop`, `taghmata`, log shipping, off-site monitoring). Each `<role>.nix` registers `@imperium/<role>` and its instance, attached by tag; the service is in `_<role>.nix` |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
+| `modules/users/` | One directory per user: the clan user instances and their Home Manager features, exported as `homeModules.<name>` |
 | `modules/litanies/` | Helper functions under `self.lib` |
 | `modules/noosphere/` | Self-hosted services on NixOS hosts, grouped by domain: `pharos` (edge and access), `librarium` (media), `munitorum` (acquisition), `lexicanum` (search), `scriptorium` (code hosting), `vox` (messaging) |
 | `modules/taghmata/` | The Kubernetes cluster: RKE2 node modules (`rke2/`, `node.nix`), cluster secret generators (`reliquary/`), nixidy applications (`nixidy/`), OpenTofu configuration (`_tofunix/`) |

@@ -19,6 +19,7 @@ below maps the names to what they do.
 | `machines/` | One directory per host: its own configuration, disk layout and hardware report |
 | `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix` |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
+| `modules/users/` | One directory per user: the clan user instances and their Home Manager features, exported as `homeModules.<name>` |
 | `modules/litanies/` | `flake.lib` helper functions |
 | `modules/noosphere/` | Self-hosted services, grouped by domain (below) |
 | `modules/taghmata/` | The Kubernetes cluster: RKE2 node modules (`rke2/`), secret generators (`reliquary/`), nixidy apps (`nixidy/`), OpenTofu config (`_tofunix/`). Its rendered manifests are the one thing left under `modules/noosphere/taghmata/`, where ArgoCD reads them |
@@ -26,7 +27,6 @@ below maps the names to what they do.
 | `modules/cartographa/` | The chart of the estate: host and network addresses (`_chart.nix`), flake-wide values such as the domain and SSO provider, paths into the vars store, and shared clan vars |
 | `overlays/` | Nixpkgs overlays, exported as `overlays.<name>` |
 | `services/` | Packages built from source in this repo |
-| `users/` | Home Manager configuration |
 | `relics/` | Vendored binary assets: wallpapers, the Rocksmith DLL |
 | `rituals/` | Operational scripts run by hand |
 | `vars/`, `sops/` | Clan-managed secrets and generated values; do not edit by hand |
@@ -312,7 +312,7 @@ enables nothing. Three exports are different:
 |---|---|
 | `noosphere` | Only the `noosphere.*` options (domain, SSO, age key) |
 | `taghmata` | The RKE2 server/agent wrappers, the node token and the registry cache |
-| `impermanence` | An ephemeral root: `services.imperium.impermanence` takes the system and per-user paths that survive a reboot and resets the root from a blank btrfs snapshot in the initrd. It can be imported from several modules at once, so a module that keeps state imports it and declares its own paths (`strata`, `awscli`, `proaudio`). apetrovic's personal list is `users/apetrovic/persistence.nix` |
+| `impermanence` | An ephemeral root: `services.imperium.impermanence` takes the system and per-user paths that survive a reboot and resets the root from a blank btrfs snapshot in the initrd. It can be imported from several modules at once, so a module that keeps state imports it and declares its own paths (`strata`, `awscli`, `proaudio`). apetrovic's personal list is `modules/users/apetrovic/_persistence.nix` |
 | `workstation-host` | What phalanx and enginseer share as hosts: encrypted btrfs root, secure boot, impermanence, NVIDIA settings, NAS shares. The desktop and tooling come from the `workstation` role |
 | `taghmata-node` | What the bare-metal cluster machines share as hosts: static address, CI runner. `machines/{terra,luna,sol}` set only what differs; their disk layout is `taghmata/_node-disko.nix` |
 | `reliquary` | Generators for secrets that only the cluster consumes. Imported by the `taghmata` servers, so `clan vars generate terra` creates them |
@@ -601,7 +601,7 @@ The generated config is linked into `~/.local/state/strata`, where the server
 also writes settings and logs. On a machine with an ephemeral root the module
 persists `.config/strata` and `.local/state/strata` for the configured user.
 The model data is not the module's to keep: `models` is persisted for
-`apetrovic` by `users/apetrovic/persistence.nix`, and another user or a custom
+`apetrovic` by `modules/users/apetrovic/_persistence.nix`, and another user or a custom
 `dataDir` needs its own entry. To update the
 engine, change the Strata input and its matching llama.cpp pin together.
 
