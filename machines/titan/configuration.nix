@@ -18,6 +18,7 @@ let
     builtins.attrValues config.services.imperium.nodeExporter.scrapeSources
   );
   incus = "${config.virtualisation.incus.package}/bin/incus";
+  incusUI = "https://${self.lib.hosts.titan}:${toString titanUI.port}";
   clientCert = self.lib.vars.machine "titan" "incus-ui-client" "client.crt";
 in
 {
@@ -33,8 +34,9 @@ in
   nixpkgs.hostPlatform = "x86_64-linux";
   system.stateVersion = "27.05";
 
-  # pve2 still owns the address. Do not fall back to Clan's DNS-derived target.
+  # Rebooting the hypervisor affects all four guests; update it explicitly.
   clan.core.deployment.requireExplicitUpdate = true;
+  # Do not fall back to Clan's DNS-derived target while an address is reserved.
   clan.core.networking.targetHost = lib.mkIf pending (lib.mkForce null);
 
   networking.hostId = "74697461"; # "tita" in hex
@@ -74,6 +76,38 @@ in
       trim.enable = true;
     };
     prometheus.exporters.node.enabledCollectors = [ "zfs" ];
+  };
+
+  # Incus reports usage of tank/incus, not the physical pool. Read tank
+  # directly for the 20% free floor, including allocations outside Incus.
+  systemd.services.zpool-capacity = {
+    description = "Publish tank capacity to node_exporter";
+    after = [ "zfs-import-tank.service" ];
+    startAt = "*-*-* *:*:00";
+    path = [ config.boot.zfs.package ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -eu
+      metrics=${config.services.imperium.nodeExporter.textfileDirectory}/zpool-tank.prom
+      trap 'rm -f "$metrics" "$metrics.tmp"' EXIT
+      stats=$(zpool list -Hp -o allocated,size tank)
+      read -r allocated size <<< "$stats"
+      printf 'titan_zpool_allocated_bytes{zpool="tank"} %s\ntitan_zpool_size_bytes{zpool="tank"} %s\n' \
+        "$allocated" "$size" > "$metrics.tmp"
+      mv "$metrics.tmp" "$metrics"
+      trap - EXIT
+    '';
+  };
+
+  imperium.dashboard.incus = lib.mkIf (!pending) {
+    title = "Incus (titan)";
+    description = "Hypervisor: mars, ryza, stygies, lucius";
+    category = "infra";
+    url = incusUI;
+    # The server-info endpoint answers JSON without logging in to Incus.
+    checkUrl = "${incusUI}/1.0";
+    icon = "di:incus";
+    allowInsecure = true; # Self-signed certificate on a raw LAN IP.
   };
 
   zramSwap = {

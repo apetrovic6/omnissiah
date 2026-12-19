@@ -1,0 +1,85 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-titan
+  namespace: observability
+spec:
+  groups:
+    - name: titan.availability
+      rules:
+        - alert: ClanNodeTargetDown
+          annotations:
+            description: 'The scrape of 192.168.1.11:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).'
+            summary: titan is not answering its metrics scrape
+          expr: up{job="titan-node"} == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: titan
+            severity: critical
+        - alert: ClanNodeTargetAbsent
+          annotations:
+            description: 'No target for job=titan-node exists in the VMAgent configuration: check VMStaticScrape titan-node in observability.'
+            summary: titan is not being scraped at all
+          expr: absent(up{job="titan-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            host: titan
+            severity: critical
+    - name: titan.incus
+      rules:
+        - alert: IncusInstanceDrift
+          annotations:
+            description: The reconciler reports but does not apply this change. Compare the expanded Incus config (or list of managed VMs) with machines/titan/instances.nix.
+            summary: Incus VM {{ $labels.exported_instance }} has {{ $labels.category }} drift on titan
+          expr: incus_reconcile_drift_info{job="titan-node"} == 1
+          for: 15m
+          labels:
+            alert_source: vmalert
+            severity: warning
+        - alert: IncusReconcileFailed
+          annotations:
+            description: Check `journalctl -u incus-reconcile.service` on titan.
+            summary: Incus reconcile on titan exited with status {{ $value }}
+          expr: incus_reconcile_last_exit_status{job="titan-node"} != 0
+          for: 15m
+          labels:
+            alert_source: vmalert
+            severity: warning
+        - alert: IncusReconcileStale
+          annotations:
+            description: The last success is older than 30 minutes or missing. Check `incus-reconcile.timer`, `journalctl -u incus-reconcile.service` and the node_exporter textfile.
+            summary: Incus reconcile on titan has no recent success
+          expr: |
+            (time() - incus_reconcile_last_success_timestamp_seconds{job="titan-node"} > 1800)
+            or
+            (up{job="titan-node"} == 1 unless on (instance) incus_reconcile_last_success_timestamp_seconds{job="titan-node"})
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: warning
+    - name: titan.zfs
+      rules:
+        - alert: TitanZfsPoolDegraded
+          annotations:
+            description: Run `zpool status tank` on titan and inspect the affected devices.
+            summary: Titan ZFS pool {{ $labels.zpool }} is {{ $labels.state }}
+          expr: node_zfs_zpool_state{job="titan-node",zpool="tank",state!="online"} > 0
+          for: 2m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: TitanZfsPoolSpaceHigh
+          annotations:
+            description: The physical pool is below its 20% free-space floor. Check `zpool list tank` and review snapshot and dataset growth before writing more data.
+            summary: Titan ZFS pool tank is over 80% full
+          expr: |
+            titan_zpool_allocated_bytes{job="titan-node",zpool="tank"}
+            / titan_zpool_size_bytes{job="titan-node",zpool="tank"} > 0.80
+          for: 15m
+          labels:
+            alert_source: vmalert
+            severity: warning

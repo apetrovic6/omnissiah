@@ -132,6 +132,43 @@ let
   gatewayUp = ''up{job="${nodeJob overlay.gateway}"}'';
   proxyActive = ''node_systemd_unit_state{job="${nodeJob overlay.gateway}",name="offsite-scrape-proxy.service",state="active"}'';
   gatewayReady = "(max_over_time(${gatewayUp}[2m]) == 1 and on() max_over_time(${proxyActive}[2m]) == 1)";
+  clanNodeAvailabilityRules =
+    host:
+    let
+      sel = ''job="${nodeJob host}"'';
+    in
+    [
+      {
+        alert = "ClanNodeTargetDown";
+        expr = "up{${sel}} == 0" + lib.optionalString (offsite host) " and on() ${gatewayReady}";
+        "for" = "5m";
+        labels = {
+          severity = "critical";
+          inherit host;
+        };
+        annotations = {
+          summary = "${host} is not answering its metrics scrape";
+          description =
+            if offsite host then
+              "The scrape of ${overlay.target host} via ${overlay.gateway} has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP ${toString overlay.controllerPort}."
+            else
+              "The scrape of ${cartographa.hosts.${host}}:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).";
+        };
+      }
+      {
+        alert = "ClanNodeTargetAbsent";
+        expr = "absent(up{${sel}})";
+        "for" = "5m";
+        labels = {
+          severity = "critical";
+          inherit host;
+        };
+        annotations = {
+          summary = "${host} is not being scraped at all";
+          description = "No target for job=${nodeJob host} exists in the VMAgent configuration: check VMStaticScrape ${nodeJob host} in observability.";
+        };
+      }
+    ];
 
   # ---- Garage ---------------------------------------------------------------
   garageSel = ''garage_cluster=~"garage-main|garage-backup"'';
@@ -334,44 +371,11 @@ in
       {
         name = "clan-nodes.availability";
         rules =
-          builtins.concatMap (
-            host:
-            let
-              sel = ''job="${nodeJob host}"'';
-            in
-            [
-              {
-                alert = "ClanNodeTargetDown";
-                expr = "up{${sel}} == 0" + lib.optionalString (offsite host) " and on() ${gatewayReady}";
-                "for" = "5m";
-                labels = {
-                  severity = "critical";
-                  inherit host;
-                };
-                annotations = {
-                  summary = "${host} is not answering its metrics scrape";
-                  description =
-                    if offsite host then
-                      "The scrape of ${overlay.target host} via ${overlay.gateway} has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP ${toString overlay.controllerPort}."
-                    else
-                      "The scrape of ${cartographa.hosts.${host}}:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).";
-                };
-              }
-              {
-                alert = "ClanNodeTargetAbsent";
-                expr = "absent(up{${sel}})";
-                "for" = "5m";
-                labels = {
-                  severity = "critical";
-                  inherit host;
-                };
-                annotations = {
-                  summary = "${host} is not being scraped at all";
-                  description = "No target for job=${nodeJob host} exists in the VMAgent configuration: check VMStaticScrape ${nodeJob host} in observability.";
-                };
-              }
-            ]
-          ) (servers ++ offsiteHosts)
+          # Titan's rules are in vm-titan: this group is checked against the
+          # frozen Prometheus baseline, which predates the hypervisor.
+          builtins.concatMap clanNodeAvailabilityRules (
+            builtins.filter (host: host != "titan") servers ++ offsiteHosts
+          )
           ++ lib.optional (offsiteHosts != [ ]) {
             alert = "ClanOffsiteScrapeProxyDown";
             expr = "${gatewayUp} == 1 unless on() (${proxyActive} == 1)";
@@ -458,6 +462,84 @@ in
         }
       ];
     };
+
+  ${if builtins.elem "titan" servers then "vm-titan" else null} = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "titan.availability";
+        rules = clanNodeAvailabilityRules "titan";
+      }
+      {
+        name = "titan.incus";
+        rules = [
+          {
+            alert = "IncusInstanceDrift";
+            expr = ''incus_reconcile_drift_info{job="titan-node"} == 1'';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              # The node scrape reserves `instance` for the scrape target.
+              summary = "Incus VM {{ $labels.exported_instance }} has {{ $labels.category }} drift on titan";
+              description = "The reconciler reports but does not apply this change. Compare the expanded Incus config (or list of managed VMs) with machines/titan/instances.nix.";
+            };
+          }
+          {
+            alert = "IncusReconcileFailed";
+            expr = ''incus_reconcile_last_exit_status{job="titan-node"} != 0'';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Incus reconcile on titan exited with status {{ $value }}";
+              description = "Check `journalctl -u incus-reconcile.service` on titan.";
+            };
+          }
+          {
+            alert = "IncusReconcileStale";
+            expr = ''
+              (time() - incus_reconcile_last_success_timestamp_seconds{job="titan-node"} > 1800)
+              or
+              (up{job="titan-node"} == 1 unless on (instance) incus_reconcile_last_success_timestamp_seconds{job="titan-node"})
+            '';
+            "for" = "5m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Incus reconcile on titan has no recent success";
+              description = "The last success is older than 30 minutes or missing. Check `incus-reconcile.timer`, `journalctl -u incus-reconcile.service` and the node_exporter textfile.";
+            };
+          }
+        ];
+      }
+      {
+        name = "titan.zfs";
+        rules = [
+          {
+            alert = "TitanZfsPoolDegraded";
+            expr = ''node_zfs_zpool_state{job="titan-node",zpool="tank",state!="online"} > 0'';
+            "for" = "2m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Titan ZFS pool {{ $labels.zpool }} is {{ $labels.state }}";
+              description = "Run `zpool status tank` on titan and inspect the affected devices.";
+            };
+          }
+          {
+            alert = "TitanZfsPoolSpaceHigh";
+            expr = ''
+              titan_zpool_allocated_bytes{job="titan-node",zpool="tank"}
+              / titan_zpool_size_bytes{job="titan-node",zpool="tank"} > 0.80
+            '';
+            "for" = "15m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "Titan ZFS pool tank is over 80% full";
+              description = "The physical pool is below its 20% free-space floor. Check `zpool list tank` and review snapshot and dataset growth before writing more data.";
+            };
+          }
+        ];
+      }
+    ];
+  };
 
   # ---- Descheduler (HOM-200 follow-up) -----------------------------------
   # The descheduler Deployment serves its own metrics (port 10258 https, job

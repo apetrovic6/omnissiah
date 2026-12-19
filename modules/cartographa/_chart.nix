@@ -10,7 +10,7 @@
 rec {
   # Machines with a reserved address but no live service yet. Do not publish
   # their DNS, deploy targets or monitoring until the cutover (HOM-209).
-  pendingCutover = [ "titan" ];
+  pendingCutover = [ ];
 
   titanUI = {
     port = 8443;
@@ -42,7 +42,7 @@ rec {
     # The LAN's resolvers: Blocky on each, identical configs
     # (modules/rites/blocky.nix), the only resolvers that know the
     # split-horizon names. On three independent machines (cerberus and ryza
-    # are VMs on different Proxmox hosts, servitor is its own board), so one
+    # are VMs on pve and titan respectively, servitor is its own board), so one
     # going down or restarting never takes DNS away. Resolvers ask the first
     # and move on to the next when it fails.
     resolvers = with hosts; [
@@ -63,13 +63,12 @@ rec {
     luna = "192.168.1.232";
     sol = "192.168.1.42";
     mars = "192.168.1.44";
-    ryza = "192.168.1.45"; # Proxmox VM next to mars; static, reserved for BC:24:11:5A:6E:01
-    # Proxmox VM on pve2; static. NOT reserved on the router (it can't), so the
-    # router may lease it to another device: .47 was taken that way, hence a
-    # high address, which the router hands out least.
+    ryza = "192.168.1.45"; # Incus VM on titan; static, reserved for BC:24:11:5A:6E:01
+    # Static but not reserved on the router, which may lease it to another
+    # device; .47 was taken that way, hence this higher address.
     stygies = "192.168.1.248";
-    lucius = "192.168.1.234"; # Proxmox worker on pve2; reserved outside DHCP for BC:24:11:5A:6E:03.
-    titan = "192.168.1.11"; # Incus hypervisor; shares pve2's address at cutover.
+    lucius = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP for BC:24:11:5A:6E:03.
+    titan = "192.168.1.11"; # Incus hypervisor; formerly pve2.
     # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
     phobos = "192.168.1.236";
     cypramundi = "152.53.34.16";
@@ -118,7 +117,7 @@ rec {
       stygies = "*-*-* 03:30:00";
       titan = "*-*-* 01:50:00";
       # RKE2 writes its etcd snapshots at 00:00 and 12:00 local time, then we
-      # back them up just after, staggered so the NAS (and the pve2 disk under
+      # back them up just after, staggered so the NAS (and the titan disk under
       # mars) sees one client at a time. Mars took about 31 s for its snapshot.
       terra = "*-*-* 00,12:10:00";
       mars = "*-*-* 00,12:40:00";

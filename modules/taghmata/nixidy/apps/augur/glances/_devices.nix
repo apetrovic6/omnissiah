@@ -41,25 +41,4 @@ in
     title = "Proxmox pve";
     description = "Hypervisor: cerberus";
   };
-
-  # The Incus UI on titan (HOM-209), which replaced pve2. Like pve2 it has no
-  # Caddy vhost. titan is still in the chart's `pendingCutover`, which nixidy
-  # strips from `cartographa.hosts`, so read the address from the chart
-  # itself; switch to `cartographa.hosts.titan` when PR 5 clears it. /1.0 is
-  # the unauthenticated server endpoint, a JSON 200. Self-signed certificate
-  # on a raw IP, the one place allowInsecure is right.
-  titan =
-    let
-      chart = import ../../../../../cartographa/_chart.nix;
-      base = "https://${chart.hosts.titan}:${toString chart.titanUI.port}";
-    in
-    {
-      title = "Incus titan";
-      description = "Hypervisor: mars, ryza, stygies, lucius";
-      category = "infra";
-      url = base;
-      checkUrl = "${base}/1.0";
-      icon = "di:incus";
-      allowInsecure = true;
-    };
 }
