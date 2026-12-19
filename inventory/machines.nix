@@ -51,8 +51,7 @@ in
       deploy.buildHost = "localhost";
     };
 
-    # General-purpose VM next to mars (tofunix manufactorum.nix): CI runners
-    # and the always-on agent.
+    # General-purpose Incus VM next to mars on titan: CI and the always-on agent.
     ryza = {
       tags = [ "base" ];
       deploy.targetHost = "root@${hosts.ryza}";

@@ -578,10 +578,10 @@ data:
               check: https://192.168.1.11:8443/1.0
               description: 'Hypervisor: mars, ryza, stygies, lucius'
               flat: false
-              host: LAN
+              host: titan
               icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/incus.svg
               insecure: true
-              name: Incus titan
+              name: Incus (titan)
               url: https://192.168.1.11:8443
             - acceptjson: false
               alt: []

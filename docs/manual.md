@@ -57,12 +57,13 @@ with `_` are skipped and must be imported explicitly.
 | `cypramundi` | VPS running the Pangolin reverse proxy and Matrix |
 | `alfrost` | VPS |
 | `terra`, `luna`, `sol` | Bare-metal `taghmata` nodes: control plane and workloads. terra founded the cluster |
-| `mars` | `taghmata` control-plane node (Proxmox VM) that takes no workloads |
+| `titan` | NixOS Incus hypervisor with ZFS pool `tank`; replaced pve2 (HOM-209) |
+| `mars` | `taghmata` control-plane node on titan that takes no workloads |
 | `phobos` | `taghmata` control-plane node (VM on pve, cerberus's Proxmox host) that takes no workloads (HOM-214) |
-| `lucius` | Opt-in `taghmata` worker on pve2; no CI slot, Longhorn storage or VIP announcements |
+| `lucius` | Opt-in `taghmata` worker on titan; no CI slot, Longhorn storage or VIP announcements |
 | `servitor` | Banana Pi BPI-M5 single-board computer; not part of the cluster |
-| `ryza` | General-purpose Proxmox VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
-| `stygies` | Persistent Proxmox dev VM for the operator and the unprivileged Hermes SSH user |
+| `ryza` | General-purpose Incus VM next to `mars`: the CI runners for both forges and the always-on Hermes agent; strict ephemeral root |
+| `stygies` | Persistent Incus dev VM on titan for the operator and the unprivileged Hermes SSH user |
 
 ### Home Assistant recorder retention
 
@@ -139,9 +140,10 @@ healthy:
 7. **Check:** the node Ready, the member list without it, every remaining
    member healthy, then `kubectl uncordon <node>`.
 
-To select Lucius, use `taghmata.omnissiah.uk/node-pool: pve2` and a matching
-`NoSchedule` toleration. Do not select it for workloads that need Longhorn
-PVCs. Only Luna, Sol and Terra may announce MetalLB's LAN VIPs.
+To select Lucius, use the retained label `taghmata.omnissiah.uk/node-pool: pve2`
+and a matching `NoSchedule` toleration. The label predates the move to titan.
+Do not select it for workloads that need Longhorn PVCs. Only Luna, Sol and
+Terra may announce MetalLB's LAN VIPs.
 
 ### Scheduler scoring (request headroom)
 
@@ -431,7 +433,7 @@ The independent prober sends `VictoriaLogsUnavailable` and checks the
 lucius mount; the existing lucius disk alerts cover high usage. Check
 `up{job="vlsingle-victoria-logs"}` and `rate(vl_rows_ingested_total[5m])`
 in VictoriaMetrics after rollout. Watch lucius disk growth and mars's etcd
-WAL fsync p99: lucius and mars share storage I/O on pve2.
+WAL fsync p99: lucius and mars share `tank` on titan.
 
 ## trivy-operator (HOM-222)
 
@@ -2422,7 +2424,7 @@ Alongside each run, record the primary node's SN700 write latency
 where `<dev>` is the SN700: nvme0n1 on terra and luna, nvme1n1 on sol; the
 Kingston is the other one, so check against
 `node_filesystem_avail_bytes{mountpoint="/mnt/storage"}`). Also record etcd's WAL fsync
-p99 (the fsync sampler under "Disk limits on pve2"). A scale-10 run writes a few
+p99 (the fsync sampler under "Incus hypervisor (titan) & disk limits"). A scale-10 run writes a few
 hundred MB of WAL, so keep it to 60 s on the 1 Gi Longhorn WAL volume in A.
 
 Go to kaneo when all of these hold:
@@ -3391,7 +3393,7 @@ the state in the `opentofu` Garage bucket.
 | `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
-| `manufactorum.nix` | Proxmox VMs on pve2 (ryza, stygies, lucius) and their installer ISO |
+| `manufactorum.nix` | Legacy pve2 VMs and installer ISO, pending OpenTofu retirement after HOM-209 |
 | `nas.nix` | Synology shared folders and their ordered NFS rules |
 
 | Option | Declares |
@@ -3452,10 +3454,43 @@ Each share has `prevent_destroy`; NFS rules are authoritative and ordered,
 and removing an NFS resource from state does not clear its live rules by
 default. Keep the existing rules as captured until the imports are reviewed.
 
-### Disk limits on pve2
+### Incus hypervisor (titan) & disk limits
 
-mars (VM 100) is an etcd member. It was made by hand and is not in tofunix. Its
-disk is in the same `storage` thin pool as ryza, stygies and lucius. On
+`titan` (`192.168.1.11`) hosts mars, ryza, stygies and lucius on `tank`.
+`machines/titan/instances.nix` declares their VM and disk limits. Ryza still
+paces btrfs discards in the guest; the VMs and their snapshots share the
+same underlying NVMe, so keep bulk imports and guest boots/deploys apart
+during etcd-sensitive work. Use the fsync sampler below to compare mars
+with the other etcd members before and after a tuning change.
+
+The [Incus UI](https://192.168.1.11:8443/) uses a self-signed certificate;
+verify the server fingerprint before accepting it. Admin OIDC requires
+Pocket ID. For offline access, retrieve the `incus-ui-client` Clan var's
+`client.p12` and its import password through the authorized Clan workflow.
+Import the PKCS#12 bundle into the browser's **Your Certificates** store
+and select it when opening the UI. Keep the bundle and password out of the
+repo and off titan; titan only enrolls the public client certificate.
+
+For reconcile alerts, check `journalctl -u incus-reconcile.service`,
+`systemctl list-timers incus-reconcile.timer`, and
+`/var/lib/node-exporter-textfile/incus-reconcile.prom`. A successful
+oneshot is normally **inactive**, not failed. For drift, compare
+`incus config show <vm> --expanded` with `machines/titan/instances.nix`.
+Reconcile may resize CPU/memory, apply I/O limits and grow disks; it reports
+but does not fix topology or shrink drift. Investigate before changing a
+disk or device. For `TitanZfsPoolDegraded` or `TitanZfsPoolSpaceHigh`, check
+`zpool status tank` and `zpool list -o name,size,alloc,free,cap tank`. The
+capacity alert uses physical allocation across the entire pool, not only
+`tank/incus`, and fires above 80% used for 15 minutes.
+
+#### Disk limits on pve2 (historical)
+
+The following Proxmox limits and REST runbook are historical. The
+discard-pacing explanation and the fsync sampler still apply; do not run
+the pve2 API steps against titan.
+
+mars (VM 100) was an etcd member on pve2, made by hand and not in tofunix.
+Its disk shared the `storage` thin pool with ryza, stygies and lucius. On
 2026-11-29, while ryza ran CI, mars's etcd WAL fsync p99 rose from ≤8 ms to
 16–32 ms (HOM-50). luna, sol and terra stayed at ≤8 ms, and so did mars
 whenever the ryza slots were paused.
@@ -3717,6 +3752,9 @@ done
 
 ### Installing Stygies
 
+Stygies now runs on titan; see [HOM-209](#hom-209-replace-pve2-with-titan-2026-12-19)
+for its Incus migration. The Proxmox install below is historical.
+
 Follow [Hermes on Cerberus Forgejo](#hermes-on-cerberus-forgejo) for the rollout
 order. Use the install command below only after the first OpenTofu apply has
 created VM 121 on pve2 and the Stygies vars are generated.
@@ -3736,14 +3774,18 @@ NCPS, and Harbor. Stygies pins the three noosphere names to Cerberus, whose
 `*.noosphere.uk` vhost proxies to Traefik. Stygies's Hermes and Nix builder
 egress policy still blocks direct access to the Traefik VIP.
 
-### HOM-209: replace pve2 with titan (2026-12-19/20)
+### HOM-209: replace pve2 with titan (2026-12-19)
 
-**Owner** handles the physical console, boot media, installer password and
+**Cutover completed 2026-12-19.** Titan took `.11`, mars was reinstalled
+and ryza, stygies and lucius were imported. This is the corrected
+procedure for reuse, not a set of steps to rerun on titan.
+
+**Owner** handles the physical console, boot media, installer access and
 wipe/rollback authorization. **Orchestrator** runs commands, records the
 checks and elapsed times, and calls stop on any failed gate. Times below are
-active work estimates, not deadlines. **Start before 07:30 and reserve six
-hours**, plus a separate recovery window (Sunday). No unattended fleet
-deploys during the cutover.
+active work estimates, not deadlines. Reserve six hours plus a separate
+recovery window. The actual window began at 09:40; the noon Borg timers
+were stopped up front. No unattended fleet deploys during the cutover.
 
 **The day's noon jobs.** RKE2 writes its scheduled etcd snapshots at 00:00
 and 12:00 on every server, and the fabricators' Borg jobs follow at 12:10
@@ -3822,13 +3864,13 @@ until PR 5.
   ```
 
   The nested Incus VM test, if needed, runs on phalanx with KVM, not CI slots.
-- Prepare verified NixOS minimal media (physical USB and a local ISO for
-  mars) **with ZFS**: titan is installed without kexec, so Disko builds
-  `tank` with the live kernel. Boot the USB once and require
-  `sudo modprobe zfs && zpool version`. Also Proxmox recovery media and
-  console access. Check Clan vars are available for both installs. Test the
-  Clan client-certificate workflow; UI access must not depend on Pocket ID.
-  The Pocket ID `incus_titan` client is already applied (#434): no action.
+- Prepare the nixos-anywhere kexec path for titan, a ZFS-capable NixOS
+  USB as fallback, and a local ISO for mars with the Clan admin SSH
+  public key and `pkgs.nixos-facter` included. Also prepare Proxmox recovery
+  media and console access. Check Clan vars are available for both
+  installs. Test the [offline Incus client certificate](#incus-hypervisor-titan--disk-limits);
+  UI access must not depend on Pocket ID. The Pocket ID `incus_titan`
+  client is already applied (#434): no action.
 - **Titan's Borg key on the NAS** (unknown on 2026-12-16): compare
   `nix run .#borg-nas-authorized-keys | grep ' borg-titan$'` with the same
   line in `/volume1/borg/ssh/authorized_keys` (DSM admin). If it is
@@ -3955,9 +3997,10 @@ respective hosts. Confirm the snapshot is gone; if the export shell died
 uncleanly, verify its origin before removing it. Do not reuse the dry-run
 staging directory on cutover day.
 
-##### Friday: OVMF boot test of a stygies snapshot
+##### OVMF boot test of a stygies snapshot
 
-**Owner-approved and owner-run, like the dry run.** It proves, before the
+**Done at 09:40 on 2026-12-19, before Phase 1.** Owner-approved and
+owner-run, like the dry run. It proves, before the
 point of no return, that stygies boots through the removable UEFI path
 (`\EFI\BOOT\BOOTX64.EFI`, empty NVRAM, root disk named `incus_root` as on
 Incus). The same thin-pool rules apply: agreed headroom, `lvs` watched
@@ -3979,7 +4022,7 @@ vars=/usr/share/pve-edk2-firmware/OVMF_VARS_4M.fd
 test -s "$code"
 test -s "$vars"
 lv=$(pvesm path storage:vm-121-disk-0)
-vg=$(lvs --noheadings -o vg_name "$lv" | xargs)
+vg=$(lvs --noheadings -o vg_name "$lv" | xargs) # pve, not the PVE storage ID "storage"
 name=hom209-ovmf-stygies
 snap="$vg/$name"
 ! lvs "$snap" >/dev/null 2>&1 || exit 1
@@ -3991,6 +4034,7 @@ lvchange -ay -K "$snap"
 test "$(blockdev --getro "/dev/$snap")" = 1
 cp "$vars" "$tmp/vars.fd"
 qemu-img create -f qcow2 -F raw -b "/dev/$snap" "$tmp/overlay.qcow2"
+printf 'Monitor socket: %s/monitor.sock\n' "$tmp"
 /usr/bin/kvm -name hom209-ovmf-stygies -machine q35 -accel kvm -cpu host \
   -smp 2 -m 4096 \
   -drive if=pflash,format=raw,unit=0,readonly=on,file="$code" \
@@ -3998,15 +4042,16 @@ qemu-img create -f qcow2 -F raw -b "/dev/$snap" "$tmp/overlay.qcow2"
   -device virtio-scsi-pci,id=scsi0 \
   -drive if=none,id=incus_root,format=qcow2,file="$tmp/overlay.qcow2" \
   -device scsi-hd,bus=scsi0.0,drive=incus_root \
-  -nic none -vga std -display none -vnc 127.0.0.1:91 -monitor stdio
+  -nic none -vga std -display none -monitor "unix:$tmp/monitor.sock,server,nowait"
 ```
 
-Watch from the workstation: `ssh -L 5991:127.0.0.1:5991 root@192.168.1.11`,
-then `nix shell nixpkgs#tigervnc -c vncviewer localhost:5991`. Pass: OVMF
-finds the fallback loader, GRUB loads the NixOS kernel, and the system
-reaches a login prompt without an emergency shell (a missing root device
-or a GRUB rescue prompt is a fail). Then type `quit` at the `(qemu)`
-prompt; the trap removes the snapshot and the overlay. Confirm
+From a second root session on pve2, use the printed scratch directory
+(or locate the named QEMU process's monitor path):
+`printf 'screendump /var/tmp/hom209-stygies.ppm\n' | socat - UNIX-CONNECT:"$tmp/monitor.sock"`.
+Inspect the screenshot without opening a VNC port. Pass: OVMF finds the
+fallback loader, GRUB loads the NixOS kernel, and the system reaches a
+login prompt without an emergency shell. Send `quit` through the same
+socket and remove the screenshot; the trap removes the snapshot and overlay. Confirm
 `lvs "$vg"` no longer lists `hom209-ovmf-stygies` and
 `qm status 121` still shows `running`; if the shell died uncleanly, verify
 the snapshot's origin before removing it. **A fail is a no-go for the wipe**
@@ -4141,7 +4186,10 @@ Stop the active Hermes jobs and `renovate.timer` on ryza and active OpenRig
 `microvm@rig-*.service` units on stygies. Check VictoriaMetrics and
 VictoriaLogs have shut down cleanly; their two local PVs stay pinned.
 Other workloads need healthy replacements or an explicitly accepted outage
-(e.g. Glance if its node selector still requires `node-pool=pve2`).
+(e.g. Glance if its node selector still requires `node-pool=pve2`). The
+Trivy vulnerability-scan job stayed Pending after the drain for lack of
+CPU or memory; accept that delay for the window. `hermes-gateway` may be
+marked failed because it exits 1 on SIGTERM even on a clean stop.
 Never force a blocked eviction or bypass a PDB. No trim here: Phase 2
 trims only `/` on stygies and lucius, never ryza or the data volumes.
 
@@ -4177,7 +4225,17 @@ dry-run rate), so expect 70–100 min. Each source is hashed while it
 converts, and each staged copy is verified by decoding it once from the
 NAS (`qemu-nbd --cache=none` bypasses pve2's page cache) while the next
 volume converts. That decode check is the pre-wipe proof that the staging
-holds the exact source bytes. On pve2 as root, after phase 1:
+holds the exact source bytes. In the actual cutover, exports ran
+09:58–10:48 and all five staged hashes were verified by 10:55:53.
+The NAS images were approximately 102, 17.6, 27.2, 26.1 and 4.4 GB
+respectively (stygies, ryza, lucius root, vmdata and vldata). The export
+pushed mars's etcd commits to 0.4–4.4 s and caused intermittent
+`/readyz` failures; terra (leader) and phobos stayed at ~7–20 ms. One
+health probe hit its 25 s timeout. Expect mars to recover at the end of
+the export, but stop if either survivor becomes unhealthy.
+
+On pve2 as root, after Phase 1. If a script was copied through SSH, run
+it with `bash <script>` (or set its executable bit before `nohup`):
 
 ```bash
 set -euo pipefail
@@ -4190,10 +4248,13 @@ for id in 121 120 122; do
   # Root only, stygies and lucius; never ryza (mars shares the thin pool
   # and ryza paces its discards) and never lucius's data volumes.
   case $id in
-    121 | 122) qm guest exec "$id" --timeout 600 -- fstrim -v / || true ;;
+    121 | 122)
+      qm guest exec "$id" --timeout 600 -- /run/current-system/sw/bin/fstrim -v / |
+        jq -e '.exitcode == 0'
+      ;;
   esac
   qm set "$id" --onboot 0
-  qm shutdown "$id" --timeout 120
+  qm shutdown "$id" --timeout 300
   qm status "$id" | grep -Fx 'status: stopped'
 done
 qm config 100 > "$stage/qm-100.conf"
@@ -4243,8 +4304,12 @@ cat stygies-root.raw.sha256 ryza-root.raw.sha256 lucius-root.raw.sha256 \
 sync
 ```
 
-Biggest volume first, so the last verification is short. `set -e` stops
-at the first failed hash, size or decode check: **no wipe**.
+Biggest volume first, so the last verification is short. The NixOS QEMU
+guest agent does not have `fstrim` on its PATH; use the full path above
+(or trim over SSH before Phase 2). Do not mask a failed trim with
+`|| true`. Use a 300 s shutdown timeout for Kubernetes nodes: lucius's
+kubelet shutdown inhibitor exceeded 120 s. `set -e` stops at a failed
+trim, shutdown, hash, size or decode check: **no wipe**.
 
 If a volume ID differs, resolve the exact `qm config` / destination mapping
 with the owner before changing the command. Do not guess LVs from disk
@@ -4253,7 +4318,8 @@ suffixes.
 **Second host: phalanx.** Its #457 rule is read-write, but verification
 only reads: mount read-only, NFSv3 `nolock`. The mount does not go through
 pve2, so it also proves staging stays readable without pve2. On phalanx
-as root, with `nas_export` set to the recorded `host:/path` (in
+as root (the owner runs this check; the orchestrator has no sudo there),
+with `nas_export` set to the recorded `host:/path` (in
 `nix shell nixpkgs#qemu-utils nixpkgs#jq -c bash` if a tool is absent):
 
 ```bash
@@ -4344,7 +4410,7 @@ the retired local RKE2 state (not the whole VM disk):
 
 ```bash
 ssh root@192.168.1.44 'rm -rf /var/lib/rancher/rke2/server /var/lib/rancher/rke2/agent/pod-manifests/{etcd,kube-apiserver,kube-controller-manager,kube-scheduler,cloud-controller-manager}.yaml'
-ssh root@192.168.1.11 'qm set 100 --onboot 0 && qm shutdown 100 --timeout 120 && qm status 100'
+ssh root@192.168.1.11 'qm set 100 --onboot 0 && qm shutdown 100 --timeout 300 && qm status 100'
 kubectl --context default delete node mars
 kubectl --context default -n kube-system get secret mars.node-password.rke2 --ignore-not-found -o name
 etcd member list -w table
@@ -4356,9 +4422,17 @@ The node password secret must be gone before a reinstall with the same
 name; if it lingers, confirm the old Node is gone and explicitly remove
 that secret before joining. Confirm all four approved source VMs stopped
 and all Phase 2 artifacts good, including phalanx's check. **Owner**
-approves shutdown of pve2 and boots the titan machine into UEFI NixOS
-media. Do not reuse `.11` before pve2 is off. From here no tofunix plan
-or apply works until PR 5 (see "Before the weekend").
+approves taking pve2 offline. For kexec, leave the Proxmox host running
+with the four guests stopped until the orchestrator starts Phase 4; for
+the USB fallback, shut it down and boot the installer in UEFI mode.
+Do not reuse `.11` while Proxmox owns it. From here no broad OpenTofu plan
+or apply works until the retired provider is removed.
+
+During the 2-of-2 window, use
+`etcd --endpoints=https://192.168.1.138:2379,https://192.168.1.236:2379 endpoint health`
+in the watch loop so the stopped mars does not mask new survivor errors.
+Restore `etcd endpoint health --cluster` at G4. The actual 2-of-2
+window lasted 11:02:31–12:09.
 
 **Rollback before wiping pve2:** before member removal, restart the old
 mars service/VM and recheck 3/3. After successful removal, **never** boot
@@ -4372,27 +4446,52 @@ only as an owner-approved disaster recovery.
 
 #### Phase 4 — Install titan, then a fresh mars (45–75 min)
 
-**Owner at the titan console:** verify UEFI, target serial/by-id, uplink
-MAC and installer IP. On the NixOS live system use
-`sudo systemctl start sshd` and `sudo passwd root` (temporary password,
-supplied to Clan interactively; no `ssh-copy-id`). Verify the pinned
-device is `/dev/disk/by-id/nvme-eui.000000000000000100a0752446535101`.
-Require `sudo modprobe zfs && zpool version` to succeed on the live
-system: without ZFS, Disko fails **after** partitioning has wiped pve2.
-Authorize Disko only after this and the staging and quorum gates pass.
+**Orchestrator:** from the pinned install checkout, use the split install.
+`admin_pub` is the path to the Clan admin's SSH public key backed by the
+agent. This Clan CLI has no `--ssh-option`; `-i "$admin_pub"` selects the
+key. If Bitwarden fails to sign, use `ssh -v` to see the agent error and
+approve the new host in Bitwarden before the request times out.
 
-**Orchestrator**, from the pinned #436 checkout, install through
-the ISO SSH endpoint (no kexec). Record and review the new facter report
-and verify the installer SSH fingerprint at the console:
+1. With the owner at the console and the staging/quorum gates passed, run
+   only the reversible kexec phase while Proxmox still answers `.11`:
 
-```bash
-clan machines install titan --target-host "root@$titan_installer_ip" \
-  --update-hardware-config nixos-facter --phases disko,install,reboot
-```
+   ```bash
+   clan machines install titan --target-host root@192.168.1.11 \
+     -i "$admin_pub" --phases kexec
+   ```
 
-If the eval does not see the new `facter.json` (untracked), titan's Disko
-config throws before anything is wiped: `git add` it and rerun with
-`--update-hardware-config none`. The same applies to mars below.
+   The live installer uses DHCP, **not** `.11`: Proxmox's address had been
+   on `vmbr0`. In this cutover it leased `192.168.1.248`; discover the
+   actual lease at the console or with
+   `ip neigh | grep -i 48:21:0b:57:c4:08`. If nixos-anywhere keeps waiting
+   for `.11` after kexec, stop the wait and use the DHCP address. Use the
+   ZFS-capable UEFI USB if kexec fails; verify SSH access at that console.
+2. On the running installer, verify UEFI, NIC MAC, SSH host fingerprint
+   and `/dev/disk/by-id/nvme-eui.000000000000000100a0752446535101`. Require
+   `modprobe zfs && zpool version` to succeed **there**: Disko can fail
+   after the wipe if the running installer has no ZFS support. The
+   successful kexec used nixos-anywhere 1.13.0 (NixOS 25.05, ZFS 2.3.2,
+   kernel 6.14.10), not the image inspected beforehand. Set
+   `titan_installer_ip` to the verified DHCP lease, then capture and review
+   the hardware report before any disk operation:
+
+   ```bash
+   clan machines update-hardware-config titan --backend nixos-facter \
+     --target-host "root@$titan_installer_ip" -i "$admin_pub"
+   ```
+
+   Clan commits the report. If the file was copied in manually, explicitly
+   stage `machines/titan/facter.json` so the flake sees it.
+3. **Owner approves the wipe** only after reviewing the target, hardware
+   report and all gates. Use the same lease and the captured report:
+
+   ```bash
+   clan machines install titan --target-host "root@$titan_installer_ip" \
+     -i "$admin_pub" --update-hardware-config none --phases disko,install,reboot
+   ```
+
+   Clan commits the install timestamp in `inventory.json`. The actual
+   install ran 11:23–11:32, with `.11` back around 11:34.
 
 Verify the new `.11` SSH key against Clan's public host key or the
 console before changing known hosts; do not silently accept a changed
@@ -4420,7 +4519,9 @@ grep -E 'incus_reconcile_(last_exit_status|instance_drifted|drift_info)' \
 ```
 
 Require four stopped VM shells, both custom block volumes, last exit
-status 0 and no drift. Confirm mars is the empty 128 GiB shell with
+status 0 and no drift. A successful `incus-reconcile.service` oneshot
+becomes inactive; read the `.prom` status instead of using `is-active`.
+Confirm mars is the empty 128 GiB shell with
 `eth0` MAC `bc:24:11:0d:aa:bc` on `br0`. Confirm lucius has exactly
 one bridged NIC, `eth0` MAC `bc:24:11:5a:6e:03` on `br0`
 (`incus config show lucius --expanded`). Phase 5
@@ -4439,21 +4540,31 @@ incus start mars
 ```
 
 Owner opens the **mars** VGA console on titan with
-`incus console mars --type=vga`. Titan is headless: with no SPICE viewer
-installed, the command prints the console socket path and must keep
-running. Forward that socket from the workstation
-(`ssh -L /tmp/mars-spice.sock:<socket> root@192.168.1.11`) and open
-`remote-viewer spice+unix:///tmp/mars-spice.sock` there
-(`nix shell nixpkgs#virt-viewer`). Owner starts sshd and sets the
-temporary root password as above. Read its DHCP IP at the console;
-validate the MAC, EFI boot (`test -d /sys/firmware/efi`) and **only**
-target disk (`/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_root`).
-Orchestrator installs from the pinned #436 checkout, stopping before
-reboot to detach the ISO:
+`incus console mars --type=vga`, or forwards the SPICE socket to the
+workstation with
+`ssh -N -L /tmp/mars-spice.sock:/run/incus/mars/qemu.spice root@192.168.1.11`.
+For screenshots use
+`nix shell nixpkgs#spice-gtk -c spicy-screenshot --uri=spice+unix:///tmp/mars-spice.sock`;
+Incus holds the QEMU monitor socket, so do not attach to that monitor.
+Read the installer's DHCP lease at the console (`192.168.1.172` in the
+cutover, **not** `.44`). If its address is still unknown, the installer
+also offers `ssh vsock%<cid>` from titan through systemd-ssh-proxy;
+use a forwarded agent with `-o IdentitiesOnly=yes -i <public-key>`.
+
+Verify the baked-in admin key works, the MAC, EFI boot
+(`test -d /sys/firmware/efi`) and **only** target disk
+(`/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_root`). A plain minimal
+ISO lacks `nixos-facter`. If it was not baked in, run
+`nix shell nixpkgs#nixos-facter -c nixos-facter -o /root/facter.json` on
+the installer. Copy the file to `machines/mars/facter.json`, review
+and explicitly stage it before installing. With `nixos-facter` built
+into the ISO, capture the report as for titan. After capturing and
+reviewing it, install from the pinned checkout, stopping before reboot
+to detach the ISO:
 
 ```bash
 clan machines install mars --target-host "root@$mars_installer_ip" \
-  --update-hardware-config nixos-facter --phases disko,install
+  -i "$admin_pub" --update-hardware-config none --phases disko,install
 ```
 
 Then on titan:
@@ -4473,8 +4584,10 @@ wrong route source to terra, and reports `rke2-server` active,
 and stable SSH key. Check RKE2 logs if the join stalls: a wrong address or
 extra DHCP client can cause peer TLS SAN/source mismatches; fix the address
 before retrying, not the peers' certificates. Initial Calico/Multus pulls
-may be slow while Harbor's VIP is unreachable before CNI is up; watch
-progress before intervening. If logs show the known repeating
+may be slow while Harbor's VIP is unreachable before CNI is up (Calico
+images took about four minutes each). If Multus started before Calico
+wrote its configuration and is still crash-looping, delete the Multus
+pod on mars after Calico is running. If logs show the known repeating
 `Pod for kube-apiserver not synced (pod sandbox has changed)` stall,
 restart **only mars** with both survivors healthy, then recheck.
 
@@ -4562,8 +4675,9 @@ import_volume() (
 import_volume stygies-root stygies virtual-machines/stygies.block
 import_volume ryza-root ryza virtual-machines/ryza.block
 import_volume lucius-root lucius virtual-machines/lucius.block
-import_volume lucius-vmdata lucius custom/default_lucius-vmdata.block
-import_volume lucius-vldata lucius custom/default_lucius-vldata.block
+# Custom block volumes have no .block suffix; VM root zvols above do.
+import_volume lucius-vmdata lucius custom/default_lucius-vmdata
+import_volume lucius-vldata lucius custom/default_lucius-vldata
 cd /
 umount /mnt/hom209-nas
 zfs list -rt snapshot tank/incus
@@ -4574,7 +4688,11 @@ pre-created block device rather than creating or truncating a path. Stop
 on any mismatch and keep the destination VM off. Clear the failure and
 rerun only the failed import against the verified volume; a snapshot
 means that import already succeeded. Do not use any of these commands
-against mars.
+against mars. In the actual cutover, the owner approved starting stygies
+and ryza while lucius imported. Ryza's boot/deploy plus lucius's imports
+pushed titan's I/O pressure to ~40% some / 13% full and mars's etcd and
+`/readyz` failed at 12:53–12:56, then recovered unaided. Do not stack
+imports, boots and deploys during etcd-sensitive work.
 
 - **Stygies canary (`.248`).** `incus start stygies`; verify SSH,
   `/sys/firmware/efi`, `incus_root` and `/dev/kvm`. Run `clan machines
@@ -4585,7 +4703,8 @@ against mars.
 - **Ryza (`.45`).** `incus start ryza`; verify UEFI, `/dev/kvm` and
   `ip -br addr show ens18`. Run `clan machines update ryza` and cold
   reboot; verify `incus exec`, Blocky (`dig @192.168.1.45 ncps.noosphere.uk`)
-  and Hermes. The reboot starts `renovate.timer` again: run
+  and Hermes. Blocky binds port 53 after loading its lists (~1 minute);
+  check again after start-up if the first query is refused. The reboot starts `renovate.timer` again: run
   `systemctl stop renovate.timer` on ryza (freeze until Phase 6). Leave the
   global CI pause in place until Phase 6; idle ephemeral microVMs should
   be stopped.
@@ -4682,29 +4801,31 @@ resuming the rest.
   phobos and mars, `systemctl start renovate.timer` on ryza, and resume
   merging (review whatever ci-bot opened meanwhile against the new
   master).
-- Keep imported snapshots seven days and the NAS exports/configs fourteen
-  days after successful cutover; extend retention while any incident is
-  open. Remove only explicitly named migration artifacts. Until PR 5
-  alerts on titan, check daily that `zpool list -H -o capacity tank` stays
-  at or below 80 % (the 20 % floor) and `zfs list -t snapshot` shows the
-  `@imported-from-pve2` snapshots' growth.
-- In PR 5 (not needed to boot), remove `pendingCutover` after monitoring
-  and journal credentials are ready, publish titan node/Incus metrics,
-  backups, alerts and Glance changes, then retire only the reviewed pve2
-  OpenTofu state/config. Keep the other Proxmox host and storage untouched.
-  Do not remove the pve2 provider or run an apply until the owner reviews
-  an exact state inventory and a safe plan.
+- Keep `@imported-from-pve2` snapshots through **2026-12-26** and the NAS
+  exports/configs in `iso/hom209-migration` through **2027-01-02**; extend
+  retention while any incident is open. Remove only explicitly named
+  migration artifacts. Check `zpool list -H -o capacity tank` daily
+  (no more than 80% used), and review `zfs list -t snapshot` for growth.
+  Remove the temporary mars installer ISO from the NAS once mars has
+  settled; keep the baked-key and facter recipe.
+- PR 5a clears the `pendingCutover` list to publish titan, enable node and
+  Incus scrapes, and include titan in backup monitoring, journal ingest
+  and Glance. Before rolling out journal shipping, the owner provisions
+  titan's `victoria-logs-journal` Clan vars and includes the rendered
+  `SopsSecret`; verify its authenticated route and fresh titan logs after
+  rollout. Retiring the reviewed pve2 OpenTofu state/config is separate
+  (PR 5b). Keep the other Proxmox host and storage untouched.
 
 ### phobos
 
 phobos is an RKE2 server VM on pve, cerberus's Proxmox host (HOM-214): the
-third etcd failure domain next to a bare-metal server and mars (pve2). It has
+third etcd failure domain next to a bare-metal server and mars (titan). It has
 only the `fabricator` tag, so it is tainted to the control plane. It is
 created by hand (pve has no tofunix provider); these are its settings:
 
 | Setting | Value |
 |---|---|
-| Machine, BIOS | q35, SeaBIOS (disko installs BIOS GRUB, like mars) |
+| Machine, BIOS | q35, SeaBIOS (Disko installs BIOS GRUB; mars now uses EFI) |
 | CPU | 2 cores, type `host` |
 | Memory | 5120 MiB, ballooning off |
 | Disk | 60 GiB, VirtIO SCSI single, `scsi0`, discard on, IO thread on, on the pve NVMe with the low fsync latency (etcd) |
@@ -4769,7 +4890,7 @@ Machines workflow's `update` job, which `nix eval`s the whole fleet.
 
 `nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
 `ci-pure`). Only the node slots serve it: they run on bare metal, so the
-test VM is one nesting level below the slot, while on Ryza (a VM on pve2)
+test VM is one nesting level below the slot, while on Ryza (a VM on titan)
 it is two and the test driver timed out waiting for the guest shell
 (HOM-67). A `nix-kvm` job waits while all three node slots are busy.
 
@@ -8794,7 +8915,8 @@ client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-onl
 |---|---|---|
 | ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
 | cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix` |
-| terra, luna, sol, mars | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/_etcd-snapshot-backup.nix` |
+| terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/_etcd-snapshot-backup.nix` |
+| titan | `incus-host` (01:50): Incus DB dumps, server identity, VM metadata and EFI NVRAM; no VM disks | `machines/titan/backup.nix` |
 
 The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
 the NAS container's address, port (2223), user and pinned host key; the client

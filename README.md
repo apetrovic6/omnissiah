@@ -3,8 +3,8 @@
 Omnissiah is the configuration of one person's homelab, kept in a single
 [clan](https://clan.lol) Nix flake. It describes:
 
-- the NixOS machines: workstations, a home server, two VPSes, a few Proxmox
-  VMs and a single-board computer;
+- the NixOS machines: workstations, a home server, two VPSes, the titan Incus
+  hypervisor and its guests, Proxmox VMs and a single-board computer;
 - the `taghmata` Kubernetes cluster (RKE2), whose applications are written in
   Nix with [nixidy](https://github.com/arnarg/nixidy) and applied by ArgoCD;
 - the things that live outside both, such as forge repositories, Harbor
@@ -38,10 +38,11 @@ Each machine has a directory under `machines/` and an entry in
 | `alfrost` | Second VPS |
 | `servitor` | Banana Pi single-board computer: DNS (Blocky) and the gateway for off-site monitoring |
 | `terra`, `luna`, `sol` | Bare-metal `taghmata` nodes: control plane and workloads; terra founded the cluster |
-| `mars` | `taghmata` control-plane node (Proxmox VM) that takes no workloads |
-| `lucius` | Opt-in `taghmata` worker VM, no Longhorn storage or CI slot |
-| `ryza` | Proxmox VM: CI slots for both forges, Renovate and the always-on Hermes agent; ephemeral root |
-| `stygies` | Persistent Proxmox dev VM for the operator and the agents |
+| `titan` | NixOS Incus hypervisor with ZFS pool `tank`; replaced pve2 |
+| `mars` | Incus VM on titan: `taghmata` control-plane node that takes no workloads |
+| `lucius` | Incus VM on titan: opt-in `taghmata` worker, no Longhorn storage or CI slot |
+| `ryza` | Incus VM on titan: CI slots for both forges, Renovate and the always-on Hermes agent; ephemeral root |
+| `stygies` | Persistent Incus dev VM on titan for the operator and the agents |
 
 The cluster roles come from tags: `fabricator` is the control plane (etcd,
 ArgoCD, the cluster's secret generators) and `skitarii` takes workloads
@@ -117,9 +118,10 @@ update, CI re-renders and opens a "render manifests" pull request
 (`rituals/render-manifests-pr.sh`).
 
 **Everything outside NixOS and the cluster** (repositories and mirrors on
-both forges, Harbor projects and robots, Pocket ID groups and OIDC clients,
-the Proxmox VMs) is OpenTofu configuration under `modules/taghmata/_tofunix`,
-with its state in a Garage bucket:
+both forges, Harbor projects and robots, Pocket ID groups and OIDC clients)
+is OpenTofu configuration under `modules/taghmata/_tofunix`, with its state
+in a Garage bucket. Titan's VMs are declared in `machines/titan/instances.nix`;
+the old pve2 OpenTofu entries are pending retirement.
 
 ```sh
 nix run .#tofunix -- plan

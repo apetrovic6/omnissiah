@@ -68,39 +68,45 @@
       # Keep the addresses in step with inventory/machines.nix: a target that
       # is missing from this list silently reverts to the failure above.
       "clan-targets" = {
-        host = lib.concatStringsSep " " [
-          "localhost"
-          "127.0.0.1"
-          "::1"
-          "phalanx"
-          "enginseer"
-          "genetor"
-          "cerberus"
-          "cypramundi"
-          "terra"
-          "luna"
-          "sol"
-          "servitor"
-          "ryza"
-          "stygies"
-          "lucius"
-          "phobos"
-          self.lib.hosts.phalanx # phalanx
-          self.lib.hosts.enginseer # enginseer
-          self.lib.hosts.servitor # servitor
-          self.lib.hosts.genetor
-          self.lib.hosts.cerberus # cerberus
-          self.lib.hosts.terra # terra
-          self.lib.hosts.luna
-          self.lib.hosts.sol
-          self.lib.hosts.mars # mars
-          self.lib.hosts.cypramundi # cypramundi
-          self.lib.hosts.alfrost # alfrost
-          self.lib.hosts.ryza
-          self.lib.hosts.stygies
-          self.lib.hosts.lucius
-          self.lib.hosts.phobos
-        ];
+        host = lib.concatStringsSep " " (
+          [
+            "localhost"
+            "127.0.0.1"
+            "::1"
+            "phalanx"
+            "enginseer"
+            "genetor"
+            "cerberus"
+            "cypramundi"
+            "terra"
+            "luna"
+            "sol"
+            "servitor"
+            "ryza"
+            "stygies"
+            "lucius"
+            "phobos"
+            self.lib.hosts.phalanx # phalanx
+            self.lib.hosts.enginseer # enginseer
+            self.lib.hosts.servitor # servitor
+            self.lib.hosts.genetor
+            self.lib.hosts.cerberus # cerberus
+            self.lib.hosts.terra # terra
+            self.lib.hosts.luna
+            self.lib.hosts.sol
+            self.lib.hosts.mars # mars
+            self.lib.hosts.cypramundi # cypramundi
+            self.lib.hosts.alfrost # alfrost
+            self.lib.hosts.ryza
+            self.lib.hosts.stygies
+            self.lib.hosts.lucius
+            self.lib.hosts.phobos
+          ]
+          ++ lib.optionals (self.lib.hosts ? titan) [
+            "titan"
+            self.lib.hosts.titan
+          ]
+        );
         identityFile = "~/.ssh/apetrovic.pub";
         identitiesOnly = true;
       };

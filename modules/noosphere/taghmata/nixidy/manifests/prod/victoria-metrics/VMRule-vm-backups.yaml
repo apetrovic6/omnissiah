@@ -105,6 +105,17 @@ spec:
             instance: terra
             notify: phone
             severity: warning
+        - alert: BorgBackupMissing
+          annotations:
+            description: 'titan is a backup client (cartographa backup.clients) but its node exporter has no borgbackup_last_success_timestamp_seconds: not deployed with the backup yet, its vars not generated, the textfile directory not persisted, or no run has ever succeeded. `systemctl status borgbackup-job-nas` on titan.'
+            summary: titan has never reported a successful borg backup
+          expr: absent(borgbackup_last_success_timestamp_seconds{job="titan-node"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: titan
+            notify: phone
+            severity: warning
     - name: backups.etcd
       rules:
         - alert: EtcdSnapshotOffNodeStale
@@ -184,9 +195,9 @@ spec:
             severity: warning
         - alert: KoofrSyncRepositoryMissing
           annotations:
-            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, mars, phobos, ryza, stygies, terra). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
-            summary: The Koofr sync found {{ $value }} borg repositories, expected 6
-          expr: koofr_sync_repositories < 6
+            description: 'The last Koofr sync found fewer repositories under /volume1/borg/repos on the NAS than there are backup clients (cartographa backup.clients: cerberus, mars, phobos, ryza, stygies, terra, titan). A client that has never backed up has no repository yet; otherwise one was deleted or lost its config. The last copy of a deleted one stays on Koofr (koofr:borg/<machine>); if a new repository replaces it, the next sync moves the old files to koofr:borg-old/<date> for 30 days. See docs/manual.md "Backups".'
+            summary: The Koofr sync found {{ $value }} borg repositories, expected 7
+          expr: koofr_sync_repositories < 7
           for: 1h
           labels:
             alert_source: vmalert

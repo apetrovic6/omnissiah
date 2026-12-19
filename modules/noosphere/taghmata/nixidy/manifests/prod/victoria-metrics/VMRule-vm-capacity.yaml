@@ -73,17 +73,17 @@ spec:
             summary: '{{ $labels.instance }} {{ $labels.mountpoint }} is predicted to fill within 4 days'
           expr: |
             (
-              node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}
+              node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}
               /
-              node_filesystem_size_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} < 0.15
+              node_filesystem_size_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} < 0.15
             )
             and
             (
-              predict_linear(node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}[6h], 4 * 24 * 3600) < 0
+              predict_linear(node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}[6h], 4 * 24 * 3600) < 0
             )
             and
             (
-              node_filesystem_readonly{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} == 0
+              node_filesystem_readonly{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} == 0
             )
           for: 1h
           labels:
@@ -96,17 +96,17 @@ spec:
             summary: '{{ $labels.host }} {{ $labels.mountpoint }} is predicted to fill within 24 hours'
           expr: |
             (
-              node_filesystem_avail_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}
+              node_filesystem_avail_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}
               /
-              node_filesystem_size_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} < 0.15
+              node_filesystem_size_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} < 0.15
             )
             and
             (
-              predict_linear(node_filesystem_avail_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}[6h], 24 * 3600) < 0
+              predict_linear(node_filesystem_avail_bytes{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"}[6h], 24 * 3600) < 0
             )
             and
             (
-              node_filesystem_readonly{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} == 0
+              node_filesystem_readonly{job=~"enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",fstype!="",fstype!~"tmpfs|ramfs|overlay|nsfs|squashfs",mountpoint!="",mountpoint!="/nix/store"} == 0
             )
           for: 1h
           labels:
@@ -120,9 +120,9 @@ spec:
             description: '/boot on {{ $labels.instance }} ({{ $labels.device }}) has under 25% available space: NixOS generations accumulate kernels and initrds there, and a full /boot fails switch-to-configuration/bootctl updates. Check `bootctl list` and `df -h /boot` on the host, remove old generations (`nix-collect-garbage -d` or `nix-env --delete-generations` plus the boot entry cleanup the host''s boot setup documents), and keep at least two good generations.'
             summary: '{{ $labels.instance }} /boot is under 25% free'
           expr: |
-            node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",mountpoint="/boot"}
+            node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",mountpoint="/boot"}
             /
-            node_filesystem_size_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|alfrost-node|cypramundi-node",mountpoint="/boot"} < 0.25
+            node_filesystem_size_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",mountpoint="/boot"} < 0.25
           for: 15m
           labels:
             alert_source: vmalert

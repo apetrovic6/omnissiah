@@ -1,0 +1,21 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: titan-incus
+  namespace: observability
+spec:
+  jobName: titan-incus
+  targetEndpoints:
+    - interval: 30s
+      path: /1.0/metrics
+      relabelConfigs:
+        - replacement: titan
+          targetLabel: host
+      scheme: https
+      scrapeTimeout: 10s
+      targets:
+        - 192.168.1.11:8444
+      tlsConfig:
+        insecureSkipVerify: true

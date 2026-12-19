@@ -912,5 +912,31 @@ in
           };
         }
       ) resolvers
-    );
+    )
+    // lib.optionalAttrs (builtins.elem "titan" lanHosts) {
+      titan-incus = {
+        metadata = meta;
+        spec = {
+          jobName = "titan-incus";
+          targetEndpoints = [
+            {
+              targets = [ "${cartographa.hosts.titan}:8444" ];
+              interval = "30s";
+              scrapeTimeout = "10s";
+              scheme = "https";
+              path = "/1.0/metrics";
+              # The metrics listener has no client authentication and accepts
+              # only cluster source IPs (machines/titan/configuration.nix).
+              tlsConfig.insecureSkipVerify = true; # Self-signed certificate on a raw LAN IP.
+              relabelConfigs = [
+                {
+                  targetLabel = "host";
+                  replacement = "titan";
+                }
+              ];
+            }
+          ];
+        };
+      };
+    };
 }
