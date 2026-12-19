@@ -9,7 +9,7 @@
 #
 # checks.homelab-dashboard-coverage fails when a lab Caddy vhost has no entry.
 #
-# Imported by the `base` service (stc/base.nix) and by cypramundi, which is not
+# Imported by the `base` service (modules/stc/_base.nix) and by cypramundi, which is not
 # `base`.
 _: {
   flake.nixosModules.dashboard =

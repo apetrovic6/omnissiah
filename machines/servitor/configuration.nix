@@ -145,7 +145,7 @@
         # string `lpinfo -m` lists for hplip's PPD for this family.
         model = "HP/hp-laserjet_mfp_m28-m31.ppd.gz";
 
-        # LC_PAPER is hr_HR in stc/base.nix; the PPD's own default is Letter.
+        # LC_PAPER is hr_HR in modules/stc/_base.nix; the PPD's own default is Letter.
         ppdOptions.PageSize = "A4";
       }
     ];

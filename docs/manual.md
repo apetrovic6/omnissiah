@@ -17,7 +17,7 @@ below maps the names to what they do.
 | Name | Meaning here |
 |---|---|
 | `machines/` | One directory per host: its own configuration, disk layout and hardware report |
-| `stc/` | Standard Template Constructs: clan services used as roles, attached to machines by tag in `inventory/machines.nix` and registered as `@imperium/<role>` in `clan.nix` |
+| `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix` |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
 | `modules/litanies/` | `flake.lib` helper functions |
 | `modules/noosphere/` | Self-hosted services, grouped by domain (below) |
@@ -77,7 +77,7 @@ window and space for a table rewrite.
 
 ### The taghmata cluster roles
 
-`stc/taghmata.nix` is one clan service with two roles, assigned by the machine
+`modules/stc/_taghmata.nix` is one clan service with two roles, assigned by the machine
 tags of the same name in `inventory/machines.nix`. The `taghmata` tag
 selects every node; `fabricator` selects the control plane. Neither is a
 safe deployment batch: deploy Kubernetes nodes one at a time and wait for
@@ -9162,7 +9162,7 @@ from before the compaction is kept.
   The cluster's node-exporter DaemonSet reads the host directory through
   `--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile`
   (`prometheus-stack/default.nix`); every RKE2 node creates the directory
-  (`stc/taghmata.nix` `common`, including lucius).
+  (`modules/stc/_taghmata.nix` `common`, including lucius).
 - **The Koofr sync** writes `koofr_sync_*` to
   `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
   `koofr-sync-status.service` copies it into node_exporter every 10 minutes,

@@ -26,7 +26,7 @@
 #                         AWS_SHARED_CREDENTIALS_FILE. Root-owned by default:
 #                         the runner services read it as root through systemd
 #                         LoadCredential (their DynamicUser cannot own files).
-#                         stc/workstation.nix overrides the owner to apetrovic
+#                         modules/stc/_workstation.nix overrides the owner to apetrovic
 #                         so the user's sccache server can read it directly.
 { config, ... }:
 let
@@ -83,7 +83,7 @@ in
         # around pkgs.sccache that scrubs the two classes of environment
         # pollution that break the shared cache (per-checkout CARGO_* in every
         # cache key; ambient AWS_* beating the credentials file). Defined once
-        # here so the workstations (stc/workstation.nix,
+        # here so the workstations (modules/stc/_workstation.nix,
         # users/apetrovic/home-configuration.nix) cannot drift apart, and shipped
         # under the name `sccache` so that no plain invocation on any PATH can
         # bypass it.

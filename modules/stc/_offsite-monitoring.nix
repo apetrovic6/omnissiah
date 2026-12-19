@@ -1,7 +1,7 @@
 { topology }:
 let
   firewallUnit = "offsite-monitoring-firewall.service";
-  shipping = import ../modules/cartographa/_journal-shipping.nix;
+  shipping = import ../cartographa/_journal-shipping.nix;
   provisioned = {
     assertion = topology.ready;
     message = "Off-site monitoring hosts are enabled: provision the Clan WireGuard network and key vars for every participant before building these hosts.";
@@ -145,7 +145,7 @@ in
 
         imports = [
           self.nixosModules.offsite-scrape-proxy
-          (import ../modules/rites/_offsite-firewall.nix {
+          (import ../rites/_offsite-firewall.nix {
             inherit interface;
             journalRelay = {
               port = shipping.relayPort;

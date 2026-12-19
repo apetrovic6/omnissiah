@@ -283,7 +283,7 @@ in
     };
 
     # RKE2's embedded etcd, exposed on <node-ip>:2381 by
-    # `--etcd-expose-metrics=true` (stc/taghmata.nix fabricator extraFlags).
+    # `--etcd-expose-metrics=true` (modules/stc/_taghmata.nix fabricator extraFlags).
     # Node discovery via the fabricator role's `role=control-plane` label, so
     # HOM-214 (luna/sol demoted, new VM added) is picked up without touching
     # this list; job="etcd" and node=<hostname> match the etcd-mixin alerts in

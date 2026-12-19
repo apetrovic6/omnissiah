@@ -41,7 +41,7 @@
           directory = fixture;
           meta.name = "offsite-fixture";
           inventory = { inherit machines; };
-          imports = [ (import ../../stc/offsite-inventory.nix { inherit topology; }) ];
+          imports = [ (import ../stc/_offsite-inventory.nix { inherit topology; }) ];
         }).config;
 
       inherit (topology)

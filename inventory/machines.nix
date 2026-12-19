@@ -79,7 +79,7 @@ in
 
     # The cluster. `taghmata` is every node, for `clan machines update --tags
     # taghmata`. `fabricator` and `skitarii` assign the roles of the same name
-    # (clan.nix, stc/taghmata.nix): control plane and workloads.
+    # (clan.nix, modules/stc/_taghmata.nix): control plane and workloads.
     terra = {
       tags = [
         "base"

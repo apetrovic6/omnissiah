@@ -1,7 +1,7 @@
 # Agent notes for omnissiah
 
 A clan NixOS flake for one person's homelab: the NixOS machines
-(`machines/`, roles in `stc/`, tags in `inventory/machines.nix`), the
+(`machines/`, roles in `modules/stc/`, tags in `inventory/machines.nix`), the
 `taghmata` RKE2 cluster, whose apps are nixidy modules rendered to YAML that
 ArgoCD applies, and the OpenTofu side (`nix run .#tofunix`). README.md has the
 layout.

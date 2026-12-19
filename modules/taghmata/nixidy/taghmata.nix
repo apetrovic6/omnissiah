@@ -16,7 +16,7 @@ let
   # HOM-181: the manifests must already be valid for the Kubernetes minor two
   # past the one the nodes run, so an API removal fails CI before an RKE2
   # upgrade (HOM-224), not during it. Follows `services.rke2.package` in
-  # stc/taghmata.nix (one package for every node), read from terra.
+  # modules/stc/_taghmata.nix (one package for every node), read from terra.
   rke2Version = self.nixosConfigurations.terra.config.services.rke2.package.version;
   apiTargetVersion = "v${lib.versions.major rke2Version}.${
     toString (lib.toInt (lib.versions.minor rke2Version) + 2)

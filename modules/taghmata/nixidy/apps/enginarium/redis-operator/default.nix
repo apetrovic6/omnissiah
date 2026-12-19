@@ -33,7 +33,7 @@
               imageTag = "v0.27.0";
               initContainerImageTag = "v0.27.0";
               # The chart's `Always` would ask quay.io on every restart. quay.io
-              # is not behind the Harbor mirror (stc/taghmata.nix mirrors
+              # is not behind the Harbor mirror (modules/stc/_taghmata.nix mirrors
               # docker.io only), so containerd pulls it directly.
               imagePullPolicy = "IfNotPresent";
 

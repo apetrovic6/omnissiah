@@ -8,12 +8,12 @@
 let
   offsite =
     if topology == null then
-      import ../modules/cartographa/_offsite-monitoring.nix { inherit lib; }
+      import ../cartographa/_offsite-monitoring.nix { inherit lib; }
     else
       topology;
 in
 {
-  modules."@imperium/offsite-monitoring" = import ./offsite-monitoring.nix { topology = offsite; };
+  modules."@imperium/offsite-monitoring" = import ./_offsite-monitoring.nix { topology = offsite; };
 
   inventory.instances = lib.optionalAttrs (offsite.enableHosts && offsite.controllers != { }) {
     ${offsite.interface} = {

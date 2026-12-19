@@ -1707,7 +1707,7 @@ in
                 experimental-features = [
                   "nix-command"
                   "flakes"
-                  # As stc/base.nix: jobs evaluate omnissiah, which may use `|>`.
+                  # As modules/stc/_base.nix: jobs evaluate omnissiah, which may use `|>`.
                   "pipe-operators"
                 ];
                 build-dir = "${overlay}/builds";
