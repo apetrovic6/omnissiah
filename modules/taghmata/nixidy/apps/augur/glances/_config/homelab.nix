@@ -622,7 +622,7 @@ let
     }
     {
       key = "asus_nuc";
-      label = "pve2 (Asus NUC)";
+      label = "titan (Asus NUC)";
       power = "sensor.asus_nuc_power_2";
     }
     {
