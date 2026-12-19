@@ -1,4 +1,4 @@
-# stygies's state in the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups").
+# stygies's state in the nightly borg backup (modules/stc/borgbackup.nix, docs/manual.md "Backups").
 #
 # What (owner, 2026-12-12): what can't be re-cloned or rebuilt.
 # - /home/hermes/personal: the personal projects and Hermes's plans (.plans), without

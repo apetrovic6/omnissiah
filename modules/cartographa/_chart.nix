@@ -87,8 +87,9 @@ rec {
   };
 
   # Backups (docs/manual.md "Backups", HOM-24): clan's borgbackup service on the
-  # clients (clan.nix), an append-only borg container on the NAS, and a nightly
-  # rclone of the NAS repositories to Koofr. Both sides read this: clan.nix
+  # clients (modules/stc/borgbackup.nix), an append-only borg container on the
+  # NAS, and a nightly rclone of the NAS repositories to Koofr. Both sides read
+  # this: modules/stc/borgbackup.nix
   # builds each client's repository URL and start time from it, and
   # `nix run .#borg-nas-authorized-keys` the container's authorized_keys.
   backup = {

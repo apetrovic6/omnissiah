@@ -1,4 +1,4 @@
-# Hermes's state in the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups").
+# Hermes's state in the nightly borg backup (modules/stc/borgbackup.nix, docs/manual.md "Backups").
 #
 # What: everything Hermes learns or would need a login for: ~/.hermes (every
 # profile: memories, skills, SOUL, config, cron, kanban, sessions), the Matrix crypto

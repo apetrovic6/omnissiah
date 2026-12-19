@@ -4,7 +4,7 @@
 # a flake module.)
 #
 # What this adds to the HOM-24 client (modules/rites/_borgbackup-client.nix,
-# imported through clan.nix's borgbackup instance):
+# imported through the borgbackup instance, modules/stc/borgbackup.nix):
 #   - the RKE2 snapshots directory as a clan.core.state folder, so borg archives
 #     it off-node;
 #   - an exclude for the in-progress `*.part` file etcd writes while a snapshot

@@ -20,7 +20,7 @@ let
   ];
 in
 {
-  # In the nightly borg backup (clan.nix `borgbackup`, docs/manual.md "Backups"). Its
+  # In the nightly borg backup (modules/stc/borgbackup.nix, docs/manual.md "Backups"). Its
   # .storage JSON is only consistent at rest, so `stopped-copy` stops Home
   # Assistant, copies /var/lib/hass into /var/lib/hass-backup-staging (seconds;
   # it is ~11 MB), and starts it again, also after a failure or a timeout

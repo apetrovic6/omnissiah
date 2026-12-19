@@ -1,4 +1,4 @@
-# What every client of the `borgbackup` clan instance (clan.nix) adds to clan-core's
+# What every client of the `borgbackup` clan instance (modules/stc/borgbackup.nix) adds to clan-core's
 # service, which hard-codes or leaves these out. Applied through
 # `roles.client.extraModules`, so only on clients. docs/manual.md "Backups".
 # (Underscore prefix: import-tree would otherwise load it as a flake module.)
