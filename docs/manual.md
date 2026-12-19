@@ -17,7 +17,7 @@ below maps the names to what they do.
 | Name | Meaning here |
 |---|---|
 | `machines/` | One directory per host: its own configuration, disk layout and hardware report |
-| `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix` |
+| `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix`. Also the instances of clan-core's services (`admin`, `borgbackup`, `tor`) |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
 | `modules/users/` | One directory per user: the clan user instances and their Home Manager features, exported as `homeModules.<name>` |
 | `modules/litanies/` | `flake.lib` helper functions |
@@ -8950,7 +8950,7 @@ machines and their start times; and which machine reads the Koofr status
 
 | File | What |
 |---|---|
-| `clan.nix` (`borgbackup`) | The clan instance: one client per `backup.clients`, destination `nas` (unit `borgbackup-job-nas`) |
+| `modules/stc/borgbackup.nix` | The clan instance: one client per `backup.clients`, destination `nas` (unit `borgbackup-job-nas`) |
 | `modules/rites/_borgbackup-client.nix` | What every client adds to clan-core's job: retention, `--append-only` init, lock wait, host key, metrics |
 | `modules/rites/_sqlite-stage.nix` | `sqlite-stage USER SRC DEST`: consistent copies of a live service's SQLite databases |
 | `modules/rites/_stopped-copy.nix` | `stopped-copy UNIT SRC DEST`: a copy taken with the service stopped, which is always started again |
