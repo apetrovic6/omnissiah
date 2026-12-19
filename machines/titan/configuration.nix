@@ -38,8 +38,16 @@ in
   clan.core.networking.targetHost = lib.mkIf pending (lib.mkForce null);
 
   networking.hostId = "74697461"; # "tita" in hex
+
+  # HOM-209 Phase 5 imports the staged qcow2 images from the NAS over NFSv3
+  # (read-only, nolock; nfs in supportedFilesystems below) and converts them
+  # with qemu-img; keep both for restores and later imports.
+  environment.systemPackages = [ pkgs.qemu-utils ];
   boot = {
-    supportedFilesystems = [ "zfs" ];
+    supportedFilesystems = [
+      "zfs"
+      "nfs"
+    ];
     zfs = {
       extraPools = [ "tank" ];
       forceImportRoot = false;

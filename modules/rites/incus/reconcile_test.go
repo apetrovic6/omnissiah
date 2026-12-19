@@ -551,6 +551,25 @@ func TestCreateFreshFleet(t *testing.T) {
 	}
 }
 
+func TestExtraNICIsCreatedAndLaterChangesAreReportOnly(t *testing.T) {
+	f, s := newReconcileFixture(t), luciusSpec()
+	s["lucius"]["extraNics"] = map[string]any{
+		"eth1": map[string]string{"mac": "02:00:00:00:AB:13", "bridge": "br0"},
+	}
+	f.invoke(s, 0, 1, []string{"POST " + instancesAPI}).requireDrift(t, nil)
+	f.state(func(state *fakeIncus) {
+		dev := state.instances["lucius"].Devices["eth1"]
+		if dev["type"] != "nic" || dev["nictype"] != "bridged" || dev["parent"] != "br0" || dev["hwaddr"] != "02:00:00:00:ab:13" {
+			t.Fatalf("wrong storage NIC: %v", dev)
+		}
+	})
+	f.invoke(s, 0, 0, nil).requireDrift(t, nil)
+	f.state(func(state *fakeIncus) {
+		delete(state.instances["lucius"].Devices, "eth1")
+	})
+	f.invoke(s, 0, 0, nil).requireDrift(t, map[string][]string{"lucius": {"mac"}})
+}
+
 func TestUpdateOnlyCpuMemoryAndIOLimitsWhenStopped(t *testing.T) {
 	f, s := newReconcileFixture(t), luciusSpec()
 	f.invoke(s, 0, 1, []string{"POST " + instancesAPI})

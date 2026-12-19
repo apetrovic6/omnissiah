@@ -1,16 +1,10 @@
-# Dedicated observability data disks attached to lucius on pve2
-# (modules/taghmata/_tofunix/manufactorum.nix, HOM-137):
+# Dedicated lucius observability block volumes on titan (HOM-137, HOM-209):
 #
-#   scsi1 (60 GiB) -> /mnt/victoria-metrics  (VMSingle static local PV at .../data)
-#   scsi2 (40 GiB) -> /mnt/victoria-logs     (VLSingle static local PV at .../data)
+#   vmdata (60 GiB) -> /mnt/victoria-metrics  (VMSingle static local PV at .../data)
+#   vldata (40 GiB) -> /mnt/victoria-logs     (VLSingle static local PV at .../data)
 #
-# Discard handling:
-# - QEMU `scsi-hd` still advertises UNMAP to the guest, while Proxmox's
-#   `discard = "ignore"` drops discard requests in QEMU's block layer before
-#   they reach mars's etcd thin pool.
-# - Mounting with `nodiscard` and `X-fstrim.notrim` keeps online discard off
-#   and makes Sunday's `fstrim --listed-in /etc/fstab` skip both data drives
-#   explicitly (`scsi0` still trims on Sun 04:30).
+# `nodiscard` and `X-fstrim.notrim` keep online discard and scheduled trim
+# off these two volumes; the root disk still trims.
 #
 # Safe one-time formatting & boot safety:
 # - `nofail` removes `Before=local-fs.target` so lucius boots cleanly if a data
@@ -19,7 +13,7 @@
 # - Instead of `autoFormat` (`x-systemd.makefs`, which would reformat any disk
 #   whose primary superblock became unreadable), a mount-ordered one-shot unit
 #   formats a device ONLY when `blkid -p` finds no signature AND the entire
-#   first 1 MiB is all zero bytes (fresh Proxmox thin volume). Any non-zero
+#   first 1 MiB is all zero bytes (fresh block volume). Any non-zero
 #   unrecognized disk is refused so `e2fsck -b <backup superblock>` recovery
 #   remains intact.
 #
@@ -31,25 +25,41 @@
 #   `AssertPathIsMountPoint`).
 # - Kubernetes static `local` PVs point at `<mount>/data`, which kubelet refuses
 #   to mount if it does not exist, so a missing disk can never spill onto `/`.
-{ pkgs, ... }:
+{ pkgs, utils, ... }:
 let
-  disks = [
+  mkDisk =
     {
+      name,
+      label,
+      incusDevice,
+      mountPoint,
+    }:
+    let
+      device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_${incusDevice}";
+    in
+    {
+      inherit
+        name
+        label
+        device
+        mountPoint
+        ;
+      mountUnit = "${utils.escapeSystemdPath mountPoint}.mount";
+      deviceEscaped = utils.escapeSystemdPath device;
+    };
+  disks = [
+    (mkDisk {
       name = "victoria-metrics";
       label = "vm-metrics";
-      interface = "scsi1";
+      incusDevice = "vmdata";
       mountPoint = "/mnt/victoria-metrics";
-      mountUnit = "mnt-victoria\\x2dmetrics.mount";
-      deviceEscaped = "dev-disk-by\\x2did-scsi\\x2d0QEMU_QEMU_HARDDISK_drive\\x2dscsi1";
-    }
-    {
+    })
+    (mkDisk {
       name = "victoria-logs";
       label = "vl-logs";
-      interface = "scsi2";
+      incusDevice = "vldata";
       mountPoint = "/mnt/victoria-logs";
-      mountUnit = "mnt-victoria\\x2dlogs.mount";
-      deviceEscaped = "dev-disk-by\\x2did-scsi\\x2d0QEMU_QEMU_HARDDISK_drive\\x2dscsi2";
-    }
+    })
   ];
 in
 {
@@ -57,9 +67,9 @@ in
     map (d: {
       name = d.mountPoint;
       value = {
-        device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-${d.interface}";
+        inherit (d) device;
         fsType = "ext4";
-        # Grow ext4 automatically if the disk is later enlarged in manufactorum.nix.
+        # Grow ext4 automatically if the volume is enlarged on titan.
         autoResize = true;
         options = [
           "noatime"
@@ -81,7 +91,7 @@ in
       {
         name = "${d.name}-format-if-blank";
         value = {
-          description = "Format ${d.interface} for ${d.name} only if completely blank";
+          description = "Format ${d.device} for ${d.name} only if completely blank";
           # Run in early boot before systemd-fsck@ and the mount unit, matching
           # systemd-makefs@. Never restart on nixos-rebuild switch (which would
           # propagate through the mount unit's Requires= and try to unmount live
@@ -113,7 +123,7 @@ in
           ];
           script = ''
             set -euo pipefail
-            dev=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-${d.interface}
+            dev=${d.device}
             if [ ! -b "$dev" ]; then
               echo "${d.name}-format-if-blank: block device $dev not present" >&2
               exit 1

@@ -25,7 +25,7 @@
       "installedAt": 1772547366
     },
     "mars": {
-      "installedAt": 1792490296
+      "installedAt": 1797677747
     },
     "ryza": {
       "installedAt": 1795361726
@@ -38,6 +38,9 @@
     },
     "phobos": {
       "installedAt": 1797154319
+    },
+    "titan": {
+      "installedAt": 1797676344
     }
   }
 }

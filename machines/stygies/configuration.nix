@@ -66,7 +66,8 @@ in
   nixpkgs.hostPlatform = "x86_64-linux";
 
   system.stateVersion = "26.05";
-  services.qemuGuest.enable = true;
+  virtualisation.incus.agent.enable = true;
+  services.qemuGuest.enable = lib.mkForce false;
 
   # The disk is a thin volume in pve2's `storage` pool, next to mars's etcd
   # (HOM-50). ext4 here mounts without `discard`, so fstrim is the only thing

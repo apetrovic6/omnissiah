@@ -29,7 +29,7 @@ in
           priority = 80;
           delay = 5;
         };
-        # The source VM boots SeaBIOS; switch its bootloader only at cutover.
+        # Install into this empty UEFI disk; do not copy the old etcd state.
         disks.root.size = "128GiB";
       };
 
@@ -38,6 +38,11 @@ in
         cpu = 6;
         memory = "10GiB";
         mac = "bc:24:11:5a:6e:03";
+        # No second NIC yet: the Lucius Longhorn companion (net1, MAC
+        # bc:24:11:5a:6e:13) is deferred to its own window. An unused NIC on
+        # br0 would come up in the guest and answer ARP for lucius's address
+        # (luna's enp2s0 problem). Add it then, live, with
+        # `incus config device add` plus `extraNics.eth1` here.
         watchdog = true;
         autostart = {
           priority = 70;
