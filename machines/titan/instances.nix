@@ -21,8 +21,8 @@ in
 
       mars = {
         description = "RKE2 control plane and etcd member";
-        cpu = 2;
-        memory = "6000MiB";
+        cpu = 4;
+        memory = "8192MiB";
         mac = "bc:24:11:0d:aa:bc";
         watchdog = true;
         autostart = {
