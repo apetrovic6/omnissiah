@@ -2,4 +2,4 @@
 # etcd restore drill restores with: a snapshot must be read back by the same
 # RKE2 it was taken with. One minor per step, control plane first, node by node
 # (HOM-224, docs/manual.md). nixidy's API check follows it two minors ahead.
-"1_36"
+"1_37"
