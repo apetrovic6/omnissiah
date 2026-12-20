@@ -10,7 +10,12 @@
     self.inputs.nix-homebrew.darwinModules.nix-homebrew
     ../../modules/users/apetrovic/_home-darwin.nix
     self.inputs.magos.darwinModules.claude-accounts
+    self.inputs.magos.darwinModules.desktop
   ];
+
+  # The tiling desktop, like the workstations' niri: AeroSpace, SketchyBar and
+  # JankyBorders, Option as Mod (magos modules/features/darwin-desktop.nix).
+  magos.darwinDesktop.enable = true;
 
   # Per-session Claude subscription (`claude-as <id>`); see modules/stc/_workstation.nix.
   magos.claudeAccounts = {
