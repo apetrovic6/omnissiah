@@ -183,6 +183,15 @@ CLAUDE_TOKEN_ASSIGNMENT = re.compile(rb"^[ \t]*(?:export[ \t]+)?CLAUDE_CODE_OAUT
 SAFE_ROOT_POOL_SOURCES = re.compile(r"claude_code|env:.+")
 
 
+# The root profile is never a named profile (a reserved name in Hermes), and its dotenv is the
+# home's own: a token spec named `default` lands in ~/.hermes/.env.
+ROOT_PROFILE = "default"
+
+
+def dotenv_path(home, name):
+    return home / ".env" if name == ROOT_PROFILE else home / "profiles" / name / ".env"
+
+
 def warn(message):
     print(f"hermes: {message}", file=sys.stderr, flush=True)
 
@@ -288,25 +297,22 @@ def resolve_tokens(home, specs):
     from the profile's .env so the profile cannot keep billing a credential nobody provisions. Any
     other problem with the file (empty, malformed, unreadable) keeps the last good token: a bad
     paste during a renewal must not also take down the working one. A valid token is always
-    written, even with a root pool problem: that problem is only reported, and a rotation must
-    still land.
+    written, even with a root pool problem (root_pool_problem, reported once by the callers): a
+    rotation must still land.
     """
-    pool = root_pool_problem(home)
     resolved = {}
     for spec in specs:
         name, path = spec.split("=", 1)
         state, value = read_claude_token(path)
         problems = []
         if state == "missing":
-            problems.append(f"work rooms answer with an auth error: {value}")
+            problems.append(f"its Claude turns fail with an auth error: {value}")
             resolved[name] = ("remove", None, problems)
         elif state == "invalid":
-            problems.append(f"work rooms answer with an auth error: {value}")
+            problems.append(f"its Claude turns fail with an auth error: {value}")
             resolved[name] = ("keep", None, problems)
         else:
             resolved[name] = ("write", value, problems)
-        if pool:
-            problems.append(pool)
     return resolved
 
 
@@ -316,7 +322,7 @@ def apply_claude_token(home, name, action, token, problems):
         warn(f"profile {name}: {problem}")
     if action == "keep":
         return
-    path = home / "profiles" / name / ".env"
+    path = dotenv_path(home, name)
     try:
         update_claude_token(path, token)
     except (OSError, ValueError) as error:
@@ -324,14 +330,14 @@ def apply_claude_token(home, name, action, token, problems):
 
 
 def dotenv_problem(home, name, token):
-    """Why work's .env does not carry exactly this token, or None. Prints neither value."""
-    path = home / "profiles" / name / ".env"
+    """Why the profile's .env does not carry exactly this token, or None. Prints neither value."""
+    path = dotenv_path(home, name)
     if path.is_symlink() or not path.is_file():
-        return f"work rooms answer with an auth error: {path} is not a regular file, so it cannot hold the token"
+        return f"its Claude turns fail with an auth error: {path} is not a regular file, so it cannot hold the token"
     try:
         lines = path.read_bytes().removeprefix(codecs.BOM_UTF8).splitlines()
     except OSError as error:
-        return f"work rooms answer with an auth error: cannot read {path} ({type(error).__name__})"
+        return f"its Claude turns fail with an auth error: cannot read {path} ({type(error).__name__})"
     values = [
         line.split(b"=", 1)[1].strip()
         for line in lines
@@ -339,7 +345,7 @@ def dotenv_problem(home, name, token):
     ]
     if values != [token]:
         return (
-            f"work rooms answer with an auth error: {path} does not hold the provisioned token "
+            f"its Claude turns fail with an auth error: {path} does not hold the provisioned token "
             "(the write failed; the apply warning is in the hermes-gateway journal)"
         )
     return None
@@ -349,15 +355,18 @@ def check(home, overlay, *claude_token_files):
     """Exit non-zero for any token problem apply tolerates (the hermes-work-token unit)."""
     problems = []
     for name, (action, token, found) in resolve_tokens(home, claude_token_files).items():
-        problems += found
+        problems += [f"profile {name}: {problem}" for problem in found]
         if action == "write":
             problem = dotenv_problem(home, name, token)
             if problem:
-                problems.append(problem)
+                problems.append(f"profile {name}: {problem}")
+    pool = root_pool_problem(home) if claude_token_files else None
+    if pool:
+        problems.append(pool)
     for problem in problems:
         warn(f"token problem: {problem}")
     if problems:
-        warn("see docs/manual.md: Hermes work profile (renewal and root credential pool)")
+        warn("see docs/manual.md: Hermes Claude tokens (renewal and root credential pool)")
         sys.exit(1)
 
 
@@ -367,6 +376,9 @@ def apply(home, overlay, *claude_token_files):
     # its rooms error instead of falling back to default, which Hermes does for a room
     # without a route (gateway/run.py).
     claude_tokens = resolve_tokens(home, claude_token_files)
+    pool = root_pool_problem(home) if claude_token_files else None
+    if pool:
+        warn(pool)
     tombstones = home / "profiles/.deleted"
     provisioned = home / "profiles/.nixos-managed"
     provisioned.mkdir(parents=True, exist_ok=True)
@@ -391,6 +403,8 @@ def apply(home, overlay, *claude_token_files):
         except FileNotFoundError:
             pass
     update_config(home / "config.yaml", read_config(overlay / "config.yaml"), default_profile=True)
+    if ROOT_PROFILE in claude_tokens:
+        apply_claude_token(home, ROOT_PROFILE, *claude_tokens[ROOT_PROFILE])
 
 
 DISABLED_BY_NIX = b"disabled by NixOS\n"

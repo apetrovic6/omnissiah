@@ -3,6 +3,10 @@
 # /var/lib/hermes: two one-job slots (10 GiB of slices, modules/rites/_ci-slots.nix).
 # Hermes is capped at 6 GiB (gateway) plus 2 GiB (dashboard) on the 20 GiB VM.
 #
+# Claude: default and coder bill the personal account through the setup-token var
+# hermes-personal-claude-token, work bills DevZero through hermes-work-claude-token
+# (docs/manual.md "Hermes Claude tokens").
+#
 # API keys: the DeepSeek and Qwen keys pi already uses (shared var
 # pi-api-keys), by default. Hermes-only ones go in `secrets`, one prompt each:
 #   secrets = ["OPENROUTER_API_KEY"];
@@ -94,6 +98,8 @@ let
     "moa_reference"
     "moa_aggregator"
   ];
+  personalClaudeToken =
+    config.clan.core.vars.generators.hermes-personal-claude-token.files.token.path;
   workModel = {
     provider = "anthropic";
     model = "claude-opus-5-5";
@@ -406,6 +412,25 @@ in
           };
         };
 
+    # The personal Claude account's setup token for default and coder (docs/manual.md
+    # "Hermes Claude tokens"). The hidden prompt has mangled long tokens; set it from the clipboard:
+    #   wl-paste | tr -d '\n ' | clan vars set ryza hermes-personal-claude-token/token
+    clan.core.vars.generators.hermes-personal-claude-token = {
+      prompts.token = {
+        description = "Run `claude-as main setup-token` on your PC while signed into your personal account; paste only the token.";
+        type = "hidden";
+      };
+      files.token = {
+        secret = true;
+        owner = "hermes";
+        group = "hermes";
+        mode = "0400";
+        neededFor = "services";
+      };
+      runtimeInputs = [ pkgs.coreutils ];
+      script = ''cp "$prompts/token" "$out/token"'';
+    };
+
     clan.core.vars.generators.hermes-work-claude-token = {
       prompts.token = {
         description = "Run `claude-as devzero setup-token` on your PC while signed into DevZero; paste only the token.";
@@ -447,6 +472,9 @@ in
         self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
       ]
       ++ lib.optional hasHostPin pkgs.openssh;
+      # Personal: the setup token, ranked above the borrowed Claude Code login, which stays as a
+      # same-account fallback (auth.adopt_external_logins also governs ~/.codex, so it stays on).
+      claudeOAuthTokenFile = personalClaudeToken;
       profiles.coder = {
         # Hermes uses accept-new. Without a system pin, don't expose a profile
         # that could trust an unknown host or run its terminal locally on ryza.
@@ -488,6 +516,8 @@ in
           provider = "anthropic";
           model = "claude-opus-5-5";
         };
+        # Its own copy: a named profile never inherits the root's .env.
+        claudeOAuthTokenFile = personalClaudeToken;
         # Kaneo uses browser PKCE. Port 28431 is outside both hosts' ephemeral
         # ranges; keep it fixed for the phalanx-to-ryza SSH tunnel.
         settings.mcp_servers.kaneo = {

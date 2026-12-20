@@ -26,7 +26,9 @@
 #
 # One-time setup, as the hermes user (`sudo -u hermes -i`):
 #   hermes model              pick providers, log in to ChatGPT (device code)
-#   claude                    /login with the Claude account
+#   claude                    /login with the Claude account: the claude CLI, and the
+#                             Anthropic provider's fallback where a profile has a
+#                             setup token (claudeOAuthTokenFile)
 #   codex login --device-auth only if the agent should drive codex directly
 #   hermes                    talk to it (the TUI); sessions and memory are
 #                             shared with the gateway
@@ -58,8 +60,13 @@
       enabledProfiles = lib.filterAttrs (_: profile: profile.enable) cfg.profiles;
       disabledProfiles = lib.attrNames (lib.filterAttrs (_: profile: !profile.enable) cfg.profiles);
       hasEnabledProfiles = enabledProfiles != { };
+      # name -> token file. `default` is the root profile (~/.hermes/.env); it is a reserved
+      # name, so it never collides with a named profile.
       claudeTokenFiles = lib.filterAttrs (_: path: path != null) (
         lib.mapAttrs (_: profile: profile.claudeOAuthTokenFile) enabledProfiles
+        // {
+          default = cfg.claudeOAuthTokenFile;
+        }
       );
       hasClaudeTokenFiles = claudeTokenFiles != { };
       claudeTokenKey = "CLAUDE_CODE_OAUTH_TOKEN";
@@ -669,6 +676,17 @@
           '';
         };
 
+        claudeOAuthTokenFile = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = ''
+            Runtime file containing a raw Claude Code setup token for the default (root) profile.
+            Merged into ~/.hermes/.env, never exported by the shared Hermes wrapper. Hermes ranks it
+            above a borrowed Claude Code login (`claude_code`), which stays only as a fallback while
+            auth.adopt_external_logins is on. Named profiles don't inherit it: each sets its own.
+          '';
+        };
+
         sshHostOnlyPaths = mkOption {
           type = types.listOf (types.strMatching "/.*[^/]");
           default = [ home ];
@@ -707,7 +725,7 @@
                 claudeOAuthTokenFile = mkOption {
                   type = types.nullOr types.str;
                   default = null;
-                  description = "Runtime file containing a raw Claude Code setup token. Merged into this enabled profile's .env, never exported by the shared Hermes wrapper.";
+                  description = "Runtime file containing a raw Claude Code setup token. Merged into this enabled profile's .env, never exported by the shared Hermes wrapper. The root profile's token (services.imperium.hermes.claudeOAuthTokenFile) is not inherited.";
                 };
                 soul = mkOption {
                   type = types.nullOr types.lines;
@@ -1201,11 +1219,13 @@
         };
 
         # Reports a token problem as a failed unit (-> node exporter -> the
-        # HermesWorkTokenUnitFailed alert). The gateway's preStart tolerates the
-        # same problems so default, coder and the app keep working, which is why
-        # nothing depends on this unit and it depends on nothing but the secrets.
+        # HermesWorkTokenUnitFailed alert; the name predates the personal token, and
+        # the unit now checks every provisioned profile's). The gateway's preStart
+        # tolerates the same problems so the other profiles and the app keep
+        # working, which is why nothing depends on this unit and it depends on
+        # nothing but the secrets.
         systemd.services.${tokenUnit} = mkIf hasClaudeTokenFiles {
-          description = "Check the Hermes work profile's Claude token";
+          description = "Check the Hermes profiles' Claude tokens";
           wantedBy = [ "multi-user.target" ];
           # After the gateway: its preStart writes the dotenv this unit compares. Ordering
           # only; the gateway neither wants nor waits for this unit.

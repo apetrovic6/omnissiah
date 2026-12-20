@@ -303,5 +303,101 @@ class ReviewLoopConfig(unittest.TestCase):
         self.assertNotIn("plugins", json.loads(other.read_text()))
 
 
+class ClaudeTokens(unittest.TestCase):
+    """Setup-token specs: `default` is the root profile (~/.hermes/.env), any other name a named profile."""
+
+    # Fake setup tokens, assembled so secret scanners don't take them for real ones.
+    PREFIX = "sk-ant-" + "oat01-"
+    PERSONAL = PREFIX + "p" * 40
+    WORK = PREFIX + "w" * 40
+
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.home = root / "home"
+        self.overlay = root / "overlay"
+        self.secrets = root / "secrets"
+        for directory in (self.home, self.overlay / "profiles", self.secrets):
+            directory.mkdir(parents=True)
+        (self.overlay / "config.yaml").write_text(
+            json.dumps({"gateway": {"multiplex_profiles": True, "profile_routes": []}}))
+        for name in ("coder", "work"):
+            (self.overlay / "profiles" / name).mkdir()
+            (self.overlay / "profiles" / name / "config.yaml").write_text(json.dumps({}))
+        self.personal = self.secret("personal", self.PERSONAL)
+        self.work = self.secret("work", self.WORK)
+
+    def secret(self, name, value):
+        path = self.secrets / name
+        path.write_text(value + "\n")
+        return path
+
+    def specs(self, **files):
+        return [f"{name}={path}" for name, path in files.items()]
+
+    def run_quietly(self, function, *args):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            function(self.home, self.overlay, *args)
+        return err.getvalue()
+
+    def token_lines(self, path):
+        return [line for line in path.read_text().splitlines() if line.startswith("CLAUDE_CODE_OAUTH_TOKEN=")]
+
+    def test_default_lands_in_the_root_dotenv_and_keeps_its_other_keys(self):
+        (self.home / ".env").write_text("DEEPSEEK_API_KEY=x\n")
+        self.run_quietly(merge.apply, *self.specs(default=self.personal, coder=self.personal, work=self.work))
+        self.assertEqual(
+            (self.home / ".env").read_text(),
+            f"DEEPSEEK_API_KEY=x\nCLAUDE_CODE_OAUTH_TOKEN={self.PERSONAL}\n",
+        )
+        self.assertFalse((self.home / "profiles/default").exists())
+        self.assertEqual(self.token_lines(self.home / "profiles/coder/.env"), [f"CLAUDE_CODE_OAUTH_TOKEN={self.PERSONAL}"])
+        self.assertEqual(self.token_lines(self.home / "profiles/work/.env"), [f"CLAUDE_CODE_OAUTH_TOKEN={self.WORK}"])
+
+    def test_check_passes_once_every_dotenv_holds_its_token(self):
+        specs = self.specs(default=self.personal, coder=self.personal, work=self.work)
+        self.run_quietly(merge.apply, *specs)
+        self.assertEqual(self.run_quietly(merge.check, *specs), "")
+
+    def test_check_names_the_profile_whose_dotenv_lacks_the_token(self):
+        specs = self.specs(default=self.personal, work=self.work)
+        self.run_quietly(merge.apply, *specs)
+        (self.home / ".env").write_text("")
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit):
+            merge.check(self.home, self.overlay, *specs)
+        self.assertIn("profile default: its Claude turns fail", err.getvalue())
+        self.assertIn(str(self.home / ".env"), err.getvalue())
+        self.assertNotIn("profile work", err.getvalue())
+        self.assertNotIn(self.PERSONAL, err.getvalue())
+
+    def test_a_removed_var_drops_the_root_token(self):
+        self.run_quietly(merge.apply, *self.specs(default=self.personal))
+        self.personal.unlink()
+        self.run_quietly(merge.apply, *self.specs(default=self.personal))
+        self.assertEqual(self.token_lines(self.home / ".env"), [])
+
+    def test_a_bad_paste_keeps_the_last_good_root_token(self):
+        self.run_quietly(merge.apply, *self.specs(default=self.personal))
+        self.secret("personal", "oat01-" + "p" * 40)
+        err = self.run_quietly(merge.apply, *self.specs(default=self.personal))
+        self.assertIn("profile default:", err)
+        self.assertEqual(self.token_lines(self.home / ".env"), [f"CLAUDE_CODE_OAUTH_TOKEN={self.PERSONAL}"])
+
+    def test_root_pool_problem_is_reported_once(self):
+        (self.home / "auth.json").write_text(json.dumps({"credential_pool": {"anthropic": [{"source": "manual"}]}}))
+        specs = self.specs(default=self.personal, coder=self.personal, work=self.work)
+        self.run_quietly(merge.apply, *specs)
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit):
+            merge.check(self.home, self.overlay, *specs)
+        self.assertEqual(err.getvalue().count("BILLING A PERSONAL CREDENTIAL"), 1)
+
+    def test_the_root_env_token_is_a_safe_root_pool_source_for_work(self):
+        (self.home / "auth.json").write_text(json.dumps({"credential_pool": {"anthropic": [
+            {"source": "env:CLAUDE_CODE_OAUTH_TOKEN"}, {"source": "claude_code"}]}}))
+        self.assertIsNone(merge.root_pool_problem(self.home))
+
+
 if __name__ == "__main__":
     unittest.main()

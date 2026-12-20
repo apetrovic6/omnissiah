@@ -1093,6 +1093,47 @@ in the message: check it holds no live task, then remove it.
   for workdirs under `/home/hermes/work`. The cron tool is disabled for `work`.
 - Matrix threads start in the new cwd after the gateway restart.
 
+### Hermes Claude tokens
+
+Hermes' Anthropic provider on ryza bills two accounts, each through a
+`claude setup-token` token (valid about a year) in a ryza var:
+
+| Var | Account | Written to | Profiles |
+|---|---|---|---|
+| `hermes-personal-claude-token` | personal (`claude-as main`) | `~/.hermes/.env`, `profiles/coder/.env` | `default`, `coder` |
+| `hermes-work-claude-token` | DevZero (`claude-as devzero`) | `profiles/work/.env` | `work` |
+
+A named profile never inherits the root `.env` (Hermes builds a profile's
+secret scope from its own `.env`), so `coder` carries its own copy, and a
+`work` profile that lost its token gets an auth error, not the personal
+token. Hermes ranks `env:CLAUDE_CODE_OAUTH_TOKEN` above the borrowed Claude
+Code login (`claude_code`, the hermes user's `~/.claude`), so the token wins.
+The borrowed login stays as a fallback on the same account, because
+`auth.adopt_external_logins` also governs `~/.codex` and stays on for
+`default` and `coder`. The `claude` CLI itself, if an agent runs it, still
+uses that interactive login.
+
+**Set or renew the personal token** (every ~11 months, or when Hermes'
+personal side answers 401):
+
+1. On your PC, signed into your personal account: `claude-as main setup-token`,
+   and copy the `sk-ant-oat01-…` token.
+2. `wl-paste | tr -d '\n ' | clan vars set ryza hermes-personal-claude-token/token`
+   (type it, don't copy it: copying replaces the token in the clipboard; the
+   hidden prompt has mangled long tokens). Check without printing it:
+   `v=$(clan vars get ryza hermes-personal-claude-token/token); echo "${v:0:12} ${#v}"; unset v`
+   should show `sk-ant-oat01` and about 108. Commit the var.
+3. Drain ryza's CI slots, `clan machines update ryza`, undrain. A deploy
+   rewrites the dotenvs but never restarts the units:
+   `systemctl restart hermes-gateway hermes-dashboard`, then
+   `systemctl start hermes-work-token` to clear a failed state.
+4. As `hermes`: `hermes -p default auth list anthropic` and
+   `hermes -p coder auth list anthropic` select the env source.
+
+`hermes-work-token.service` (named before the personal token existed) checks
+every provisioned token: the message names the profile. Problems fail soft as
+described for work below, and alert as `HermesWorkTokenUnitFailed`.
+
 ### Hermes work profile (ryza → stygies)
 
 `work` uses Anthropic Claude Opus 5.5 with the DevZero account in both the
@@ -1124,12 +1165,14 @@ fallback directory is `~/work`, and app projects use
 3. On ryza, as `hermes`, check both credential pools:
    - `hermes -p work auth list anthropic`: the setup-token env source is
      selected and nothing else is usable.
-   - `hermes -p default auth list anthropic`: only the Claude Code source. A
+   - `hermes -p default auth list anthropic`: the setup-token env source
+     (selected) and the Claude Code source, nothing else. A
      `manual` or `hermes_pkce` row (from `hermes auth add anthropic` or a
      Hermes OAuth login) would be borrowed by `work`, which has no rows of its
      own, and would outrank its token. Repeat this check after any
      `hermes auth add`.
-   - `-p coder` shows the personal Claude Code source, not the work token.
+   - `-p coder` shows the personal setup token (and the Claude Code
+     fallback), not the work token.
    - `pwd` in the work terminal returns `/home/hermes/work`.
 4. Confirm Anthropic and DevZero permit this use. Compare account usage and
    extra usage in the DevZero and personal Claude accounts before and after
