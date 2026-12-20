@@ -1,5 +1,5 @@
 # clan-core's admin service on every machine: a root password and SSH access
-# for the key below. Docs: https://docs.clan.lol/reference/clanServices/admin/
+# for the key below. Docs: https://docs.clan.lol/services/official/admin
 {
   clan.inventory.instances.admin = {
     roles.default.tags.all = { };

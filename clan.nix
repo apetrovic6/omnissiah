@@ -7,6 +7,6 @@
   # instances, roles built here and clan-core's alike, register themselves
   # from modules/stc/ (base, workstation, admin, borgbackup, tor, ...) and
   # modules/users/ (the user instances).
-  # Docs: https://docs.clan.lol/reference/clanServices
+  # Docs: https://docs.clan.lol/services/definition
   imports = [ ./inventory/machines.nix ];
 }

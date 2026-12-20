@@ -5,10 +5,8 @@
   ...
 }:
 {
-  imports = [
-    ./hardware.nix
-    self.nixosModules.blocky
-  ];
+  # hardware-configuration.nix is imported by clan itself, like configuration.nix.
+  imports = [ self.nixosModules.blocky ];
 
   networking.hostName = "servitor";
 
