@@ -18,6 +18,9 @@
   magos.darwinDesktop.enable = true;
   # Trying Spaceman (a Homebrew cask) instead of AeroSpace; "aerospace" switches back.
   magos.darwinDesktop.windowManager = "spaceman";
+  # macOS's input source is Croatian, where Option+2 types '@', so Spaceman
+  # leaves that chord and workspace 2 has no shortcut; take it anyway.
+  magos.darwinDesktop.spacemanBindings."alt+2" = "switch 2";
 
   # Per-session Claude subscription (`claude-as <id>`); see modules/stc/_workstation.nix.
   magos.claudeAccounts = {
