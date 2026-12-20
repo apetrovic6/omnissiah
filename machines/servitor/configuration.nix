@@ -183,7 +183,7 @@
     extraConfig = self.lib.lan.cidr;
   };
 
-  # The admin clan service (modules/stc/admin.nix, tags.all) authorises the
+  # The sshd clan service (modules/stc/sshd.nix, tags.nixos) authorises the
   # admin key for root, which is what `clan machines update` uses. sshd itself
   # still has to be on for that to be reachable.
   services.openssh.enable = true;
