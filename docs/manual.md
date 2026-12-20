@@ -9432,7 +9432,7 @@ Only on **phalanx**, never a CI slot host or a k8s node. Everything lives in
 `/dev/shm/etcd-drill` (0700) and is removed on exit (no `shred` on btrfs).
 
 The VM (`packages.etcd-restore-drill-vm`, x86_64): 4 vCPU / 8 GiB,
-`GOMEMLIMIT=1800MiB`, pinned `rke2_1_35` with the core images tarball, hostname
+`GOMEMLIMIT=1800MiB`, the cluster's RKE2 (`modules/taghmata/rke2/_version.nix`) with the core images tarball, hostname
 `etcd-drill`, **no NIC** (`virtualisation.qemu.networkingOptions =
 ["-nic none"]`, so QEMU does not fall back to its default slirp NIC; nixpkgs no
 longer has the `vlans` option), `dummy0` at `172.31.254.10/24` with a default
