@@ -73,7 +73,7 @@ explicitly.
 
 | Module directory | Meaning |
 |---|---|
-| `modules/stc/` | Standard Template Constructs: clan services used as roles (`base`, `workstation`, `dev`, `gaming`, `laptop`, `taghmata`, log shipping, off-site monitoring). Each `<role>.nix` registers `@imperium/<role>` and its instance, attached by tag; the service is in `_<role>.nix`. Also the instances of clan-core's services (`admin`, `borgbackup`, `tor`) |
+| `modules/stc/` | Standard Template Constructs: clan services used as roles (`base`, `workstation`, `dev`, `gaming`, `laptop`, `taghmata`, log shipping, off-site monitoring). Each `<role>.nix` registers `@imperium/<role>` and its instance, attached by tag; the service is in `_<role>.nix`. Also the instances of clan-core's services (`sshd`, `root-user`, `borgbackup`, `tor`) |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
 | `modules/users/` | One directory per user: the clan user instances and their Home Manager features, exported as `homeModules.<name>` |
 | `modules/litanies/` | Helper functions under `self.lib` |

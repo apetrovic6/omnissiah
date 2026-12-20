@@ -17,7 +17,7 @@ below maps the names to what they do.
 | Name | Meaning here |
 |---|---|
 | `machines/` | One directory per host: its own configuration, disk layout and hardware report |
-| `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix`. Also the instances of clan-core's services (`admin`, `borgbackup`, `tor`) |
+| `modules/stc/` | Standard Template Constructs: clan services used as roles. Each role's `<role>.nix` registers it as `@imperium/<role>` and attaches it to machines by tag in `inventory/machines.nix`; the service itself is in `_<role>.nix`. Also the instances of clan-core's services (`sshd`, `root-user`, `borgbackup`, `tor`) |
 | `modules/rites/` | Reusable NixOS modules, each exported as `nixosModules.<name>` |
 | `modules/users/` | One directory per user: the clan user instances and their Home Manager features, exported as `homeModules.<name>` |
 | `modules/litanies/` | `flake.lib` helper functions |

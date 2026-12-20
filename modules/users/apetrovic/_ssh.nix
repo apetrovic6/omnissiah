@@ -59,7 +59,7 @@
 
       # clan deploy targets (inventory/machines.nix). The Bitwarden agent holds
       # more keys than sshd's MaxAuthTries (6) allows offers for, and the only
-      # key root accepts (modules/stc/admin.nix) sorts 7th -- so without
+      # key root accepts (modules/stc/sshd.nix) sorts 7th -- so without
       # pinning it here the connection is cut with "Too many authentication
       # failures" before that key is ever tried. clan overwrites NIX_SSHOPTS
       # with its own options, so ssh_config is the only place this can be set
