@@ -8,13 +8,13 @@
     # Replace nixpkgs' helix outright with the magos-wrapped one (config, theme,
     # keybinds, language servers baked in). `overrideAttrs` can't do this — it only
     # tweaks the nixpkgs derivation's attrs, so a `package` attr there is inert.
-    helix = self.inputs.magos.packages.${final.system}.helix;
+    helix = self.inputs.magos.packages.${final.stdenv.hostPlatform.system}.helix;
   };
 
   flake.overlays.herdr = final: _prev: {
     # Same deal as helix: the magos-wrapped herdr carries its config.toml via
     # HERDR_CONFIG_PATH, so it has to replace the package outright.
-    herdr = self.inputs.magos.packages.${final.system}.herdr;
+    herdr = self.inputs.magos.packages.${final.stdenv.hostPlatform.system}.herdr;
   };
 
   # pi and omp are no longer provided as overlays. The NixOS modules

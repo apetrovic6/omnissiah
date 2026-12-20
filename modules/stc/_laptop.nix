@@ -1,7 +1,7 @@
 {
   _class = "clan.service";
   manifest.name = "laptop";
-  manifest.readme = "";
+  manifest.readme = "Laptop power and input settings (tag `laptop`).";
 
   roles.default.description = "Laptop specific configuration";
 

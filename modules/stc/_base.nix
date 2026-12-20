@@ -1,7 +1,7 @@
 { config, ... }: {
   _class = "clan.service";
   manifest.name = "base";
-  manifest.readme = "";
+  manifest.readme = "Base tools and settings for every NixOS machine (tag `base`).";
 
   roles.default.description = "Some basic tools and settings that are needed everywhere";
 

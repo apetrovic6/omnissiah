@@ -1,7 +1,7 @@
 { ... }: {
   _class = "clan.service";
   manifest.name = "workstation";
-  manifest.readme = "";
+  manifest.readme = "The desktop and tooling of a workstation (tag `workstation`).";
 
   roles.default.description = "Base packages and services";
 
@@ -403,10 +403,12 @@
           librepods
           alacritty
           nfs-utils
-          (buildIdeWithPlugins pkgs "idea" commonPlugins)
-          (buildIdeWithPlugins pkgs "rust-rover" commonPlugins)
-          (buildIdeWithPlugins pkgs "goland" commonPlugins)
-          (buildIdeWithPlugins pkgs "datagrip" commonPlugins)
+          # Packages, not names: a name resolves to pkgs.jetbrains.<name>, which
+          # nixpkgs renamed (intellij-idea, rust-rover, ...) and now warns about.
+          (buildIdeWithPlugins pkgs pkgs.intellij-idea commonPlugins)
+          (buildIdeWithPlugins pkgs pkgs.rust-rover commonPlugins)
+          (buildIdeWithPlugins pkgs pkgs.goland commonPlugins)
+          (buildIdeWithPlugins pkgs pkgs.datagrip commonPlugins)
           jetbrains-toolbox
 
           (pkgs.writeShellApplication {
