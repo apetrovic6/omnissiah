@@ -71,6 +71,9 @@ rec {
     titan = "192.168.1.11"; # Incus hypervisor; formerly pve2.
     # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
     phobos = "192.168.1.236";
+    # The Kubernetes API on whichever control-plane node keepalived picked
+    # (vips.k8sApi), published as k8s.omnissiah.internal like the machines.
+    k8s = vips.k8sApi;
     cypramundi = "152.53.34.16";
     alfrost = "172.245.55.111";
 
@@ -84,6 +87,10 @@ rec {
   vips = {
     pool = "192.168.1.251-192.168.1.253";
     traefik = "192.168.1.251";
+    # Not MetalLB: keepalived on the fabricators holds it, on a node whose
+    # kube-apiserver answers /readyz (modules/stc/_taghmata.nix, HOM-232). Outside
+    # the pool above; keep it out of the router's DHCP pool too.
+    k8sApi = "192.168.1.250";
   };
 
   # Backups (docs/manual.md "Backups", HOM-24): clan's borgbackup service on the

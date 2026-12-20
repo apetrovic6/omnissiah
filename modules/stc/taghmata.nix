@@ -13,5 +13,10 @@
 
     # The node that initialised the cluster; the others register with it.
     roles.fabricator.machines.terra.settings.founder = true;
+
+    # Where keepalived announces the Kubernetes API VIP (HOM-232).
+    roles.fabricator.machines.terra.settings.apiVipInterface = "enp1s0";
+    roles.fabricator.machines.mars.settings.apiVipInterface = "enp5s0";
+    roles.fabricator.machines.phobos.settings.apiVipInterface = "ens18";
   };
 }
