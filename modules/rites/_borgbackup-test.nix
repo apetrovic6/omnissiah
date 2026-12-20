@@ -34,7 +34,7 @@
 #     purges borg-old by the displacement date in the directory name (a displaced
 #     file with a 90-day-old mtime survives), refuses a second concurrent run, and
 #     does not mirror a repository that fails `borg check`;
-#   - the fabricator module (../taghmata/rke2/_etcd-snapshot-backup.nix): a
+#   - the fabricator module (nixosModules.etcd-snapshot-backup, ../taghmata/rke2/etcd-snapshot-backup.nix): a
 #     single-node etcd takes real snapshots, the job archives a valid newest
 #     snapshot, keeps a manual snapshot, excludes the in-progress *.part, rejects
 #     a stale / corrupt / tiny newest snapshot with a non-zero exit and the
@@ -313,7 +313,7 @@ pkgs.testers.runNixOSTest {
         flake.nixosModules.node-exporter
         "${flake.inputs.clan-core}/nixosModules/clanCore/state.nix"
         ./_borgbackup-client.nix
-        ../taghmata/rke2/_etcd-snapshot-backup.nix
+        flake.nixosModules.etcd-snapshot-backup
       ];
       # Stand-in for clan-core's vars: the client module reads one file path.
       options.clan.core.vars.generators = lib.mkOption {

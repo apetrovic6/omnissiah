@@ -8983,7 +8983,7 @@ client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-onl
 |---|---|---|
 | ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
 | cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix` |
-| terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/_etcd-snapshot-backup.nix` |
+| terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/etcd-snapshot-backup.nix` |
 | titan | `incus-host` (01:50): Incus DB dumps, server identity, VM metadata and EFI NVRAM; no VM disks | `machines/titan/backup.nix` |
 
 The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
@@ -9001,7 +9001,7 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/rites/_koofr-sync.nix` | The Koofr sync inside the image |
 | `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
 | `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command, the fabricator etcd snapshots and the Koofr sync (flake check `borgbackup`) |
-| `modules/taghmata/rke2/_etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
+| `modules/taghmata/rke2/etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
 
 ### How it works
 
@@ -9057,7 +9057,7 @@ machines and their start times; and which machine reads the Koofr status
   `borg init --append-only`, so the flag is in their own config.
 - **Retention** is 1 day of everything, then 14 daily, 8 weekly and 12 monthly,
   except the fabricators, which keep within 2 days, 14 daily and 4 weekly
-  (owner decision 2026-12-12, `_etcd-snapshot-backup.nix`): a months-old etcd
+  (owner decision 2026-12-12, `etcd-snapshot-backup.nix`): a months-old etcd
   state is useless next to the PVs and Git, and shorter retention means fewer
   superseded tokens to keep for the borg window. Under append-only, prune hides
   old archives from `borg list` but frees nothing. The job's `borg compact`
@@ -9176,7 +9176,7 @@ from before the compaction is kept.
    `clan.core.state.<name>`, with excludes and, for live SQLite, `sqlite-stage`.
    Give it node_exporter (the `base` tag); on an ephemeral root, persist
    `/var/lib/node-exporter-textfile`.
-   A fabricator enrols through `modules/taghmata/rke2/_etcd-snapshot-backup.nix`
+   A fabricator enrols through `modules/taghmata/rke2/etcd-snapshot-backup.nix`
    instead: the role imports it, it declares `clan.core.state.etcd-snapshots`,
    the `*.part` exclude and the pre-check, and it asserts the machine is in
    `backup.clients` (so a new fabricator can't go unbacked).

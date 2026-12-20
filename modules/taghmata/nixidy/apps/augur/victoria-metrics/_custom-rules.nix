@@ -905,7 +905,7 @@ in
         name: builtins.elem "taghmata" (machines.${name}.tags or [ ])
       ) clientNames;
       # Only the fabricators write etcd snapshots, so only they report the two
-      # etcd_snapshot_backup_* series (modules/taghmata/rke2/_etcd-snapshot-backup.nix).
+      # etcd_snapshot_backup_* series (modules/taghmata/rke2/etcd-snapshot-backup.nix).
       # Intersected with the clients, so a new control-plane node is alerted on
       # once it is enrolled (the module asserts it is).
       fabricatorClients = builtins.filter (

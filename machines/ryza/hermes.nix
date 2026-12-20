@@ -310,7 +310,7 @@ in
 {
   imports = [
     self.nixosModules.hermes
-    ../../modules/rites/_hermes-stygies-ssh.nix
+    self.nixosModules.hermes-stygies-ssh
   ];
 
   options.services.imperium.hermes.coderProjects = lib.mkOption {
