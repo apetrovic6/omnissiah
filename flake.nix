@@ -16,15 +16,23 @@
 
     nix-jetbrains-plugins.url = "github:nix-community/nix-jetbrains-plugins";
 
+    # clan-core builds on our nixpkgs (HOM-217, owner choice 2026-12-20): the
+    # machines already do, and this keeps clan's own tools (the CLI, the vars
+    # generators' environment) on the same nixpkgs instead of clan-core's pin.
+    # The docs' other option, nixpkgs.follows = "clan-core/nixpkgs", would hand
+    # the fleet's nixpkgs to clan-core's lock. The rest dedupes the lock.
     clan-core = {
       url = "https://git.clan.lol/clan/clan-core/archive/main.tar.gz";
-      # inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+      inputs.treefmt-nix.follows = "treefmt-nix";
+      inputs.nix-darwin.follows = "nix-darwin";
     };
 
     nixpkgs.follows = "nixpkgs-unstable";
 
     flake-parts.url = "github:hercules-ci/flake-parts";
-    flake-parts.inputs.nixpkgs-lib.follows = "clan-core/nixpkgs";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
 
     nix-flatpak.url = "github:gmodena/nix-flatpak?ref=latest";
 
