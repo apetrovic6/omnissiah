@@ -148,7 +148,7 @@ Terra may announce MetalLB's LAN VIPs.
 #### The Kubernetes API VIP (HOM-232)
 
 kubectl reaches the API at `https://k8s.omnissiah.internal:6443`, the VIP
-192.168.1.250 (cartographa `vips.k8sApi`, also `hosts.k8s`, so Blocky and
+192.168.1.12 (cartographa `vips.k8sApi`, also `hosts.k8s`, so Blocky and
 CoreDNS publish the name). It works with any one control-plane node up.
 
 - **Who holds it:** keepalived on every fabricator, VRRP over unicast between
@@ -162,7 +162,7 @@ CoreDNS publish the name). It works with any one control-plane node up.
   `ip -br -4 addr` after a move.
 - **Certificates:** every server has `--tls-san` for the VIP and the name.
   Adding a SAN restarts rke2-server, one server at a time with etcd 3/3 between.
-- **Which node has it:** `ip -br -4 addr | grep 192.168.1.250` on the
+- **Which node has it:** `ip -br -4 addr | grep 192.168.1.12/32` on the
   fabricators, or `journalctl -u keepalived` (look for `Entering MASTER STATE`).
 - **Failover test:** `systemctl stop rke2-server` on the holder, while
   `kubectl --context default get --raw /readyz` loops against the VIP. It
@@ -170,9 +170,17 @@ CoreDNS publish the name). It works with any one control-plane node up.
   Start rke2-server again afterwards and wait for etcd 3/3.
 - **Kubeconfig:** the `default` cluster's `server:` is
   `https://k8s.omnissiah.internal:6443`. If DNS is the problem, use
-  `--server https://192.168.1.250:6443` or a node IP (each cert covers its own
+  `--server https://192.168.1.12:6443` or a node IP (each cert covers its own
   node IP).
-- **Router:** keep 192.168.1.250 out of the router's DHCP pool.
+- **Address:** in the low static block (proxmox .10, titan .11, servitor .13),
+  where no DHCP lease was seen. It was .250 first. A LAN device has .250 set as a
+  static IP and answers ARP for it (cartographa `vips.squatted`), so hosts that
+  cached that device's MAC got "connection refused".
+- **Firewall:** VRRP (IP protocol 112) is accepted only from the other
+  fabricators, by our own rule. Not keepalived's `openFirewall`: its unguarded
+  stop commands made the first firewall reload fail ("Bad rule"), and the host
+  kept its old ruleset. After a fabricator deploy, check
+  `journalctl -u firewall | grep "Reload failed"`.
 - **No VRRP authentication:** as with MetalLB's ARP, anything on the LAN could
   claim the address.
 

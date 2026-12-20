@@ -25,6 +25,7 @@ let
     types
     optional
     optionalAttrs
+    concatMapStrings
     filter
     filterAttrs
     attrNames
@@ -357,9 +358,28 @@ in
             # No VRRP authentication; as with MetalLB's ARP, anything on the
             # LAN could claim the address. Runbook: docs/manual.md "The
             # Kubernetes API VIP (HOM-232)".
+            #
+            # Not keepalived's openFirewall: it adds unguarded
+            # `ip46tables -D nixos-fw -p vrrp|ah` stop commands, so the first
+            # firewall reload after enabling it failed ("Bad rule") and left
+            # the old ruleset in place (2026-12-20). VRRP is accepted from the
+            # other fabricators only; nixos-fw is rebuilt on every reload, so
+            # these need no stop commands.
+            networking.firewall =
+              if config.networking.nftables.enable then
+                {
+                  extraInputRules = concatMapStrings (peer: ''
+                    ip saddr ${peer} ip protocol vrrp accept comment "keepalived k8s-api"
+                  '') peers;
+                }
+              else
+                {
+                  extraCommands = concatMapStrings (peer: ''
+                    iptables -w -A nixos-fw -p vrrp -s ${peer} -m comment --comment "keepalived k8s-api" -j nixos-fw-accept
+                  '') peers;
+                };
             services.keepalived = {
               enable = true;
-              openFirewall = true;
               enableScriptSecurity = true;
               vrrpScripts.kube-apiserver = {
                 script = "${apiserverReady}";
