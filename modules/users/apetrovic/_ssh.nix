@@ -33,7 +33,9 @@
     # OpenSSH directive names (programs.ssh.settings): the attribute name is the
     # Host pattern unless `header` is set.
     enableDefaultConfig = false;
-    settings = lib.mapAttrs (_: ip: { HostName = ip; }) self.lib.hosts // {
+    # Not `k8s`: the Kubernetes API VIP, which moves between control-plane
+    # nodes (and their host keys).
+    settings = lib.mapAttrs (_: ip: { HostName = ip; }) (removeAttrs self.lib.hosts [ "k8s" ]) // {
       "github.com" = {
         HostName = "github.com";
         User = "git";

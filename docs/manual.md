@@ -145,6 +145,37 @@ and a matching `NoSchedule` toleration. The label predates the move to titan.
 Do not select it for workloads that need Longhorn PVCs. Only Luna, Sol and
 Terra may announce MetalLB's LAN VIPs.
 
+#### The Kubernetes API VIP (HOM-232)
+
+kubectl reaches the API at `https://k8s.omnissiah.internal:6443`, the VIP
+192.168.1.250 (cartographa `vips.k8sApi`, also `hosts.k8s`, so Blocky and
+CoreDNS publish the name). It works with any one control-plane node up.
+
+- **Who holds it:** keepalived on every fabricator, VRRP over unicast between
+  their node IPs, virtual router ID 50. A node holds the VIP only while its own
+  kube-apiserver answers `/readyz`, checked every 2 s as RKE2's admin client
+  (anonymous requests get 401); two failures give it up. All nodes are BACKUP
+  at the same priority with `nopreempt`, so the VIP stays put when a node
+  comes back.
+- **Where:** a /32 on `settings.apiVipInterface`, set per machine in
+  `modules/stc/taghmata.nix`. It changes when a VM moves hypervisor: check
+  `ip -br -4 addr` after a move.
+- **Certificates:** every server has `--tls-san` for the VIP and the name.
+  Adding a SAN restarts rke2-server, one server at a time with etcd 3/3 between.
+- **Which node has it:** `ip -br -4 addr | grep 192.168.1.250` on the
+  fabricators, or `journalctl -u keepalived` (look for `Entering MASTER STATE`).
+- **Failover test:** `systemctl stop rke2-server` on the holder, while
+  `kubectl --context default get --raw /readyz` loops against the VIP. It
+  should fail for a few seconds at most, then the VIP is on another node.
+  Start rke2-server again afterwards and wait for etcd 3/3.
+- **Kubeconfig:** the `default` cluster's `server:` is
+  `https://k8s.omnissiah.internal:6443`. If DNS is the problem, use
+  `--server https://192.168.1.250:6443` or a node IP (each cert covers its own
+  node IP).
+- **Router:** keep 192.168.1.250 out of the router's DHCP pool.
+- **No VRRP authentication:** as with MetalLB's ARP, anything on the LAN could
+  claim the address.
+
 ### Scheduler scoring (request headroom)
 
 RKE2 runs kube-scheduler with no `--config` (default profile). For **scoring**

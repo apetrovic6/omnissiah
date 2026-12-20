@@ -25,6 +25,7 @@ let
     types
     optional
     optionalAttrs
+    filter
     filterAttrs
     attrNames
     attrValues
@@ -159,6 +160,17 @@ in
           worker does not serve the supervisor port.
         '';
       };
+
+      apiVipInterface = mkOption {
+        type = types.str;
+        example = "enp1s0";
+        description = ''
+          The machine's LAN interface, the one with its node IP: keepalived
+          announces the Kubernetes API VIP (cartographa vips.k8sApi) there. Set
+          it per machine. It changes when a VM moves hypervisor (mars went from
+          ens18 to enp5s0 on titan).
+        '';
+      };
     };
 
     perInstance =
@@ -175,9 +187,26 @@ in
         nixosModule =
           {
             config,
+            pkgs,
             self,
             ...
           }:
+          let
+            vip = self.lib.vips.k8sApi;
+            nodeIP = self.lib.hosts.${machine.name};
+            peers = map (name: self.lib.hosts.${name}) (
+              filter (name: name != machine.name) (attrNames roles.fabricator.machines)
+            );
+            tls = "/var/lib/rancher/rke2/server/tls";
+            # Anonymous requests get 401 (RKE2 turns anonymous auth off), so
+            # ask as RKE2's own admin client, as root: the key is 0600 root.
+            apiserverReady = pkgs.writeShellScript "kube-apiserver-ready" ''
+              exec ${lib.getExe pkgs.curl} -sf --max-time 2 \
+                --cacert ${tls}/server-ca.crt \
+                --cert ${tls}/client-admin.crt --key ${tls}/client-admin.key \
+                -o /dev/null https://127.0.0.1:6443/readyz
+            '';
+          in
           {
             imports = [
               common
@@ -312,6 +341,12 @@ in
                 # rke2-traefik-crd 42 no longer ships, and Traefik's
                 # kubernetesGateway provider needs them.)
                 "--disable=rke2-security-responder"
+                # The API VIP and its name (HOM-232), so kubectl can verify the
+                # apiserver whichever node holds it. Changing these rewrites
+                # the rke2-server unit and regenerates the serving cert: one
+                # server at a time, etcd 3/3 between.
+                "--tls-san=${vip}"
+                "--tls-san=k8s.omnissiah.internal"
               ];
 
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;
@@ -323,6 +358,45 @@ in
             }
             // optionalAttrs (!worksToo) {
               nodeTaints = [ "node-role.kubernetes.io/control-plane=:NoSchedule" ];
+            };
+
+            # The Kubernetes API VIP (HOM-232): kubectl at
+            # https://k8s.omnissiah.internal:6443 works with any control-plane
+            # node up. VRRP over unicast between the fabricators; a node holds
+            # the VIP only while its own kube-apiserver answers /readyz (two
+            # failed checks, 2 s apart, give it up). All BACKUP at the same
+            # priority with nopreempt: the VIP stays where it is until that
+            # node fails, instead of moving back when another returns.
+            # The VIP is a /32 on the node's LAN interface: Calico takes the
+            # node address from the Kubernetes InternalIP, not the
+            # interfaces, and MetalLB's pool is elsewhere (cartographa vips).
+            # No VRRP authentication; as with MetalLB's ARP, anything on the
+            # LAN could claim the address. Runbook: docs/manual.md "The
+            # Kubernetes API VIP (HOM-232)".
+            services.keepalived = {
+              enable = true;
+              openFirewall = true;
+              enableScriptSecurity = true;
+              vrrpScripts.kube-apiserver = {
+                script = "${apiserverReady}";
+                user = "root";
+                interval = 2;
+                timeout = 3;
+                fall = 2;
+                rise = 2;
+              };
+              vrrpInstances.k8s-api = {
+                interface = settings.apiVipInterface;
+                state = "BACKUP";
+                # Unique on the LAN: no other VRRP was seen there (2026-12-20).
+                virtualRouterId = 50;
+                priority = 100;
+                noPreempt = true;
+                unicastSrcIp = nodeIP;
+                unicastPeers = peers;
+                virtualIps = [ { addr = "${vip}/32"; } ];
+                trackScripts = [ "kube-apiserver" ];
+              };
             };
           };
       };
