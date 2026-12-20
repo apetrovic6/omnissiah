@@ -8,60 +8,69 @@
     }:
     let
       cfg = config.services.imperium.taghmata.rke2.registryCache;
-
       domain = config.noosphere.domain;
 
-      # One mirror block per upstream registry proxied through Harbor.
+      # Where containerd looks for an image (HOM-121, docs/manual.md "Image
+      # pulls: Spegel, then zot"), in this order:
       #
-      # A registry whose project is null is left out of the file entirely, which
-      # is the only way to keep a given image off Harbor: RKE2 mirror keys are
-      # registry hostnames, with no repository-path scoping, and the `rewrite`
-      # regexes are Go RE2 -- no negative lookahead -- so a mirror cannot be made
-      # to carve out one repository under a host it otherwise proxies.
-      mirrorLines = registry: project: [
+      #   1. Spegel, RKE2's embedded registry (`embedded-registry: true` on the
+      #      servers): any node that already has the image. RKE2 puts it first
+      #      for every registry listed below, endpoint or not.
+      #   2. zot's on-demand pull-through cache, for the registries in
+      #      `zotRegistries` (apps/scriptorium/zot: sync under /<registry>).
+      #   3. The registry itself, containerd's default endpoint, always last.
+      #
+      # Spegel is what breaks the bootstrap cycles Harbor had: Longhorn, Calico,
+      # CNPG and zot's own images come from peers while zot, Garage or Traefik
+      # are down, and the upstream is still there behind both.
+      #
+      # RKE2 mirror keys are registry hostnames, with no repository-path
+      # scoping; the rewrite maps `library/nginx` to zot's `docker.io/library/nginx`.
+      zotMirror = registry: [
         "  \"${registry}\":"
         "    endpoint:"
-        "      - \"https://${cfg.harborHost}\""
+        "      - \"https://${cfg.zotHost}\""
         "    rewrite:"
-        "      \"^(.*)$\": \"${project}/$1\""
+        "      \"^(.*)$\": \"${registry}/$1\""
       ];
-
+      # A bare entry: Spegel, then the registry itself.
+      peerOnly = registry: [ "  \"${registry}\": {}" ];
       registriesYaml = lib.concatStringsSep "\n" (
         [ "mirrors:" ]
-        ++ lib.optionals (cfg.dockerProject != null) (mirrorLines "docker.io" cfg.dockerProject)
-        ++ lib.optionals (cfg.ghcrProject != null) (mirrorLines "ghcr.io" cfg.ghcrProject)
-        ++ [
-          ""
-          "configs:"
-          "  \"${cfg.harborHost}\": {}"
-          ""
-        ]
+        ++ lib.concatMap zotMirror cfg.zotRegistries
+        ++ lib.concatMap peerOnly cfg.peerRegistries
+        ++ [ "" ]
       );
     in
     {
       options.services.imperium.taghmata.rke2.registryCache = {
-        enable = lib.mkEnableOption "RKE2 registry mirror via Harbor proxy cache";
-
-        harborHost = lib.mkOption {
+        enable = lib.mkEnableOption "RKE2 image pulls through Spegel and zot's pull-through cache";
+        zotHost = lib.mkOption {
           type = lib.types.str;
-          default = "harbor.${domain}";
+          default = "zot.${domain}";
+          description = "zot's host; its Let's Encrypt certificate needs no `configs` entry.";
         };
-
-        dockerProject = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
+        zotRegistries = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [
+            "docker.io"
+            "ghcr.io"
+          ];
           description = ''
-            Harbor proxy-cache project backing docker.io, or null to leave
-            docker.io unmirrored so containerd pulls it directly.
+            Registries pulled through zot after Spegel. Each needs a sync entry
+            with destination `/<registry>` and anonymous read on `<registry>/**`
+            in zot's config (apps/scriptorium/zot).
           '';
         };
-
-        ghcrProject = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
+        peerRegistries = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [
+            "quay.io"
+            "registry.k8s.io"
+          ];
           description = ''
-            Harbor proxy-cache project backing ghcr.io, or null to leave ghcr.io
-            unmirrored so containerd pulls it directly.
+            Registries shared between nodes by Spegel only, with no cache
+            behind it: a miss goes straight to the registry.
           '';
         };
       };
@@ -71,6 +80,16 @@
           mode = "0644";
           text = registriesYaml;
         };
+
+        # Spegel on every node: its registry on 9345 (servers already open it as
+        # the supervisor port) and its peer-to-peer network on 5001. Both are
+        # authenticated: a client certificate from the cluster CA, and a key the
+        # servers hand out.
+        networking.firewall.allowedTCPPorts = [
+          5001 # Spegel peer-to-peer
+          9345 # Spegel registry (RKE2 supervisor on servers)
+        ];
+
         # Restart RKE2 when registries.yaml changes (without referencing config.systemd.services)
         systemd.services.rke2-restart-on-registries-change = {
           description = "Restart rke2 when /etc/rancher/rke2/registries.yaml changes";
