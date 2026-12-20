@@ -101,32 +101,12 @@ let
         "net.ipv4.conf.default.rp_filter" = 0;
       };
 
-      services.imperium.taghmata.rke2.registryCache = {
-        enable = true;
-        dockerProject = "docker_cache";
-
-        # ghcr.io is deliberately NOT mirrored, to keep CNPG off Harbor.
-        #
-        # Harbor's own database is a CNPG cluster, so routing
-        # ghcr.io/cloudnative-pg/* through Harbor makes Harbor a prerequisite for
-        # starting the thing Harbor depends on. On 2026-10-02 that closed into a
-        # deadlock: a node lost the Longhorn CSI driver, the Harbor DB primary
-        # living on it could not restart, Harbor served nothing, and the node had
-        # no working mirror to pull its way out. It took ~17 minutes to break out
-        # on its own, via containerd's last-resort fallback to the upstream.
-        #
-        # This cannot be expressed as an exclusion: RKE2 mirror keys are
-        # hostnames only, so the choice is per registry, not per repository.
-        # ghcr.io costs little to give up -- 12 distinct images cluster-wide
-        # against 63 on docker.io -- and four of those twelve are the CNPG ones
-        # this is about.
-        #
-        # Still unbroken, and not fixable the same way: docker.io/goharbor/* and
-        # docker.io/longhornio/* are the other two links, and dropping the
-        # docker.io mirror wholesale is too high a price. Those need the images
-        # preloaded on every node instead.
-        ghcrProject = null;
-      };
+      # Spegel first, then zot's pull-through cache for docker.io and ghcr.io,
+      # then the registry itself (rke2/rke2-registry-cache.nix, HOM-121).
+      # Harbor's docker_cache, and with it the cycles that kept ghcr.io (CNPG)
+      # off the mirror, are gone: images any node has come from peers whatever
+      # is down.
+      services.imperium.taghmata.rke2.registryCache.enable = true;
     };
 in
 {
@@ -347,6 +327,10 @@ in
                 # server at a time, etcd 3/3 between.
                 "--tls-san=${vip}"
                 "--tls-san=k8s.omnissiah.internal"
+                # Spegel, RKE2's embedded registry mirror, on every node
+                # (rke2/rke2-registry-cache.nix, HOM-121). Changing it restarts
+                # rke2-server: one server at a time.
+                "--embedded-registry"
               ];
 
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;

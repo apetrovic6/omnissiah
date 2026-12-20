@@ -176,6 +176,53 @@ CoreDNS publish the name). It works with any one control-plane node up.
 - **No VRRP authentication:** as with MetalLB's ARP, anything on the LAN could
   claim the address.
 
+### Image pulls: Spegel, then zot (HOM-121)
+
+Every node's `/etc/rancher/rke2/registries.yaml`
+(`modules/taghmata/rke2/rke2-registry-cache.nix`) sends a pull to three places,
+in order:
+
+1. **Spegel,** RKE2's embedded registry (`--embedded-registry` on the
+   servers). Any node that already has the image serves it: a registry on 9345
+   (client certificate from the cluster CA) and a peer-to-peer index on 5001,
+   both opened on every node. Spegel stores nothing itself; it shares
+   containerd's store. It never serves `latest` tags.
+2. **zot's pull-through cache,** for docker.io and ghcr.io only
+   (`zotRegistries`): `https://zot.noosphere.uk` with the path rewritten to
+   `/docker.io/...` or `/ghcr.io/...`. zot fetches a missing image from the
+   upstream on the first read (sync `onDemand`) and keeps it in Garage.
+   Anonymous read is allowed on `docker.io/**` and `ghcr.io/**` only.
+3. **The registry itself,** containerd's default endpoint, always last.
+   `disable-default-registry-endpoint` stays off, so a pull still works with
+   zot down.
+
+quay.io and registry.k8s.io are listed with no endpoint (`peerRegistries`): Spegel,
+then the registry.
+
+**Why this order:** Harbor's mirror was a cycle. Harbor needed CNPG and
+Longhorn, whose images it served. Spegel serves the images that start
+Longhorn, Calico, CNPG, Garage and zot from peers, whatever is down.
+
+**Changing registries.yaml** restarts rke2 on that node
+(`rke2-restart-on-registries-change`): deploy one node at a time, servers
+first, CI slots drained. After a server restarts, check the 1.37 HelmChart
+loop (memory: forceConflicts on rke2-gateway-api-crd and the other two).
+
+**Checks:**
+
+- Where a pull came from: `grep -iE "spegel|mirror" /var/lib/rancher/rke2/agent/containerd/containerd.log`
+  on the node.
+- zot answers anonymously:
+  `curl -s -o /dev/null -w '%{http_code}' https://zot.noosphere.uk/v2/docker.io/library/busybox/manifests/1.37`
+  should give 200. That read also fills the cache.
+- An image no node has yet: `crictl pull docker.io/library/<image>:<tag>` on
+  one node, then the same on another. The second pull should come from the
+  first node.
+
+**Trust:** Spegel trusts every node equally. An image pulled with credentials
+on one node is shared without them, and a tag planted in one node's
+containerd is trusted by the rest. Pin images by digest.
+
 ### Scheduler scoring (request headroom)
 
 RKE2 runs kube-scheduler with no `--config` (default profile). For **scoring**

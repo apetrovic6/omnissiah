@@ -93,6 +93,19 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
+              # The pull-through cache the nodes use after Spegel
+              # (rke2/rke2-registry-cache.nix, HOM-121): public upstream
+              # images only, so containerd reads them anonymously. A read of a
+              # missing image makes zot fetch it from the upstream (sync
+              # onDemand below); zot is LAN-only.
+              "docker.io/**" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
+              "ghcr.io/**" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
               # The CNPG Backup pruner (apps/enginarium/cloudnative-pg): one
               # static binary from services/cnpg-backup-pruner, no secrets.
               "homelab/cnpg-backup-pruner" = {
