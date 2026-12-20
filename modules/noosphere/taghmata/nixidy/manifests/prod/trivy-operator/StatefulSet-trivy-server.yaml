@@ -75,6 +75,15 @@ spec:
           securityContext:
             privileged: false
             readOnlyRootFilesystem: true
+          startupProbe:
+            failureThreshold: 90
+            httpGet:
+              path: /healthz
+              port: trivy-http
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
           volumeMounts:
             - mountPath: /tmp
               name: tmp-data
