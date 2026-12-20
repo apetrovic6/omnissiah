@@ -88,9 +88,16 @@ rec {
     pool = "192.168.1.251-192.168.1.253";
     traefik = "192.168.1.251";
     # Not MetalLB: keepalived on the fabricators holds it, on a node whose
-    # kube-apiserver answers /readyz (modules/stc/_taghmata.nix, HOM-232). Outside
-    # the pool above; keep it out of the router's DHCP pool too.
-    k8sApi = "192.168.1.250";
+    # kube-apiserver answers /readyz (modules/stc/_taghmata.nix, HOM-232). In
+    # the low block with the other statics (proxmox .10, titan .11, servitor
+    # .13): no DHCP lease below .32 was seen on 2026-12-20, and nothing
+    # answered ARP for .12. It was .250 first, which `squatted` below holds.
+    k8sApi = "192.168.1.12";
+    # Never use these: an unidentified LAN device has .250 set as a static IP
+    # and answers ARP for it with a changing privacy MAC (96:fc:64:c5:d0:69 on
+    # 2026-12-20) whenever it wakes. It blackholed *.noosphere.uk when it was
+    # in MetalLB's pool (apps/enginarium/metallb) and the API VIP (HOM-232).
+    squatted = [ "192.168.1.250" ];
   };
 
   # Backups (docs/manual.md "Backups", HOM-24): clan's borgbackup service on the
