@@ -288,8 +288,8 @@ in
             iproute2
           ];
 
-          # pkgs already allows unfree (clan.pkgsForSystem); the VM is built on
-          # nixpkgs-unstable, so pin the stateVersion to match.
+          # pkgs is the flake-parts perSystem nixpkgs (free packages only); the
+          # VM is built on nixpkgs-unstable, so pin the stateVersion to match.
           system.stateVersion = "27.05";
         };
 

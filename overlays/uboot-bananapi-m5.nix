@@ -22,9 +22,9 @@
           system = "x86_64-linux";
           crossSystem.config = "aarch64-unknown-linux-gnu";
 
-          # Standalone nixpkgs instance: it does not inherit the flake's
-          # `pkgsForSystem` config, and both the vendor blobs and the signing
-          # tool are redistributable-but-unfree firmware.
+          # A standalone nixpkgs instance, so it carries its own config: both
+          # the vendor blobs and the signing tool are redistributable-but-unfree
+          # firmware.
           config.allowUnfree = true;
         };
 
