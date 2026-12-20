@@ -3,8 +3,8 @@
 # The airgapped single-node drill that proves snapshot + node token is enough to
 # read a cluster back. Three outputs, all x86_64-linux only:
 #
-#   packages.etcd-restore-drill-vm          the NixOS VM (`nix build .#...`): a
-#                                           pinned rke2_1_35 server with the core
+#   packages.etcd-restore-drill-vm          the NixOS VM (`nix build .#...`):
+#                                           the cluster's RKE2 server with the core
 #                                           images tarball, no slirp NIC, a dummy0
 #                                           at 172.31.254.10 with a default route,
 #                                           and an airgap guard that refuses to let
@@ -25,6 +25,8 @@
 # live counts the driver wrote into /dev/shm/etcd-drill (shared into /drill).
 { self, ... }:
 let
+  # The cluster's RKE2 minor: a snapshot is read back by the RKE2 that wrote it.
+  rke2Minor = import ../taghmata/rke2/_version.nix;
   inherit (self.lib.backup) nas;
 in
 {
@@ -240,7 +242,7 @@ in
           services.rke2 = {
             enable = true;
             role = "server";
-            package = pkgs.rke2_1_35;
+            package = pkgs."rke2_${rke2Minor}";
             # cni=none; no coredns/ingress/metrics/snapshot-controller (plan §4).
             cni = "none";
             disable = [
@@ -257,7 +259,7 @@ in
             ];
             # Preload the core images tarball so the airgapped VM can start the
             # control plane without pulling anything.
-            images = [ (pkgs.rke2_1_35.images-core-linux-amd64-tar-zst) ];
+            images = [ pkgs."rke2_${rke2Minor}".images-core-linux-amd64-tar-zst ];
           };
 
           # The drill runs the cluster-reset restore before rke2-server starts, so

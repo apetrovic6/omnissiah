@@ -90,7 +90,7 @@ let
 
       nixpkgs.overlays = [ self.overlays.rke2 ];
 
-      services.rke2.package = pkgs.rke2_1_35;
+      services.rke2.package = pkgs."rke2_${import ../taghmata/rke2/_version.nix}";
 
       # Calico's VXLAN traffic arrives on an interface other than the one the
       # route table would pick for the source address, so strict reverse-path
