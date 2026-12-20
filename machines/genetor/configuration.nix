@@ -211,11 +211,6 @@
   clan.core.networking.targetHost = "root@${self.lib.hosts.genetor}";
   nixpkgs.hostPlatform = "aarch64-darwin";
 
-  services.tailscale = {
-    enable = true;
-    overrideLocalDns = true;
-  };
-
   system.defaults = {
     dock.autohide = true;
 

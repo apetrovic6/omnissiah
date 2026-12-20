@@ -45,6 +45,43 @@
 
       yb = cfg.yabridge;
 
+      # What `pw-jack` does, baked into each program: PipeWire's libjack first
+      # on LD_LIBRARY_PATH, so a JACK client talks to PipeWire. This replaces
+      # services.pipewire.jack.enable, which nixpkgs deprecated because it sets
+      # LD_LIBRARY_PATH for the whole session. Desktop entries that name the
+      # binary by store path are pointed at the wrapper too, so launching from
+      # the menu goes through it as well.
+      pwJackLib = "${config.services.pipewire.package.jack}/lib";
+      withPwJack =
+        pkg:
+        pkgs.symlinkJoin {
+          name = "${pkg.name}-pw-jack";
+          # Every output it installs (man pages too), merged into one.
+          paths = map (o: pkg.${o}) (pkg.meta.outputsToInstall or [ "out" ]);
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            for f in "$out"/bin/*; do
+              [ -x "$f" ] && [ ! -d "$f" ] || continue
+              wrapProgram "$f" --prefix LD_LIBRARY_PATH : ${pwJackLib}
+            done
+            if [ -d "$out/share/applications" ]; then
+              for d in "$out"/share/applications/*.desktop; do
+                [ -e "$d" ] || continue
+                t=$(readlink -f "$d")
+                rm "$d"
+                sed "s|${pkg}/bin/|$out/bin/|g" "$t" > "$d"
+              done
+            fi
+          '';
+          # symlinkJoin drops meta, and getExe needs meta.mainProgram. The join
+          # has only `out`, so the outputs it merged must not be listed again.
+          meta = pkg.meta // {
+            outputsToInstall = [ "out" ];
+          };
+          passthru = pkg.passthru or { };
+        };
+      jackClients = pkgs: if cfg.jack then map withPwJack pkgs else pkgs;
+
       # The exact Wine that nixpkgs' yabridgectl wrapper puts on PATH
       # (wine-wow64-yabridge, currently 9.21), referenced by store path rather
       # than installed system-wide: a second `wine` on PATH would shadow
@@ -188,8 +225,10 @@
           type = types.bool;
           default = true;
           description = ''
-            Expose PipeWire's JACK implementation. Needed by Ardour, Carla and
+            Run the DAWs and tools as JACK clients of PipeWire: each of their
+            programs is wrapped like `pw-jack`. Needed by Ardour, Carla and
             Bitwig, and it makes them visible as nodes in qpwgraph for routing.
+            Anything else that speaks JACK can be started with `pw-jack <cmd>`.
 
             SoundCraft does NOT use this -- it only speaks ALSA (CoreAudio /
             WASAPI / ALSA / WebAudio), so it reaches PipeWire through the ALSA
@@ -412,8 +451,6 @@
           };
 
           services.pipewire = {
-            jack.enable = cfg.jack;
-
             # A separate drop-in rather than extending rocksmith.nix's
             # "92-low-latency": extraConfig.pipewire.<name> is a JSON-valued
             # option, so two modules defining the same name is an evaluation
@@ -428,9 +465,11 @@
           };
 
           environment.systemPackages =
-            cfg.daws
+            jackClients cfg.daws
             ++ cfg.plugins
-            ++ cfg.tools
+            ++ jackClients cfg.tools
+            # pw-jack itself, for JACK programs installed some other way.
+            ++ optionals cfg.jack [ config.services.pipewire.package.jack ]
             # yabridgectl finds libyabridge-chainloader-*.so by searching
             # NIX_PROFILES, and /run/current-system/sw is first in it, so simply
             # installing yabridge here is enough -- no `yabridgectl set --path`.

@@ -125,6 +125,11 @@ in
 
   programs.obsidian.enable = true;
 
+  # Stylix themes a Firefox-family browser only per named profile. Linux only:
+  # genetor's Home Manager has no stylix.
+  stylix.targets.firefox.profileNames = [ "apetrovic" ];
+  stylix.targets.librewolf.profileNames = [ "apetrovic" ];
+
   nixpkgs.config.allowUnfree = true;
 
   programs.git.settings.url."git@github.com:devzero-inc/".insteadOf =
