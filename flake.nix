@@ -149,7 +149,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    darwin = {
+    # Named nix-darwin on purpose: clan-core builds darwin machines with
+    # `inputs.nix-darwin or <its own>`, so under any other name genetor quietly
+    # used clan-core's pin (HOM-217).
+    nix-darwin = {
       url = "github:nix-darwin/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";
     };
