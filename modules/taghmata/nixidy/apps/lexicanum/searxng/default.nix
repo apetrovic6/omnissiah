@@ -56,7 +56,7 @@
                 containers = [
                   {
                     name = "searxng";
-                    image = "docker.io/searxng/searxng:2026.12.12-782b59810@sha256:d48dcf140e2ab93a253f4ecf68dde0eff4b358e7ca411b255827a5b3063b3fb2";
+                    image = "docker.io/searxng/searxng:2026.12.20-a2522c85b@sha256:28f72cb4c9b3c6d3e9cf597c76ffb73dbb29d17af5bf666a99d8dae41fe06774";
                     ports = [ { containerPort = 8080; } ];
                     volumeMounts = [
                       {
