@@ -32,6 +32,20 @@
         self.nixosModules.bluetooth
         self.nixosModules.virtualisation
         self.inputs.nix-index-database.nixosModules.default
+        {
+          options.services.imperium.greeter = lib.mkOption {
+            type = lib.types.enum [
+              "tuigreet"
+              "regreet"
+            ];
+            default = "tuigreet";
+            description = ''
+              The greetd greeter: tuigreet (text, in the console) or regreet
+              (GTK, in the cage kiosk compositor, themed by stylix). Set it
+              per machine to try one; both start niri.
+            '';
+          };
+        }
       ];
 
       # Strata file manager (magos strata-files): the package, and niri's
@@ -281,7 +295,9 @@
 
       services.greetd = {
         enable = true;
-        settings = {
+        # regreet brings its own default_session (cage running regreet, as
+        # the greeter user); setting a command here would replace it.
+        settings = lib.mkIf (config.services.imperium.greeter == "tuigreet") {
           default_session = {
             user = "apetrovic";
             command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd niri-session";
@@ -290,7 +306,7 @@
       };
 
       services.displayManager.regreet = {
-        enable = true;
+        enable = config.services.imperium.greeter == "regreet";
 
         settings = {
           background.path = config.stylix.image;

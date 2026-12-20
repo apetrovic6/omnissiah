@@ -198,6 +198,9 @@ in
   # Realtime groundwork already comes from the rocksmith module via the
   # "gaming" tag; this adds the plugin search paths, JACK, a buffer ceiling
   # for mixdown sessions, and the DAW/plugin set.
+  # Trying regreet; "tuigreet" (the default) switches back.
+  services.imperium.greeter = "regreet";
+
   services.imperium.proaudio = {
     enable = true;
     soundcraft.enable = true;
