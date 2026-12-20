@@ -303,6 +303,15 @@ in
                 # server runs this (not-yet-updated servers don't reinstall
                 # the chart), and once more after the last.
                 "--disable=rke2-metrics-server"
+                # New in RKE2 1.37: a CronJob that every 8 hours sends SUSE the
+                # cluster's version, node counts, CNI, ingress and OS (its
+                # chart's NOTES.txt) and fetches CVE notices back: telemetry
+                # we don't want. Disabled before the first 1.37 server starts,
+                # it is never installed. (1.37's other new chart, rke2-gateway-api-crd,
+                # stays: it takes over the Gateway API CRDs that
+                # rke2-traefik-crd 42 no longer ships, and Traefik's
+                # kubernetesGateway provider needs them.)
+                "--disable=rke2-security-responder"
               ];
 
               tokenFile = config.clan.core.vars.generators.taghmata-node-token.files.node-token.path;
