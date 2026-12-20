@@ -156,6 +156,25 @@
                         spec = pod // {
                           # The chart passes selector/tolerations to the server, but not affinity.
                           inherit affinity;
+                          # The CVE DB lives in an emptyDir, so a restarted server downloads
+                          # it again from ghcr.io before /healthz answers. The chart's
+                          # liveness probe allows ~105 s; a slower download got the container
+                          # killed mid-way and restarted from zero, forever (seen during the
+                          # RKE2 1.37 rollout, 2026-12-20). A startup probe holds liveness
+                          # off for up to 15 minutes.
+                          containers = [
+                            (
+                              server
+                              // {
+                                startupProbe = server.livenessProbe // {
+                                  initialDelaySeconds = 5;
+                                  periodSeconds = 10;
+                                  failureThreshold = 90;
+                                };
+                              }
+                            )
+                          ]
+                          ++ builtins.tail pod.containers;
                           volumes =
                             map (
                               volume: if volume.name == "data" then volume // { emptyDir.sizeLimit = "5Gi"; } else volume
