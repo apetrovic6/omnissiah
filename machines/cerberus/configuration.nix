@@ -37,7 +37,7 @@
 
   services.qemuGuest.enable = true;
 
-  nixpkgs.config.allowUnfree = true; # can't set with external pkgs from pkgsForSystem
+  nixpkgs.config.allowUnfree = true;
 
   nix = {
     gc = {

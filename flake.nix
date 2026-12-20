@@ -255,21 +255,11 @@
       noosphere = import ./modules/cartographa/_noosphere-values.nix;
 
       # https://docs.clan.lol/guides/flake-parts
-      clan = {
-        imports = [ ./clan.nix ];
-        pkgsForSystem =
-          system:
-          import inputs.nixpkgs {
-            inherit system;
-            config = {
-              allowUnfree = true;
-              allowInsecurePredicate = pkg: inputs.nixpkgs.lib.getName pkg == "librewolf";
-              permittedInsecurePackages = [ "librewolf-151.0.2-1" ];
-              # PipeASIO (Rocksmith, via nixos-rocksmith overlay) builds against
-              # Wine's MSVC cross-toolchain → xwin-fetch-msvc requires this.
-              microsoftVisualStudioLicenseAccepted = true;
-            };
-          };
-      };
+      #
+      # No clan.pkgsForSystem: clan-core applies it only to the vars-generator
+      # builds, never to the machines (HOM-217). Each machine sets its own
+      # nixpkgs.config: workstation-host (unfree, the MSVC licence for
+      # PipeASIO), rocksmith, cerberus, phalanx, genetor.
+      clan.imports = [ ./clan.nix ];
     };
 }
