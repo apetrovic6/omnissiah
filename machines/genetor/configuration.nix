@@ -16,6 +16,8 @@
   # The tiling desktop, like the workstations' niri: AeroSpace, SketchyBar and
   # JankyBorders, Option as Mod (magos modules/features/darwin-desktop.nix).
   magos.darwinDesktop.enable = true;
+  # Trying Spaceman (a Homebrew cask) instead of AeroSpace; "aerospace" switches back.
+  magos.darwinDesktop.windowManager = "spaceman";
 
   # Per-session Claude subscription (`claude-as <id>`); see modules/stc/_workstation.nix.
   magos.claudeAccounts = {
