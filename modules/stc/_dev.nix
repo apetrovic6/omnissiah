@@ -9,7 +9,7 @@
 {
   _class = "clan.service";
   manifest.name = "dev";
-  manifest.readme = "";
+  manifest.readme = "Development tools (tag `dev`).";
 
   roles.default.description = "Dev related tools";
 

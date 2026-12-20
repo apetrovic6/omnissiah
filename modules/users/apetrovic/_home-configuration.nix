@@ -205,9 +205,17 @@ in
     };
   };
 
+  # Linux only (genetor's default is Library/Application Support/Firefox): the
+  # legacy default, written out; the new one only applies from home.stateVersion
+  # 26.05. Moving to XDG means moving ~/.mozilla/firefox.
+  programs.firefox.configPath = ".mozilla/firefox";
+
   programs.yazi = {
     enable = true;
     enableBashIntegration = true;
+    # The legacy default, written out: the new one (`y`) only applies from
+    # home.stateVersion 26.05, and this keeps the `yy` muscle memory.
+    shellWrapperName = "yy";
     # enableZshIntegration = true;
   };
 

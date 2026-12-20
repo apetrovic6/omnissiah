@@ -1,7 +1,7 @@
 {
   _class = "clan.service";
   manifest.name = "gaming";
-  manifest.readme = "";
+  manifest.readme = "Gaming: Steam, Rocksmith and friends (tag `gaming`).";
 
   roles.default.description = "Gaming stuff";
 

@@ -21,7 +21,7 @@
 
   home-manager.users.apetrovic = {
     imports = [
-      (if pkgs.stdenv.isDarwin then ./_home-darwin.nix else self.homeModules.apetrovic)
+      (if pkgs.stdenv.hostPlatform.isDarwin then ./_home-darwin.nix else self.homeModules.apetrovic)
     ];
   };
 }
