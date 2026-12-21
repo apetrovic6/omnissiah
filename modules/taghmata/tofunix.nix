@@ -88,6 +88,13 @@
               hash = "sha256-JCothBVu4Pu9fbZzlfTD4EWKU12UTC5RCGykVw34hOM=";
             };
             # Lidarr 1.13.0 cannot decode the live API's UsenetDownloadProtocol.
+            # MikroTik RouterOS, used only by the network configuration
+            # (./_tofunix/network). Every configuration requires every pinned
+            # provider, so the two share one lock file.
+            "terraform-routeros/routeros" = {
+              version = "1.99.1";
+              hash = "sha256-JH34oqdFSq1l7fdBlITOuILzCipFPrmae2Mk56aDG1Q=";
+            };
           };
           providerRegistry = "registry.opentofu.org";
           providerArgs = lib.mapAttrs (
