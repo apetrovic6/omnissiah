@@ -3567,7 +3567,10 @@ once. The same steps adopt any user made in the UI:
 1. `clan vars generate terra --generator tofunix-pocketid-owner` (any
    fabricator carries the shared tofunix generators) and type the
    account's current username, email, first and last name exactly; a
-   difference shows up as a change in the plan.
+   difference shows up as a change in the plan. For a new user, declare the
+   relic and generate its var in the same commit: the devshell evaluates
+   the tofu config, so it fails while the var is missing. Run clan without
+   it then: `nix shell --inputs-from . clan-core#clan-cli -c clan vars generate ...`.
 2. Copy the user's ID from Settings, Administration, Users, the user (the
    last part of the URL).
 3. `nix run .#tofunix -- import pocketid_user.manjo <id>`.
