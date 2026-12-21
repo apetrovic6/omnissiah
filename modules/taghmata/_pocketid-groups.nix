@@ -26,6 +26,16 @@
     name = "developers";
     friendly_name = "Developers";
   };
+  # Made in the UI before tofu managed groups, and imported (docs/manual.md
+  # "Pocket ID users"). No app in this repository matches on them yet.
+  owner = {
+    name = "Owner";
+    friendly_name = "Owner";
+  };
+  noosphere = {
+    name = "noosphere";
+    friendly_name = "Noosphere";
+  };
   # cluster-admin on taghmata through kubectl's OIDC login (HOM-177): the
   # apiserver prefixes the claim, so RBAC binds the Group `oidc:k8s-admins`
   # (nixidy app kube-access). Only the owner belongs to it; a separate group,
