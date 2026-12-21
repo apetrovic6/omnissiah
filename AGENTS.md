@@ -8,8 +8,18 @@ layout.
 
 Must-know rules:
 
-- **kubectl only with `--context default`.** The default kubeconfig context is
-  a work cluster, not this one. Every kubectl call, every time.
+- **kubectl: name the context, every call.** The current kubeconfig context
+  is a work cluster, not this one.
+  - **Reads: `--context taghmata-ro`.** The read-only ServiceAccount
+    (`/etc/kube/omnissiah.yaml`): no Secrets, no writes, no exec.
+  - **Writes and server dry-runs: `--context default`,** which is the owner's
+    Pocket ID login (cluster-admin). Use it only for a change the owner asked
+    for. A server dry-run needs the real create permission, so it can't run
+    read-only. If no login is cached, kubelogin opens the owner's browser:
+    ask before that.
+  - Break glass, when Pocket ID is down: `ssh root@<fabricator>` with
+    `kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml`, only when the owner
+    says so. docs/manual.md "kubectl login through Pocket ID (HOM-177)".
 - **Stage explicit paths.** Never `git add -A`, `git add .` or `git commit -a`;
   checkouts are shared.
 - **Format before any PR:** `nix fmt -- --fail-on-change <changed files>`.

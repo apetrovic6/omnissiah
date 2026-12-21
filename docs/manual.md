@@ -265,7 +265,25 @@ kubernetes provider reads this file's `default` context.
   break-glass kubeconfig until the offline kit has one.
 - **Agents:** a cached Pocket ID login is the owner's, and anything running
   as apetrovic can use it. The `taghmata-ro` context guards against accidents,
-  not against a hostile process.
+  not against a hostile process. AGENTS.md sends agents' reads to
+  `taghmata-ro` and their writes and server dry-runs to `default`, only for
+  changes the owner asked for.
+
+**Switching a workstation over,** once it runs the declared kubeconfig
+(phalanx, enginseer, genetor):
+
+1. Keep the old file: `cp ~/.kube/config ~/.kube/config.pre-hom177`. Its
+   `default` entries hold the RKE2 admin certificate, the break glass until
+   the offline kit has one (HOM-162); store a copy there.
+2. Delete the old entries:
+   `kubectl config delete-context default; kubectl config delete-user default; kubectl config delete-cluster default`.
+   Check the names first with `kubectl config get-contexts`: only the three
+   called `default` that point at `k8s.omnissiah.internal` go.
+3. `kubectl --context default auth whoami` opens the browser once, then shows
+   `oidc:<you>` in `oidc:k8s-admins`. `kubectl --context taghmata-ro auth whoami`
+   shows `system:serviceaccount:kube-access:agent-readonly`.
+4. `nix run .#tofunix -- plan` logs in the same way (the kubernetes provider
+   reads `/etc/kube/omnissiah.yaml`).
 
 ### Image pulls: Spegel, then zot (HOM-121)
 
