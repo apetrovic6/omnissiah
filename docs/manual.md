@@ -3573,7 +3573,12 @@ once. The same steps adopt any user made in the UI:
    it then: `nix shell --inputs-from . clan-core#clan-cli -c clan vars generate ...`.
 2. Copy the user's ID from Settings, Administration, Users, the user (the
    last part of the URL).
-3. `nix run .#tofunix -- import pocketid_user.manjo <id>`.
+3. `nix run .#tofunix -- import pocketid_user.manjo <id>`. Import any
+   group the user is in that tofu doesn't know yet first, the same way, with
+   its ID from Settings, Administration, Groups:
+   `nix run .#tofunix -- import pocketid_group.<key> <id>`. The owner's
+   `owner` and `noosphere` groups came in like that. A group's `custom_claims`
+   are authoritative too.
 4. `nix run .#tofunix -- plan`. For the owner, the only change it may show is
    the new group being added to `groups` (its ID appearing). Anything else, a
    group leaving, `is_admin` or `email_verified` turning false, a locale or custom claim being

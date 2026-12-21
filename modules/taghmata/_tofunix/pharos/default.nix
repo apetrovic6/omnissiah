@@ -55,7 +55,8 @@
       ref.pocketid_group.admin.id
       ref.pocketid_group.argocd_admins.id
       ref.pocketid_group.users.id
-      ref.pocketid_group.developers.id
+      ref.pocketid_group.owner.id
+      ref.pocketid_group.noosphere.id
       ref.pocketid_group.k8s_admins.id
     ];
     lifecycle.prevent_destroy = true;
