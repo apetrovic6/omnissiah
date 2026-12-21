@@ -3,6 +3,7 @@ result-*
 .direnv/
 # OpenTofu/Terraform
 .terraform/
+.terraform-network/
 terraform.tfstate
 # Python bytecode caches (running the hermes helper tests creates them)
 __pycache__/
