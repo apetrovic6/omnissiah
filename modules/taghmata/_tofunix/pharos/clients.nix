@@ -61,6 +61,23 @@ in
       clientId = "argocd-cli";
     };
 
+    # kubectl through kubelogin (`kubectl oidc-login`), HOM-177: public PKCE,
+    # no secret on the workstation. The callbacks are kubelogin's defaults
+    # (it tries 8000, then 18000). The apiserver takes the tokens with
+    # audience `kubernetes` and maps `groups` with the `oidc:` prefix; the
+    # cluster-admin binding is in the nixidy app kube-access.
+    kubernetes = {
+      name = "Kubernetes";
+      url = "https://k8s.omnissiah.internal:6443";
+      callbacks = [
+        "http://localhost:8000"
+        "http://localhost:18000"
+      ];
+      groups = [ "k8s_admins" ];
+      public = true;
+      clientId = "kubernetes";
+    };
+
     karakeep = {
       name = "karakeep";
       url = "https://karakeep.${domain}";
