@@ -41,24 +41,38 @@
           path = [ pkgs.kubectl ];
           environment.KUBECONFIG = "/etc/rancher/rke2/rke2.yaml";
           serviceConfig.Type = "oneshot";
+          # Each chart on its own: NixOS starts the script with `set -e`, so a bare
+          # failing command would stop the loop and leave the other charts in it.
+          # Errors go to the journal and fail the unit; the timer runs it again.
           script = ''
             set -uo pipefail
+            rc=0
             for chart in ${lib.escapeShellArgs charts}; do
-              # Absent (not installed yet, or the API isn't up): nothing to do.
-              force=$(kubectl -n kube-system --request-timeout=20s get helmchart "$chart" \
-                -o jsonpath='{.spec.forceConflicts}' 2>/dev/null) || continue
+              # --ignore-not-found: a chart that isn't installed (yet) prints nothing.
+              if ! force=$(kubectl -n kube-system --request-timeout=20s get helmchart "$chart" \
+                --ignore-not-found -o jsonpath='{.spec.forceConflicts}'); then
+                echo "$chart: could not read the HelmChart" >&2
+                rc=1
+                continue
+              fi
               if [ "$force" = true ]; then
-                kubectl -n kube-system --request-timeout=20s patch helmchart "$chart" \
-                  --type merge -p '{"spec":{"forceConflicts":false}}'
+                if kubectl -n kube-system --request-timeout=20s patch helmchart "$chart" \
+                  --type merge -p '{"spec":{"forceConflicts":false}}'; then
+                  echo "$chart: forceConflicts set to false"
+                else
+                  rc=1
+                fi
               fi
               kubectl -n kube-system --request-timeout=20s delete secret --ignore-not-found \
-                -l "owner=helm,name=$chart,status=failed"
+                -l "owner=helm,name=$chart,status=failed" || rc=1
             done
+            exit "$rc"
           '';
         };
 
-        # Soon after boot, then every 5 minutes: rke2-server rewrites the
-        # charts on start, and the loop meanwhile only costs failed Secrets.
+        # 5 minutes after boot, then 5 minutes after each run: rke2-server
+        # rewrites the charts on start, and the loop meanwhile only costs failed
+        # Secrets. The timer keeps firing after a failed run.
         systemd.timers.rke2-helmchart-force-conflicts = {
           wantedBy = [ "timers.target" ];
           timerConfig = {

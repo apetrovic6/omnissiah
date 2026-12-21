@@ -217,13 +217,18 @@ Rollout, per fabricator:
 
 1. `clan machines update <node>`.
 2. etcd 3/3 and the node Ready. The RKE2 1.37 HelmChart stopgap, which a
-   server restart undoes, comes back by itself within 5 minutes:
+   server restart undoes, comes back by itself:
    `rke2-helmchart-force-conflicts.timer` on every server
    (`modules/taghmata/rke2/helmchart-force-conflicts.nix`) sets
    `spec.forceConflicts` back to false on RKE2's HelmCharts for the Gateway
    API CRDs, the Multus CRDs and the runtime classes, and deletes their failed
-   release Secrets. To do it at once:
-   `systemctl start rke2-helmchart-force-conflicts` on the node.
+   release Secrets. It runs 5 minutes after boot and then every 5 minutes (plus
+   up to 30 s) after its last run, on all three servers, so the fix usually
+   lands within about 5 minutes of a restart and at most about 10. To do it at
+   once: `systemctl start rke2-helmchart-force-conflicts` on any server, after
+   rke2-server is up (before RKE2 has re-applied the charts it finds nothing to
+   fix). `journalctl -u rke2-helmchart-force-conflicts` shows what it did; a
+   failed run names the chart it couldn't read or fix.
 3. The pod mounts the file once:
    `kubectl --context default -n kube-system get pod kube-apiserver-<node> -o json | jq '[.spec.volumes[] | select(.hostPath.path == "/etc/rancher/rke2/authentication-config.yaml")] | length'`
    is `1`.
