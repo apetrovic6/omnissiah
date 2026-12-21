@@ -26,4 +26,12 @@
     name = "developers";
     friendly_name = "Developers";
   };
+  # cluster-admin on taghmata through kubectl's OIDC login (HOM-177): the
+  # apiserver prefixes the claim, so RBAC binds the Group `oidc:k8s-admins`
+  # (nixidy app kube-access). Only the owner belongs to it; a separate group,
+  # so being in Admin does not by itself grant the cluster.
+  k8s_admins = {
+    name = "k8s-admins";
+    friendly_name = "Kubernetes Admins";
+  };
 }
