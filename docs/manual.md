@@ -164,10 +164,12 @@ CoreDNS publish the name). It works with any one control-plane node up.
   Adding a SAN restarts rke2-server, one server at a time with etcd 3/3 between.
 - **Which node has it:** `ip -br -4 addr | grep 192.168.1.12/32` on the
   fabricators, or `journalctl -u keepalived` (look for `Entering MASTER STATE`).
-- **Failover test:** `systemctl stop rke2-server` on the holder, while
+- **Failover test:** `systemctl stop keepalived` on the holder, while
   `kubectl --context default get --raw /readyz` loops against the VIP. It
   should fail for a few seconds at most, then the VIP is on another node.
-  Start rke2-server again afterwards and wait for etcd 3/3.
+  Start keepalived again afterwards. Stopping rke2-server is not a test: it
+  leaves the kube-apiserver container running, so `/readyz` stays green and
+  the VIP never moves.
 - **Kubeconfig:** the `default` cluster's `server:` is
   `https://k8s.omnissiah.internal:6443`. If DNS is the problem, use
   `--server https://192.168.1.12:6443` or a node IP (each cert covers its own
@@ -183,6 +185,57 @@ CoreDNS publish the name). It works with any one control-plane node up.
   `journalctl -u firewall | grep "Reload failed"`.
 - **No VRRP authentication:** as with MetalLB's ARP, anything on the LAN could
   claim the address.
+
+#### kubectl login through Pocket ID (HOM-177)
+
+The apiserver accepts ID tokens from Pocket ID's `kubernetes` client
+(tofunix `pharos/clients.nix`, public with PKCE, callbacks on localhost
+8000 and 18000, only the Kubernetes Admins group may log in).
+`modules/taghmata/rke2/oidc-authn.nix` writes
+`/etc/rancher/rke2/authentication-config.yaml`, a structured
+AuthenticationConfiguration passed as
+`--kube-apiserver-arg=authentication-config=...`.
+
+- **Who you are:** `oidc:<preferred_username>`, in groups
+  `oidc:<group name>`. The nixidy app `kube-access` binds `oidc:k8s-admins`
+  to cluster-admin. Pocket ID puts the group's name, not its key, in the
+  `groups` claim, and only when the `groups` scope is asked for.
+- **When Pocket ID is down:** OIDC logins fail; nothing else does. The
+  apiserver starts without it and retries discovery, and client certificates
+  and ServiceAccount tokens are separate authenticators. Break glass is the
+  admin kubeconfig on any fabricator,
+  `ssh root@<fabricator> kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml`.
+- **CA:** the issuer's certificate is checked against the whole
+  `pkgs.cacert` bundle, embedded in the file. The pod's `/etc/ssl/certs` is
+  the host's, whose NixOS symlinks point at `/etc/static`, outside the pod.
+- **Changing it** restarts rke2-server (restartTriggers): the API on that
+  node is gone for a minute and etcd loses a member. Roll out like a SAN
+  change: one fabricator at a time (mars, phobos, terra), each one fully back
+  before the next.
+
+Rollout, per fabricator:
+
+1. `clan machines update <node>`.
+2. etcd 3/3 and the node Ready. Then the RKE2 1.37 HelmChart stopgap, which
+   a server restart undoes: set `spec.forceConflicts` to false on RKE2's
+   HelmCharts for the Gateway API CRDs, the Multus CRDs and the runtime
+   classes (kube-system), and delete their failed release Secrets
+   (`-l owner=helm,status=failed`).
+3. The pod mounts the file once:
+   `kubectl --context default -n kube-system get pod kube-apiserver-<node> -o json | jq '[.spec.volumes[] | select(.hostPath.path == "/etc/rancher/rke2/authentication-config.yaml")] | length'`
+   is `1`.
+4. No JWT or x509 errors:
+   `kubectl --context default -n kube-system logs kube-apiserver-<node> | grep -iE 'jwt|oidc|x509' | tail`.
+5. `/readyz` doesn't depend on Pocket ID:
+   `kubectl --context default get --raw '/readyz?verbose' --server https://<node IP>:6443`
+   lists no authenticator check (keepalived follows `/readyz`).
+6. Once a node has it, an OIDC login works against that node's IP:
+   `kubectl oidc-login get-token --oidc-issuer-url=https://id.noosphere.uk --oidc-client-id=kubernetes --oidc-extra-scope=groups,profile,email`
+   then `kubectl --server https://<node IP>:6443 --token <id_token> auth whoami`
+   shows `oidc:<you>` and `oidc:k8s-admins`.
+
+Rollback: revert the module and deploy one fabricator at a time; the flag and
+file disappear together.
 
 ### Image pulls: Spegel, then zot (HOM-121)
 
