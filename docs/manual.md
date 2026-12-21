@@ -237,6 +237,36 @@ Rollout, per fabricator:
 Rollback: revert the module and deploy one fabricator at a time; the flag and
 file disappear together.
 
+**The declared kubeconfig** (`modules/rites/kube-access.nix`,
+`services.imperium.kubeAccess`) is `/etc/kube/omnissiah.yaml`, and
+`KUBECONFIG=$HOME/.kube/config:/etc/kube/omnissiah.yaml`. One cluster,
+`taghmata` (the VIP, with RKE2's public server CA committed under
+`modules/rites/_kube-access/`), and two contexts:
+
+| Context | Who | Where |
+|---|---|---|
+| `default` | The owner, through Pocket ID: kubelogin's `get-token`, the token cached in the keyring (gnome-keyring, the Keychain on genetor) | phalanx, enginseer, genetor |
+| `taghmata-ro` | Agents: the ServiceAccount `kube-access/agent-readonly`, read-only, no Secrets | phalanx, enginseer, stygies (apetrovic and hermes), ryza (hermes) |
+
+The file's own current context is `taghmata-ro` wherever it exists, so a bare
+`kubectl` with no `~/.kube/config` never starts as cluster-admin. tofunix's
+kubernetes provider reads this file's `default` context.
+
+- **The token** is the shared clan var `kube-agent-token`, set once by pipe
+  (the hidden prompt mangles long tokens):
+  `kubectl --context default -n kube-access get secret agent-readonly-token -o jsonpath='{.data.token}' | base64 -d | clan vars set phalanx kube-agent-token/token`.
+  Revoke it by deleting that Secret (the token controller mints a new one),
+  then set the var again and deploy the four machines.
+- **The old entries:** `~/.kube/config` comes first, so its own `default`
+  cluster, user and context (the RKE2 admin certificate) hide the new
+  `default` until they're deleted:
+  `kubectl config delete-context default`, `kubectl config delete-user default`,
+  `kubectl config delete-cluster default`. Keep a copy first; it's the
+  break-glass kubeconfig until the offline kit has one.
+- **Agents:** a cached Pocket ID login is the owner's, and anything running
+  as apetrovic can use it. The `taghmata-ro` context guards against accidents,
+  not against a hostile process.
+
 ### Image pulls: Spegel, then zot (HOM-121)
 
 Every node's `/etc/rancher/rke2/registries.yaml`

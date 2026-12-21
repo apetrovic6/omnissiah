@@ -18,6 +18,15 @@
         self.nixosModules.flatpak
         self.nixosModules.sccache
         self.nixosModules.github-token
+        # /etc/kube/omnissiah.yaml: the Pocket ID login (`default`) and the
+        # agents' read-only context (`taghmata-ro`), HOM-177.
+        self.nixosModules.kube-access
+        {
+          services.imperium.kubeAccess = {
+            enable = true;
+            readOnly.enable = true;
+          };
+        }
         # `fj` (forgejo-cli), logged in to both forges from the fj-tokens var.
         self.nixosModules.fj-login
         self.nixosModules.awscli
