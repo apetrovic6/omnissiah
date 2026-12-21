@@ -88,10 +88,11 @@ in
       };
     };
 
-    # taghmata, for the Secrets that hand OIDC credentials to the apps. The
-    # context is named because the workstation's current one is not taghmata.
+    # taghmata, for the Secrets that hand OIDC credentials to the apps: the
+    # declared kubeconfig's `default` context, the owner's Pocket ID login
+    # (modules/rites/kube-access.nix), whatever ~/.kube/config holds.
     kubernetes.default = {
-      config_path = "~/.kube/config";
+      config_path = "/etc/kube/omnissiah.yaml";
       config_context = "default";
     };
   };

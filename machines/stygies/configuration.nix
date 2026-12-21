@@ -37,6 +37,7 @@ in
   # The Forgejo bot credentials (HOM-17) and the work coder's company forges
   # (HOM-36); the hermes user and group are below.
   imports = [
+    self.nixosModules.kube-access
     ./backup.nix
     ./disko.nix
     ./network.nix
@@ -81,6 +82,18 @@ in
     Persistent = false;
     RandomizedDelaySec = 0;
     AccuracySec = "1min";
+  };
+
+  # Agents only: the read-only context, no Pocket ID login (HOM-177). The
+  # owner's agents read the token as apetrovic, Hermes' terminal as hermes.
+  services.imperium.kubeAccess = {
+    enable = true;
+    oidc.enable = false;
+    readOnly = {
+      enable = true;
+      group = "hermes";
+    };
+    homeLinks.hermes = config.users.users.hermes.home;
   };
 
   users.groups.hermes = { };

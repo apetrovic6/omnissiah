@@ -11,7 +11,11 @@
     ../../modules/users/apetrovic/_home-darwin.nix
     self.inputs.magos.darwinModules.claude-accounts
     self.inputs.magos.darwinModules.desktop
+    self.darwinModules.kube-access
   ];
+
+  # kubectl's Pocket ID login to taghmata, context `default` (HOM-177).
+  services.imperium.kubeAccess.enable = true;
 
   # The tiling desktop, like the workstations' niri: AeroSpace, SketchyBar and
   # JankyBorders, Option as Mod (magos modules/features/darwin-desktop.nix).

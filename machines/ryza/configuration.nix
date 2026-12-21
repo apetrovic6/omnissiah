@@ -2,9 +2,15 @@
 # mars. The VM itself is declared in tofunix
 # (modules/taghmata/_tofunix/manufactorum.nix); this is what runs inside it.
 # Meant for CI runners for both forges and for the always-on agent.
-{ lib, self, ... }:
+{
+  lib,
+  pkgs,
+  self,
+  ...
+}:
 {
   imports = [
+    self.nixosModules.kube-access
     self.nixosModules.blocky
     self.nixosModules.impermanence
     ./network.nix
@@ -17,6 +23,19 @@
 
   # omnissiah Renovate (docs/manual.md "Renovate"), pilot phase: dry run passed 2026-12-11
   # (one SearXNG image update, render artifacts OK). Runs with the weekly timer.
+  # Hermes' own terminal: the read-only context only (HOM-177). Its services
+  # never read KUBECONFIG, so ~/.kube/config links to the declared file.
+  services.imperium.kubeAccess = {
+    enable = true;
+    oidc.enable = false;
+    readOnly = {
+      enable = true;
+      owner = "hermes";
+    };
+    homeLinks.hermes = "/var/lib/hermes";
+  };
+  services.imperium.hermes.extraPackages = [ pkgs.kubectl ];
+
   services.imperium.renovateOmnissiah.enable = true;
 
   # A strict ephemeral root (disko.nix): only /nix and /persist survive a
