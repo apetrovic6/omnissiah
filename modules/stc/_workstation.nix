@@ -392,13 +392,13 @@
 
           herdr
           herdr-desktop
-          (self.inputs.magos.packages.${system}.opencode)
-          (self.inputs.magos.packages.${system}.nautili)
-          (self.inputs.magos.inputs.llm-agents.packages.${system}.hermes-desktop)
+          (self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.opencode)
+          (self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.nautili)
+          (self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.hermes-desktop)
           # Not re-exported by magos (it only wraps the CLI), so straight from
           # the nautili input magos follows (flake.nix), which keeps the two on
           # the same rev.
-          (self.inputs.nautili.packages.${system}.nautili-desktop)
+          (self.inputs.nautili.packages.${pkgs.stdenv.hostPlatform.system}.nautili-desktop)
           python3Packages.huggingface-hub
 
           # neomutt

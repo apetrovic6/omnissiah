@@ -46,6 +46,10 @@
     sabnzbd-tui = {
       url = "git+https://forge.noosphere.uk/manjo/sabnzbd-tui";
       inputs.nixpkgs.follows = "nixpkgs";
+      # naersk brought its own nixpkgs: a second nixpkgs evaluated for one
+      # TUI, and the stdenv.isLinux/isDarwin deprecation warnings on every
+      # phalanx deploy came from it and its old rust-overlay/fenix pins.
+      inputs.naersk.inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
       inputs.treefmt-nix.follows = "treefmt-nix";
     };

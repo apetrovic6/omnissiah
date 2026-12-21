@@ -129,6 +129,10 @@ in
   # genetor's Home Manager has no stylix.
   stylix.targets.firefox.profileNames = [ "apetrovic" ];
   stylix.targets.librewolf.profileNames = [ "apetrovic" ];
+  # No river here (niri is the compositor). The target still set
+  # wayland.windowManager.river.settings, which Home Manager renamed to
+  # river-classic ahead of stylix, so every evaluation warned.
+  stylix.targets.river.enable = false;
 
   nixpkgs.config.allowUnfree = true;
 
