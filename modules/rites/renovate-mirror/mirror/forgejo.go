@@ -59,6 +59,13 @@ type PR struct {
 	Base    *Branch `json:"base"`
 }
 
+// Comment is a comment on an issue or pull request (Forgejo serves a PR's comments under issues).
+type Comment struct {
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
+	User *User  `json:"user"`
+}
+
 type SyncForkInfo struct {
 	Allowed    bool   `json:"allowed"`
 	ForkCommit string `json:"fork_commit"`
@@ -257,6 +264,24 @@ func (c *Client) Pulls(full, state, poster string) ([]PR, error) {
 	}
 	return nil, fmt.Errorf("Forgejo %s pulls: more than %d pages", full, maxPages)
 }
+
+// Comments lists a pull request's comments, all pages; it ends on an empty page.
+func (c *Client) Comments(full string, number int64) ([]Comment, error) {
+	var all []Comment
+	for page := 1; page <= maxPages; page++ {
+		q := url.Values{"page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(pageLimit)}}
+		var rows []Comment
+		if err := c.do("GET", fmt.Sprintf("%s/issues/%d/comments", repoPath(full), number), q, nil, http.StatusOK, &rows); err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			return all, nil
+		}
+		all = append(all, rows...)
+	}
+	return nil, fmt.Errorf("Forgejo %s#%d comments: more than %d pages", full, number, maxPages)
+}
+
 func (c *Client) CreatePull(full string, fields map[string]any) (PR, error) {
 	var pr PR
 	err := c.do("POST", repoPath(full)+"/pulls", nil, fields, http.StatusCreated, &pr)

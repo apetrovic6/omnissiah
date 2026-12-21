@@ -186,12 +186,51 @@ func parseMarker(body string) (marker, bool) {
 	return marker{forkPR: n, head: m[2]}, true
 }
 
-// upstreamBody is the marker, a line that says where the PR comes from, and the fork PR's body.
-func (m *Mirror) upstreamBody(fork PR) string {
+// upstreamBody is the marker, a line that says where the PR comes from, Renovate's artifact problem if it
+// has one, and the fork PR's body.
+func (m *Mirror) upstreamBody(fork PR, problem string) string {
+	held := ""
+	if problem != "" {
+		held = "> [!WARNING]\n> Renovate could not update this branch's artifacts (its comment on the fork's " +
+			"pull request, quoted below), so the change is incomplete: a nixidy bump without its render, a " +
+			"lock file left behind. The title starts with `" + wipPrefix + "` so Forgejo refuses the merge. " +
+			"Renovate retries when the branch needs an update (or on the fork PR's retry checkbox); once its " +
+			"comment is gone, the next mirror run drops the prefix.\n\n" + problem + "\n\n---\n\n"
+	}
 	return fmt.Sprintf("<!-- renovate-mirror fork-pr=%d head=%s -->\n"+
 		"> Mirrored from %s (Renovate in %s, its pull request #%d). Merge or close it here: "+
 		"a close here also closes the fork's, so Renovate skips this update. The checkboxes below work "+
-		"only in the fork's pull request.\n\n%s", fork.Number, fork.Head.Sha, fork.HTMLURL, m.Cfg.Fork, fork.Number, fork.Body)
+		"only in the fork's pull request.\n\n%s%s", fork.Number, fork.Head.Sha, fork.HTMLURL, m.Cfg.Fork, fork.Number, held, fork.Body)
+}
+
+// Renovate's comment when postUpgradeTasks or a lock file update fails ("You probably do not want to merge
+// this PR as-is"). Renovate deletes it once the artifacts succeed, so a present one is current.
+const artifactProblemHeading = "### ⚠️ Artifact update problem"
+
+// Forgejo's default work-in-progress prefix: a PR titled with it can't be merged.
+const wipPrefix = "WIP: "
+
+// artifactProblem is the bot's own artifact-problem comment on the fork PR, or "". Only the bot's comments
+// count: anyone who can comment on the fork must not be able to hold or release an upstream PR.
+func (m *Mirror) artifactProblem(fpr PR) (string, error) {
+	comments, err := m.API.Comments(m.Cfg.Fork, fpr.Number)
+	if err != nil {
+		return "", err
+	}
+	problem := ""
+	for _, c := range comments {
+		if c.User != nil && c.User.ID == m.me.ID && strings.HasPrefix(strings.TrimSpace(c.Body), artifactProblemHeading) {
+			problem = strings.TrimSpace(c.Body) // the latest one wins
+		}
+	}
+	return problem, nil
+}
+
+func upstreamTitle(fpr PR, problem string) string {
+	if problem != "" {
+		return wipPrefix + fpr.Title
+	}
+	return fpr.Title
 }
 
 var shaRe = regexp.MustCompile(`\A[0-9a-f]{40,64}\z`)
@@ -283,12 +322,12 @@ func (m *Mirror) Mirror() error {
 }
 
 // syncUpstream brings an open upstream PR's title and body in line with its fork PR.
-func (m *Mirror) syncUpstream(pr, fpr PR) error {
+func (m *Mirror) syncUpstream(pr, fpr PR, problem string) error {
 	fields := map[string]any{}
-	if pr.Title != fpr.Title {
-		fields["title"] = fpr.Title
+	if title := upstreamTitle(fpr, problem); pr.Title != title {
+		fields["title"] = title
 	}
-	if body := m.upstreamBody(fpr); pr.Body != body {
+	if body := m.upstreamBody(fpr, problem); pr.Body != body {
 		fields["body"] = body
 	}
 	if len(fields) == 0 {
@@ -303,9 +342,13 @@ func (m *Mirror) syncUpstream(pr, fpr PR) error {
 
 func (m *Mirror) mirrorOne(fpr PR, upstream []PR) error {
 	branch := fpr.Head.Ref
+	problem, err := m.artifactProblem(fpr)
+	if err != nil {
+		return err
+	}
 	for _, pr := range upstream {
 		if pr.Head.Ref == branch && pr.State == "open" {
-			return m.syncUpstream(pr, fpr)
+			return m.syncUpstream(pr, fpr, problem)
 		}
 	}
 	for _, pr := range upstream {
@@ -328,11 +371,11 @@ func (m *Mirror) mirrorOne(fpr PR, upstream []PR) error {
 	created, err := m.API.CreatePull(m.Cfg.Upstream, map[string]any{
 		"head":  m.me.Login + ":" + branch,
 		"base":  m.Cfg.Base,
-		"title": fpr.Title,
-		"body":  m.upstreamBody(fpr),
+		"title": upstreamTitle(fpr, problem),
+		"body":  m.upstreamBody(fpr, problem),
 	})
 	if isStatus(err, http.StatusConflict) {
-		return m.conflict(fpr)
+		return m.conflict(fpr, problem)
 	}
 	if err != nil {
 		return err
@@ -355,7 +398,7 @@ func (e *blockedError) Error() string {
 // poster-filtered listing didn't show. Anyone who can read the fork can open one. The mirror adopts it only
 // if it is its own (ownUpstream); anyone else's is left alone and logged, and the branch is reported as
 // blocked (Mirror fails the run once the other branches are done).
-func (m *Mirror) conflict(fpr PR) error {
+func (m *Mirror) conflict(fpr PR, problem string) error {
 	open, err := m.API.Pulls(m.Cfg.Upstream, "open", "")
 	if err != nil {
 		return err
@@ -367,7 +410,7 @@ func (m *Mirror) conflict(fpr PR) error {
 		}
 		if m.ownUpstream(pr) {
 			m.logf("adopting %s#%d for %s#%d", m.Cfg.Upstream, pr.Number, m.Cfg.Fork, fpr.Number)
-			return m.syncUpstream(pr, fpr)
+			return m.syncUpstream(pr, fpr, problem)
 		}
 		poster := "?"
 		if pr.User != nil {

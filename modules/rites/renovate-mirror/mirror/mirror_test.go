@@ -33,6 +33,7 @@ type fakeRepo struct {
 	repo     Repo
 	pulls    []*PR
 	branches map[string]bool
+	comments map[int64][]Comment // pull request number -> its comments
 }
 
 // fakeForge is the slice of Forgejo 15's API the mirror uses, with Forgejo's permission rules for it: only
@@ -56,6 +57,7 @@ type fakeForge struct {
 	forkCommit     string
 	baseCommit     string
 	diverged       bool
+	commentsFail   int // status for GET issues/<n>/comments
 }
 
 func newFake(t *testing.T) *fakeForge {
@@ -228,6 +230,18 @@ func (f *fakeForge) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			f.reply(w, 404, nil)
 		}
+	case strings.HasPrefix(rest, "issues/") && strings.HasSuffix(rest, "/comments") && r.Method == "GET":
+		if f.commentsFail != 0 {
+			f.reply(w, f.commentsFail, nil)
+			return
+		}
+		n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(rest, "issues/"), "/comments"), 10, 64)
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		rows := []Comment{}
+		if page <= 1 {
+			rows = append(rows, repo.comments[n]...)
+		}
+		f.reply(w, 200, rows)
 	case rest == "pulls" && r.Method == "GET":
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
@@ -915,5 +929,77 @@ func TestMirror_refuses_a_fork_PR_without_a_head_commit(t *testing.T) {
 		if w := f.takeWrites(); len(w) != 0 {
 			t.Fatalf("head %q: writes %v", head, w)
 		}
+	}
+}
+
+// comment adds a comment to a fork PR.
+func (f *fakeForge) comment(pr *PR, by User, body string) {
+	fork := f.repos[forkName]
+	if fork.comments == nil {
+		fork.comments = map[int64][]Comment{}
+	}
+	f.next++
+	fork.comments[pr.Number] = append(fork.comments[pr.Number], Comment{ID: f.next, Body: body, User: &by})
+}
+
+const artifactComment = "### ⚠️ Artifact update problem\n\nRenovate failed to update an artifact related to this branch. " +
+	"You probably do not want to merge this PR as-is.\n\n```\nrender failed: chart or FOD missing from ncps\n```"
+
+func TestMirror_artifact_problem_holds_the_upstream_PR_as_WIP_until_it_is_gone(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/searxng-images", "chore(deps): update searxng", "Body A")
+	f.comment(a, bot, artifactComment)
+	m, _ := f.mirror(t)
+
+	// Opened held: WIP title, the problem quoted above the fork's body.
+	mustRun(t, m, m.Mirror)
+	f.assertWritesOnly(t, f.takeWrites())
+	up := openUpstream(f)
+	if len(up) != 1 || up[0].Title != "WIP: chore(deps): update searxng" {
+		t.Fatalf("upstream = %+v", up)
+	}
+	if !strings.Contains(up[0].Body, "render failed: chart or FOD missing from ncps") ||
+		!strings.HasSuffix(up[0].Body, "\n\nBody A") || !markerRe.MatchString(up[0].Body) {
+		t.Fatalf("body = %q", up[0].Body)
+	}
+	mustRun(t, m, m.Mirror)
+	if w := f.takeWrites(); len(w) != 0 {
+		t.Fatalf("second run wrote %v", w)
+	}
+
+	// Renovate deletes its comment once the artifacts succeed: the hold is released.
+	f.repos[forkName].comments[a.Number] = nil
+	mustRun(t, m, m.Mirror)
+	w := f.takeWrites()
+	f.assertWritesOnly(t, w)
+	up = openUpstream(f)
+	if len(w) != 1 || up[0].Title != a.Title || strings.Contains(up[0].Body, "Artifact update problem") {
+		t.Fatalf("upstream = %+v, writes %v", up[0], w)
+	}
+}
+
+func TestMirror_artifact_problem_from_anyone_but_the_bot_is_ignored(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/tokio-1.x", "update tokio", "Body")
+	f.comment(a, other, artifactComment)
+	f.comment(a, manjo, artifactComment)
+	m, _ := f.mirror(t)
+	mustRun(t, m, m.Mirror)
+	up := openUpstream(f)
+	if len(up) != 1 || up[0].Title != "update tokio" || strings.Contains(up[0].Body, "Artifact update problem") {
+		t.Fatalf("upstream = %+v", up)
+	}
+}
+
+func TestMirror_comment_listing_error_skips_the_branch(t *testing.T) {
+	f := newFake(t)
+	f.forkPR("renovate/a", "update a", "Body")
+	m, _ := f.mirror(t)
+	f.commentsFail = 500
+	if err := m.Mirror(); err == nil {
+		t.Fatal("want an error")
+	}
+	if len(openUpstream(f)) != 0 {
+		t.Fatal("opened an upstream PR without knowing its artifact state")
 	}
 }
