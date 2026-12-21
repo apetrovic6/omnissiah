@@ -3552,6 +3552,36 @@ s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
 Then deploy cerberus: `forgejo-oidc-config.service` updates the existing
 "Pocket ID" login source (ID 2) in place.
 
+### Pocket ID users
+
+`pharos/default.nix` declares every Pocket ID user as `pocketid_user.<key>`;
+their names and email are clan vars (`tofunix-pocketid-<who>`), since the
+repository is public. `groups` is the whole membership: a group missing from
+the list is one the next apply takes away. A group's members are not a
+resource of their own in the provider (pocket-id/pocketid 2.6.0), so
+membership changes only in the user.
+
+The owner's account (`pocketid_user.manjo`) predates tofu and was imported
+once. The same steps adopt any user made in the UI:
+
+1. `clan vars generate terra --generator tofunix-pocketid-owner` (any
+   fabricator carries the shared tofunix generators) and type the
+   account's current username, email, first and last name exactly; a
+   difference shows up as a change in the plan.
+2. Copy the user's ID from Settings, Administration, Users, the user (the
+   last part of the URL).
+3. `nix run .#tofunix -- import pocketid_user.manjo <id>`.
+4. `nix run .#tofunix -- plan`. For the owner, the only change it may show is
+   the new group being added to `groups` (its ID appearing). Anything else, a
+   group leaving, `is_admin` turning false, a locale or custom claim being
+   cleared: fix the declaration first. Do not apply until it is that one line.
+5. `nix run .#tofunix -- apply`.
+
+`prevent_destroy` stops an apply from deleting the account if its key is
+renamed or removed: `nix run .#tofunix -- state mv` it instead. Until step 3
+runs, a plan proposes to create the user, and the apply fails, because the
+username is taken. That's harmless, but it's the sign the import is missing.
+
 ### Adopting existing Synology NFS exports
 
 Before publishing the omnissiah change, publish the provider fork and repoint

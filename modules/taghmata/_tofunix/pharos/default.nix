@@ -14,6 +14,11 @@
     file = "tofunix-pocketid-secret";
   };
 
+  reliquary.pocket_owner_user = {
+    generator = "tofunix-pocketid-owner";
+    file = "tofunix-pocketid-secret";
+  };
+
   # The table is shared with the ingress helper's `sso.groups`.
   resource.pocketid_group = import ../../_pocketid-groups.nix;
 
@@ -26,5 +31,28 @@
       ref.pocketid_group.users.id
       ref.pocketid_group.developers.id
     ];
+  };
+
+  # The owner's account. It was made by hand at Pocket ID's first start and
+  # is imported, not created; docs/manual.md "Pocket ID users". `groups` and
+  # the unset optional fields (locale, custom_claims) are authoritative: a
+  # group missing here is a group an apply leaves. Losing `admin` or
+  # `is_admin` locks you out of the UI that would fix it, so read every plan
+  # that touches this resource.
+  resource.pocketid_user.manjo = {
+    username = relic "pocket_owner_user" "username";
+    email = relic "pocket_owner_user" "email";
+    first_name = relic "pocket_owner_user" "first_name";
+    last_name = relic "pocket_owner_user" "last_name";
+    is_admin = true;
+    disabled = false;
+    groups = [
+      ref.pocketid_group.admin.id
+      ref.pocketid_group.argocd_admins.id
+      ref.pocketid_group.users.id
+      ref.pocketid_group.developers.id
+      ref.pocketid_group.k8s_admins.id
+    ];
+    lifecycle.prevent_destroy = true;
   };
 }
