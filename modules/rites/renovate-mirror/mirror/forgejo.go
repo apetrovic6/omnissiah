@@ -265,21 +265,23 @@ func (c *Client) Pulls(full, state, poster string) ([]PR, error) {
 	return nil, fmt.Errorf("Forgejo %s pulls: more than %d pages", full, maxPages)
 }
 
-// Comments lists a pull request's comments, all pages; it ends on an empty page.
+// Comments lists a pull request's comments (Forgejo serves them under issues). Forgejo 15's
+// ListIssueComments has no paging: it ignores page and limit and returns every comment, so this is one
+// request. If a later Forgejo starts paging, X-Total-Count above the rows returned is an error rather than a
+// silently partial list (an artifact problem on page 2 must not release a held PR).
 func (c *Client) Comments(full string, number int64) ([]Comment, error) {
-	var all []Comment
-	for page := 1; page <= maxPages; page++ {
-		q := url.Values{"page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(pageLimit)}}
-		var rows []Comment
-		if err := c.do("GET", fmt.Sprintf("%s/issues/%d/comments", repoPath(full), number), q, nil, http.StatusOK, &rows); err != nil {
-			return nil, err
-		}
-		if len(rows) == 0 {
-			return all, nil
-		}
-		all = append(all, rows...)
+	var rows []Comment
+	hdr, err := c.doHeaders("GET", fmt.Sprintf("%s/issues/%d/comments", repoPath(full), number), nil, nil, http.StatusOK, &rows)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("Forgejo %s#%d comments: more than %d pages", full, number, maxPages)
+	if raw := hdr.Get("X-Total-Count"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n != len(rows) {
+			return nil, fmt.Errorf("Forgejo %s#%d comments: X-Total-Count %q but %d rows", full, number, raw, len(rows))
+		}
+	}
+	return rows, nil
 }
 
 func (c *Client) CreatePull(full string, fields map[string]any) (PR, error) {

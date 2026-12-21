@@ -342,12 +342,12 @@ func (m *Mirror) syncUpstream(pr, fpr PR, problem string) error {
 
 func (m *Mirror) mirrorOne(fpr PR, upstream []PR) error {
 	branch := fpr.Head.Ref
-	problem, err := m.artifactProblem(fpr)
-	if err != nil {
-		return err
-	}
 	for _, pr := range upstream {
 		if pr.Head.Ref == branch && pr.State == "open" {
+			problem, err := m.artifactProblem(fpr)
+			if err != nil {
+				return err
+			}
 			return m.syncUpstream(pr, fpr, problem)
 		}
 	}
@@ -367,6 +367,11 @@ func (m *Mirror) mirrorOne(fpr PR, upstream []PR) error {
 			return nil // Merged; Renovate closes the fork PR once the fork's default branch has the change.
 		}
 		// Merged, but Renovate has since moved this fork PR on (a newer release): a new upstream PR below.
+	}
+	// Listed only now: a fork PR whose upstream one was declined or merged at this head needs no comments.
+	problem, err := m.artifactProblem(fpr)
+	if err != nil {
+		return err
 	}
 	created, err := m.API.CreatePull(m.Cfg.Upstream, map[string]any{
 		"head":  m.me.Login + ":" + branch,

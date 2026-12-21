@@ -58,6 +58,8 @@ type fakeForge struct {
 	baseCommit     string
 	diverged       bool
 	commentsFail   int // status for GET issues/<n>/comments
+	commentsHidden int // comments X-Total-Count counts but the response leaves out (a paging Forgejo)
+	commentLists   int // GET issues/<n>/comments calls
 }
 
 func newFake(t *testing.T) *fakeForge {
@@ -235,12 +237,12 @@ func (f *fakeForge) serve(w http.ResponseWriter, r *http.Request) {
 			f.reply(w, f.commentsFail, nil)
 			return
 		}
+		// Like Forgejo 15's ListIssueComments: no paging, page and limit ignored, every comment each time.
 		n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(rest, "issues/"), "/comments"), 10, 64)
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		rows := []Comment{}
-		if page <= 1 {
-			rows = append(rows, repo.comments[n]...)
-		}
+		f.commentLists++
+		rows := append([]Comment{}, repo.comments[n]...)
+		total := len(rows) + f.commentsHidden
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		f.reply(w, 200, rows)
 	case rest == "pulls" && r.Method == "GET":
 		q := r.URL.Query()
@@ -1002,4 +1004,72 @@ func TestMirror_comment_listing_error_skips_the_branch(t *testing.T) {
 	if len(openUpstream(f)) != 0 {
 		t.Fatal("opened an upstream PR without knowing its artifact state")
 	}
+}
+
+func TestMirror_artifact_problem_appearing_later_holds_an_open_upstream_PR(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/searxng-images", "chore(deps): update searxng", "Body A")
+	m, _ := f.mirror(t)
+	mustRun(t, m, m.Mirror)
+	f.takeWrites()
+
+	// A later Renovate run updates the branch and fails its artifacts.
+	f.comment(a, bot, "Some other note from Renovate")
+	f.comment(a, bot, "### ⚠️ Artifact update problem\n\nfirst failure\n\n")
+	f.comment(a, bot, "### ⚠️ Artifact update problem\n\nsecond failure\n\n")
+	mustRun(t, m, m.Mirror)
+	w := f.takeWrites()
+	f.assertWritesOnly(t, w)
+	up := openUpstream(f)
+	if len(w) != 1 || up[0].Title != "WIP: "+a.Title {
+		t.Fatalf("upstream = %+v, writes %v", up[0], w)
+	}
+	// The latest problem is quoted, trimmed (no trailing blank lines before the separator), not the earlier
+	// one, and not the bot's unrelated comment.
+	if !strings.Contains(up[0].Body, "second failure\n\n---\n\n") || strings.Contains(up[0].Body, "first failure") ||
+		strings.Contains(up[0].Body, "Some other note") {
+		t.Fatalf("body = %q", up[0].Body)
+	}
+}
+
+func TestMirror_bot_comments_without_the_heading_hold_nothing(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/tokio-1.x", "update tokio", "Body")
+	f.comment(a, bot, "Renovate notes: ### ⚠️ Artifact update problem is mentioned, but this isn't one")
+	m, _ := f.mirror(t)
+	mustRun(t, m, m.Mirror)
+	if up := openUpstream(f); len(up) != 1 || up[0].Title != "update tokio" {
+		t.Fatalf("upstream = %+v", up)
+	}
+}
+
+func TestMirror_partial_comment_listing_is_an_error(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/a", "update a", "Body")
+	f.comment(a, bot, "hello")
+	f.commentsHidden = 1 // X-Total-Count says 2, one row comes back
+	m, _ := f.mirror(t)
+	if err := m.Mirror(); err == nil || !strings.Contains(err.Error(), "X-Total-Count") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(openUpstream(f)) != 0 {
+		t.Fatal("opened an upstream PR from a partial comment list")
+	}
+}
+
+func TestMirror_declined_or_merged_fork_PRs_list_no_comments(t *testing.T) {
+	f := newFake(t)
+	a := f.forkPR("renovate/a", "update a", "Body")
+	m, _ := f.mirror(t)
+	mustRun(t, m, m.Mirror)
+	up := openUpstream(f)[0]
+	up.State, up.Merged = "closed", true // merged at the head it mirrored
+	f.takeWrites()
+	f.commentLists = 0
+	f.commentsFail = 500 // would fail the run if the mirror still asked
+	mustRun(t, m, m.Mirror)
+	if f.commentLists != 0 {
+		t.Fatalf("listed comments %d times for a fork PR merged upstream at the same head", f.commentLists)
+	}
+	_ = a
 }
