@@ -3704,6 +3704,78 @@ Each share has `prevent_destroy`; NFS rules are authoritative and ordered,
 and removing an NFS resource from state does not clear its live rules by
 default. Keep the existing rules as captured until the imports are reviewed.
 
+### MikroTik routers
+
+The hAP ax3 is managed by `nix run .#tofunix.network`, a second OpenTofu
+configuration (`modules/taghmata/_tofunix/network/`) with its own state, the
+`network.tfstate` key in the estate's `opentofu` bucket. It uses the same
+pinned providers and the same `.terraform.lock.hcl` as `tofunix`, but keeps
+its working data in `.terraform-network/` (`TF_DATA_DIR`), because each
+`.terraform` records its own backend key. Run it from the checkout root.
+
+Why a separate state: the RouterOS provider calls the router
+(`GET /rest/system/resource`) while it is being configured, even for a plan
+that only creates resources. If the router were in the estate's state, every
+plan of the forges, Pocket ID or the NAS would fail after a 60 s timeout
+whenever the router was unreachable. An enable switch would not help after
+the first apply: a resource still in state without its provider config fails
+the plan too ("Missing required attribute"). The trade-off is that the router
+can't read estate resources directly; pass values through cartographa. A
+provider that has no resources in the config or the state is pruned and never
+started, so the estate's plan ignores the routeros entry in its
+`required_providers`.
+
+The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
+`username`, `password`), read from the checkout through `${path.cwd}` like
+Synology's, so the flake builds before the var exists. TLS isn't verified yet
+(`insecure = true` in `network/conduits.nix`) while the router has a
+self-signed certificate. Step 6 below replaces that with `ca_certificate`.
+
+Router side, RouterOS 7.25.3 from the factory config (LAN 192.168.88.0/24,
+router at 192.168.88.1). The default firewall drops input arriving on the WAN
+port (ether1), so for the first run the workstation is on ether2:
+
+1. Log in as `admin` with the password printed on the sticker.
+2. Add the tofu user. `full` for now; a narrower group comes later:
+   `/user add name=tofu group=full password="<password>"`
+3. Make a self-signed CA and a certificate for the router's address:
+
+   ```
+   /certificate add name=hap-ca common-name=hap-ca key-usage=key-cert-sign,crl-sign days-valid=3650
+   /certificate sign hap-ca
+   /certificate add name=hap-www common-name=192.168.88.1 subject-alt-name=IP:192.168.88.1 days-valid=825
+   /certificate sign hap-www ca=hap-ca
+   /ip service set www-ssl certificate=hap-www disabled=no
+   ```
+
+   For a first test only, plain `www` with `hosturl = http://192.168.88.1`
+   also works; it sends the password unencrypted.
+4. Allow the API only from the workstation, at the service and in the
+   firewall, ahead of the default "drop all not coming from LAN" rule:
+
+   ```
+   /ip service set www-ssl address=<workstation-ip>/32
+   /ip firewall filter add chain=input action=accept protocol=tcp dst-port=443 src-address=<workstation-ip>/32 comment="tofu REST" place-before=[find comment="defconf: drop all not coming from LAN"]
+   /ip firewall filter add chain=input action=drop protocol=tcp dst-port=443 comment="REST from elsewhere" place-before=[find comment="defconf: drop all not coming from LAN"]
+   ```
+5. From the checkout root, create the var (shared tofunix generators live on
+   the fabricators), commit `vars/shared/tofunix-routeros-secret/`, then plan:
+
+   ```sh
+   nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-routeros-secret
+   nix run .#tofunix.network -- init -lockfile=readonly
+   nix run .#tofunix.network -- plan
+   ```
+
+   The plan shows one create: `routeros_system_identity.hap_downstairs`, which
+   sets the identity to `hap-downstairs`. Stop on anything else. Generate the
+   var before the next deploy of terra, mars or phobos, or the deploy will
+   prompt for it.
+6. Later, export the CA (`/certificate export-certificate hap-ca`), commit it
+   as `network/hap-ax3-ca.crt`, set `ca_certificate` and remove `insecure`.
+   When the router's address changes, reissue `hap-www` for it and regenerate
+   the var with the new `hosturl`.
+
 ### Incus hypervisor (titan) & disk limits
 
 `titan` (`192.168.1.11`) hosts mars, ryza, stygies and lucius on `tank`.
