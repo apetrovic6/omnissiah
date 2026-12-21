@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-access
+  namespace: argocd
+spec:
+  destination:
+    namespace: kube-access
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+    - jsonPointers:
+        - /data
+        - /metadata/annotations/kubernetes.io~1service-account.uid
+      kind: Secret
+      name: agent-readonly-token
+      namespace: kube-access
+  project: default
+  source:
+    path: ./modules/noosphere/taghmata/nixidy/manifests/prod/kube-access
+    repoURL: https://github.com/apetrovic6/omnissiah.git
+    targetRevision: master
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: false
