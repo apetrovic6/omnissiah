@@ -3576,7 +3576,7 @@ once. The same steps adopt any user made in the UI:
 3. `nix run .#tofunix -- import pocketid_user.manjo <id>`.
 4. `nix run .#tofunix -- plan`. For the owner, the only change it may show is
    the new group being added to `groups` (its ID appearing). Anything else, a
-   group leaving, `is_admin` turning false, a locale or custom claim being
+   group leaving, `is_admin` or `email_verified` turning false, a locale or custom claim being
    cleared: fix the declaration first. Do not apply until it is that one line.
 5. `nix run .#tofunix -- apply`.
 

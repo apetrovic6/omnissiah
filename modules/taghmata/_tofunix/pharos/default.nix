@@ -44,6 +44,11 @@
     email = relic "pocket_owner_user" "email";
     first_name = relic "pocket_owner_user" "first_name";
     last_name = relic "pocket_owner_user" "last_name";
+    # What Pocket ID shows now. Left unset, the provider recomputes it, and
+    # email_verified defaults to false: apps that trust only verified email
+    # would stop matching the account.
+    display_name = "${relic "pocket_owner_user" "first_name"} ${relic "pocket_owner_user" "last_name"}";
+    email_verified = true;
     is_admin = true;
     disabled = false;
     groups = [
