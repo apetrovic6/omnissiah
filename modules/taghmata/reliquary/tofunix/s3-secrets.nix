@@ -1,7 +1,12 @@
-{ self, ... }: {
+{ self, ... }:
+let
+  inherit (import ../../../cartographa/_cartographa.nix) ownerAgePq;
+in
+{
   flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       tofunix-s3-secrets = {
+        recipient = ownerAgePq;
         # Mint the pair in Garage's own format (`GK` + 24 hex access key id,
         # 64 hex secret), the same shape the `opentofu` GarageKey uses. The
         # committed value is not regenerated on merge (HOM-97: no `validation`),

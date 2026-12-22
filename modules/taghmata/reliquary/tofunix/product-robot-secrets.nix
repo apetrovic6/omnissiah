@@ -10,6 +10,7 @@
   ...
 }:
 let
+  inherit (import ../../../cartographa/_cartographa.nix) ownerAgePq;
   projects = (import ../../_products.nix) // {
     davical = { };
   };
@@ -20,6 +21,7 @@ in
       lib.mapAttrs' (
         name: _:
         lib.nameValuePair "tofunix-harbor-robot-${name}" {
+          recipient = ownerAgePq;
           # Harbor refuses a robot secret without an upper-case letter, a lower-case letter and
           # a digit, so draw until one has all three.
           setup = ''
