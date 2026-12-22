@@ -173,12 +173,21 @@
             runtimeInputs = [
               pkgs.sops
               pkgs.git
+              pkgs.jq
             ];
             text = ''
               ${s3Credentials}
               # The estate's .terraform records the estate's backend key; sharing
               # it would make each CLI see the other's backend as a change.
               export TF_DATA_DIR="$root/.terraform-network"
+              # The state's key provider (./_tofunix/network/default.nix), in
+              # this process only. A missing var stops here, before tofu runs.
+              key="$root/vars/shared/tofunix-network-state-key/tofunix-network-state-key/value"
+              passphrase=$(sops decrypt --input-type yaml --extract '["passphrase"]' "$key")
+              # Through jq's environment, not its arguments, which `ps` shows.
+              TF_ENCRYPTION=$(PASSPHRASE=$passphrase jq -cn '{key_provider: {pbkdf2: {network: {passphrase: env.PASSPHRASE}}}}')
+              unset passphrase
+              export TF_ENCRYPTION
               exec ${lib.getExe' networkCli "tofunix"} "$@"
             '';
           };

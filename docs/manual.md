@@ -3725,6 +3725,18 @@ provider that has no resources in the config or the state is pruned and never
 started, so the estate's plan ignores the routeros entry in its
 `required_providers`.
 
+The state and saved plans are encrypted (OpenTofu `aes_gcm` with a `pbkdf2`
+key, `enforced`), because the state holds the router password in plain text:
+the sops data source copies decrypted values into it. The bucket, its S3 key
+and Garage's backups see only ciphertext. The passphrase is the shared var
+`tofunix-network-state-key`, 64 random hex digits encrypted to the cluster's
+age key. The wrapper decrypts it for each run and hands it to tofu in
+`TF_ENCRYPTION`; the config itself has no key. Without the var the wrapper
+stops before tofu runs, and tofu itself refuses to run without a key.
+**Losing or regenerating the var makes the state unreadable.** The way back
+is a fresh state and `import`s, which loses nothing on the router. To rotate
+it, keep the old key as a `fallback` until an apply has rewritten the state.
+
 The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
 `username`, `password`), read from the checkout through `${path.cwd}` like
 Synology's, so the flake builds before the var exists. TLS isn't verified yet
@@ -3758,19 +3770,33 @@ port (ether1), so for the first run the workstation is on ether2:
    /ip firewall filter add chain=input action=accept protocol=tcp dst-port=443 src-address=<workstation-ip>/32 comment="tofu REST" place-before=[find comment="defconf: drop all not coming from LAN"]
    /ip firewall filter add chain=input action=drop protocol=tcp dst-port=443 comment="REST from elsewhere" place-before=[find comment="defconf: drop all not coming from LAN"]
    ```
-5. From the checkout root, create the var (shared tofunix generators live on
-   the fabricators), commit `vars/shared/tofunix-routeros-secret/`, then plan:
+5. From the checkout root, create both vars (shared tofunix generators live
+   on the fabricators), commit `vars/shared/tofunix-routeros-secret/` and
+   `vars/shared/tofunix-network-state-key/`, then plan:
 
    ```sh
    nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-routeros-secret
+   nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-network-state-key
    nix run .#tofunix.network -- init -lockfile=readonly
    nix run .#tofunix.network -- plan
    ```
 
    The plan shows one create: `routeros_system_identity.hap_downstairs`, which
-   sets the identity to `hap-downstairs`. Stop on anything else. Generate the
-   var before the next deploy of terra, mars or phobos, or the deploy will
-   prompt for it.
+   sets the identity to `hap-downstairs`. Stop on anything else. Generate
+   both vars before the next deploy of terra, mars or phobos, or the deploy
+   will prompt for the credential. After the first apply, check that the
+   stored object is ciphertext. `state pull` would decrypt it, so read the
+   object itself:
+
+   ```sh
+   secret=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value
+   AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' $secret) \
+   AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' $secret) \
+   nix shell nixpkgs#awscli2 -c aws --region main --endpoint-url https://s3.main.garage.noosphere.uk \
+     s3 cp s3://opentofu/network.tfstate - | jq -c keys
+   ```
+
+   It lists `encrypted_data` and no `resources`.
 6. Later, export the CA (`/certificate export-certificate hap-ca`), commit it
    as `network/hap-ax3-ca.crt`, set `ca_certificate` and remove `insecure`.
    When the router's address changes, reissue `hap-www` for it and regenerate
