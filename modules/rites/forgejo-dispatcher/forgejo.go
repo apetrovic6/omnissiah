@@ -1136,7 +1136,7 @@ func trustUserDenial(userMap map[string]any, trustIDs map[string]int64) string {
 // ownPullRequestRun returns "" when a pull_request run is the owner's own same-repo PR (branch flow
 // or AGit), else a fixed reason. Every field is server-set; nothing the job controls.
 //
-// Forgejo v17 semantics (cerberus runs 17.0.2, noosphere 17.0.3; verified against the v17.0.3 tag):
+// Forgejo v17 semantics (verified against the v17.0.3 tag; noosphere runs 17.0.3, cerberus 15.0.13 until its upgrade):
 //   - is_fork_pull_request is true for forks AND every AGit PR (models/issues/pull.go IsForkPullRequest),
 //     so it is used only for the flow-consistency cross-check, never as a rejection here.
 //   - The runs API has no poster field; the poster is event_payload.pull_request.user (services/convert/
@@ -1271,7 +1271,10 @@ func ownPullRequestRun(run map[string]any, repoID int64, pool *Pool, trustIDs ma
 		if headRef != fmt.Sprintf("refs/pull/%d/head", number) {
 			return "pull request head ref mismatch"
 		}
-		if label, ok := head["label"].(string); !ok || label != "" {
+		// The label is not part of the binding (head.ref, head.sha, the repo ids and the pins are):
+		// v15 blanks it for AGit (services/convert/pull.go `Head.Name = ""`), v17 fills it with the
+		// head branch (`<login>/<topic>`), so both shapes are accepted, as long as it is a string.
+		if _, ok := head["label"].(string); !ok {
 			return "pull request head ref mismatch"
 		}
 	} else {
