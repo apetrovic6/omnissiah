@@ -9,6 +9,8 @@
 #   fabricata.nix  per-product wiring, from ../_products.nix
 #   nas.nix        Synology shared folders and their NFS exports
 #   yarr.nix       media applications and download clients
+#   network/       the MikroTik routers: a separate configuration with its own
+#                  state, run as `nix run .#tofunix.network`; not imported here
 #
 # The state holds resources by type and name (`forgejo_repository.nvf`),
 # never by file, so moving a declaration between these files changes nothing.

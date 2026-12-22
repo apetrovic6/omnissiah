@@ -120,12 +120,15 @@ update, CI re-renders and opens a "render manifests" pull request
 **Everything outside NixOS and the cluster** (repositories and mirrors on
 both forges, Harbor projects and robots, Pocket ID groups and OIDC clients)
 is OpenTofu configuration under `modules/taghmata/_tofunix`, with its state
-in a Garage bucket. Titan's VMs are declared in `machines/titan/instances.nix`;
-the old pve2 OpenTofu entries are pending retirement.
+in a Garage bucket. The MikroTik router has its own configuration and state
+(`_tofunix/network`, `nix run .#tofunix.network`), so estate plans never wait
+on it. Titan's VMs are declared in `machines/titan/instances.nix`; the old
+pve2 OpenTofu entries are pending retirement.
 
 ```sh
 nix run .#tofunix -- plan
 nix build .#tofunix.tfjson    # the generated configuration, to compare refactors
+nix run .#tofunix.network -- plan   # the router (docs/manual.md "MikroTik routers")
 ```
 
 **CI** runs on the Forgejo forge on cerberus. Every job runs in a throwaway

@@ -88,6 +88,13 @@
               hash = "sha256-JCothBVu4Pu9fbZzlfTD4EWKU12UTC5RCGykVw34hOM=";
             };
             # Lidarr 1.13.0 cannot decode the live API's UsenetDownloadProtocol.
+            # MikroTik RouterOS, used only by the network configuration
+            # (./_tofunix/network). Every configuration requires every pinned
+            # provider, so the two share one lock file.
+            "terraform-routeros/routeros" = {
+              version = "1.99.1";
+              hash = "sha256-JH34oqdFSq1l7fdBlITOuILzCipFPrmae2Mk56aDG1Q=";
+            };
           };
           providerRegistry = "registry.opentofu.org";
           providerArgs = lib.mapAttrs (
@@ -129,17 +136,60 @@
               (pkgs.callPackage (inputs.synology-provider + "/package.nix") { })
             ];
 
-          cli = tofu.mkCliAio {
-            inherit plugins;
-            moduleConfig = {
-              imports = [ ./_tofunix ];
-              # Plain data the configuration reads, so no file in it has to count
-              # `../` to reach cartographa.
-              _module.args = {
-                inherit (import ../cartographa/_cartographa.nix) noosphere vars;
-                products = import ./_products.nix;
+          mkConfigCli =
+            root:
+            tofu.mkCliAio {
+              inherit plugins;
+              moduleConfig = {
+                imports = [ root ];
+                # Plain data the configuration reads, so no file in it has to count
+                # `../` to reach cartographa.
+                _module.args = {
+                  inherit (import ../cartographa/_cartographa.nix) noosphere vars;
+                  products = import ./_products.nix;
+                };
               };
             };
+          cli = mkConfigCli ./_tofunix;
+          # The home network, in its own state (./_tofunix/network/default.nix).
+          networkCli = mkConfigCli ./_tofunix/network;
+
+          # The state bucket's S3 keys are decrypted here, per run, into this
+          # process only. They used to be exported by .envrc, which put them in
+          # the environment of everything started from the repo shell -- editors,
+          # language servers, build scripts and coding agents included.
+          s3Credentials = ''
+            root=$(git rev-parse --show-toplevel)
+            secret="$root/vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value"
+            AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret")
+            AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret")
+            export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          '';
+
+          # `nix run .#tofunix.network -- <tofu arguments>`. Run from the checkout
+          # root, like `tofunix`: the lock file and the relics are found there.
+          networkWrapper = pkgs.writeShellApplication {
+            name = "tofunix-network";
+            runtimeInputs = [
+              pkgs.sops
+              pkgs.git
+              pkgs.jq
+            ];
+            text = ''
+              ${s3Credentials}
+              # The estate's .terraform records the estate's backend key; sharing
+              # it would make each CLI see the other's backend as a change.
+              export TF_DATA_DIR="$root/.terraform-network"
+              # The state's key provider (./_tofunix/network/default.nix), in
+              # this process only. A missing var stops here, before tofu runs.
+              key="$root/vars/shared/tofunix-network-state-key/tofunix-network-state-key/value"
+              passphrase=$(sops decrypt --input-type yaml --extract '["passphrase"]' "$key")
+              # Through jq's environment, not its arguments, which `ps` shows.
+              TF_ENCRYPTION=$(PASSPHRASE=$passphrase jq -cn '{key_provider: {pbkdf2: {network: {passphrase: env.PASSPHRASE}}}}')
+              unset passphrase
+              export TF_ENCRYPTION
+              exec ${lib.getExe' networkCli "tofunix"} "$@"
+            '';
           };
 
           # This is the same invocation used inside mkCliAio, without its
@@ -255,10 +305,6 @@
             '';
           };
         in
-        # The state bucket's S3 keys are decrypted here, per run, into this
-        # process only. They used to be exported by .envrc, which put them in
-        # the environment of everything started from the repo shell -- editors,
-        # language servers, build scripts and coding agents included.
         (pkgs.writeShellApplication {
           name = "tofunix";
           runtimeInputs = [
@@ -266,11 +312,7 @@
             pkgs.git
           ];
           text = ''
-            root=$(git rev-parse --show-toplevel)
-            secret="$root/vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value"
-            AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret")
-            AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret")
-            export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            ${s3Credentials}
             case "''${1:-}" in
               plan|apply|destroy|refresh|import)
                 exec ${lib.getExe withYarrForward} ${lib.getExe' cli "tofunix"} "$@"
@@ -283,6 +325,9 @@
         // {
           inherit (cli) module tfjson gitlab;
           yarrForward = withYarrForward;
+          network = networkWrapper // {
+            inherit (networkCli) tfjson;
+          };
           offline = offlineCli // {
             # The exact fixed-output input used by mkOpentofuProvider; expose it
             # so a fake-hash build can target just the provider being updated.

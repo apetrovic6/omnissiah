@@ -104,3 +104,11 @@ provider "registry.opentofu.org/pocket-id/pocketid" {
     "h1:fAykvNOr09H6RxpUr72iwvjFDZonL/kB/4b3QqZfreA=",
   ]
 }
+
+provider "registry.opentofu.org/terraform-routeros/routeros" {
+  version     = "1.99.1"
+  constraints = "1.99.1"
+  hashes = [
+    "h1:xm4qezWPNV4SNx1rn1CpWTURWPjTDexLw5lx6fJ66sA=",
+  ]
+}
