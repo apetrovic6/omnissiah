@@ -72,7 +72,6 @@
       "steinberg-download-assistant"
       "steinberg-library-manager"
       "ilok-license-manager"
-      "microsoft-teams"
       "native-access"
       # No "librewolf": programs.librewolf (modules/users/apetrovic/_firefox) installs
       # it. NEVER let cleanup = "zap" remove a librewolf cask: its zap trashes
