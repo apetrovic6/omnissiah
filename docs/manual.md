@@ -200,11 +200,11 @@ AuthenticationConfiguration passed as
   `oidc:<group name>`. The nixidy app `kube-access` binds `oidc:k8s-admins`
   to cluster-admin. Pocket ID puts the group's name, not its key, in the
   `groups` claim, and only when the `groups` scope is asked for.
-- **When Pocket ID is down:** OIDC logins fail; nothing else does. The
-  apiserver starts without it and retries discovery, and client certificates
-  and ServiceAccount tokens are separate authenticators. Break glass is the
-  admin kubeconfig on any fabricator,
-  `ssh root@<fabricator> kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml`.
+- **When Pocket ID is down:** `default` on the workstation cannot log in.
+  The apiserver retries discovery; client certificates and ServiceAccount
+  tokens are separate authenticators. Follow
+  [Etcd restore path and break-glass](#etcd-restore-path-and-break-glass-hom-162)
+  to use a fabricator's local API instead.
 - **CA:** the issuer's certificate is checked against the whole
   `pkgs.cacert` bundle, embedded in the file. The pod's `/etc/ssl/certs` is
   the host's, whose NixOS symlinks point at `/etc/static`, outside the pod.
@@ -257,12 +257,15 @@ kubernetes provider reads this file's `default` context.
   `kubectl --context default -n kube-access get secret agent-readonly-token -o jsonpath='{.data.token}' | base64 -d | clan vars set phalanx kube-agent-token/token`.
   Revoke it by deleting that Secret (the token controller mints a new one),
   then set the var again and deploy the four machines.
-- **The old entries:** `~/.kube/config` comes first, so its own `default`
-  cluster, user and context (the RKE2 admin certificate) hide the new
-  `default` until they're deleted:
-  `kubectl config delete-context default`, `kubectl config delete-user default`,
-  `kubectl config delete-cluster default`. Keep a copy first; it's the
-  break-glass kubeconfig until the offline kit has one.
+- **The old entries:** `~/.kube/config` comes first, so its old `default`
+  cluster, user and context hide the Pocket ID `default`. If those old RKE2
+  admin entries are still there, remove them:
+  ```sh
+  kubectl --context default --kubeconfig "$HOME/.kube/config" config delete-context default
+  kubectl --context default --kubeconfig "$HOME/.kube/config" config delete-user default
+  kubectl --context default --kubeconfig "$HOME/.kube/config" config delete-cluster default
+  ```
+  Do not keep a copy. The RKE2-managed kubeconfig stays on the fabricator.
 - **Agents:** a cached Pocket ID login is the owner's, and anything running
   as apetrovic can use it. The `taghmata-ro` context guards against accidents,
   not against a hostile process.
@@ -9702,6 +9705,34 @@ public GitHub mirror:
   vars, plus the exported borg key (NAS setup step 7; also in each repo's
   `config`);
 - **NAS** or **Koofr** access.
+
+**API break glass (the cluster is still up):** If OIDC or ingress is down,
+SSH as root to `terra`, `mars`, or `phobos`; use a known management IP if DNS
+is down. Approve only your own SSH signing prompt, or connect from an
+owner-controlled device if the signing socket is shared with agents.
+
+```sh
+ssh -o ForwardAgent=no -o ControlPath=none root@terra \
+  'kubectl --context default --kubeconfig /etc/rancher/rke2/rke2.yaml auth whoami'
+```
+
+Expect `system:admin` in `system:masters`. Use the same flags for recovery.
+This `default` comes from the explicit host kubeconfig, not Pocket ID. Try
+another fabricator if the node or local API is unreachable; if SSH is down,
+run the same kubectl command from a root console. If no local API is healthy,
+fix the control plane; do not reset etcd for an OIDC outage.
+
+RKE2's admin client certificate lasts 365 days. In RKE2 1.37, a server start
+renews expired leaves or those within 120 days of expiry and rewrites its
+kubeconfig. Copies do not update. The phone alerts
+`RKE2AdminKubeconfigExpiring` (30 days) and `RKE2AdminKubeconfigCheckUnavailable`
+cover the on-host file. On alert, inspect `journalctl -u rke2-breakglass-check`
+and `rke2 certificate check --output table` on the named host. For a leaf near
+expiry, restart `rke2-server` one fabricator at a time per
+[HOM-177](#kubectl-login-through-pocket-id-hom-177), including the 1.37
+HelmChart stopgap. Confirm etcd 3/3, local `auth whoami`, and fresh expiry
+metrics before touching a peer. If renewal fails, investigate first. Rehearse
+SSH and console login periodically without exporting the kubeconfig.
 
 **When the nodes are gone** (also the drill's path), on the restore host decrypt
 into a 0700 scratch dir:
