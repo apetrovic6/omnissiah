@@ -190,6 +190,20 @@ let
     ) addressEntries
     ++ optional (ip.overlaps pool (ip.range vips.pool)) "vips.pool (${vips.pool}) overlaps lan.dhcp.pool (${dhcp.pool})";
 
+  # 3b. No host or CI SNAT source is inside MetalLB's pool, whatever the
+  # layout says (pendingRenumber included): MetalLB may hand any address in it
+  # to a Service, and two devices answering ARP for one address is the .250
+  # problem (vips.squatted). A host on vips.squatted itself is a duplicate
+  # address (rule 4), also regardless of the layout.
+  metallbErrors =
+    let
+      metallb = ip.range vips.pool;
+    in
+    concatMap (
+      e:
+      optional (ip.inRange metallb (addr e.address)) "${e.label} (${e.address}) is inside vips.pool (${vips.pool})"
+    ) (filter (e: !(hostAliases ? ${e.name})) hostEntries ++ ephEntries);
+
   # 4. No address is used twice, except by an alias.
   duplicateErrors =
     let
@@ -368,6 +382,7 @@ else
   reservationErrors
   ++ poolErrors
   ++ inPoolErrors
+  ++ metallbErrors
   ++ duplicateErrors
   ++ macErrors
   ++ layoutErrors

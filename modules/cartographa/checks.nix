@@ -114,6 +114,24 @@
           };
           expect = "hosts.newbox (192.168.1.70) has no role in layout.roles";
         };
+        # The .250 problem: a pending host on a MetalLB address. The reserved-
+        # range rule is waived for it, so the vips.pool rule must catch it alone.
+        pending-host-in-metallb = {
+          chart = pendingHost "192.168.1.252" { layout.reservedExceptions.newbox = "fixture"; };
+          expect = "hosts.newbox (192.168.1.252) is inside vips.pool (192.168.1.251-192.168.1.253)";
+          only = true;
+        };
+        eph-in-metallb = {
+          chart = lib.recursiveUpdate chart { lan.sol-eph = "192.168.1.253"; };
+          expect = "lan.sol-eph (192.168.1.253) is inside vips.pool (192.168.1.251-192.168.1.253)";
+        };
+        # vips.squatted needs no rule of its own: the duplicate-address rule
+        # ignores the layout.
+        pending-host-on-squatted = {
+          chart = pendingHost "192.168.1.250" { layout.reservedExceptions.newbox = "fixture"; };
+          expect = "192.168.1.250 is used by more than one of hosts.newbox, vips.squatted";
+          only = true;
+        };
         pending-host-in-reserved = {
           chart = pendingHost "192.168.1.5" { };
           expect = "hosts.newbox (192.168.1.5) is in layout.ranges.network (192.168.1.2-192.168.1.9), which layout.reserved keeps free of hosts";
