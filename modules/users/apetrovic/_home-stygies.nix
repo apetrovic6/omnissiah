@@ -1,9 +1,11 @@
 {
   self,
   pkgs,
-  lib,
   ...
 }:
+let
+  llm = self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
+in
 {
   imports = [ self.inputs.home-manager.nixosModules.default ];
 
@@ -11,8 +13,6 @@
     self.overlays.helix
     self.overlays.herdr
   ];
-  nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "claude-code";
-
   home-manager = {
     extraSpecialArgs = { inherit self; };
     useGlobalPkgs = true;
@@ -30,8 +30,15 @@
         pkgs.helix
         pkgs.herdr
       ];
-      programs.claude-code.enable = true;
-      programs.codex.enable = true;
+      # From llm-agents.nix, like the workstations (modules/stc/_workstation.nix).
+      programs.claude-code = {
+        enable = true;
+        package = llm.claude-code;
+      };
+      programs.codex = {
+        enable = true;
+        package = llm.codex;
+      };
       magos.herdr.claude.enable = true;
     };
   };

@@ -334,6 +334,12 @@
         let
           inherit (self.inputs.nix-jetbrains-plugins.lib) buildIdeWithPlugins;
 
+          # Agent harnesses from numtide's llm-agents.nix (the input magos
+          # follows), like pi, omp and agy in the magos modules: it tracks
+          # upstream releases within days and its cache (cache.numtide.com,
+          # proxied by ncps) has them prebuilt; nixpkgs lags behind.
+          llm = self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
+
           commonPlugins = [
             "IdeaVIM"
           ];
@@ -387,12 +393,13 @@
 
           signal-desktop
 
-          claude-code
+          llm.claude-code
+          # Not in llm-agents.
           claude-monitor
           # The Omarchy agents widget reads ChatGPT plan limits through
           # `codex app-server` (signed in once with `codex login`); those limits
           # also cover omp's openai-codex usage.
-          codex
+          llm.codex
 
           exercism
 
@@ -403,7 +410,7 @@
           herdr-desktop
           (self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.opencode)
           (self.inputs.magos.packages.${pkgs.stdenv.hostPlatform.system}.nautili)
-          (self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.hermes-desktop)
+          llm.hermes-desktop
           # Not re-exported by magos (it only wraps the CLI), so straight from
           # the nautili input magos follows (flake.nix), which keeps the two on
           # the same rev.

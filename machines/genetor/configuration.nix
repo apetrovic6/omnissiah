@@ -114,7 +114,8 @@
     bitwarden-desktop
     localsend
     devenv
-    claude-code
+    # From llm-agents.nix, like the workstations (modules/stc/_workstation.nix).
+    self.inputs.magos.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
     xcodes
     helix
     herdr
