@@ -10,6 +10,7 @@
     let
       chart = import ./_chart.nix;
       validate = import ./_validate.nix;
+      leases = import ./_dhcp-leases.nix;
 
       # A new host at `address`, with a role and a reason for no reservation,
       # waiting in pendingRenumber, so its role's range does not matter yet.
@@ -167,12 +168,18 @@
         }
       ) broken;
       blunt = lib.filterAttrs (_: r: !r.ok) results;
+      # dhcpLeases leaves pendingCutover machines out, as self.lib.hosts does.
+      cutoverLeases = map (l: l.name) (leases (chart // { pendingCutover = [ "mars" ]; }));
+      leasesKeepCutover =
+        lib.elem "mars" cutoverLeases || !lib.elem "mars" (map (l: l.name) (leases chart));
       bullets = list: lib.concatMapStrings (line: "\n  - ${line}") list;
     in
     {
       checks.cartographa =
         if errors != [ ] then
           throw "modules/cartographa/_chart.nix breaks its rules (modules/cartographa/_validate.nix):${bullets errors}"
+        else if leasesKeepCutover then
+          throw "modules/cartographa/_dhcp-leases.nix: mars in pendingCutover still has a lease (${toString cutoverLeases})"
         else if blunt != { } then
           throw "modules/cartographa/_validate.nix misses mistakes it should catch:${
             lib.concatStrings (

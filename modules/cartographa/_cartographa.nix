@@ -5,13 +5,8 @@ let
 in
 chart
 // {
-  # The router's DHCP reservations: every host with a MAC in the chart, at its
-  # address (`{ name; ip; mac; }`, by name).
-  dhcpLeases = map (name: {
-    inherit name;
-    ip = chart.hosts.${name}.ip;
-    mac = chart.macs.${name};
-  }) (builtins.attrNames chart.macs);
+  # The router's DHCP reservations, see ./_dhcp-leases.nix.
+  dhcpLeases = import ./_dhcp-leases.nix chart;
 
   noosphere = import ./_noosphere-values.nix;
   lab = import ./_lab.nix;
