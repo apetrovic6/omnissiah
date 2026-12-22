@@ -1,8 +1,9 @@
 # The chart of the network: every address that configuration refers to.
 #
 # Plain data, so it can be read from any layer: NixOS and Home Manager modules
-# get it as `self.lib.{lan,hosts,vips}` (modules/litanies), nixidy apps as the
-# `cartographa` argument, and everything else by importing ./_cartographa.nix.
+# get it as `self.lib.{lan,hosts,vips,macs}` (modules/litanies), nixidy apps as
+# the `cartographa` argument, and everything else by importing
+# ./_cartographa.nix.
 # Each `hosts` entry is a record: its address is `hosts.<name>.ip`.
 #
 # Raw addresses only. `*.ugalabugala.org` is a wildcard that answers for every
@@ -83,7 +84,7 @@ rec {
       ip = "192.168.1.44";
     };
     ryza = {
-      ip = "192.168.1.45"; # Incus VM on titan; static, reserved for BC:24:11:5A:6E:01
+      ip = "192.168.1.45"; # Incus VM on titan; static.
     };
     # Static but not reserved on the router, which may lease it to another
     # device; .47 was taken that way, hence this higher address.
@@ -91,12 +92,12 @@ rec {
       ip = "192.168.1.248";
     };
     lucius = {
-      ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP for BC:24:11:5A:6E:03.
+      ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP.
     };
     titan = {
       ip = "192.168.1.11"; # Incus hypervisor; formerly pve2.
     };
-    # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
+    # RKE2 server VM on pve (HOM-214); static, reserve it on the router.
     phobos = {
       ip = "192.168.1.236";
     };
@@ -123,6 +124,36 @@ rec {
       ip = "192.168.1.243";
     };
   };
+
+  # The LAN NIC's MAC of every host that gets a DHCP reservation, lowercase.
+  # The machines' network configs match their NIC on it, so a VM's MAC here is
+  # also the one set on the VM (machines/titan/instances.nix for those on titan).
+  macs = {
+    cerberus = "bc:24:11:b8:59:3a"; # VM on pve.
+    lucius = "bc:24:11:5a:6e:03";
+    mars = "bc:24:11:0d:aa:bc";
+    phobos = "bc:24:11:5a:6e:04"; # Set on the VM in pve's Proxmox UI.
+    ryza = "bc:24:11:5a:6e:01";
+    sol = "78:55:36:05:35:bc"; # enp1s0, the LAN NIC (enp2s0 is storage).
+    stygies = "bc:24:11:5a:6e:02";
+    # The igc uplink; br0 carries the same MAC. pve2's, observed at .11.
+    titan = "48:21:0b:57:c4:08";
+  };
+
+  # LAN hosts whose MAC is not collected yet: `ip -br link` on the NixOS
+  # hosts (terra, luna: enp1s0, not the enp2s0 storage NIC; phalanx: the
+  # Realtek 2.5G NIC), DSM for the NAS. Move each into `macs` once known.
+  pendingMac = [
+    "enginseer"
+    "genetor"
+    "keksic"
+    "luna"
+    "manjaca"
+    "phalanx"
+    "proxmox"
+    "servitor"
+    "terra"
+  ];
 
   # MetalLB addresses on taghmata.
   vips = {

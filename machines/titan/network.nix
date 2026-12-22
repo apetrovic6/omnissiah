@@ -4,10 +4,10 @@
   ...
 }:
 let
-  inherit (import ../../modules/cartographa/_chart.nix) hosts lan;
+  inherit (import ../../modules/cartographa/_chart.nix) hosts lan macs;
   # pve2's LAN MAC observed at 192.168.1.11. Verify it against the physical
   # igc port before cutting over; do not bring this address up alongside pve2.
-  uplinkMac = "48:21:0b:57:c4:08";
+  uplinkMac = macs.titan;
   uplink = "lan0";
   uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";
 in

@@ -10,10 +10,11 @@
     useNetworkd = true;
   };
 
-  # Match the MAC from manufactorum.nix; don't depend on QEMU's PCI naming.
+  # Match the MAC set on the VM (machines/titan/instances.nix); don't depend
+  # on QEMU's PCI naming.
   systemd.network.links."10-lan" = {
     matchConfig = {
-      MACAddress = "bc:24:11:5a:6e:03";
+      MACAddress = self.lib.macs.lucius;
       Type = "ether";
     };
     linkConfig.Name = "enp1s0";

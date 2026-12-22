@@ -19,7 +19,7 @@
   # 99-default.link for the NIC: keep its name pinned explicitly. udev applies
   # .link files when the device appears (boot), not on switch.
   systemd.network.links."10-enp1s0-1g" = {
-    matchConfig.PermanentMACAddress = "78:55:36:05:35:bc";
+    matchConfig.PermanentMACAddress = self.lib.macs.sol;
     linkConfig = {
       Name = "enp1s0";
       AutoNegotiation = true;

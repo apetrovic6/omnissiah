@@ -35,6 +35,7 @@ in
     inherit (cartographa)
       lan
       vips
+      macs
       vars
       lab
       obsidian

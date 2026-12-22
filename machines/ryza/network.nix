@@ -5,9 +5,9 @@
 # cerberus incident (see machines/cerberus/network.nix): two leases, and the
 # router's DNS pushed onto the link so split-horizon names resolve to the VPS.
 #
-# The NIC is matched by the MAC tofunix pins on the VM, not by name: ryza is a
-# q35 machine and mars (i440fx) is `ens18`, so the name may differ. Keep .45
-# reserved for BC:24:11:5A:6E:01 on the router.
+# The NIC is matched by the MAC set on the VM (cartographa `macs`,
+# machines/titan/instances.nix), not by name: ryza is a q35 machine and mars
+# (i440fx) is `ens18`, so the name may differ.
 {
   self,
   lib,
@@ -16,6 +16,7 @@
 }:
 let
   inherit (config.services.imperium.forgejoEphemeral) egressAddress egressTrustedAddress enable;
+  mac = self.lib.macs.ryza;
 in
 {
   networking.networkmanager.enable = lib.mkForce false;
@@ -29,7 +30,7 @@ in
   # (`ip addr show dev ens18`, `arping -I ens18`) for both CI slots (HOM-209).
   systemd.network.links."10-lan" = {
     matchConfig = {
-      MACAddress = "bc:24:11:5a:6e:01";
+      MACAddress = mac;
       Type = "ether";
     };
     linkConfig.Name = "ens18";
@@ -38,7 +39,7 @@ in
   # Sorts before any per-interface file the hardware config generates, and
   # networkd applies the first file that matches.
   systemd.network.networks."10-lan" = {
-    matchConfig.MACAddress = "bc:24:11:5a:6e:01";
+    matchConfig.MACAddress = mac;
     address = [
       "${self.lib.hosts.ryza.ip}/24"
     ]
