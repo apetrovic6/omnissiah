@@ -52,6 +52,15 @@ rec {
       ryza.ip
       servitor.ip
     ];
+
+    dhcp = {
+      # The router's DHCP pool, clear of every address below. The target is
+      # .100-.199 (layout.ranges.dhcp) once cerberus (.105), terra (.138) and
+      # enginseer (.146) are renumbered.
+      pool = "192.168.1.150-192.168.1.199";
+      # LAN hosts deliberately without a DHCP reservation: name -> reason.
+      unreserved = { };
+    };
   };
 
   hosts = {
@@ -125,6 +134,12 @@ rec {
     };
   };
 
+  # `hosts` entries that are another entry's address rather than a machine:
+  # name -> reason. Only these may repeat an address.
+  hostAliases = {
+    k8s = "the Kubernetes API VIP (vips.k8sApi), published as a name like the machines";
+  };
+
   # The LAN NIC's MAC of every host that gets a DHCP reservation, lowercase.
   # The machines' network configs match their NIC on it, so a VM's MAC here is
   # also the one set on the VM (machines/titan/instances.nix for those on titan).
@@ -152,6 +167,75 @@ rec {
     "phalanx"
     "proxmox"
     "servitor"
+    "terra"
+  ];
+
+  # Where addresses are meant to live in lan.cidr. Nothing has moved yet:
+  # hosts outside their role's range are in `pendingRenumber`.
+  layout = {
+    # Inclusive; one address or `first-last`. No two overlap.
+    ranges = {
+      gateway = "192.168.1.1";
+      network = "192.168.1.2-192.168.1.9"; # Switches, access points.
+      infra = "192.168.1.10-192.168.1.19";
+      kubernetes = "192.168.1.20-192.168.1.29";
+      services = "192.168.1.30-192.168.1.39"; # Service VMs.
+      workstations = "192.168.1.40-192.168.1.49";
+      spareLow = "192.168.1.50-192.168.1.99";
+      dhcp = "192.168.1.100-192.168.1.199"; # Holds lan.dhcp.pool.
+      spareHigh = "192.168.1.200-192.168.1.237";
+      ci = "192.168.1.238-192.168.1.249"; # The lan.*-eph* SNAT sources.
+      squatted = "192.168.1.250"; # vips.squatted.
+      metallb = "192.168.1.251-192.168.1.253"; # vips.pool.
+    };
+    # The ranges a role may name. No host belongs in the others.
+    roleRanges = [
+      "infra"
+      "kubernetes"
+      "services"
+      "workstations"
+    ];
+    # Every LAN entry in `hosts`, aliases included, has one.
+    roles = {
+      titan = "infra";
+      proxmox = "infra";
+      manjaca = "infra";
+      servitor = "infra";
+      terra = "kubernetes";
+      luna = "kubernetes";
+      sol = "kubernetes";
+      mars = "kubernetes";
+      phobos = "kubernetes";
+      lucius = "kubernetes";
+      k8s = "kubernetes"; # vips.k8sApi
+      cerberus = "services";
+      ryza = "services";
+      stygies = "services";
+      phalanx = "workstations";
+      genetor = "workstations";
+      enginseer = "workstations";
+    };
+    # Hosts the layout does not place: name -> reason.
+    exceptions = {
+      keksic = "not ours: a static .243 inside the CI SNAT block, which the lan.*-eph* addresses skip";
+    };
+  };
+
+  # Hosts outside their role's range, to be renumbered. The check fails on a
+  # host listed here that is already in its range.
+  pendingRenumber = [
+    "cerberus"
+    "enginseer"
+    "genetor"
+    "k8s"
+    "lucius"
+    "luna"
+    "manjaca"
+    "mars"
+    "phobos"
+    "ryza"
+    "sol"
+    "stygies"
     "terra"
   ];
 
