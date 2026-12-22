@@ -9,7 +9,7 @@ chart
   # address (`{ name; ip; mac; }`, by name).
   dhcpLeases = map (name: {
     inherit name;
-    ip = chart.hosts.${name};
+    ip = chart.hosts.${name}.ip;
     mac = chart.macs.${name};
   }) (builtins.attrNames chart.macs);
 

@@ -3,7 +3,9 @@
 # Plain data, so it can be read from any layer: NixOS and Home Manager modules
 # get it as `self.lib.{lan,hosts,vips,macs}` (modules/litanies), nixidy apps as
 # the `cartographa` argument, and everything else by importing
-# ./_cartographa.nix.
+# ./_cartographa.nix. `checks.<system>.cartographa` (./checks.nix) holds it to
+# the rules in ./_validate.nix: run `nix build .#checks.x86_64-linux.cartographa`
+# after changing it.
 # Each `hosts` entry is a record: its address is `hosts.<name>.ip`.
 #
 # Raw addresses only. `*.ugalabugala.org` is a wildcard that answers for every

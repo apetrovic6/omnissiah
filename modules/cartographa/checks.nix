@@ -1,0 +1,142 @@
+# `checks.<system>.cartographa`: ./_chart.nix keeps the rules in
+# ./_validate.nix (DHCP reservations, the pool, duplicate addresses and MACs,
+# the target layout), and the rules still catch the mistakes they are for:
+# each broken copy of the chart below must report its own message. Evaluation
+# only, nothing to build.
+{ lib, ... }:
+{
+  perSystem =
+    { pkgs, ... }:
+    let
+      chart = import ./_chart.nix;
+      validate = import ./_validate.nix;
+
+      # A broken copy of the chart, and a piece of the message it must report.
+      broken = {
+        host-in-pool = {
+          chart = lib.recursiveUpdate chart { hosts.phalanx.ip = "192.168.1.160"; };
+          expect = "hosts.phalanx (192.168.1.160) is inside lan.dhcp.pool";
+        };
+        eph-in-pool = {
+          chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.150-192.168.1.240"; };
+          expect = "lan.ryza-eph-trusted (192.168.1.240) is inside lan.dhcp.pool";
+        };
+        pool-has-gateway = {
+          chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.1-192.168.1.199"; };
+          expect = "includes the gateway address 192.168.1.1";
+        };
+        pool-backwards = {
+          chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.199-192.168.1.150"; };
+          expect = "lan.dhcp.pool (192.168.1.199-192.168.1.150) starts after it ends";
+        };
+        pool-off-lan = {
+          chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.2.150-192.168.2.199"; };
+          expect = "is not inside lan.cidr";
+        };
+        pool-outside-layout = {
+          chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.60-192.168.1.99"; };
+          expect = "lan.dhcp.pool (192.168.1.60-192.168.1.99) is outside layout.ranges.dhcp";
+        };
+        duplicate-mac = {
+          chart = lib.recursiveUpdate chart { macs.mars = chart.macs.ryza; };
+          expect = "is the MAC of more than one of macs.mars, macs.ryza";
+        };
+        uppercase-mac = {
+          chart = lib.recursiveUpdate chart { macs.mars = "BC:24:11:0D:AA:BC"; };
+          expect = "macs.mars: 'BC:24:11:0D:AA:BC' is not a lowercase MAC";
+        };
+        no-reservation = {
+          chart = chart // {
+            pendingMac = lib.remove "terra" chart.pendingMac;
+          };
+          expect = "hosts.terra (192.168.1.138) is on the LAN but in none of macs, pendingMac";
+        };
+        two-reservations = {
+          chart = chart // {
+            pendingMac = chart.pendingMac ++ [ "mars" ];
+          };
+          expect = "hosts.mars (192.168.1.44) is in more than one of macs, pendingMac";
+        };
+        stale-mac = {
+          chart = lib.recursiveUpdate chart { macs.gone = "02:00:00:00:00:01"; };
+          expect = "macs.gone names no LAN host in hosts";
+        };
+        duplicate-address = {
+          chart = lib.recursiveUpdate chart { hosts.sol.ip = chart.hosts.mars.ip; };
+          expect = "192.168.1.44 is used by more than one of hosts.mars, hosts.sol";
+        };
+        eph-on-host = {
+          chart = lib.recursiveUpdate chart { lan.sol-eph = chart.hosts.stygies.ip; };
+          expect = "192.168.1.248 is used by more than one of hosts.stygies, lan.sol-eph";
+        };
+        not-an-alias = {
+          chart = lib.recursiveUpdate chart { hosts.k8s.ip = "192.168.1.25"; };
+          expect = "hostAliases.k8s: hosts.k8s (192.168.1.25) is the address of no other entry";
+        };
+        overlapping-ranges = {
+          chart = lib.recursiveUpdate chart { layout.ranges.infra = "192.168.1.10-192.168.1.20"; };
+          expect = "layout.ranges.infra (192.168.1.10-192.168.1.20) overlaps layout.ranges.kubernetes";
+        };
+        renumber-not-listed = {
+          chart = chart // {
+            pendingRenumber = lib.remove "sol" chart.pendingRenumber;
+          };
+          expect = "hosts.sol (192.168.1.42) is outside layout.ranges.kubernetes";
+        };
+        renumber-stale = {
+          chart = chart // {
+            pendingRenumber = chart.pendingRenumber ++ [ "titan" ];
+          };
+          expect = "hosts.titan (192.168.1.11) is already in layout.ranges.infra";
+        };
+        role-in-closed-range = {
+          chart = lib.recursiveUpdate chart { layout.roles.titan = "ci"; };
+          expect = "layout.roles.titan is 'ci', not one of layout.roleRanges";
+        };
+        no-role = {
+          chart = lib.recursiveUpdate chart {
+            hosts.newbox.ip = "192.168.1.70";
+            lan.dhcp.unreserved.newbox = "fixture";
+          };
+          expect = "hosts.newbox (192.168.1.70) has no role in layout.roles";
+        };
+        malformed-address = {
+          chart = lib.recursiveUpdate chart { hosts.mars.ip = "192.168.1.300"; };
+          expect = "hosts.mars: '192.168.1.300' is not an IPv4 address";
+        };
+      };
+
+      errors = validate chart;
+      results = lib.mapAttrs (
+        _: case:
+        let
+          found = validate case.chart;
+        in
+        {
+          inherit (case) expect;
+          inherit found;
+          ok = lib.any (lib.hasInfix case.expect) found;
+        }
+      ) broken;
+      blunt = lib.filterAttrs (_: r: !r.ok) results;
+      bullets = list: lib.concatMapStrings (line: "\n  - ${line}") list;
+    in
+    {
+      checks.cartographa =
+        if errors != [ ] then
+          throw "modules/cartographa/_chart.nix breaks its rules (modules/cartographa/_validate.nix):${bullets errors}"
+        else if blunt != { } then
+          throw "modules/cartographa/_validate.nix misses mistakes it should catch:${
+            lib.concatStrings (
+              lib.mapAttrsToList (name: r: "\n  ${name}: expected \"${r.expect}\", got:${bullets r.found}") blunt
+            )
+          }"
+        else
+          pkgs.writeText "cartographa.json" (
+            builtins.toJSON {
+              inherit (import ./_cartographa.nix) dhcpLeases;
+              caught = lib.attrNames results;
+            }
+          );
+    };
+}

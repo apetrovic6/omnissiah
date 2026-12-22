@@ -1,0 +1,349 @@
+# The rules ./_chart.nix must keep: a function from a chart to the list of
+# its violations, one message each, empty when the chart is sound. Read by
+# `checks.<system>.cartographa` (./checks.nix), which fails on any message.
+# Builtins only, like ./_ip.nix.
+chart:
+let
+  inherit (builtins)
+    any
+    attrNames
+    concatMap
+    concatStringsSep
+    elem
+    filter
+    groupBy
+    length
+    match
+    ;
+  ip = import ./_ip.nix;
+  # The validator works on addresses: `hosts` here is name -> ip. A record
+  # without one is reported as malformed below.
+  hosts = builtins.mapAttrs (_: host: host.ip or null) chart.hosts;
+  inherit (chart)
+    lan
+    vips
+    macs
+    pendingMac
+    pendingRenumber
+    hostAliases
+    layout
+    ;
+  inherit (lan) dhcp;
+
+  optional = cond: message: if cond then [ message ] else [ ];
+  names = list: concatStringsSep ", " list;
+  ephNames = filter (name: match ".*-eph.*" name != null) (attrNames lan);
+
+  # Every address the chart names, labelled by where it is: hosts.*, the CI
+  # SNAT sources lan.*-eph*, and the VIPs.
+  hostEntries = map (name: {
+    label = "hosts.${name}";
+    inherit name;
+    address = hosts.${name};
+  }) (attrNames hosts);
+  ephEntries = map (name: {
+    label = "lan.${name}";
+    address = lan.${name};
+  }) ephNames;
+  vipEntries = [
+    {
+      label = "vips.k8sApi";
+      address = vips.k8sApi;
+    }
+    {
+      label = "vips.traefik";
+      address = vips.traefik;
+    }
+  ]
+  ++ map (address: {
+    label = "vips.squatted";
+    inherit address;
+  }) vips.squatted;
+  resolverEntries = map (address: {
+    label = "lan.resolvers";
+    inherit address;
+  }) lan.resolvers;
+  addressEntries = hostEntries ++ ephEntries ++ vipEntries ++ resolverEntries;
+
+  rangeEntries = [
+    {
+      label = "lan.dhcp.pool";
+      value = dhcp.pool;
+    }
+    {
+      label = "vips.pool";
+      value = vips.pool;
+    }
+  ]
+  ++ map (name: {
+    label = "layout.ranges.${name}";
+    value = layout.ranges.${name};
+  }) (attrNames layout.ranges);
+
+  # Malformed values first: the rules below parse them.
+  formatErrors =
+    optional (!ip.isCidr lan.cidr) "lan.cidr: '${toString lan.cidr}' is not an IPv4 CIDR"
+    ++ optional (
+      !ip.isAddress lan.gateway
+    ) "lan.gateway: '${toString lan.gateway}' is not an IPv4 address"
+    ++ concatMap (
+      e: optional (!ip.isAddress e.address) "${e.label}: '${toString e.address}' is not an IPv4 address"
+    ) addressEntries
+    ++ concatMap (
+      e:
+      optional (
+        !ip.isRange e.value
+      ) "${e.label}: '${toString e.value}' is not an IPv4 address or range a-b"
+    ) rangeEntries;
+
+  cidr = ip.cidr lan.cidr;
+  addr = ip.toInt;
+  inLan = address: ip.inRange cidr (addr address);
+  pool = ip.range dhcp.pool;
+  ranges = builtins.mapAttrs (_: ip.range) layout.ranges;
+  rangeOf = name: "layout.ranges.${name} (${layout.ranges.${name}})";
+
+  # Hosts on the LAN: a `hosts` entry inside lan.cidr that is not an alias of
+  # another entry. VPS hosts (cypramundi, alfrost) are outside lan.cidr.
+  lanNames = filter (name: !(hostAliases ? ${name}) && inLan hosts.${name}) (attrNames hosts);
+  # The same, aliases included: they are placed in the layout like hosts.
+  placedNames = filter (name: inLan hosts.${name}) (attrNames hosts);
+  showHost = name: "hosts.${name} (${hosts.${name}})";
+
+  # 1. Every LAN host has a reservation, a MAC still to collect, or a reason
+  # for having neither.
+  reservationErrors =
+    concatMap (
+      name:
+      let
+        lists =
+          optional (macs ? ${name}) "macs"
+          ++ optional (elem name pendingMac) "pendingMac"
+          ++ optional (dhcp.unreserved ? ${name}) "lan.dhcp.unreserved";
+      in
+      optional (
+        lists == [ ]
+      ) "${showHost name} is on the LAN but in none of macs, pendingMac, lan.dhcp.unreserved"
+      ++ optional (length lists > 1) "${showHost name} is in more than one of ${names lists}"
+    ) lanNames
+    ++
+      concatMap
+        (
+          list:
+          concatMap (
+            name: optional (!elem name lanNames) "${list.label}.${name} names no LAN host in hosts"
+          ) list.names
+        )
+        [
+          {
+            label = "macs";
+            names = attrNames macs;
+          }
+          {
+            label = "pendingMac";
+            names = pendingMac;
+          }
+          {
+            label = "lan.dhcp.unreserved";
+            names = attrNames dhcp.unreserved;
+          }
+        ]
+    ++ concatMap (
+      name:
+      optional (
+        !builtins.isString dhcp.unreserved.${name} || dhcp.unreserved.${name} == ""
+      ) "lan.dhcp.unreserved.${name} needs a reason"
+    ) (attrNames dhcp.unreserved);
+
+  # 2. The pool is a sane range on the LAN.
+  poolErrors =
+    optional (pool.from > pool.to) "lan.dhcp.pool (${dhcp.pool}) starts after it ends"
+    ++ optional (
+      !ip.within cidr pool
+    ) "lan.dhcp.pool (${dhcp.pool}) is not inside lan.cidr (${lan.cidr})"
+    ++
+      concatMap
+        (
+          a:
+          optional (ip.inRange pool a.n) "lan.dhcp.pool (${dhcp.pool}) includes the ${a.what} address ${ip.show a.n}"
+        )
+        [
+          {
+            what = "network";
+            n = cidr.from;
+          }
+          {
+            what = "broadcast";
+            n = cidr.to;
+          }
+          {
+            what = "gateway";
+            n = addr lan.gateway;
+          }
+        ];
+
+  # 3. Nothing reserved is in the pool, where the router could lease it out.
+  inPoolErrors =
+    concatMap (
+      e:
+      optional (ip.inRange pool (addr e.address)) "${e.label} (${e.address}) is inside lan.dhcp.pool (${dhcp.pool})"
+    ) addressEntries
+    ++ optional (ip.overlaps pool (ip.range vips.pool)) "vips.pool (${vips.pool}) overlaps lan.dhcp.pool (${dhcp.pool})";
+
+  # 4. No address is used twice, except by an alias.
+  duplicateErrors =
+    let
+      unique = filter (e: !(e ? name && hostAliases ? ${e.name})) (
+        hostEntries ++ ephEntries ++ vipEntries
+      );
+      byAddress = groupBy (e: e.address) unique;
+    in
+    concatMap (
+      address:
+      let
+        users = byAddress.${address};
+      in
+      optional (
+        length users > 1
+      ) "${address} is used by more than one of ${names (map (e: e.label) users)}"
+    ) (attrNames byAddress)
+    ++ concatMap (
+      name:
+      if !(hosts ? ${name}) then
+        [ "hostAliases.${name} names no host in hosts" ]
+      else
+        optional (
+          !any (e: e.address == hosts.${name}) unique
+        ) "hostAliases.${name}: ${showHost name} is the address of no other entry, so it is not an alias"
+        ++ optional (
+          !builtins.isString hostAliases.${name} || hostAliases.${name} == ""
+        ) "hostAliases.${name} needs a reason"
+    ) (attrNames hostAliases);
+
+  # 5. MACs are well formed, lowercase and unique.
+  macErrors =
+    concatMap (
+      name:
+      optional (
+        !builtins.isString macs.${name} || match "[0-9a-f]{2}(:[0-9a-f]{2}){5}" macs.${name} == null
+      ) "macs.${name}: '${toString macs.${name}}' is not a lowercase MAC (aa:bb:cc:dd:ee:ff)"
+    ) (attrNames macs)
+    ++ (
+      let
+        byMac = groupBy (name: toString macs.${name}) (attrNames macs);
+      in
+      concatMap (
+        mac:
+        optional (length byMac.${mac} > 1)
+          "${mac} is the MAC of more than one of ${names (map (name: "macs.${name}") byMac.${mac})}"
+      ) (attrNames byMac)
+    );
+
+  # 6. The target layout: disjoint ranges, every host in its role's range or
+  # waiting to be renumbered, and nothing in a range no host belongs in.
+  layoutErrors =
+    let
+      rangeNames = attrNames layout.ranges;
+      pairs = concatMap (a: map (b: { inherit a b; }) (filter (b: a < b) rangeNames)) rangeNames;
+      excepted = name: layout.exceptions ? ${name};
+      pending = name: elem name pendingRenumber;
+      roleOk = name: layout.roles ? ${name} && elem layout.roles.${name} layout.roleRanges;
+      inRole = name: ip.inRange ranges.${layout.roles.${name}} (addr hosts.${name});
+      closed = filter (name: !elem name layout.roleRanges) rangeNames;
+      inside = range: address: ip.inRange ranges.${range} (addr address);
+    in
+    concatMap (
+      name:
+      optional (ranges.${name}.from > ranges.${name}.to) "${rangeOf name} starts after it ends"
+      ++ optional (!ip.within cidr ranges.${name}) "${rangeOf name} is not inside lan.cidr (${lan.cidr})"
+    ) rangeNames
+    ++ concatMap (
+      p: optional (ip.overlaps ranges.${p.a} ranges.${p.b}) "${rangeOf p.a} overlaps ${rangeOf p.b}"
+    ) pairs
+    ++ concatMap (
+      range: optional (!layout.ranges ? ${range}) "layout.roleRanges: ${range} is not in layout.ranges"
+    ) layout.roleRanges
+    ++ concatMap (
+      name:
+      if !(hosts ? ${name}) then
+        [ "layout.roles.${name} names no host in hosts" ]
+      else
+        optional (!elem layout.roles.${name} layout.roleRanges)
+          "layout.roles.${name} is '${toString layout.roles.${name}}', not one of layout.roleRanges (${names layout.roleRanges})"
+    ) (attrNames layout.roles)
+    ++ concatMap (
+      name:
+      if excepted name then
+        [ ]
+      else if !(layout.roles ? ${name}) then
+        [ "${showHost name} has no role in layout.roles" ]
+      else if !roleOk name then
+        [ ]
+      else if inRole name && pending name then
+        [
+          "${showHost name} is already in ${rangeOf layout.roles.${name}}; drop it from pendingRenumber"
+        ]
+      else if !inRole name && !pending name then
+        [
+          "${showHost name} is outside ${rangeOf layout.roles.${name}}, its role's range, and not in pendingRenumber"
+        ]
+      else if !pending name then
+        concatMap (
+          range:
+          optional (inside range
+            hosts.${name}
+          ) "${showHost name} is in ${rangeOf range}, where no host belongs"
+        ) closed
+      else
+        [ ]
+    ) placedNames
+    ++ concatMap (
+      name: optional (!(layout.roles ? ${name})) "pendingRenumber: ${name} has no role in layout.roles"
+    ) pendingRenumber
+    ++ concatMap (
+      name:
+      if !(hosts ? ${name}) then
+        [ "layout.exceptions.${name} names no host in hosts" ]
+      else
+        optional (
+          !builtins.isString layout.exceptions.${name} || layout.exceptions.${name} == ""
+        ) "layout.exceptions.${name} needs a reason"
+    ) (attrNames layout.exceptions)
+    # The addresses the layout reserves a range for are in it.
+    ++ optional (
+      layout.ranges ? gateway && !inside "gateway" lan.gateway
+    ) "lan.gateway (${lan.gateway}) is outside ${rangeOf "gateway"}"
+    ++ concatMap (
+      e:
+      optional (
+        layout.ranges ? ci && !inside "ci" e.address
+      ) "${e.label} (${e.address}) is outside ${rangeOf "ci"}"
+    ) ephEntries
+    ++ concatMap (
+      address:
+      optional (
+        layout.ranges ? squatted && !inside "squatted" address
+      ) "vips.squatted (${address}) is outside ${rangeOf "squatted"}"
+    ) vips.squatted
+    ++ optional (
+      layout.ranges ? metallb && !ip.within ranges.metallb (ip.range vips.pool)
+    ) "vips.pool (${vips.pool}) is outside ${rangeOf "metallb"}"
+    ++ optional (
+      !ip.inRange (ip.range vips.pool) (addr vips.traefik)
+    ) "vips.traefik (${vips.traefik}) is outside vips.pool (${vips.pool})";
+
+  # 7. The pool is where the layout puts DHCP.
+  poolLayoutErrors = optional (
+    layout.ranges ? dhcp && !ip.within ranges.dhcp pool
+  ) "lan.dhcp.pool (${dhcp.pool}) is outside ${rangeOf "dhcp"}";
+in
+if formatErrors != [ ] then
+  formatErrors
+else
+  reservationErrors
+  ++ poolErrors
+  ++ inPoolErrors
+  ++ duplicateErrors
+  ++ macErrors
+  ++ layoutErrors
+  ++ poolLayoutErrors
