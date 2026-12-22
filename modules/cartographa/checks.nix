@@ -11,7 +11,21 @@
       chart = import ./_chart.nix;
       validate = import ./_validate.nix;
 
-      # A broken copy of the chart, and a piece of the message it must report.
+      # A new host at `address`, with a role and a reason for no reservation,
+      # waiting in pendingRenumber, so its role's range does not matter yet.
+      pendingHost =
+        address: extra:
+        lib.recursiveUpdate (lib.recursiveUpdate chart {
+          hosts.newbox.ip = address;
+          layout.roles.newbox = "kubernetes";
+          lan.dhcp.unreserved.newbox = "fixture";
+        }) extra
+        // {
+          pendingRenumber = chart.pendingRenumber ++ [ "newbox" ];
+        };
+
+      # A broken copy of the chart, and a piece of the message it must report;
+      # with `only`, the one message it reports.
       broken = {
         host-in-pool = {
           chart = lib.recursiveUpdate chart { hosts.phalanx.ip = "192.168.1.160"; };
@@ -100,6 +114,18 @@
           };
           expect = "hosts.newbox (192.168.1.70) has no role in layout.roles";
         };
+        pending-host-in-reserved = {
+          chart = pendingHost "192.168.1.5" { };
+          expect = "hosts.newbox (192.168.1.5) is in layout.ranges.network (192.168.1.2-192.168.1.9), which layout.reserved keeps free of hosts";
+          only = true;
+        };
+        reserved-exception-stale = {
+          chart = lib.recursiveUpdate chart { hosts.stygies.ip = "192.168.1.35"; } // {
+            pendingRenumber = lib.remove "stygies" chart.pendingRenumber;
+          };
+          expect = "layout.reservedExceptions.stygies: hosts.stygies (192.168.1.35) is in none of layout.reserved";
+          only = true;
+        };
         malformed-address = {
           chart = lib.recursiveUpdate chart { hosts.mars.ip = "192.168.1.300"; };
           expect = "hosts.mars: '192.168.1.300' is not an IPv4 address";
@@ -115,7 +141,11 @@
         {
           inherit (case) expect;
           inherit found;
-          ok = lib.any (lib.hasInfix case.expect) found;
+          ok =
+            if case.only or false then
+              lib.length found == 1 && lib.hasInfix case.expect (lib.head found)
+            else
+              lib.any (lib.hasInfix case.expect) found;
         }
       ) broken;
       blunt = lib.filterAttrs (_: r: !r.ok) results;

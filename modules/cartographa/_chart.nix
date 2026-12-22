@@ -217,6 +217,21 @@ rec {
       genetor = "workstations";
       enginseer = "workstations";
     };
+    # Ranges whose addresses belong to something else. No host sits in one,
+    # not even while it waits in pendingRenumber; spare and DHCP space may
+    # hold a host until it moves.
+    reserved = [
+      "gateway"
+      "network"
+      "ci"
+      "squatted"
+      "metallb"
+    ];
+    # Hosts allowed in a reserved range until they are renumbered: name ->
+    # reason. The check fails once one is no longer in a reserved range.
+    reservedExceptions = {
+      stygies = "static .248 from before the layout, between the CI SNAT addresses; moves to services";
+    };
     # Hosts the layout does not place: name -> reason.
     exceptions = {
       keksic = "not ours: a static .243 inside the CI SNAT block, which the lan.*-eph* addresses skip";

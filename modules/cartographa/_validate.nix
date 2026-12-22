@@ -240,7 +240,8 @@ let
     );
 
   # 6. The target layout: disjoint ranges, every host in its role's range or
-  # waiting to be renumbered, and nothing in a range no host belongs in.
+  # waiting to be renumbered, and no host in a reserved range even while it
+  # waits, unless layout.reservedExceptions lets it stay until it moves.
   layoutErrors =
     let
       rangeNames = attrNames layout.ranges;
@@ -249,7 +250,6 @@ let
       pending = name: elem name pendingRenumber;
       roleOk = name: layout.roles ? ${name} && elem layout.roles.${name} layout.roleRanges;
       inRole = name: ip.inRange ranges.${layout.roles.${name}} (addr hosts.${name});
-      closed = filter (name: !elem name layout.roleRanges) rangeNames;
       inside = range: address: ip.inRange ranges.${range} (addr address);
     in
     concatMap (
@@ -287,16 +287,41 @@ let
         [
           "${showHost name} is outside ${rangeOf layout.roles.${name}}, its role's range, and not in pendingRenumber"
         ]
-      else if !pending name then
-        concatMap (
-          range:
-          optional (inside range
-            hosts.${name}
-          ) "${showHost name} is in ${rangeOf range}, where no host belongs"
-        ) closed
       else
         [ ]
     ) placedNames
+    # Spare and DHCP space may hold a host until it is renumbered; a reserved
+    # range may not, as its addresses belong to something else.
+    ++ concatMap (
+      name:
+      let
+        held = filter (range: layout.ranges ? ${range} && inside range hosts.${name}) layout.reserved;
+      in
+      if excepted name then
+        [ ]
+      else if layout.reservedExceptions ? ${name} then
+        optional (
+          held == [ ]
+        ) "layout.reservedExceptions.${name}: ${showHost name} is in none of layout.reserved; drop it"
+      else
+        map (
+          range: "${showHost name} is in ${rangeOf range}, which layout.reserved keeps free of hosts"
+        ) held
+    ) placedNames
+    ++ concatMap (
+      range:
+      optional (!layout.ranges ? ${range}) "layout.reserved: ${range} is not in layout.ranges"
+      ++ optional (elem range layout.roleRanges) "layout.reserved: ${range} is also in layout.roleRanges"
+    ) layout.reserved
+    ++ concatMap (
+      name:
+      if !(hosts ? ${name}) then
+        [ "layout.reservedExceptions.${name} names no host in hosts" ]
+      else
+        optional (
+          !builtins.isString layout.reservedExceptions.${name} || layout.reservedExceptions.${name} == ""
+        ) "layout.reservedExceptions.${name} needs a reason"
+    ) (attrNames layout.reservedExceptions)
     ++ concatMap (
       name: optional (!(layout.roles ? ${name})) "pendingRenumber: ${name} has no role in layout.roles"
     ) pendingRenumber
