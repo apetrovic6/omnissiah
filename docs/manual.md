@@ -3729,13 +3729,24 @@ The state and saved plans are encrypted (OpenTofu `aes_gcm` with a `pbkdf2`
 key, `enforced`), because the state holds the router password in plain text:
 the sops data source copies decrypted values into it. The bucket, its S3 key
 and Garage's backups see only ciphertext. The passphrase is the shared var
-`tofunix-network-state-key`, 64 random hex digits encrypted to the cluster's
-age key. The wrapper decrypts it for each run and hands it to tofu in
+`tofunix-network-state-key`, 64 random hex digits. The wrapper decrypts it for each run and hands it to tofu in
 `TF_ENCRYPTION`; the config itself has no key. Without the var the wrapper
 stops before tofu runs, and tofu itself refuses to run without a key.
 **Losing or regenerating the var makes the state unreadable.** The way back
 is a fresh state and `import`s, which loses nothing on the router. To rotate
 it, keep the old key as a `fallback` until an apply has rewritten the state.
+
+Both network vars are encrypted to the owner's post-quantum age recipient
+only (`modules/cartographa/_owner-age-pq.nix`, ML-KEM-768 + X25519), not to
+the cluster's X25519 key: only the owner's workstation decrypts them, and
+the repository is public, so X25519 ciphertext is open to "harvest now,
+decrypt later". This is the pilot for HOM-248. The identity
+(`AGE-SECRET-KEY-PQ-1…`) lives only in `~/.config/sops/age/keys.txt`, beside
+the classic one; copy it to any other workstation that runs
+`tofunix.network`, and back it up with the classic key. Without it, both
+vars and the state are unreadable. Generators choose this with
+`recipient = ownerAgePq;` (`modules/litanies/_sops-generators.nix`). An
+X25519 recipient next to it would undo the point.
 
 The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
 `username`, `password`), read from the checkout through `${path.cwd}` like

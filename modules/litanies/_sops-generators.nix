@@ -32,6 +32,9 @@
 #               shell word, so it may use the variables above and `$(...)`.
 #   runtimeInputs  Packages `setup` needs. coreutils, jq, sops and (with
 #               `random`) openssl are always there.
+#   recipient   The age recipient to encrypt to. Default: the cluster's key.
+#               A var only the owner's workstation decrypts can name a
+#               post-quantum key instead (HOM-248).
 #
 # The document is assembled with jq, not a YAML heredoc, so a value may hold
 # quotes, backslashes or newlines without breaking the document.
@@ -66,6 +69,7 @@ let
       setup ? "",
       data,
       runtimeInputs ? [ ],
+      recipient ? ageKey,
     }:
     let
       isSopsSecret = namespace != null;
@@ -134,7 +138,7 @@ let
         jq -n --argjson doc ${escapeShellArg (builtins.toJSON skeleton)} ${jqArgs} \
           ${escapeShellArg "$doc | ${valuesPath} = {${jqValues}}"} \
           | sops encrypt \
-            --age ${escapeShellArg ageKey} \
+            --age ${escapeShellArg recipient} \
             ${optionalString isSopsSecret ''--encrypted-suffix "Templates"''} \
             --input-type json --output-type yaml \
             /dev/stdin > "$out/${file}"
