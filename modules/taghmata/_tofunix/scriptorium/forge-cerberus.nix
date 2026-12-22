@@ -38,7 +38,9 @@ let
       directPush = false;
       # Preserve the template's existing PR checks when adopting its rule.
       checks = [
-        "ci / ci-pure (pull_request)"
+        # Split in two parallel jobs by rust-app-template #226 (RT-159; was ci-pure).
+        "ci / ci-pure-check (pull_request)"
+        "ci / ci-pure-test (pull_request)"
         "ci / ci-impure (pull_request)"
         "ci / ci-android (pull_request)"
         # Its own job since rust-app-template #176 (was part of ci-pure).
