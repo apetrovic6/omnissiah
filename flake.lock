@@ -2248,11 +2248,11 @@
         "systems": "systems_5"
       },
       "locked": {
-        "lastModified": 1797826362,
-        "narHash": "sha256-UMx9F7wmfPmZ6yKPNNcqaU+9QKnOBPcmc5wpHC7Jz2Q=",
+        "lastModified": 1797914558,
+        "narHash": "sha256-GfnyDbRNTTvoq4JnLSy+d3jRMTDyklHALmmctLYRoto=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "e9fbed7bf7522bc24b5f9f713ed0a2fda1f3d07d",
+        "rev": "e74d995463b46319bf3099c232e768a1316e562c",
         "type": "github"
       },
       "original": {
@@ -2289,7 +2289,6 @@
         "nixpkgs": [
           "nixpkgs"
         ],
-        "nixpkgs-opencode": "nixpkgs-opencode",
         "noctalia": "noctalia",
         "omarchy-themes-backgrounds": "omarchy-themes-backgrounds",
         "strata-files": "strata-files",
@@ -2300,11 +2299,11 @@
         "wrapper-modules": "wrapper-modules"
       },
       "locked": {
-        "lastModified": 1797845321,
-        "narHash": "sha256-Jufsz00KeKhuK1xXRp1mAmRkRbSQVfVwtIl5KW8N5Ok=",
+        "lastModified": 1797935238,
+        "narHash": "sha256-ZCHR1DXZ+EVc56+bcg5E2IadVTaYMGiqvsxSxnpuHpY=",
         "owner": "apetrovic6",
         "repo": "magos",
-        "rev": "a2e2b3ebf44af591ab7cfa7fb040cf5e83ccfead",
+        "rev": "97b5c32ccccb308d2c1b04acb466bf6459e032e9",
         "type": "github"
       },
       "original": {
@@ -3535,22 +3534,6 @@
       "original": {
         "owner": "nix-community",
         "repo": "nixpkgs.lib",
-        "type": "github"
-      }
-    },
-    "nixpkgs-opencode": {
-      "locked": {
-        "lastModified": 1789006805,
-        "narHash": "sha256-xB8mKMOx1IA9vTDNLmJZ6n4wCMq/cuWBBOzGCRnqxrU=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "8ce4ef6cb6f871616146b9fe26d2a5ae594e94fe",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "8ce4ef6cb6f871616146b9fe26d2a5ae594e94fe",
         "type": "github"
       }
     },
