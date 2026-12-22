@@ -5,8 +5,8 @@
 }:
 let
   inherit (import ../../modules/cartographa/_chart.nix) hosts lan macs;
-  # pve2's LAN MAC observed at 192.168.1.11. Verify it against the physical
-  # igc port before cutting over; do not bring this address up alongside pve2.
+  # The igc port's MAC, first seen at 192.168.1.11 as pve2's. The HOM-209
+  # cutover verified it: titan has been live on it since.
   uplinkMac = macs.titan;
   uplink = "lan0";
   uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";

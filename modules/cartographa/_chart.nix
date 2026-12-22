@@ -153,7 +153,8 @@ rec {
     ryza = "bc:24:11:5a:6e:01";
     sol = "78:55:36:05:35:bc"; # enp1s0, the LAN NIC (enp2s0 is storage).
     stygies = "bc:24:11:5a:6e:02";
-    # The igc uplink; br0 carries the same MAC. pve2's, observed at .11.
+    # The igc uplink; br0 carries the same MAC. Verified by the HOM-209
+    # cutover, since which titan has been live on it.
     titan = "48:21:0b:57:c4:08";
   };
 
