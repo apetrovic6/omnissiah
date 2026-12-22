@@ -63,6 +63,25 @@ func TestOwnerPR_trusted_branch_and_agit_delivery(t *testing.T) {
 	}
 }
 
+// Forgejo v17 fills an AGit PR's head.label with the head branch (v15 leaves it empty); the run
+// must stay trusted on both forges. A label that is not a string is still rejected.
+func TestOwnerPR_agit_head_label_v15_and_v17(t *testing.T) {
+	for _, label := range []string{"", "manjo/topic"} {
+		t.Run(fmt.Sprintf("label_%q", label), func(t *testing.T) {
+			spec := defaultPRSpec()
+			spec.flow = 1
+			spec.headLabel = label
+			th := newPRHarness(t, spec, nil, trustBuildOpts{Egress: true})
+			th.boot()
+			th.pickUp(71, poll)
+			assertDeliveredStandard(t, th)
+			if !strings.Contains(th.logs.String(), "trusted: run #7 (pull_request)") {
+				t.Fatalf("missing trusted PR log for label %q: %s", label, th.logs.String())
+			}
+		})
+	}
+}
+
 func TestOwnerPR_flag_off_stays_untrusted(t *testing.T) {
 	spec := defaultPRSpec()
 	th := newTrustHarness(t, trustBuildOpts{Pool: mustPool(t, "ugalabugala", pilotPoolMap(nil))})
@@ -89,6 +108,12 @@ func TestOwnerPR_untrusted_cases(t *testing.T) {
 	numberMismatchPayload := defaultPRSpec().payload()
 	numberMismatchPayload["pull_request"].(map[string]any)["number"] = int64(99)
 	numberMismatchRaw, _ := json.Marshal(numberMismatchPayload)
+
+	labelSpec := defaultPRSpec()
+	labelSpec.flow = 1
+	nullLabelPayload := labelSpec.payload()
+	nullLabelPayload["pull_request"].(map[string]any)["head"].(map[string]any)["label"] = nil
+	nullLabelRaw, _ := json.Marshal(nullLabelPayload)
 
 	forkTrue := true
 	cases := []struct {
@@ -142,6 +167,8 @@ func TestOwnerPR_untrusted_cases(t *testing.T) {
 		// head.ref wrong for the flow.
 		{"pull request head ref mismatch", prSpec{flow: 1, headRef: "refs/pull/99/head"}, nil},
 		{"pull request head ref mismatch", prSpec{flow: 0, headRef: "refs/pull/5/head", headLabel: "refs/pull/5/head"}, nil},
+		// AGit: any string label is accepted (v15 empty, v17 the head branch), a non-string is not.
+		{"pull request head ref mismatch", prSpec{flow: 1}, map[string]any{"event_payload": string(nullLabelRaw)}},
 		// Malformed / missing payload.
 		{"invalid pull request payload", prSpec{}, map[string]any{"event_payload": "{bad"}},
 		{"invalid pull request payload", prSpec{}, map[string]any{"event_payload": nil}},
