@@ -1,7 +1,18 @@
 # Everything in this directory that is plain data, for code that is not a
 # module of this flake (the OpenTofu configuration, the clan inventory).
-(import ./_chart.nix)
+let
+  chart = import ./_chart.nix;
+in
+chart
 // {
+  # The router's DHCP reservations: every host with a MAC in the chart, at its
+  # address (`{ name; ip; mac; }`, by name).
+  dhcpLeases = map (name: {
+    inherit name;
+    ip = chart.hosts.${name};
+    mac = chart.macs.${name};
+  }) (builtins.attrNames chart.macs);
+
   noosphere = import ./_noosphere-values.nix;
   lab = import ./_lab.nix;
   obsidian = import ./_obsidian.nix;

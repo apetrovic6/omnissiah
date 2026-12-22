@@ -36,6 +36,7 @@ in
       lan
       vips
       macs
+      dhcpLeases
       vars
       lab
       obsidian
