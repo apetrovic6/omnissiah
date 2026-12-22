@@ -3792,8 +3792,8 @@ port (ether1), so for the first run the workstation is on ether2:
    nix run .#tofunix.network -- plan
    ```
 
-   The plan shows one create: `routeros_system_identity.hap_downstairs`, which
-   sets the identity to `hap-downstairs`. Stop on anything else. Generate
+   The plan shows one create: `routeros_system_identity.hap`, which sets the
+   identity to `hap`. Stop on anything else. Generate
    both vars before the next deploy of terra, mars or phobos, or the deploy
    will prompt for the credential. After the first apply, check that the
    stored object is ciphertext. `state pull` would decrypt it, so read the
