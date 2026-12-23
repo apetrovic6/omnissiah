@@ -2189,10 +2189,11 @@ files, when that copy is not what the sources render: after a flake update
 that moved a chart, or a change nobody rendered. `nix run .#gen-crd`
 regenerates the CRD option modules.
 
-After each scheduled input update, the Machines workflow re-renders and opens
-a pull request titled "render manifests", one commit per application
-(`rituals/render-manifests-pr.sh`). Merging it is the deploy. The script also
-runs by hand; `--no-push` only makes the commits.
+After each scheduled input update, Machines puts the lock, regenerated CRD
+options and production manifests in the same `ci-flake-update` pull request,
+with one render commit per application. Review the rendered diff before
+merging: merging is the deploy. `rituals/render-manifests-pr.sh` also runs by
+hand for a render-only PR; `--no-push` only makes the commits.
 
 ### Garage keys
 
@@ -4284,9 +4285,8 @@ until PR 5.
   the timer again, so stop it there too). The manual documents no switch
   for the Machines workflow's cron (`0 4 */3 * *` in
   `.forgejo/workflows/machines.yml`, which fires at 04:00 on the 19th), so
-  **do not merge anything ci-bot opens** (`ci-flake-update`,
-  `ci-rendered-manifests`) until Phase 6 is done. Phase 1 cancels a
-  Machines run still in progress.
+  **do not merge anything ci-bot opens** (`ci-flake-update`) until Phase 6
+  is done. Phase 1 cancels a Machines run still in progress.
 - After the freeze starts, rebase #436 onto the frozen `origin/master`,
   update it with its original topic, and pin that head SHA. From that
   checkout, on the orchestrator (not ryza, not a CI slot), build the
@@ -5320,7 +5320,7 @@ is never dispatched: no runner and no pool has the label, so it shows
 Move such a workflow to `runs-on: nix`. Only the gate-off pilot
 (`takeover = false`, "Ryza one-job pilot") still uses `nix-eph`.
 `nix-planner` is served only by `ryza-eph-2` (the 8 GiB slot): it is for the
-Machines workflow's `update` job, which `nix eval`s the whole fleet.
+Machines workflow's build-only `plan` job, which `nix eval`s the fleet.
 
 `nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
 `ci-pure`). Only the node slots serve it: they run on bare metal, so the
@@ -5345,14 +5345,15 @@ dir, custom dir and DB password (`machines/cerberus/forgejo.nix`).
 
 #### Machines workflow (`nix-machines` + `nix-planner`)
 
-On `forge.ugalabugala.org`, the Machines workflow's `build` and `manifests`
-jobs use `nix-machines`, and its `update` job uses `nix-planner` (HOM-215).
-Only the large slots on Terra, Luna and Sol serve `nix-machines`, on both
-forges; only Ryza's 8 GiB `ryza-eph-2` serves `nix-planner`. The large slot
-class and Forgejo ceilings are six hours; the workflow's build limit is five.
-The update job only plans (it never builds): `rituals/machines-to-build.sh`
-evaluates every machine's toplevel one at a time, read-only (no .drv writes), in the slot's 8 GiB
-(HOM-215). Two at a time was tried and swapped the guest (no faster); the
+On `forge.ugalabugala.org`, the Machines workflow runs `update` (lock and
+render) and `build` on `nix-machines`. A master push or build-only dispatch
+uses `plan` on `nix-planner` (HOM-215) instead of `update`. Only the large
+slots on Terra, Luna and Sol serve `nix-machines`, on both forges; only
+Ryza's 8 GiB `ryza-eph-2` serves `nix-planner`. The large slot class and
+Forgejo ceilings are six hours; the build job is capped at 350 minutes.
+On master pushes, `rituals/machines-to-build.sh` evaluates every machine's
+toplevel one at a time, read-only (no .drv writes), in the slot's 8 GiB.
+Two at a time was tried and swapped the guest (no faster); the
 `parallel` variable in the script records the measurements. A plan takes
 roughly 25-35 min. The std class's three hours cover its
 120-minute limit. `forge.noosphere.uk` runs in the taghmata
@@ -5464,7 +5465,7 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
    and dispatch on `master` with `machines: cerberus` and `update: no`.
    Check that the build ran on Terra, Luna or Sol and **Confirm the
    closure is in ncps** logged HTTP 200 for the toplevel's `.narinfo`.
-   `update: no` skips the input update, not the manifests job.
+   `update: no` plans and builds only; it neither updates inputs nor renders.
 
 A trusted slot's Nix daemon signs and uploads builds via its post-build
 hook (`modules/rites/_forgejo-ephemeral-trusted.nix`). PR 14 removed the
@@ -5479,15 +5480,18 @@ there. The HOM-32 dispatcher trusts the repository's runs (ncps uploads,
 the closure check) only under such a rule. Forgejo also refuses every force
 push to a protected branch, manjo's included.
 
-The Machines workflow therefore never pushes `master`. `update` commits
-`flake.lock` and opens or updates a pull request with an AGit push (topic
-`ci-flake-update`), and `build` and `manifests` check out that commit; the
-manifests job opens its own pull request (topic `ci-rendered-manifests`).
-Both are pushed by **ci-bot**, an account with read access to omnissiah
-only. The Actions token can't open an AGit pull request in Forgejo 15 (AGit
-looks the pusher up as a user row, and the Actions user has none), and a
-writer would make every run untrusted. Merge the flake.lock pull request;
-the run already put its closures in ncps.
+The Machines workflow never pushes `master`. A scheduled run or
+`update: yes` checks the candidate lock for backwards inputs, regenerates
+CRD options and renders prod before opening or updating its one AGit pull
+request (topic `ci-flake-update`). No lock change means no PR. A failed
+update sends an alert to `homelab-alerts` and does not publish an incomplete
+candidate. If the chart bump is incompatible, put the input bump, source
+fix and render in a manual PR. Machine builds use the final published SHA;
+wait for them before merging if you need warm closures in ncps.
+The AGit push is made by **ci-bot**, an account with read access to
+omnissiah only. The Actions token can't open an AGit pull request in
+Forgejo 15 (AGit looks the pusher up as a user row, and the Actions user has
+none), and a writer would make every run untrusted.
 
 ci-bot is **not restricted** (2026-12-13), so its pull request runs can be
 approved once for good: on a ci-bot pull request's run, click **Approve
@@ -5835,18 +5839,53 @@ It runs in three places:
   refuse a direct push. Forgejo's merge of a pull request is not scanned
   again on push (its commits are the pull request's, already scanned), and a
   daily scheduled run scans everything master gained in the last 50 hours,
-  which catches a force-merge past a red or unapproved scan. The pull request
-  job also runs the dependency checks (`rituals/dependency-checks.sh`), so
-  each pull request event boots one CI slot, not two.
+  which catches secrets from a force-merge past a red or unapproved scan.
+  The same PR job runs the dependency checks on the merge of the event's
+  base and head. A changed `flake.lock` must agree with the generated CRD
+  options and committed prod manifests. Changed root revisions must advance.
+  A backward nested pin is a warning only when its owning root advanced or
+  stayed unchanged. A direct master push with a changed lock reruns these
+  checks and alerts on failure.
 - **Merge gate:** `Secret scan / scan (pull_request)` is a required check on
   master's branch rule (forge-cerberus.nix `status_check_patterns`). It
   gates pull request merges only. It never gates direct pushes, the owner
-  can force-merge past it, and the HOM-32 trust check ignores it.
+  can force-merge past it, and the HOM-32 trust check ignores it. Refresh
+  the PR and rerun checks if master has moved and can affect its lock or
+  render; branch protection does not require the head to be current.
 - **Locally:** the devshell installs a `pre-push` hook in the common git dir
-  (every worktree) that scans what the push sends. Skip one push with
+  (every worktree) that scans what the push sends. On an AGit push to master
+  (`refs/for/master`, or `refs/for/master/<topic>`) it checks the lock that
+  merging the push into current master would land, as the PR job does, so
+  a stale branch is judged on its own lock edits. On
+  a direct master push it checks both ancestry and render. Missing or
+  shallow history is fetched from the push target into a temporary object
+  store; the clone's objects, refs and shallow boundary are never changed.
+  The store is removed on exit, Ctrl-C or SIGTERM included, and the push URL
+  is passed to each Git command, never written to disk. Each fetch from the
+  push target has a 30-second limit.
+  Skip one push with
   `SECRET_SCAN_SKIP=1 git push …` or `--no-verify`. Skip installing the hook
   with `SECRET_SCAN_NO_HOOK=1`. A pre-existing hook that isn't ours is left
   alone.
+
+Use `nix run .#flake-ancestry -- [--merge] [--remote <remote>] <base> <candidate>`
+to check a lock change before pushing. `--merge` checks the merge of the
+candidate into base. `--remote` names a remote or URL to fetch missing or
+deeper history from, into a temporary store. Revisions are compared with
+the GitHub compare API. When it is rate-limited or unavailable, and for
+other forges, a commit-only Git fetch negotiates one revision as common and
+fetches the other, so the transfer is the size of the move, not of the
+repository. For an intentional rollback, divergence or source change,
+add an exact commit trailer to the incoming range:
+`Flake-Ancestry-Exception: <input/path> <old-source>@<old-rev> <new-source>@<new-rev> <reason>`.
+Use the pin tokens reported by the checker, including any content fingerprint
+and `@-` for a missing revision. This is not a way to bypass a failed ancestry
+lookup. With the GitHub API rate-limited, the Git fallback cannot decide a
+very large move, such as one stable nixpkgs release to the next, within its
+budget (64 MiB, 30 seconds). The checker reports it as unproven: re-run once
+the API answers again (the unauthenticated limit resets within an hour).
+If a shallow clone cannot read the incoming trailer range, pass `--remote`,
+or fetch more history and retry.
 
 `checks.secret-scan` scans the tree and runs a self-test: every rule must
 fire on secrets generated at build time, and the allowlisted shapes must

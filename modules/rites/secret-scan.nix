@@ -8,19 +8,26 @@
 #                          workflow (.forgejo/workflows/secret-scan.yml) runs it
 #                          on every pull request and every master push.
 #   checks.secret-scan     the tree scans clean, and a self-test proves each
-#                          rule still fires on generated throwaway secrets
-#                          (_secret-scan-selftest.sh). Not a machine: the
-#                          Machines workflow leaves it out of its build matrix.
+#                          rule still fires on generated throwaway secrets.
+#                          Local fixtures also cover the push lock and render
+#                          checks. Not a machine: the Machines workflow leaves
+#                          it out of its build matrix.
 #   packages.secret-scan   in the devshell, whose shellHook installs the git
 #                          pre-push hook (modules/manufactorum/devshell.nix).
 { self, ... }:
 {
   perSystem =
-    { pkgs, lib, ... }:
+    {
+      pkgs,
+      lib,
+      config,
+      ...
+    }:
     let
       secret-scan = pkgs.writeShellApplication {
         name = "secret-scan";
         runtimeInputs = with pkgs; [
+          config.packages.flake-ancestry
           coreutils
           diffutils
           findutils
@@ -31,7 +38,10 @@
           jq
           yq-go
         ];
-        text = builtins.readFile ./_secret-scan.sh;
+        text = ''
+          lock_render_check=${../../rituals/check-locked-render.sh}
+          ${builtins.readFile ./_secret-scan.sh}
+        '';
       };
     in
     {
@@ -59,6 +69,7 @@
           ''
             export HOME=$TMPDIR
             bash ${./_secret-scan-selftest.sh} ${self}
+            bash ${./_secret-scan-lock-selftest.sh} ${self}
             touch $out
           '';
     };

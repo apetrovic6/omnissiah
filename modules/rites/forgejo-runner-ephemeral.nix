@@ -212,9 +212,9 @@ in
                 );
             }
             {
-              # The update job plans builds (it nix-evals the whole fleet) on
-              # Ryza's 8 GiB `nix-planner` slot (HOM-215); the build and
-              # manifests jobs stay on the large slots' nix-machines.
+              # The build-only plan evaluates the fleet on Ryza's 8 GiB
+              # `nix-planner` slot (HOM-215). The update and build jobs stay
+              # on the large slots' nix-machines.
               assertion =
                 !largeActive
                 || lib.all (

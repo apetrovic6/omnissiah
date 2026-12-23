@@ -8,7 +8,7 @@
 #                                        unknown (a new branch, a fresh clone)
 #   secret-scan tree [dir]               files only, no history (the flake check)
 #   secret-scan history [report.json]    the whole history, gitleaks only
-#   secret-scan pre-push <remote> <url>  git's pre-push hook (refs on stdin)
+#   secret-scan pre-push <remote> <url>  git hook: scan and check master lock updates
 #   secret-scan install-hook [--quiet]   (re)install that hook; the devshell runs it
 #
 # Never prints a secret: gitleaks runs with --redact and only rule, file, line
@@ -317,6 +317,48 @@ cmd_history() { # [report]
   finish "$status"
 }
 
+check_push_lock() ( # repository remote remote-url destination before after
+  local root=$1 remote=$2 url=$3 dest=$4 before=$5 after=$6
+  local cached touched checkout
+  cd "$root" || return
+  export GIT_NO_REPLACE_OBJECTS=1
+  case "$dest" in
+    refs/for/master | refs/for/master/*)
+      # AGit (refs/for/master, or refs/for/master/<topic>) advertises a fresh ref. Avoid a second connection if the outgoing
+      # commits don't touch the lock. Look at history, not just the net diff:
+      # real master might already include an edit that the outgoing tip reverts.
+      if cached=$(git rev-parse --verify "refs/remotes/$remote/master^{commit}" 2>/dev/null); then
+        touched=$(git rev-list -1 --full-history "$cached..$after" -- flake.lock) || return
+        [ -n "$touched" ] || return 0
+      fi
+      before=$(git ls-remote --exit-code -- "$url" refs/heads/master) || return
+      before=${before%%$'\t'*}
+      flake-ancestry --merge --remote "$url" "$before" "$after"
+      return
+      ;;
+    refs/heads/master) ;;
+    *) return 0 ;;
+  esac
+  if have_commit "$before" && have_commit "$after" && git diff --quiet "$before" "$after" -- flake.lock; then
+    return 0
+  fi
+  flake-ancestry --remote "$url" "$before" "$after" || return
+
+  # Verify the exact commit being pushed, not an edited or unrelated worktree.
+  checkout=$(mktemp -d "$workdir/lock-check.XXXXXX") || return
+  git worktree add --quiet --detach "$checkout" "$after" || return
+  trap 'git -C "$root" worktree remove --force "$checkout"' EXIT
+  (
+    mapfile -t git_env < <(git rev-parse --local-env-vars)
+    unset "${git_env[@]}"
+    # The list includes GIT_NO_REPLACE_OBJECTS; a replace ref must not swap
+    # the pushed commit for another inside the checkout either.
+    export GIT_NO_REPLACE_OBJECTS=1
+    cd "$checkout" || exit
+    bash "$lock_render_check"
+  )
+)
+
 # git pre-push: "<local ref> <local sha> <remote ref> <remote sha>" per line.
 cmd_pre_push() { # remote url
   if [ -n "${SECRET_SCAN_SKIP:-}" ]; then
@@ -333,10 +375,14 @@ cmd_pre_push() { # remote url
       # A new ref (an AGit refs/for/... push included): whatever no remote has.
       scan_commits "$root" "$lsha" --not --remotes || status=1
     fi
-    : "$lref" "$rref"
+    if ! check_push_lock "$root" "$1" "$2" "$rref" "$rsha" "$lsha"; then
+      say "flake lock checks failed for $rref"
+      status=1
+    fi
+    : "$lref"
   done
   if [ "$status" != 0 ]; then
-    say "push refused. A false positive: .gitleaks.toml / .gitleaksignore. To push anyway: SECRET_SCAN_SKIP=1 git push ... (or --no-verify)"
+    say "push refused. Review the findings above. To bypass the hook: SECRET_SCAN_SKIP=1 git push ... (or --no-verify)"
   fi
   exit "$status"
 }
