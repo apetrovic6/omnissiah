@@ -79,13 +79,7 @@ concurrency:
   group: machines-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
-permissions:
-  # Forgejo's automatic per-run token already has write on this repository; the
-  # block states what this workflow actually needs rather than depending on a
-  # default.
-  contents: write
-  # Both pull requests are opened by pushing to refs/for/master.
-  pull-requests: write
+# Forgejo ignores `permissions:`; the per-run token's rights are set by the forge.
 
 jobs:
   update:

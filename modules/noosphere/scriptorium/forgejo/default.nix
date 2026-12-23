@@ -283,6 +283,7 @@
               owner = cfg.user;
               group = cfg.user;
               mode = "0400";
+              restartUnits = [ "forgejo.service" ];
             };
 
             files."client-secret" = {
@@ -290,6 +291,7 @@
               owner = cfg.user;
               group = cfg.user;
               mode = "0400";
+              restartUnits = [ "forgejo.service" ];
             };
 
             # The Pocket ID client is minted by OpenTofu (pharos/clients.nix
@@ -301,71 +303,56 @@
             #   s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
             #     && printf %s "$s" | clan vars set cerberus forgejo-oidc/client-secret
             # rotate: `nix run .#tofunix -- apply -replace=pocketid_client.forgejo_nix`,
-            # then set both files again and deploy cerberus; forgejo-oidc-config
-            # updates the "Pocket ID" login source in place.
+            # then set both files again and deploy cerberus. The deploy restarts
+            # Forgejo, which applies the "Pocket ID" login source before serving.
             script = ''
-              # Empty until set from tofunix; forgejo-oidc-config has nothing to
-              # configure until the files hold real values.
+              # Forgejo skips the login-source sync until both files are set.
               : > "$out/client-id"
               : > "$out/client-secret"
             '';
           };
 
-          systemd.services.forgejo-oidc-config = {
-            description = "Configure Forgejo OIDC authentication (${cfg.sso.providerName})";
-            after = [ "forgejo.service" ];
-            requires = [ "forgejo.service" ];
-            wantedBy = [ "multi-user.target" ];
-
-            # The admin CLI needs the same paths and credentials as the web service.
-            environment = removeAttrs config.systemd.services.forgejo.environment [ "PATH" ];
-
-            path = [
-              config.services.forgejo.package
-              pkgs.gawk
-            ];
-
-            serviceConfig = {
-              Type = "oneshot";
-              inherit (config.systemd.services.forgejo.serviceConfig)
-                User
-                Group
-                WorkingDirectory
-                LoadCredential
-                ;
-              RemainAfterExit = true;
-            };
-
-            script =
-              let
-                clientIdFile = config.clan.core.vars.generators."forgejo-oidc".files."client-id".path;
-                clientSecretFile = config.clan.core.vars.generators."forgejo-oidc".files."client-secret".path;
-              in
-              ''
-                set -euo pipefail
-                CLIENT_ID=$(cat ${clientIdFile})
-                CLIENT_SECRET=$(cat ${clientSecretFile})
-
-                AUTH_ID=$(forgejo admin auth list 2>/dev/null \
-                  | awk -F'\t' -v name="${cfg.sso.providerName}" 'NR>1 && $2==name {print $1}')
-
-                if [ -n "$AUTH_ID" ]; then
-                  forgejo admin auth update-oauth \
-                    --id "$AUTH_ID" \
-                    --provider openidConnect \
-                    --auto-discover-url "${cfg.sso.autoDiscoverUrl}" \
-                    --key "$CLIENT_ID" \
-                    --secret "$CLIENT_SECRET"
-                else
-                  forgejo admin auth add-oauth \
-                    --name "${cfg.sso.providerName}" \
-                    --provider openidConnect \
-                    --auto-discover-url "${cfg.sso.autoDiscoverUrl}" \
-                    --key "$CLIENT_ID" \
-                    --secret "$CLIENT_SECRET"
+          systemd.services.forgejo.preStart = lib.mkAfter (
+            let
+              files = config.clan.core.vars.generators."forgejo-oidc".files;
+              clientIdFile = lib.escapeShellArg files."client-id".path;
+              clientSecretFile = lib.escapeShellArg files."client-secret".path;
+              forgejo = lib.getExe config.services.forgejo.package;
+              providerName = lib.escapeShellArg cfg.sso.providerName;
+              autoDiscoverUrl = lib.escapeShellArg cfg.sso.autoDiscoverUrl;
+            in
+            ''
+              # Sync after migration, before the web process loads its OAuth providers.
+              (
+                set -o pipefail
+                client_id=$(cat ${clientIdFile}) || exit
+                client_secret=$(cat ${clientSecretFile}) || exit
+                if [ -z "$client_id" ] || [ -z "$client_secret" ]; then
+                  echo "Forgejo OIDC: credentials are unset; skipping login-source sync." >&2
+                  exit 0
                 fi
-              '';
-          };
+
+                auth_id=$(${forgejo} admin auth list 2>/dev/null \
+                  | ${lib.getExe pkgs.gawk} -F'\t+' -v name=${providerName} 'NR>1 && $2==name {print $1}') || exit
+
+                if [ -n "$auth_id" ]; then
+                  ${forgejo} admin auth update-oauth \
+                    --id "$auth_id" \
+                    --provider openidConnect \
+                    --auto-discover-url ${autoDiscoverUrl} \
+                    --key "$client_id" \
+                    --secret "$client_secret"
+                else
+                  ${forgejo} admin auth add-oauth \
+                    --name ${providerName} \
+                    --provider openidConnect \
+                    --auto-discover-url ${autoDiscoverUrl} \
+                    --key "$client_id" \
+                    --secret "$client_secret"
+                fi
+              ) || echo "Forgejo OIDC: login-source sync failed; continuing startup." >&2
+            ''
+          );
         })
       ];
     };

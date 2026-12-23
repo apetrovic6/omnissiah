@@ -118,7 +118,7 @@
     };
   },
   # Workstation trusted-only slot on phalanx (docs/manual.md "Trusted-only workstation
-  # slot on Phalanx"). Gated off until Forgejo 16 is deployed on both forges.
+  # slot on Phalanx"). Both forges now run Forgejo 17.0.3; the slot remains disabled.
   phalanx ? {
     slotsEnabled = false;
     trustedEgress = false;
