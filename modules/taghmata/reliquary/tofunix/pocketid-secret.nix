@@ -1,7 +1,12 @@
-{ self, ... }: {
+{ self, ... }:
+let
+  inherit (import ../../../cartographa/_cartographa.nix) ownerAgePq;
+in
+{
   flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       tofunix-pocketid-secret = {
+        recipient = ownerAgePq;
         prompts.api-key.description = "PocketId API token (Settings -> Administration -> API Keys)";
         data.api_key = "$api_key";
       };
@@ -9,6 +14,7 @@
       # The owner's own account (pharos/default.nix, `pocketid_user.manjo`),
       # imported rather than created: the same four fields as lu's.
       tofunix-pocketid-owner = {
+        recipient = ownerAgePq;
         file = "tofunix-pocketid-secret";
         prompts = {
           username = {
@@ -37,6 +43,7 @@
       };
 
       tofunix-pocketid-lu = {
+        recipient = ownerAgePq;
         file = "tofunix-pocketid-secret";
         prompts = {
           username = {

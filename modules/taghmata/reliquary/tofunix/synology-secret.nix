@@ -1,7 +1,12 @@
-{ self, ... }: {
+{ self, ... }:
+let
+  inherit (import ../../../cartographa/_cartographa.nix) ownerAgePq;
+in
+{
   flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
       tofunix-synology-secret = {
+        recipient = ownerAgePq;
         prompts = {
           user = {
             description = "Dedicated Synology DSM administrator for tofunix";

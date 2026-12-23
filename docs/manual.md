@@ -3751,6 +3751,27 @@ vars and the state are unreadable. Generators choose this with
 `recipient = ownerAgePq;` (`modules/litanies/_sops-generators.nix`). An
 X25519 recipient next to it would undo the point.
 
+Under HOM-248 step 1, the remaining workstation-only `tofunix-*` generators
+under `modules/taghmata/reliquary/tofunix/` use `recipient = ownerAgePq;`
+too: `tofunix-forgejo-secret`, `tofunix-forgejo-nix-secret`,
+`tofunix-forgejo-registry-token`,
+`tofunix-hermes-{forgejo,noosphere}-{password,forks}`,
+`tofunix-{advisory-bot,ci-bot,rig-personal}-forgejo-password`,
+`tofunix-glance-reader-noosphere-password`, `tofunix-github-secret`,
+`tofunix-harbor-secrets`, `tofunix-harbor-robot-{pilot,davical}`,
+`tofunix-pocketid-{secret,owner,lu}`, `tofunix-synology-secret`,
+`tofunix-proxmox-secret` (legacy pve2, unused), and `tofunix-s3-secrets`
+(the state bucket credentials). Non-`tofunix-*` vars OpenTofu also reads
+(`arr-api-keys`, `ntfy-access`, `ocr-review-bot`, `renovate-bot`) are shared
+with the cluster or machines and stay on their existing keys. Existing vars
+keep their committed ciphertext on merge (`validation` is unset, HOM-97), so
+each moved var needs regenerating once
+(`clan vars generate terra --generator <name> --regenerate`) together with
+rotating the underlying secret at its service — keep `tofunix-s3-secrets`
+for last and coordinate it with Garage ([Generated secrets
+(HOM-218)](#generated-secrets-hom-218)), and copy the PQ identity to any
+workstation running `tofunix`.
+
 The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
 `username`, `password`), read from the checkout through `${path.cwd}` like
 Synology's, so the flake builds before the var exists. TLS isn't verified yet
