@@ -70,8 +70,8 @@ spec:
               cpu: "1"
               memory: 1Gi
             requests:
-              cpu: 200m
-              memory: 512Mi
+              cpu: 75m
+              memory: 256Mi
           securityContext:
             privileged: false
             readOnlyRootFilesystem: true

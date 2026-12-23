@@ -54,8 +54,8 @@
             # reconciling a few CRs every 30 s needs a fraction of that.
             resources = {
               requests = {
-                cpu = "50m";
-                memory = "128Mi";
+                cpu = "20m";
+                memory = "96Mi";
               };
               limits = {
                 memory = "256Mi";

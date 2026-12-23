@@ -126,8 +126,8 @@
               };
               server.resources = {
                 requests = {
-                  cpu = "200m";
-                  memory = "512Mi";
+                  cpu = "75m";
+                  memory = "256Mi";
                 };
                 limits = {
                   cpu = "1";
