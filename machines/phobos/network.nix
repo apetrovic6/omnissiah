@@ -10,9 +10,9 @@
 
   # Sorts before the hardware config's per-interface DHCP file; networkd
   # applies the first file that matches. The MAC is the one set on the VM in
-  # pve's Proxmox UI (the VM is not tofunix-managed).
+  # pve's Proxmox UI (the VM is not tofunix-managed); cartographa keeps it.
   systemd.network.networks."10-lan" = {
-    matchConfig.MACAddress = "bc:24:11:5a:6e:04";
+    matchConfig.MACAddress = self.lib.hosts.phobos.mac;
     address = [ "${self.lib.hosts.phobos.ip}/24" ];
     gateway = [ self.lib.lan.gateway ];
     # The LAN's Blocky resolvers (split-horizon names must resolve to the LAN).

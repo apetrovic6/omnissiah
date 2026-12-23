@@ -9975,4 +9975,12 @@ from `modules/cartographa`:
 | OpenTofu config | the `noosphere` module argument | the `reliquary` option, over the `vars` module argument |
 | clan inventory | `import .../cartographa/_cartographa.nix` | the same import's `vars` |
 
-A new host or device gets one line in `modules/cartographa/_chart.nix`.
+A new host or device gets one line in `hosts` in
+`modules/cartographa/_chart.nix`. A LAN host also gets its `mac` beside `ip`
+(or its name in `pendingMac`, or a reason in `lan.dhcp.unreserved`) and a
+role in `layout.roles`. A host outside its role's range goes in
+`pendingRenumber`. `nix build .#checks.x86_64-linux.cartographa` checks the
+chart against the rules in `modules/cartographa/_validate.nix`: nothing
+reserved inside `lan.dhcp.pool`, no address or MAC used twice (except
+`hostAliases`), and the layout's ranges. `dhcpLeases` (`self.lib.dhcpLeases`)
+is the reservation list the router will be given.

@@ -15,7 +15,7 @@
   # Sorts before the hardware config's 40-ens18.network; networkd applies the
   # first file that matches.
   systemd.network.networks."10-lan" = {
-    matchConfig.MACAddress = "bc:24:11:0d:aa:bc";
+    matchConfig.MACAddress = self.lib.hosts.mars.mac;
     address = [ "${self.lib.hosts.mars.ip}/24" ];
     gateway = [ self.lib.lan.gateway ];
     # The LAN's Blocky resolvers (split-horizon names must resolve to the LAN).

@@ -1,5 +1,6 @@
 let
   ryzaMemory = import ../../modules/taghmata/_tofunix/_ryza-memory.nix;
+  inherit (import ../../modules/cartographa/_chart.nix) hosts;
 in
 {
   services.imperium.incus = {
@@ -9,7 +10,7 @@ in
         description = "CI microVM host, Hermes, Blocky, and Renovate";
         cpu = 8;
         memory = "${toString ryzaMemory}GiB";
-        mac = "bc:24:11:5a:6e:01";
+        mac = hosts.ryza.mac;
         nesting = true;
         autostart = {
           priority = 90;
@@ -23,7 +24,7 @@ in
         description = "RKE2 control plane and etcd member";
         cpu = 4;
         memory = "8192MiB";
-        mac = "bc:24:11:0d:aa:bc";
+        mac = hosts.mars.mac;
         watchdog = true;
         autostart = {
           priority = 80;
@@ -37,7 +38,7 @@ in
         description = "RKE2 worker for VictoriaMetrics, VictoriaLogs, and Glance";
         cpu = 6;
         memory = "10GiB";
-        mac = "bc:24:11:5a:6e:03";
+        mac = hosts.lucius.mac;
         # No second NIC yet: the Lucius Longhorn companion (net1, MAC
         # bc:24:11:5a:6e:13) is deferred to its own window. An unused NIC on
         # br0 would come up in the guest and answer ARP for lucius's address
@@ -88,7 +89,7 @@ in
         description = "OpenRig microVM host and development VM";
         cpu = 6;
         memory = "16GiB";
-        mac = "bc:24:11:5a:6e:02";
+        mac = hosts.stygies.mac;
         nesting = true;
         autostart.priority = 60;
         disks.root.size = "250GiB";

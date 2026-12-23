@@ -1,7 +1,13 @@
 # Everything in this directory that is plain data, for code that is not a
 # module of this flake (the OpenTofu configuration, the clan inventory).
-(import ./_chart.nix)
+let
+  chart = import ./_chart.nix;
+in
+chart
 // {
+  # The router's DHCP reservations, see ./_dhcp-leases.nix.
+  dhcpLeases = import ./_dhcp-leases.nix chart;
+
   noosphere = import ./_noosphere-values.nix;
   lab = import ./_lab.nix;
   obsidian = import ./_obsidian.nix;

@@ -35,6 +35,7 @@ in
     inherit (cartographa)
       lan
       vips
+      dhcpLeases
       vars
       lab
       obsidian

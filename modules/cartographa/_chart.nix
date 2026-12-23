@@ -2,8 +2,10 @@
 #
 # Plain data, so it can be read from any layer: NixOS and Home Manager modules
 # get it as `self.lib.{lan,hosts,vips}` (modules/litanies), nixidy apps as the
-# `cartographa` argument, and everything else by importing ./_cartographa.nix.
-# Each `hosts` entry is a record: its address is `hosts.<name>.ip`.
+# `cartographa` argument, and everything else by importing ./_cartographa.nix. `checks.<system>.cartographa` (./checks.nix) holds it to
+# the rules in ./_validate.nix: run `nix build .#checks.x86_64-linux.cartographa`
+# after changing it.
+# Each `hosts` entry is a record: `hosts.<name>.ip`, and `.mac` if known.
 #
 # Raw addresses only. `*.ugalabugala.org` is a wildcard that answers for every
 # name with cerberus's address, so a hostname here would silently point at the
@@ -51,8 +53,21 @@ rec {
       ryza.ip
       servitor.ip
     ];
+
+    dhcp = {
+      # The router's DHCP pool, clear of every address below. The target is
+      # .100-.199 (layout.ranges.dhcp) once cerberus (.105), terra (.138) and
+      # enginseer (.146) are renumbered.
+      pool = "192.168.1.150-192.168.1.199";
+      # LAN hosts deliberately without a DHCP reservation: name -> reason.
+      unreserved = { };
+    };
   };
 
+  # Every address configuration refers to by name: `ip`, and for a LAN host
+  # with a DHCP reservation `mac`, its LAN NIC's MAC (lowercase). The
+  # machines' network configs match their NIC on `mac`, so a VM's is also the
+  # one set on the VM (machines/titan/instances.nix for those on titan).
   hosts = {
     # Machines of this clan, at the address they are deployed to.
     phalanx = {
@@ -66,6 +81,7 @@ rec {
     };
     cerberus = {
       ip = "192.168.1.105";
+      mac = "bc:24:11:b8:59:3a"; # VM on pve.
     };
     servitor = {
       ip = "192.168.1.13";
@@ -78,27 +94,36 @@ rec {
     };
     sol = {
       ip = "192.168.1.42";
+      mac = "78:55:36:05:35:bc"; # enp1s0, the LAN NIC (enp2s0 is storage).
     };
     mars = {
       ip = "192.168.1.44";
+      mac = "bc:24:11:0d:aa:bc";
     };
     ryza = {
-      ip = "192.168.1.45"; # Incus VM on titan; static, reserved for BC:24:11:5A:6E:01
+      ip = "192.168.1.45"; # Incus VM on titan; static.
+      mac = "bc:24:11:5a:6e:01";
     };
     # Static but not reserved on the router, which may lease it to another
     # device; .47 was taken that way, hence this higher address.
     stygies = {
       ip = "192.168.1.248";
+      mac = "bc:24:11:5a:6e:02";
     };
     lucius = {
-      ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP for BC:24:11:5A:6E:03.
+      ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP.
+      mac = "bc:24:11:5a:6e:03";
     };
     titan = {
       ip = "192.168.1.11"; # Incus hypervisor; formerly pve2.
+      # The igc uplink; br0 carries the same MAC. Verified by the HOM-209
+      # cutover, since which titan has been live on it.
+      mac = "48:21:0b:57:c4:08";
     };
-    # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
+    # RKE2 server VM on pve (HOM-214); static, reserve it on the router.
     phobos = {
       ip = "192.168.1.236";
+      mac = "bc:24:11:5a:6e:04"; # Set on the VM in pve's Proxmox UI.
     };
     # The Kubernetes API on whichever control-plane node keepalived picked
     # (vips.k8sApi), published as k8s.omnissiah.internal like the machines.
@@ -123,6 +148,111 @@ rec {
       ip = "192.168.1.243";
     };
   };
+
+  # `hosts` entries that are another entry's address rather than a machine:
+  # name -> reason. Only these may repeat an address.
+  hostAliases = {
+    k8s = "the Kubernetes API VIP (vips.k8sApi), published as a name like the machines";
+  };
+
+  # LAN hosts whose MAC is not collected yet: `ip -br link` on the NixOS
+  # hosts (terra, luna: enp1s0, not the enp2s0 storage NIC; phalanx: the
+  # Realtek 2.5G NIC), DSM for the NAS. Give each its `mac` once known.
+  pendingMac = [
+    "enginseer"
+    "genetor"
+    "keksic"
+    "luna"
+    "manjaca"
+    "phalanx"
+    "proxmox"
+    "servitor"
+    "terra"
+  ];
+
+  # Where addresses are meant to live in lan.cidr. Nothing has moved yet:
+  # hosts outside their role's range are in `pendingRenumber`.
+  layout = {
+    # Inclusive; one address or `first-last`. No two overlap.
+    ranges = {
+      gateway = "192.168.1.1";
+      network = "192.168.1.2-192.168.1.9"; # Switches, access points.
+      infra = "192.168.1.10-192.168.1.19";
+      kubernetes = "192.168.1.20-192.168.1.29";
+      services = "192.168.1.30-192.168.1.39"; # Service VMs.
+      workstations = "192.168.1.40-192.168.1.49";
+      spareLow = "192.168.1.50-192.168.1.99";
+      dhcp = "192.168.1.100-192.168.1.199"; # Holds lan.dhcp.pool.
+      spareHigh = "192.168.1.200-192.168.1.237";
+      ci = "192.168.1.238-192.168.1.249"; # The lan.*-eph* SNAT sources.
+      squatted = "192.168.1.250"; # vips.squatted.
+      metallb = "192.168.1.251-192.168.1.253"; # vips.pool.
+    };
+    # The ranges a role may name. No host belongs in the others.
+    roleRanges = [
+      "infra"
+      "kubernetes"
+      "services"
+      "workstations"
+    ];
+    # Every LAN entry in `hosts`, aliases included, has one.
+    roles = {
+      titan = "infra";
+      proxmox = "infra";
+      manjaca = "infra";
+      servitor = "infra";
+      terra = "kubernetes";
+      luna = "kubernetes";
+      sol = "kubernetes";
+      mars = "kubernetes";
+      phobos = "kubernetes";
+      lucius = "kubernetes";
+      k8s = "kubernetes"; # vips.k8sApi
+      cerberus = "services";
+      ryza = "services";
+      stygies = "services";
+      phalanx = "workstations";
+      genetor = "workstations";
+      enginseer = "workstations";
+    };
+    # Ranges whose addresses belong to something else. No host sits in one,
+    # not even while it waits in pendingRenumber; spare and DHCP space may
+    # hold a host until it moves.
+    reserved = [
+      "gateway"
+      "network"
+      "ci"
+      "squatted"
+      "metallb"
+    ];
+    # Hosts allowed in a reserved range until they are renumbered: name ->
+    # reason. The check fails once one is no longer in a reserved range.
+    reservedExceptions = {
+      stygies = "static .248 from before the layout, between the CI SNAT addresses; moves to services";
+    };
+    # Hosts the layout does not place: name -> reason.
+    exceptions = {
+      keksic = "not ours: a static .243 inside the CI SNAT block, which the lan.*-eph* addresses skip";
+    };
+  };
+
+  # Hosts outside their role's range, to be renumbered. The check fails on a
+  # host listed here that is already in its range.
+  pendingRenumber = [
+    "cerberus"
+    "enginseer"
+    "genetor"
+    "k8s"
+    "lucius"
+    "luna"
+    "manjaca"
+    "mars"
+    "phobos"
+    "ryza"
+    "sol"
+    "stygies"
+    "terra"
+  ];
 
   # MetalLB addresses on taghmata.
   vips = {
