@@ -3066,6 +3066,74 @@
               py = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
               appDir = "${self}/modules/taghmata/nixidy/apps/augur/victoria-metrics";
               manifestsDir = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/victoria-metrics";
+              breakglassCheck =
+                self.nixosConfigurations.terra.config.systemd.services.rke2-breakglass-check.serviceConfig.ExecStart;
+              # vmalert-tool starts at 2000-01-01. Terra is exactly 30 days
+              # away at 20m; mars is already expired and its check goes stale.
+              epoch = 946684800;
+              breakglassUnittest = pkgs.writeText "vm-rke2-breakglass-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-rke2-breakglass.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="terra",instance="10.0.0.1:9100"}'
+                        values: '${toString (epoch + 20 * 60 + 30 * 86400)}+0x20'
+                      - series: 'rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="mars",instance="10.0.0.2:9100"}'
+                        values: '${toString (epoch - 60)}+0x20'
+                      - series: 'rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="phobos",instance="10.0.0.3:9100"}'
+                        values: '${toString (epoch + 31 * 86400)}+0x20'
+                      - series: 'rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="lucius",instance="10.0.0.4:9100"}'
+                        values: '${toString (epoch - 60)}+0x20'
+                      - series: 'rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="terra",instance="10.0.0.1:9100"}'
+                        values: '${toString epoch}+0x20'
+                      - series: 'rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="mars",instance="10.0.0.2:9100"}'
+                        values: '${toString (epoch - 2 * 3600)}+0x20'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: RKE2AdminKubeconfigExpiring
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "RKE2 break-glass kubeconfig on terra expires within 30 days or has expired"
+                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\"."
+                          - exp_labels:
+                              job: node-exporter
+                              node: mars
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "RKE2 break-glass kubeconfig on mars expires within 30 days or has expired"
+                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\"."
+                      - eval_time: 20m
+                        alertname: RKE2AdminKubeconfigCheckUnavailable
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: mars
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "No fresh RKE2 break-glass kubeconfig check on mars"
+                              description: "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape."
+                          - exp_labels:
+                              job: node-exporter
+                              node: phobos
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "No fresh RKE2 break-glass kubeconfig check on phobos"
+                              description: "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape."
+              '';
               backupUnittest = pkgs.writeText "vm-backup-unittest.yaml" ''
                 evaluation_interval: 1m
                 rule_files:
@@ -3816,6 +3884,7 @@
                   pkgs.yq-go
                   pkgs.victoriametrics
                   pkgs.prometheus-alertmanager
+                  pkgs.openssl
                 ];
               }
               ''
@@ -3844,6 +3913,56 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=capacity-unittest.yaml
                 cp ${victoriaLogsUnittest} victoria-logs-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
+                cp ${breakglassUnittest} breakglass-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=breakglass-unittest.yaml
+
+                # Run the production writer on a kubeconfig with a synthetic
+                # 10-day cert. A bad read must not refresh the published check.
+                export RKE2_KUBECONFIG="$PWD/breakglass.yaml"
+                export RKE2_BREAKGLASS_METRICS_FILE="$PWD/breakglass.prom"
+                before=$(date -u +%s)
+                openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc \
+                  -subj /CN=system:admin/O=system:masters -days 10 \
+                  -keyout /dev/null -out breakglass.crt
+                cat > "$RKE2_KUBECONFIG" <<EOF
+                users:
+                  - name: default
+                    user:
+                      client-certificate-data: $(base64 -w0 breakglass.crt)
+                      client-key-data: do-not-log-this
+                EOF
+                ${breakglassCheck}
+                after=$(date -u +%s)
+                expiry=$(awk '$1 == "rke2_admin_kubeconfig_expiry_timestamp_seconds" {print $2}' "$RKE2_BREAKGLASS_METRICS_FILE")
+                checked=$(awk '$1 == "rke2_admin_kubeconfig_check_timestamp_seconds" {print $2}' "$RKE2_BREAKGLASS_METRICS_FILE")
+                test "$expiry" -ge "$(( before + 10 * 86400 ))"
+                test "$expiry" -le "$(( after + 10 * 86400 ))"
+                test "$checked" -ge "$before"
+                test "$checked" -le "$after"
+
+                # Make last success distinct from this second so a bogus
+                # timestamp refresh cannot accidentally pass the comparison.
+                sed -i '/^rke2_admin_kubeconfig_check_timestamp_seconds /s/ [0-9]*$/ 946684800/' \
+                  "$RKE2_BREAKGLASS_METRICS_FILE"
+                cp "$RKE2_BREAKGLASS_METRICS_FILE" breakglass.last-good
+                expect_breakglass_failure() {
+                  if ${breakglassCheck} > breakglass.log 2>&1; then
+                    echo "break-glass check accepted $1 input" >&2
+                    return 1
+                  fi
+                  cmp breakglass.last-good "$RKE2_BREAKGLASS_METRICS_FILE"
+                  if grep -Fq 'do-not-log-this' breakglass.log; then
+                    echo 'break-glass check leaked kubeconfig data' >&2
+                    return 1
+                  fi
+                }
+                mv "$RKE2_KUBECONFIG" breakglass.valid.yaml
+                expect_breakglass_failure missing
+                printf 'users: [do-not-log-this\n' > "$RKE2_KUBECONFIG"
+                expect_breakglass_failure malformed
+                sed 's/client-certificate-data:.*/client-certificate-data: bm90IGEgY2VydAo=/' \
+                  breakglass.valid.yaml > "$RKE2_KUBECONFIG"
+                expect_breakglass_failure 'non-certificate'
 
                 # 4. Validate the production config and the delivery boundaries.
                 yq -r '.spec.configRawYaml' ${manifestsDir}/VMAlertmanager-victoria-metrics.yaml > am.yaml

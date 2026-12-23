@@ -1,0 +1,74 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-rke2-breakglass
+  namespace: observability
+spec:
+  groups:
+    - name: rke2.breakglass
+      rules:
+        - alert: RKE2AdminKubeconfigExpiring
+          annotations:
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
+          expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="mars"}) - time() <= 30 * 24 * 3600
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: RKE2AdminKubeconfigCheckUnavailable
+          annotations:
+            description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
+          expr: |
+            absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="mars"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="mars"})
+            or (time() - max by (job, node) (rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="mars"}) > 2 * 3600)
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: RKE2AdminKubeconfigExpiring
+          annotations:
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
+          expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="phobos"}) - time() <= 30 * 24 * 3600
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: RKE2AdminKubeconfigCheckUnavailable
+          annotations:
+            description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
+          expr: |
+            absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="phobos"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="phobos"})
+            or (time() - max by (job, node) (rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="phobos"}) > 2 * 3600)
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: RKE2AdminKubeconfigExpiring
+          annotations:
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
+          expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="terra"}) - time() <= 30 * 24 * 3600
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: RKE2AdminKubeconfigCheckUnavailable
+          annotations:
+            description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
+          expr: |
+            absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="terra"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="terra"})
+            or (time() - max by (job, node) (rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="terra"}) > 2 * 3600)
+          for: 10m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

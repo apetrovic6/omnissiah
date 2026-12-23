@@ -193,6 +193,7 @@ in
               common
               self.nixosModules.reliquary
               self.nixosModules.etcd-snapshot-backup
+              self.nixosModules.rke2-breakglass-check
             ];
 
             # A machine that is only a fabricator has none of skitarii's

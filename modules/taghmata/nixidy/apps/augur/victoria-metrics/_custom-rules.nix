@@ -1202,6 +1202,51 @@ in
     ];
   };
 
+  vm-rke2-breakglass = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "rke2.breakglass";
+        # Match the node label on the DaemonSet scrape, not its pod IP.
+        rules =
+          lib.concatMap
+            (
+              node:
+              let
+                selector = ''{job="node-exporter",node="${node}"}'';
+                expiry = "rke2_admin_kubeconfig_expiry_timestamp_seconds${selector}";
+                checked = "rke2_admin_kubeconfig_check_timestamp_seconds${selector}";
+              in
+              [
+                {
+                  alert = "RKE2AdminKubeconfigExpiring";
+                  expr = "max by (job, node) (${expiry}) - time() <= 30 * 24 * 3600";
+                  labels = phoneWarn;
+                  annotations = {
+                    summary = "RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired";
+                    description = "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\".";
+                  };
+                }
+                {
+                  alert = "RKE2AdminKubeconfigCheckUnavailable";
+                  expr = ''
+                    absent(${expiry}) or absent(${checked})
+                    or (time() - max by (job, node) (${checked}) > 2 * 3600)
+                  '';
+                  "for" = "10m";
+                  labels = phoneWarn;
+                  annotations = {
+                    summary = "No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}";
+                    description = "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.";
+                  };
+                }
+              ]
+            )
+            (builtins.attrNames (lib.filterAttrs (_: m: builtins.elem "fabricator" (m.tags or [ ])) machines));
+      }
+    ];
+  };
+
   vm-hermes = {
     metadata = meta;
     spec.groups = [
