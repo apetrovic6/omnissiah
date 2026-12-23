@@ -16,11 +16,17 @@
 { self, ... }:
 {
   perSystem =
-    { pkgs, lib, ... }:
+    {
+      pkgs,
+      lib,
+      config,
+      ...
+    }:
     let
       secret-scan = pkgs.writeShellApplication {
         name = "secret-scan";
         runtimeInputs = with pkgs; [
+          config.packages.flake-ancestry
           coreutils
           diffutils
           findutils
@@ -31,7 +37,10 @@
           jq
           yq-go
         ];
-        text = builtins.readFile ./_secret-scan.sh;
+        text = ''
+          lock_render_check=${../../rituals/check-locked-render.sh}
+          ${builtins.readFile ./_secret-scan.sh}
+        '';
       };
     in
     {
