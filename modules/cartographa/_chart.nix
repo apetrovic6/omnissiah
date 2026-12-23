@@ -139,6 +139,19 @@ rec {
       phobos = "*-*-* 00,12:50:00";
     };
 
+    # Stateful PostgreSQL databases on cerberus whose nightly pg_dumps
+    # (/mnt/nas/postgres_backup/manjo) are verified and archived off-site
+    # through cerberus's borg job -> Koofr (HOM-249). Read by both
+    # machines/cerberus/backup.nix and victoria-metrics' vm-backups rules.
+    cerberusDatabases = [
+      "forgejo"
+      "hass"
+      "immich"
+      "nopresh"
+      "pilot"
+      "vaultwarden"
+    ];
+
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,
     # so it leaves a .prom file on a NAS share that `reader` mounts; the reader
     # copies it into its node_exporter textfile directory

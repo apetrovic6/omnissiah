@@ -3212,6 +3212,62 @@
                               summary: "phobos has never reported a successful etcd snapshot backup"
                               description: "phobos is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos. See docs/manual.md \"Backups\"."
               '';
+              # vm-backups' cerberus PostgreSQL dump rules (HOM-249), evaluated on
+              # vmalert-tool's fixed 2000-01-01T00:00:00Z clock (946684800).
+              pgBackupUnittest = pkgs.writeText "vm-pg-backup-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-backups.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      # vaultwarden: 31 h old at t=0 -> fires PostgresqlBackupOffHostStale after 30m.
+                      - series: 'postgresql_backup_newest_timestamp_seconds{job="cerberus-node",instance="192.168.1.105:9100",database="vaultwarden"}'
+                        values: '946573200+0x1650'
+                      # forgejo, hass, immich, nopresh: 1 h old at t=0 (28 h old at 27h -> still <= 30 h).
+                      - series: 'postgresql_backup_newest_timestamp_seconds{job="cerberus-node",instance="192.168.1.105:9100",database="forgejo"}'
+                        values: '946681200+0x1650'
+                      - series: 'postgresql_backup_newest_timestamp_seconds{job="cerberus-node",instance="192.168.1.105:9100",database="hass"}'
+                        values: '946681200+0x1650'
+                      - series: 'postgresql_backup_newest_timestamp_seconds{job="cerberus-node",instance="192.168.1.105:9100",database="immich"}'
+                        values: '946681200+0x1650'
+                      - series: 'postgresql_backup_newest_timestamp_seconds{job="cerberus-node",instance="192.168.1.105:9100",database="nopresh"}'
+                        values: '946681200+0x1650'
+                      # pilot exports nothing: triggers PostgresqlBackupMissing after 26h.
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: PostgresqlBackupOffHostStale
+                        exp_alerts: []
+                      - eval_time: 45m
+                        alertname: PostgresqlBackupOffHostStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: 192.168.1.105:9100
+                              database: vaultwarden
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "The newest archived cerberus PostgreSQL dump for vaultwarden is more than 30 hours old"
+                              description: "The newest vaultwarden pg_dump in cerberus's last successful borg archive was already older than 30 hours, so either postgresqlBackup-vaultwarden.service stopped writing fresh dumps to /mnt/nas/postgres_backup/manjo or borgbackup-job-nas on cerberus has not archived one since. The metric is written only after a successful borg run, so a failing job shows here as well as in BorgBackupFailed. Check `systemctl status postgresqlBackup-vaultwarden` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md \"Backups\"."
+                      - eval_time: 45m
+                        alertname: PostgresqlBackupMissing
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: PostgresqlBackupMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: cerberus
+                              database: pilot
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "cerberus has never reported an archived PostgreSQL dump for pilot"
+                              description: "cerberus exports no postgresql_backup_newest_timestamp_seconds for database pilot (cartographa backup.cerberusDatabases): machines/cerberus/backup.nix is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), or /mnt/nas/postgres_backup/manjo lacks a valid pilot-*.dump. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/pilot-*.dump` on cerberus. See docs/manual.md \"Backups\"."
+              '';
               # vm-etcd rules (etcd-metrics): the label set the VMNodeScrape
               # carries in production, job="etcd" plus node=<hostname> and
               # instance=<node-ip>:2381 (cartographa.hosts). Histograms use
@@ -3838,6 +3894,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=backup-unittest.yaml
                 cp ${etcdUnittest} etcd-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
+                cp ${pgBackupUnittest} pg-backup-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=pg-backup-unittest.yaml
                 cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
                 cp ${capacityUnittest} capacity-unittest.yaml

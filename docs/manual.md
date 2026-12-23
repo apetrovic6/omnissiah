@@ -9298,7 +9298,7 @@ client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-onl
 | Machine | State (`clan.core.state`) | Where it is declared |
 |---|---|---|
 | ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
-| cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix` |
+| cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips; `postgresql-dumps`: `/mnt/nas/postgres_backup/manjo` (`vaultwarden`, `forgejo`, `immich`, `hass`, `nopresh` and `pilot` dumps); `vaultwarden`: `/var/lib/vaultwarden` (attachments and Sends); `forgejo`: `/mnt/nas/git` (repositories, LFS, packages, attachments) plus staged refs | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix`, `machines/cerberus/backup.nix` |
 | terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/etcd-snapshot-backup.nix` |
 | titan | `incus-host` (01:50): Incus DB dumps, server identity, VM metadata and EFI NVRAM; no VM disks | `machines/titan/backup.nix` |
 
@@ -9318,6 +9318,7 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
 | `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command, the fabricator etcd snapshots and the Koofr sync (flake check `borgbackup`) |
 | `modules/taghmata/rke2/etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
+| `machines/cerberus/backup.nix` | Cerberus's PostgreSQL dumps, Vaultwarden files and Forgejo repository state, `pg_restore --list` pre-check and metrics (HOM-249) |
 
 ### How it works
 
@@ -9360,6 +9361,45 @@ machines and their start times; and which machine reads the Koofr status
   node_exporter on RKE2 nodes to see the failed unit. ioprio has no effect on
   the NVMe `none` scheduler, so the job caps the snapshot read and the borg
   cache write at 50 MB/s.
+- **Cerberus PostgreSQL dumps, Vaultwarden and Forgejo (HOM-249).** `manjaca`
+  exports `postgres_backup` and `git` without root squashing
+  (`root_squash = "root"` in `_tofunix/nas.nix` is Synology's "no mapping"), so
+  `borgbackup-job-nas` (02:30, running as root) reads
+  `/mnt/nas/postgres_backup/manjo` (`0750 postgres:postgres`) and `/mnt/nas/git`
+  straight from NFS. Both shares and `borg-nas` sit on the **same NAS
+  (`manjaca`)**, so archiving them into `borg-nas` adds encryption and
+  append-only history, **not** physical redundancy against losing `manjaca` or
+  the house: disaster protection comes solely from the 06:00 `koofr-sync` leg
+  (`koofr:borg/cerberus`). Nothing is ever created inside
+  `/mnt/nas/postgres_backup/manjo` (`ProtectSystem=strict` keeps it read-only to
+  borg): the nightly `postgresqlBackup-*` units traverse it with `find` as
+  `postgres` and fail on root-owned subdirectories.
+  - *Included dumps (`backup.cerberusDatabases` in `_chart.nix`):* Borg
+    `--patterns-from` includes only `vaultwarden`, `forgejo`, `immich`, `hass`,
+    `nopresh` and `pilot` (`+ mnt/nas/postgres_backup/manjo/<db>-*.dump`, then
+    `- mnt/nas/postgres_backup/manjo/*`), skipping `blocky` (14-day DNS query
+    logs) and any leftover retired `davical`, `kaneo` and `memos` dumps.
+    (Immich's photos are already backed up off-site separately; the `davical`
+    local database is excluded from `postgresqlBackup-*` via
+    `backup.excludeDatabases` without dropping the database. Leftover
+    `{davical,kaneo,memos}-*.dump` files in `manjo/` can be deleted by hand on
+    cerberus after checking `ls -lh`.) Before borg runs, `preHook` checks that
+    each of the six databases has a scheduled dump under 26 hours old that
+    passes `pg_restore --list`; on success `postHook` writes
+    `postgresql-backup.prom`.
+  - *Vaultwarden files:* `/var/lib/vaultwarden` (attachments, Sends and
+    `rsa_key*`), excluding `icon_cache` and `tmp`.
+  - *Forgejo repositories (`/mnt/nas/git`, ~15 GB):* excludes rebuildable/live
+    `data/{indexers,queues,sessions,tmp}`, `data/home/.cache`, `log`, and
+    in-flight Git `tmp_*` and `*.lock` files. Git loose objects and packfiles
+    are append-only, whereas refs can move if a push completes mid-archive:
+    because borg walks `<repo>.git/objects` before `refs/`, a push landing in
+    that window can advance a ref past the archived objects. To make every
+    archive ref-consistent without stopping Forgejo, `preBackupScript` snapshots
+    each `/mnt/nas/git/repositories/*/*.git/{HEAD,packed-refs,refs}` (< 1 MiB
+    total, without entering `objects/`) into `/var/lib/forgejo-refs-staging`
+    before borg starts, and also fails early if the `nofail` NFS automount did
+    not mount.
 - **Encryption.** `repokey`. The passphrase and the ssh key are the machine's
   `borgbackup` clan vars, so **the admin age key plus this repository (GitHub
   mirror) open every backup**. The age key is on phalanx and enginseer, in
@@ -9397,6 +9437,11 @@ Nothing is compacted yet, so every repository only grows:
 - **Home Assistant:** under 1 MB a day.
 - **Audiobookshelf:** about 89 MB a day. Its zips are compressed and barely
   deduplicate, so that is roughly 30 GB a year.
+- **Cerberus PostgreSQL dumps and `/mnt/nas/git` (HOM-249):** `/mnt/nas/git`
+  adds a ~15 GB initial seed whose immutable Git packfiles and LFS blobs
+  deduplicate across runs (`stat`-only via borg's files cache); `pg_dump -Fc`
+  writes one zlib-compressed dump per active database at 01:15 (7 days kept on
+  NFS, unchanged prior-day files skipped by borg).
 - **Fabricators:** about 1–2 GB each in the first year. Each twice-daily run
   adds one ~105 MiB snapshot; borg reads only the new snapshot thanks to its
   files cache.
@@ -9522,6 +9567,10 @@ from before the compaction is kept.
   `--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile`
   (`prometheus-stack/default.nix`); every RKE2 node creates the directory
   (`modules/stc/_taghmata.nix` `common`, including lucius).
+- **Cerberus** also writes `postgresql_backup_newest_timestamp_seconds` and
+  `postgresql_backup_newest_size_bytes` (labelled `database`) to
+  `/var/lib/node-exporter-textfile/postgresql-backup.prom`, only after a
+  successful borg run.
 - **The Koofr sync** writes `koofr_sync_*` to
   `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
   `koofr-sync-status.service` copies it into node_exporter every 10 minutes,
@@ -9541,6 +9590,11 @@ from before the compaction is kept.
     keeps failing pages here as well as in `BorgBackupFailed`
   - `EtcdSnapshotBackupMissing`: per fabricator, no
     `etcd_snapshot_backup_newest_timestamp_seconds` at all, after 2 hours
+  - `PostgresqlBackupOffHostStale`: on cerberus, the newest verified `pg_dump`
+    for an active database in the last successful archive is older than 30 hours
+  - `PostgresqlBackupMissing`: on cerberus, no
+    `postgresql_backup_newest_timestamp_seconds` for one of
+    `backup.cerberusDatabases`, after 26 hours
   - `KoofrSyncFailed`: a repository failed its check or its copy
   - `KoofrSyncRepositoryMissing`: fewer repositories than `backup.clients`
   - `KoofrQuotaHigh`
@@ -9684,6 +9738,60 @@ cerberus, or the files lose their `hass` owner. Stop
 `clan backups restore` would only put the staging copy back. The recorder is in
 PostgreSQL, restored from the pg_dump. **Audiobookshelf** restores from one of
 its own zips (Settings → Backups → upload).
+
+**D. Vaultwarden dump from Koofr into a scratch PostgreSQL 17 database (HOM-249):**
+proves the cold-start off-site path (`cerberus` and `manjaca` both gone; only a
+clone of the public GitHub mirror, the admin age key, and Koofr access). Runs an
+ephemeral, Unix-socket-only PostgreSQL 17 instance inside `/dev/shm` (`0700`) and
+prints row counts only, never secret fields:
+```sh
+nix shell nixpkgs#postgresql_17 nixpkgs#borgbackup nixpkgs#rclone nixpkgs#sops --command bash -euo pipefail -c '
+  d=$(mktemp -d -p /dev/shm); chmod 700 "$d"
+  trap "pg_ctl -D \"$d/pgdata\" -m immediate stop >/dev/null 2>&1 || true; rm -rf \"$d\"" EXIT
+  export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt
+  sops decrypt --input-type json --extract "[\"data\"]" vars/per-machine/cerberus/borgbackup/borgbackup.repokey/secret > "$d/pass"
+  rclone copy koofr:borg/cerberus "$d/cerberus-repo"
+  export BORG_REPO="$d/cerberus-repo" BORG_PASSCOMMAND="cat $d/pass" BORG_RELOCATED_REPO_ACCESS_IS_OK=yes
+  arch=$(borg list --short | tail -1)
+  (cd "$d" && borg extract "::$arch" mnt/nas/postgres_backup/manjo var/lib/vaultwarden)
+  dump=$(ls -t "$d"/mnt/nas/postgres_backup/manjo/vaultwarden-*.dump | head -1)
+  mkdir -p "$d/sock"
+  initdb -D "$d/pgdata" --no-locale --encoding=UTF8 -U postgres >/dev/null
+  pg_ctl -D "$d/pgdata" -l "$d/pg.log" -o "-F -c listen_addresses= -k $d/sock" start
+  createuser -h "$d/sock" -U postgres vaultwarden
+  createdb -h "$d/sock" -U postgres -O vaultwarden vaultwarden_scratch
+  pg_restore -h "$d/sock" -U postgres -d vaultwarden_scratch \
+    --role=vaultwarden --no-owner --no-acl --single-transaction --exit-on-error "$dump"
+  psql -h "$d/sock" -U postgres -d vaultwarden_scratch -c \
+    "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM ciphers) AS ciphers, (SELECT count(*) FROM folders) AS folders;"
+'
+```
+On a real rebuild of `cerberus`, restore `var/lib/vaultwarden` (attachments and
+Sends, `chown -R vaultwarden:vaultwarden /var/lib/vaultwarden`) alongside the
+database dump before starting `vaultwarden.service`.
+
+**E. Cerberus Forgejo repository from Koofr / Borg (`git fsck`, HOM-249):**
+extracts one bare repository (and its pre-archive ref snapshot) from `cerberus`'s
+archive and verifies object graph integrity:
+```sh
+nix shell nixpkgs#git nixpkgs#borgbackup nixpkgs#rclone nixpkgs#sops --command bash -euo pipefail -c '
+  d=$(mktemp -d -p /dev/shm); chmod 700 "$d"; trap "rm -rf \"$d\"" EXIT
+  repo=manjo/omnissiah.git
+  export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt
+  sops decrypt --input-type json --extract "[\"data\"]" vars/per-machine/cerberus/borgbackup/borgbackup.repokey/secret > "$d/pass"
+  rclone copy koofr:borg/cerberus "$d/cerberus-repo"
+  export BORG_REPO="$d/cerberus-repo" BORG_PASSCOMMAND="cat $d/pass" BORG_RELOCATED_REPO_ACCESS_IS_OK=yes
+  arch=$(borg list --short | tail -1)
+  (cd "$d" && borg extract "::$arch" "mnt/nas/git/repositories/$repo" "var/lib/forgejo-refs-staging/$repo")
+  if ! git -C "$d/mnt/nas/git/repositories/$repo" fsck --full; then
+    # A push landed between objects/ and refs/ during the borg run: roll refs
+    # back to the pre-backup snapshot captured before objects/ were read.
+    cp -a "$d/var/lib/forgejo-refs-staging/$repo"/. "$d/mnt/nas/git/repositories/$repo"/
+    git -C "$d/mnt/nas/git/repositories/$repo" fsck --full
+  fi
+  git -C "$d/mnt/nas/git/repositories/$repo" log -1 --oneline
+'
+```
 
 | Date | Machine | Archive | Drill | Result |
 |---|---|---|---|---|

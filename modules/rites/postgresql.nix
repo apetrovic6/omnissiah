@@ -124,10 +124,18 @@
             description = "Number of days to keep backups. Older backups are automatically deleted.";
           };
 
+          excludeDatabases = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = "Managed databases to omit from the default backup.databases list (e.g. a database whose service moved to the cluster while its local copy awaits retirement).";
+          };
+
           databases = mkOption {
             type = types.listOf types.str;
-            default = lib.unique (flatten (mapAttrsToList (_: u: u.databases) cfg.users));
-            description = "List of databases to backup. Defaults to all databases managed by imperium users.";
+            default = lib.subtractLists cfg.backup.excludeDatabases (
+              lib.unique (flatten (mapAttrsToList (_: u: u.databases) cfg.users))
+            );
+            description = "List of databases to backup. Defaults to all databases managed by imperium users minus excludeDatabases.";
           };
         };
 

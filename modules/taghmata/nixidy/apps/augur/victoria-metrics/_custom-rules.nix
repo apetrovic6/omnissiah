@@ -894,7 +894,7 @@ in
   # rules that land before a machine's first nightly run don't page.
   vm-backups =
     let
-      inherit (cartographa.backup) clients koofrStatus;
+      inherit (cartographa.backup) clients cerberusDatabases koofrStatus;
       clientNames = builtins.attrNames clients;
       clientCount = toString (builtins.length clientNames);
       # RKE2 nodes have no NixOS node_exporter: the cluster's DaemonSet reads
@@ -1008,6 +1008,37 @@ in
                 description = "${host} is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on ${host}. See ${restore}.";
               };
             }) fabricatorClients;
+        }
+        {
+          # HOM-249: cerberus's active PostgreSQL dumps (/mnt/nas/postgres_backup/manjo),
+          # verified by pg_restore --list in borgbackup-job-nas's preHook and
+          # recorded in postgresql-backup.prom only after a successful archive.
+          name = "backups.postgresql";
+          rules = [
+            {
+              alert = "PostgresqlBackupOffHostStale";
+              expr = "time() - postgresql_backup_newest_timestamp_seconds{${cerberusSel}} > ${staleSeconds}";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "The newest archived cerberus PostgreSQL dump for {{ $labels.database }} is more than 30 hours old";
+                description = "The newest {{ $labels.database }} pg_dump in cerberus's last successful borg archive was already older than 30 hours, so either postgresqlBackup-{{ $labels.database }}.service stopped writing fresh dumps to /mnt/nas/postgres_backup/manjo or borgbackup-job-nas on cerberus has not archived one since. The metric is written only after a successful borg run, so a failing job shows here as well as in BorgBackupFailed. Check `systemctl status postgresqlBackup-{{ $labels.database }}` and `journalctl -u borgbackup-job-nas` on cerberus. See ${restore}.";
+              };
+            }
+          ]
+          ++ map (db: {
+            alert = "PostgresqlBackupMissing";
+            expr = ''absent(postgresql_backup_newest_timestamp_seconds{${cerberusSel},database="${db}"})'';
+            "for" = "26h";
+            labels = phoneWarn // {
+              instance = "cerberus";
+              database = db;
+            };
+            annotations = {
+              summary = "cerberus has never reported an archived PostgreSQL dump for ${db}";
+              description = "cerberus exports no postgresql_backup_newest_timestamp_seconds for database ${db} (cartographa backup.cerberusDatabases): machines/cerberus/backup.nix is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), or /mnt/nas/postgres_backup/manjo lacks a valid ${db}-*.dump. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/${db}-*.dump` on cerberus. See ${restore}.";
+            };
+          }) cerberusDatabases;
         }
         {
           name = "backups.koofr";

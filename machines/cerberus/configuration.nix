@@ -33,6 +33,7 @@
     ./forge-collab-audit.nix
     ./ntfy.nix
     ./pilot.nix
+    ./backup.nix
   ];
 
   services.qemuGuest.enable = true;
