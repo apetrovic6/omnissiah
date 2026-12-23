@@ -5,7 +5,7 @@
 # cerberus incident (see machines/cerberus/network.nix): two leases, and the
 # router's DNS pushed onto the link so split-horizon names resolve to the VPS.
 #
-# The NIC is matched by the MAC set on the VM (cartographa `macs`,
+# The NIC is matched by the MAC set on the VM (cartographa `hosts.ryza.mac`,
 # machines/titan/instances.nix), not by name: ryza is a q35 machine and mars
 # (i440fx) is `ens18`, so the name may differ.
 {
@@ -16,7 +16,7 @@
 }:
 let
   inherit (config.services.imperium.forgejoEphemeral) egressAddress egressTrustedAddress enable;
-  mac = self.lib.macs.ryza;
+  mac = self.lib.hosts.ryza.mac;
 in
 {
   networking.networkmanager.enable = lib.mkForce false;

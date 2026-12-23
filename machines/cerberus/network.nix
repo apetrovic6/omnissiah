@@ -11,7 +11,7 @@
   # networkd, so this host ran two DHCP clients on one NIC: NetworkManager got
   # .105, networkd .163, and both pushed the router's DNS onto the link. This
   # host is the LAN's DNS server, so it should not depend on DHCP at all. Keep
-  # .105 reserved on the router for its MAC (cartographa `macs`).
+  # .105 reserved on the router for its MAC (cartographa `hosts.cerberus.mac`).
   networking.networkmanager.enable = lib.mkForce false;
 
   networking.interfaces.ens18 = {

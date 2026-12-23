@@ -35,7 +35,6 @@ in
     inherit (cartographa)
       lan
       vips
-      macs
       dhcpLeases
       vars
       lab

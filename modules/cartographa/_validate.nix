@@ -16,13 +16,23 @@ let
     match
     ;
   ip = import ./_ip.nix;
-  # The validator works on addresses: `hosts` here is name -> ip. A record
-  # without one is reported as malformed below.
-  hosts = builtins.mapAttrs (_: host: host.ip or null) chart.hosts;
+  # The rules work on flat views of the records: `hosts` is name -> ip, and
+  # `macs` name -> mac for the hosts that have one. A malformed record is
+  # reported below.
+  record = name: if builtins.isAttrs chart.hosts.${name} then chart.hosts.${name} else { };
+  hosts = builtins.mapAttrs (name: _: (record name).ip or null) chart.hosts;
+  macs = builtins.listToAttrs (
+    concatMap (
+      name:
+      optional (record name ? mac) {
+        inherit name;
+        value = (record name).mac;
+      }
+    ) (attrNames chart.hosts)
+  );
   inherit (chart)
     lan
     vips
-    macs
     pendingMac
     pendingRenumber
     hostAliases
@@ -82,7 +92,21 @@ let
 
   # Malformed values first: the rules below parse them.
   formatErrors =
-    optional (!ip.isCidr lan.cidr) "lan.cidr: '${toString lan.cidr}' is not an IPv4 CIDR"
+    concatMap (
+      name:
+      let
+        extra = filter (
+          key:
+          !elem key [
+            "ip"
+            "mac"
+          ]
+        ) (attrNames (record name));
+      in
+      optional (!builtins.isAttrs chart.hosts.${name}) "hosts.${name} is not a record { ip; mac; }"
+      ++ optional (extra != [ ]) "hosts.${name} has ${names extra}; a host record has only ip and mac"
+    ) (attrNames chart.hosts)
+    ++ optional (!ip.isCidr lan.cidr) "lan.cidr: '${toString lan.cidr}' is not an IPv4 CIDR"
     ++ optional (
       !ip.isAddress lan.gateway
     ) "lan.gateway: '${toString lan.gateway}' is not an IPv4 address"
@@ -117,15 +141,20 @@ let
       name:
       let
         lists =
-          optional (macs ? ${name}) "macs"
+          optional (macs ? ${name}) "hosts.${name}.mac"
           ++ optional (elem name pendingMac) "pendingMac"
           ++ optional (dhcp.unreserved ? ${name}) "lan.dhcp.unreserved";
       in
-      optional (
-        lists == [ ]
-      ) "${showHost name} is on the LAN but in none of macs, pendingMac, lan.dhcp.unreserved"
+      optional (lists == [ ])
+        "${showHost name} is on the LAN but has no mac, and is in neither pendingMac nor lan.dhcp.unreserved"
       ++ optional (length lists > 1) "${showHost name} is in more than one of ${names lists}"
     ) lanNames
+    ++ concatMap (
+      name:
+      optional (
+        !elem name lanNames
+      ) "hosts.${name}.mac is set, but ${name} is not a LAN host (an alias, or outside lan.cidr)"
+    ) (attrNames macs)
     ++
       concatMap
         (
@@ -135,10 +164,6 @@ let
           ) list.names
         )
         [
-          {
-            label = "macs";
-            names = attrNames macs;
-          }
           {
             label = "pendingMac";
             names = pendingMac;
@@ -240,7 +265,7 @@ let
       name:
       optional (
         !builtins.isString macs.${name} || match "[0-9a-f]{2}(:[0-9a-f]{2}){5}" macs.${name} == null
-      ) "macs.${name}: '${toString macs.${name}}' is not a lowercase MAC (aa:bb:cc:dd:ee:ff)"
+      ) "hosts.${name}.mac: '${toString macs.${name}}' is not a lowercase MAC (aa:bb:cc:dd:ee:ff)"
     ) (attrNames macs)
     ++ (
       let
@@ -249,7 +274,7 @@ let
       concatMap (
         mac:
         optional (length byMac.${mac} > 1)
-          "${mac} is the MAC of more than one of ${names (map (name: "macs.${name}") byMac.${mac})}"
+          "${mac} is the MAC of more than one of ${names (map (name: "hosts.${name}.mac") byMac.${mac})}"
       ) (attrNames byMac)
     );
 

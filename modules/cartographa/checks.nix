@@ -53,28 +53,28 @@
           expect = "lan.dhcp.pool (192.168.1.60-192.168.1.99) is outside layout.ranges.dhcp";
         };
         duplicate-mac = {
-          chart = lib.recursiveUpdate chart { macs.mars = chart.macs.ryza; };
-          expect = "is the MAC of more than one of macs.mars, macs.ryza";
+          chart = lib.recursiveUpdate chart { hosts.mars.mac = chart.hosts.ryza.mac; };
+          expect = "is the MAC of more than one of hosts.mars.mac, hosts.ryza.mac";
         };
         uppercase-mac = {
-          chart = lib.recursiveUpdate chart { macs.mars = "BC:24:11:0D:AA:BC"; };
-          expect = "macs.mars: 'BC:24:11:0D:AA:BC' is not a lowercase MAC";
+          chart = lib.recursiveUpdate chart { hosts.mars.mac = "BC:24:11:0D:AA:BC"; };
+          expect = "hosts.mars.mac: 'BC:24:11:0D:AA:BC' is not a lowercase MAC";
         };
         no-reservation = {
           chart = chart // {
             pendingMac = lib.remove "terra" chart.pendingMac;
           };
-          expect = "hosts.terra (192.168.1.138) is on the LAN but in none of macs, pendingMac";
+          expect = "hosts.terra (192.168.1.138) is on the LAN but has no mac, and is in neither pendingMac";
         };
         two-reservations = {
           chart = chart // {
             pendingMac = chart.pendingMac ++ [ "mars" ];
           };
-          expect = "hosts.mars (192.168.1.44) is in more than one of macs, pendingMac";
+          expect = "hosts.mars (192.168.1.44) is in more than one of hosts.mars.mac, pendingMac";
         };
         stale-mac = {
-          chart = lib.recursiveUpdate chart { macs.gone = "02:00:00:00:00:01"; };
-          expect = "macs.gone names no LAN host in hosts";
+          chart = lib.recursiveUpdate chart { hosts.cypramundi.mac = "02:00:00:00:00:01"; };
+          expect = "hosts.cypramundi.mac is set, but cypramundi is not a LAN host";
         };
         duplicate-address = {
           chart = lib.recursiveUpdate chart { hosts.sol.ip = chart.hosts.mars.ip; };
@@ -143,6 +143,15 @@
             pendingRenumber = lib.remove "stygies" chart.pendingRenumber;
           };
           expect = "layout.reservedExceptions.stygies: hosts.stygies (192.168.1.35) is in none of layout.reserved";
+          only = true;
+        };
+        flat-host = {
+          chart = lib.recursiveUpdate chart { hosts.newbox = "192.168.1.70"; };
+          expect = "hosts.newbox is not a record { ip; mac; }";
+        };
+        misspelled-mac = {
+          chart = lib.recursiveUpdate chart { hosts.terra.mca = "02:00:00:00:00:01"; };
+          expect = "hosts.terra has mca; a host record has only ip and mac";
           only = true;
         };
         malformed-address = {

@@ -4,10 +4,10 @@
   ...
 }:
 let
-  inherit (import ../../modules/cartographa/_chart.nix) hosts lan macs;
+  inherit (import ../../modules/cartographa/_chart.nix) hosts lan;
   # The igc port's MAC, first seen at 192.168.1.11 as pve2's. The HOM-209
   # cutover verified it: titan has been live on it since.
-  uplinkMac = macs.titan;
+  uplinkMac = hosts.titan.mac;
   uplink = "lan0";
   uplinkDevice = "sys-subsystem-net-devices-${uplink}.device";
 in

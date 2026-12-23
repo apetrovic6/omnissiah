@@ -5,7 +5,7 @@
   ...
 }:
 let
-  inherit (self.lib) hosts lan macs;
+  inherit (self.lib) hosts lan;
   hermesUid = toString config.users.users.hermes.uid;
   nixBuildGid = toString config.users.groups.nixbld.gid;
   resolvers = lib.concatStringsSep ", " lan.resolvers;
@@ -62,7 +62,7 @@ in
   # Match the NIC by the MAC set on the VM (machines/titan/instances.nix)
   # rather than relying on the kernel's interface name.
   systemd.network.networks."10-lan" = {
-    matchConfig.MACAddress = macs.stygies;
+    matchConfig.MACAddress = hosts.stygies.mac;
     address = [ "${hosts.stygies.ip}/24" ];
     gateway = [ lan.gateway ];
     dns = lan.resolvers;

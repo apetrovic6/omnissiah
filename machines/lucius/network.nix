@@ -14,7 +14,7 @@
   # on QEMU's PCI naming.
   systemd.network.links."10-lan" = {
     matchConfig = {
-      MACAddress = self.lib.macs.lucius;
+      MACAddress = self.lib.hosts.lucius.mac;
       Type = "ether";
     };
     linkConfig.Name = "enp1s0";

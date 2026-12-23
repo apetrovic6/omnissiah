@@ -9812,7 +9812,7 @@ from `modules/cartographa`:
 | clan inventory | `import .../cartographa/_cartographa.nix` | the same import's `vars` |
 
 A new host or device gets one line in `hosts` in
-`modules/cartographa/_chart.nix`. A LAN host also gets its MAC in `macs`
+`modules/cartographa/_chart.nix`. A LAN host also gets its `mac` beside `ip`
 (or its name in `pendingMac`, or a reason in `lan.dhcp.unreserved`) and a
 role in `layout.roles`. A host outside its role's range goes in
 `pendingRenumber`. `nix build .#checks.x86_64-linux.cartographa` checks the

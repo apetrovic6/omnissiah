@@ -1,12 +1,11 @@
 # The chart of the network: every address that configuration refers to.
 #
 # Plain data, so it can be read from any layer: NixOS and Home Manager modules
-# get it as `self.lib.{lan,hosts,vips,macs}` (modules/litanies), nixidy apps as
-# the `cartographa` argument, and everything else by importing
-# ./_cartographa.nix. `checks.<system>.cartographa` (./checks.nix) holds it to
+# get it as `self.lib.{lan,hosts,vips}` (modules/litanies), nixidy apps as the
+# `cartographa` argument, and everything else by importing ./_cartographa.nix. `checks.<system>.cartographa` (./checks.nix) holds it to
 # the rules in ./_validate.nix: run `nix build .#checks.x86_64-linux.cartographa`
 # after changing it.
-# Each `hosts` entry is a record: its address is `hosts.<name>.ip`.
+# Each `hosts` entry is a record: `hosts.<name>.ip`, and `.mac` if known.
 #
 # Raw addresses only. `*.ugalabugala.org` is a wildcard that answers for every
 # name with cerberus's address, so a hostname here would silently point at the
@@ -65,6 +64,10 @@ rec {
     };
   };
 
+  # Every address configuration refers to by name: `ip`, and for a LAN host
+  # with a DHCP reservation `mac`, its LAN NIC's MAC (lowercase). The
+  # machines' network configs match their NIC on `mac`, so a VM's is also the
+  # one set on the VM (machines/titan/instances.nix for those on titan).
   hosts = {
     # Machines of this clan, at the address they are deployed to.
     phalanx = {
@@ -78,6 +81,7 @@ rec {
     };
     cerberus = {
       ip = "192.168.1.105";
+      mac = "bc:24:11:b8:59:3a"; # VM on pve.
     };
     servitor = {
       ip = "192.168.1.13";
@@ -90,27 +94,36 @@ rec {
     };
     sol = {
       ip = "192.168.1.42";
+      mac = "78:55:36:05:35:bc"; # enp1s0, the LAN NIC (enp2s0 is storage).
     };
     mars = {
       ip = "192.168.1.44";
+      mac = "bc:24:11:0d:aa:bc";
     };
     ryza = {
       ip = "192.168.1.45"; # Incus VM on titan; static.
+      mac = "bc:24:11:5a:6e:01";
     };
     # Static but not reserved on the router, which may lease it to another
     # device; .47 was taken that way, hence this higher address.
     stygies = {
       ip = "192.168.1.248";
+      mac = "bc:24:11:5a:6e:02";
     };
     lucius = {
       ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP.
+      mac = "bc:24:11:5a:6e:03";
     };
     titan = {
       ip = "192.168.1.11"; # Incus hypervisor; formerly pve2.
+      # The igc uplink; br0 carries the same MAC. Verified by the HOM-209
+      # cutover, since which titan has been live on it.
+      mac = "48:21:0b:57:c4:08";
     };
     # RKE2 server VM on pve (HOM-214); static, reserve it on the router.
     phobos = {
       ip = "192.168.1.236";
+      mac = "bc:24:11:5a:6e:04"; # Set on the VM in pve's Proxmox UI.
     };
     # The Kubernetes API on whichever control-plane node keepalived picked
     # (vips.k8sApi), published as k8s.omnissiah.internal like the machines.
@@ -142,25 +155,9 @@ rec {
     k8s = "the Kubernetes API VIP (vips.k8sApi), published as a name like the machines";
   };
 
-  # The LAN NIC's MAC of every host that gets a DHCP reservation, lowercase.
-  # The machines' network configs match their NIC on it, so a VM's MAC here is
-  # also the one set on the VM (machines/titan/instances.nix for those on titan).
-  macs = {
-    cerberus = "bc:24:11:b8:59:3a"; # VM on pve.
-    lucius = "bc:24:11:5a:6e:03";
-    mars = "bc:24:11:0d:aa:bc";
-    phobos = "bc:24:11:5a:6e:04"; # Set on the VM in pve's Proxmox UI.
-    ryza = "bc:24:11:5a:6e:01";
-    sol = "78:55:36:05:35:bc"; # enp1s0, the LAN NIC (enp2s0 is storage).
-    stygies = "bc:24:11:5a:6e:02";
-    # The igc uplink; br0 carries the same MAC. Verified by the HOM-209
-    # cutover, since which titan has been live on it.
-    titan = "48:21:0b:57:c4:08";
-  };
-
   # LAN hosts whose MAC is not collected yet: `ip -br link` on the NixOS
   # hosts (terra, luna: enp1s0, not the enp2s0 storage NIC; phalanx: the
-  # Realtek 2.5G NIC), DSM for the NAS. Move each into `macs` once known.
+  # Realtek 2.5G NIC), DSM for the NAS. Give each its `mac` once known.
   pendingMac = [
     "enginseer"
     "genetor"
