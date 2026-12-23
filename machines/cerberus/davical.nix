@@ -10,13 +10,14 @@ let
 in
 {
   # Database — merges into services.imperium.postgresql from database.nix.
-  # Also enrols `davical` in the nightly pg_dump (backup.databases defaults to
-  # every managed database).
+  # DAViCal moved to taghmata (dav.noosphere.uk); keep the local database and
+  # role intact until explicit retirement, without taking stale nightly dumps.
   services.imperium.postgresql.users.davical = {
     databases = [ "davical" ];
     ensureDBOwnership = true;
     passwordDependency = "davical-secrets";
   };
+  services.imperium.postgresql.backup.excludeDatabases = [ "davical" ];
 
   # Auto-generated, no prompts: the DB password (also consumed by Postgres via
   # the `password` file) and SECRET_KEY (set-/forgot-password tokens; rotating
@@ -46,8 +47,6 @@ in
       EOF
     '';
   };
-
-  systemd.services.postgresqlBackup-davical.serviceConfig.UMask = "0077";
 
   services.caddy.virtualHosts."${self.lib.mkDomain "dav"}".extraConfig = ''
     # The canonical name resolves back to Cerberus on some networks.

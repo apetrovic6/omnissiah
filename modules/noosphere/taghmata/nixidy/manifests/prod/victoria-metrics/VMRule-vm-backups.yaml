@@ -181,6 +181,100 @@ spec:
             instance: terra
             notify: phone
             severity: warning
+    - name: backups.postgresql
+      rules:
+        - alert: PostgresqlBackupDumpInvalid
+          annotations:
+            description: In the last successful borg run on cerberus, the newest scheduled dump for {{ $labels.database }} was missing, at least 26 hours old, or unreadable by pg_restore --list. Borg still ran. Check `systemctl status postgresqlBackup-{{ $labels.database }}` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md "Backups".
+            summary: The cerberus PostgreSQL dump for {{ $labels.database }} failed its backup check
+          expr: postgresql_backup_dump_ok == 0
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupOffHostStale
+          annotations:
+            description: The newest {{ $labels.database }} pg_dump in cerberus's last successful borg archive was already older than 30 hours, so either postgresqlBackup-{{ $labels.database }}.service stopped writing fresh dumps to /mnt/nas/postgres_backup/manjo or borgbackup-job-nas on cerberus has not archived one since. The metric is written only after a successful borg run, so a failing job shows here as well as in BorgBackupFailed. Check `systemctl status postgresqlBackup-{{ $labels.database }}` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md "Backups".
+            summary: The newest archived cerberus PostgreSQL dump for {{ $labels.database }} is more than 30 hours old
+          expr: time() - postgresql_backup_newest_timestamp_seconds{job="cerberus-node"} > 108000
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database forgejo (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for forgejo failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/forgejo-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for forgejo
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="forgejo"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: forgejo
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database hass (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for hass failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/hass-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for hass
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="hass"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: hass
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database immich (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for immich failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/immich-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for immich
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="immich"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: immich
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database nopresh (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for nopresh failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/nopresh-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for nopresh
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="nopresh"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: nopresh
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database pilot (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for pilot failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/pilot-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for pilot
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="pilot"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: pilot
+            instance: cerberus
+            notify: phone
+            severity: warning
+        - alert: PostgresqlBackupMissing
+          annotations:
+            description: 'cerberus exports no postgresql_backup_newest_timestamp_seconds for database vaultwarden (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for vaultwarden failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/vaultwarden-*.dump` on cerberus. See docs/manual.md "Backups".'
+            summary: cerberus is not reporting a verified archived PostgreSQL dump for vaultwarden
+          expr: absent(postgresql_backup_newest_timestamp_seconds{job="cerberus-node",database="vaultwarden"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            database: vaultwarden
+            instance: cerberus
+            notify: phone
+            severity: warning
     - name: backups.koofr
       rules:
         - alert: KoofrSyncFailed

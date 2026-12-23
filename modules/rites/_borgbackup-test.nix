@@ -29,6 +29,8 @@
 #   - retention is ours (14d/8w/12m), not clan-core's;
 #   - the metrics file: exit 0 and a success time after a good run; after a failed
 #     run (NAS down) a non-zero exit and the SAME success time; promtool accepts it;
+#   - a missing, stale or corrupt PostgreSQL dump does not fail the job, and
+#     only dumps that passed the check get timestamp and size metrics;
 #   - the forced command confines the key to its own repository;
 #   - koofr-sync: copies the repository without lock files, writes valid metrics,
 #     purges borg-old by the displacement date in the directory name (a displaced
@@ -43,11 +45,27 @@
 let
   pkgs = flake.inputs.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
-  inherit (flake.lib.backup) nas koofrStatus;
+  inherit (flake.lib.backup) nas cerberusDatabases koofrStatus;
   keys = import ./_borg-nas-keys.nix { inherit lib; };
   sqliteStage = import ./_sqlite-stage.nix { inherit pkgs; };
   stoppedCopy = import ./_stopped-copy.nix { inherit pkgs; };
   koofrSync = import ./_koofr-sync.nix { inherit pkgs nas koofrStatus; };
+  validPgDump =
+    pkgs.runCommand "valid-pg.dump"
+      {
+        nativeBuildInputs = [ pkgs.postgresql_17 ];
+      }
+      ''
+        initdb -D "$TMPDIR/pg" --no-locale --encoding=UTF8 -U postgres >/dev/null
+        pg_ctl -D "$TMPDIR/pg" -l "$TMPDIR/pg.log" -o "-F -c listen_addresses= -k $TMPDIR" start >/dev/null
+        psql -h "$TMPDIR" -U postgres -d postgres -c "CREATE TABLE t (n int); INSERT INTO t VALUES (42);" >/dev/null
+        pg_dump -h "$TMPDIR" -U postgres -Fc postgres > "$out"
+        pg_ctl -D "$TMPDIR/pg" -m immediate stop >/dev/null
+      '';
+  pgDumpDir = "/mnt/nas/postgres_backup/manjo";
+  forgejoDir = "/mnt/nas/git";
+  refsStaging = "/var/lib/forgejo-refs-staging";
+  pgProm = "/var/lib/node-exporter-textfile/postgresql-backup.prom";
   clientKey = pkgs.runCommand "borg-test-key" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
     ssh-keygen -q -t ed25519 -N "" -C "" -f $out/key
@@ -142,15 +160,26 @@ pkgs.testers.runNixOSTest {
         flake.nixosModules.node-exporter
         "${flake.inputs.clan-core}/nixosModules/clanCore/state.nix"
         ./_borgbackup-client.nix
+        ../../machines/cerberus/backup.nix
       ];
-      # Stand-in for clan-core's vars: the client module reads one file path.
-      options.clan.core.vars.generators = lib.mkOption {
-        default = { };
-        type = lib.types.attrsOf (
-          lib.types.submodule {
-            freeformType = lib.types.attrsOf lib.types.anything;
-          }
-        );
+      # Stand-in for clan-core's vars and cerberus's imperium options.
+      options = {
+        clan.core.vars.generators = lib.mkOption {
+          default = { };
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              freeformType = lib.types.attrsOf lib.types.anything;
+            }
+          );
+        };
+        services.imperium.postgresql.backup.location = lib.mkOption {
+          type = lib.types.str;
+          default = pgDumpDir;
+        };
+        services.imperium.forgejo.stateDir = lib.mkOption {
+          type = lib.types.str;
+          default = forgejoDir;
+        };
       };
 
       config = {
@@ -169,7 +198,10 @@ pkgs.testers.runNixOSTest {
         clan.core.vars.generators.borgbackup.files."borgbackup.ssh".path = "/etc/borg-test-key";
 
         services.imperium.nodeExporter.enable = true;
+        services.postgresql.package = pkgs.postgresql_17;
         environment.systemPackages = with pkgs; [
+          git
+          postgresql_17
           sqlite
           prometheus.cli
         ];
@@ -182,7 +214,12 @@ pkgs.testers.runNixOSTest {
         };
         users.groups.svc = { };
 
-        systemd.tmpfiles.rules = [ "d ${extra} 0755 root root -" ];
+        systemd.tmpfiles.rules = [
+          "d ${extra} 0755 root root -"
+          "d ${pgDumpDir} 0750 root root -"
+          "d ${forgejoDir}/repositories 0755 root root -"
+          "d /var/lib/vaultwarden 0750 root root -"
+        ];
         clan.core.state.svc = {
           folders = [
             home
@@ -420,6 +457,20 @@ pkgs.testers.runNixOSTest {
           client.wait_until_succeeds("runuser -u svc -- sqlite3 ${home}/app.db 'SELECT count(*) FROM t' | grep -qv '^0$'")
           client.succeed("echo '{\"v\": 1}' > ${stopped}/config.json && mkdir -p ${stopped}/cache && echo junk > ${stopped}/cache/x")
           client.succeed("head -c 1M /dev/urandom > ${stopped}/big.bin")
+          # HOM-249 fixtures: real pg_dump -Fc archives for the six active cerberus
+          # databases, excluded/retired dumps beside them, Vaultwarden files and a
+          # bare Forgejo repository with mutable dirs and in-flight lock/tmp files.
+          for db in ${builtins.toJSON cerberusDatabases}:
+              client.succeed(f"cp ${validPgDump} ${pgDumpDir}/{db}-20261223-011500.dump")
+          for skipped in ["blocky", "davical", "kaneo", "memos"]:
+              client.succeed(f"cp ${validPgDump} ${pgDumpDir}/{skipped}-20261223-011500.dump")
+          client.succeed("mkdir -p /var/lib/vaultwarden/attachments /var/lib/vaultwarden/icon_cache /var/lib/vaultwarden/tmp")
+          client.succeed("echo attachment > /var/lib/vaultwarden/attachments/a1 && echo icon > /var/lib/vaultwarden/icon_cache/i1 && echo scratch > /var/lib/vaultwarden/tmp/t1")
+          client.succeed("git init --bare ${forgejoDir}/repositories/manjo/omnissiah.git")
+          client.succeed("git clone ${forgejoDir}/repositories/manjo/omnissiah.git /tmp/work && git -C /tmp/work -c user.name=t -c user.email=t@t commit --allow-empty -m init && git -C /tmp/work push origin HEAD:refs/heads/master && rm -rf /tmp/work")
+          client.succeed("touch ${forgejoDir}/repositories/manjo/omnissiah.git/objects/pack/tmp_pack_123 ${forgejoDir}/repositories/manjo/omnissiah.git/refs/heads/master.lock")
+          client.succeed("mkdir -p ${forgejoDir}/data/lfs ${forgejoDir}/data/indexers ${forgejoDir}/data/queues ${forgejoDir}/log")
+          client.succeed("echo lfsblob > ${forgejoDir}/data/lfs/b1 && echo idx > ${forgejoDir}/data/indexers/x && echo q > ${forgejoDir}/data/queues/x && echo log > ${forgejoDir}/log/x")
 
       with subtest("our settings override clan-core's"):
           keep = json.loads('${builtins.toJSON nodes.client.services.borgbackup.jobs.nas.prune.keep}')
@@ -470,6 +521,27 @@ pkgs.testers.runNixOSTest {
           client.succeed("grep -q quoted \"/tmp/restore${home}/user's notes.md\"")
           client.succeed("cmp /tmp/restore${stoppedStaging}${stopped}/big.bin ${stopped}/big.bin")
           client.succeed("test ! -e /tmp/restore${stopped}")
+          # HOM-249: only the six active databases were archived, nothing was created
+          # inside manjo/, Vaultwarden attachments and Forgejo bare repo + LFS
+          # survived, exclusions were honoured, and postgresql-backup.prom is valid.
+          assert client.succeed("find ${pgDumpDir} -mindepth 1 -type d").strip() == ""
+          for db in ${builtins.toJSON cerberusDatabases}:
+              client.succeed(f"pg_restore --list /tmp/restore${pgDumpDir}/{db}-20261223-011500.dump >/dev/null")
+          for skipped in ["blocky", "davical", "kaneo", "memos"]:
+              client.succeed(f"test ! -e /tmp/restore${pgDumpDir}/{skipped}-20261223-011500.dump")
+          client.succeed("grep -q attachment /tmp/restore/var/lib/vaultwarden/attachments/a1")
+          client.succeed("test ! -e /tmp/restore/var/lib/vaultwarden/icon_cache && test ! -e /tmp/restore/var/lib/vaultwarden/tmp")
+          client.succeed("git -C /tmp/restore${forgejoDir}/repositories/manjo/omnissiah.git fsck --full")
+          client.succeed("test -f /tmp/restore${refsStaging}/manjo/omnissiah.git/HEAD")
+          client.succeed("test ! -e /tmp/restore${forgejoDir}/repositories/manjo/omnissiah.git/objects/pack/tmp_pack_123")
+          client.succeed("test ! -e /tmp/restore${forgejoDir}/repositories/manjo/omnissiah.git/refs/heads/master.lock")
+          client.succeed("test ! -e /tmp/restore${refsStaging}/manjo/omnissiah.git/refs/heads/master.lock")
+          client.succeed("grep -q lfsblob /tmp/restore${forgejoDir}/data/lfs/b1")
+          client.succeed("test ! -e /tmp/restore${forgejoDir}/data/indexers && test ! -e /tmp/restore${forgejoDir}/data/queues && test ! -e /tmp/restore${forgejoDir}/log")
+          pg_metrics = client.succeed("cat ${pgProm}").splitlines()
+          for db in ${builtins.toJSON cerberusDatabases}:
+              assert f'postgresql_backup_dump_ok{{database="{db}"}} 1' in pg_metrics, pg_metrics
+          client.succeed("promtool check metrics < ${pgProm}")
 
       with subtest("a file changing during the run makes borg warn, not fail"):
           client.systemctl("start svc-churn")
@@ -516,16 +588,43 @@ pkgs.testers.runNixOSTest {
           set_drop_in(None)
           client.succeed("systemctl reset-failed borgbackup-job-nas")
 
-      with subtest("a failed run keeps the last success time"):
+      vaultwarden_dump = "${pgDumpDir}/vaultwarden-20261223-011500.dump"
+
+      with subtest("a failed run keeps the last success time and database metrics"):
           success = client.succeed("sed -n 's/^borgbackup_last_success_timestamp_seconds{[^}]*} //p' ${prom}").strip()
+          pg_before = client.succeed("cat ${pgProm}")
+          client.succeed(f"mv {vaultwarden_dump} {vaultwarden_dump}.saved")
           nas.succeed("systemctl stop sshd.service")
           client.fail("systemctl start --wait borgbackup-job-nas")
           metrics = client.succeed("cat ${prom}")
           assert 'borgbackup_last_exit_status{borg_job="nas"} 0' not in metrics, metrics
           assert f'borgbackup_last_success_timestamp_seconds{{borg_job="nas"}} {success}' in metrics, metrics
+          assert client.succeed("cat ${pgProm}") == pg_before
+          client.succeed(f"mv {vaultwarden_dump}.saved {vaultwarden_dump}")
           client.succeed("systemctl is-active stopped-svc.service")
           nas.systemctl("start sshd.service")
           nas.wait_for_unit("sshd.service")
+
+      for problem, setup, diagnostic in [
+          ("stale", f"touch -d '27 hours ago' {vaultwarden_dump}", ">= 26 h"),
+          ("corrupt", f"echo corrupt > {vaultwarden_dump}", "pg_restore --list failed"),
+          ("missing", f"rm {vaultwarden_dump}", "no scheduled dump for vaultwarden"),
+      ]:
+          with subtest(f"postgresql pre-check: a {problem} dump does not fail the archive"):
+              client.succeed(setup)
+              client.succeed("systemctl start --wait borgbackup-job-nas")
+              assert 'borgbackup_last_exit_status{borg_job="nas"} 0' in client.succeed("cat ${prom}")
+              pg_metrics = client.succeed("cat ${pgProm}").splitlines()
+              for db in ${builtins.toJSON cerberusDatabases}:
+                  ok = int(db != "vaultwarden")
+                  assert f'postgresql_backup_dump_ok{{database="{db}"}} {ok}' in pg_metrics, pg_metrics
+                  for metric in ("newest_timestamp_seconds", "newest_size_bytes"):
+                      prefix = f'postgresql_backup_{metric}{{database="{db}"}} '
+                      assert any(line.startswith(prefix) for line in pg_metrics) == bool(ok), pg_metrics
+              client.succeed("promtool check metrics < ${pgProm}")
+              journal = client.succeed("journalctl -u borgbackup-job-nas -I --no-pager")
+              assert diagnostic in journal, journal
+              client.succeed(f"cp ${validPgDump} {vaultwarden_dump}")
 
       with subtest("the key reaches only its own repository, append-only"):
           env = "BORG_DELETE_I_KNOW_WHAT_I_AM_DOING=YES BORG_RSH='ssh -i /etc/borg-test-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/root/.ssh/known_hosts' BORG_PASSCOMMAND='cat ${passphrase}'"
