@@ -27,8 +27,8 @@ spec:
             - containerPort: 8080
           resources:
             requests:
-              cpu: 80m
-              memory: 160Mi
+              cpu: 40m
+              memory: 144Mi
           volumeMounts:
             - mountPath: /etc/searxng
               name: searxng

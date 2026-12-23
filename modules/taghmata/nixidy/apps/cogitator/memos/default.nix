@@ -242,8 +242,8 @@
                     readinessProbe = healthCheck;
                     resources = {
                       requests = {
-                        cpu = "50m";
-                        memory = "128Mi";
+                        cpu = "20m";
+                        memory = "80Mi";
                       };
                       limits.memory = "512Mi";
                     };

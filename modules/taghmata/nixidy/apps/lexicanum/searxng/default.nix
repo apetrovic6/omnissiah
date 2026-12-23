@@ -77,11 +77,9 @@
                       }
                     ];
 
-                    # 7-day usage: memory p95 128 Mi / max 128 Mi, CPU p90
-                    # 0.079 cores. Request keeps it out of BestEffort.
                     resources.requests = {
-                      cpu = "80m";
-                      memory = "160Mi";
+                      cpu = "40m";
+                      memory = "144Mi";
                     };
                   }
                 ];
