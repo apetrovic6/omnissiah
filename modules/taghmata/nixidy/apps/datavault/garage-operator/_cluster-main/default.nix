@@ -163,10 +163,7 @@ in
           enabled = false;
         };
 
-        layoutManagement = {
-          autoApply = true;
-          minNodesHealthy = 2;
-        };
+        layoutManagement.autoApply = true;
         layoutPolicy = "Auto";
 
         s3Api = {
