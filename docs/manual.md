@@ -5608,7 +5608,17 @@ One run, in order:
    body is a hidden `<!-- renovate-mirror fork-pr=N head=SHA -->` marker: it
    ties the upstream pull request to one fork pull request and the head it last
    mirrored, because Renovate reuses branch names and titles (a group pull
-   request has the same ones every week). Leave it in place. If someone else
+   request has the same ones every week). Leave it in place.
+   **An artifact problem holds the upstream pull request:** when Renovate's
+   own "⚠️ Artifact update problem" comment is on the fork pull request (a
+   failed `postUpgradeTasks` render, a lock file left behind), the upstream
+   title gets a `WIP: ` prefix, so Forgejo refuses the merge, and the body
+   quotes the comment above the fork's text. Renovate deletes the comment once
+   its artifacts succeed (it retries when the branch needs an update, or on
+   the fork's retry checkbox), and the next run drops the prefix. Only
+   renovate-bot's comments count. Before this, the comment stayed on the fork
+   and the omnissiah pull request looked like a plain bump: #510, a searxng tag
+   without its render, was merged and turned master's nixidyChecks red (#516). If someone else
    already has an open pull request from `renovate-bot:<branch>`, Forgejo
    refuses a second one; the mirror logs a WARNING, skips that branch,
    finishes the others, and then fails the run with a line naming the branch
