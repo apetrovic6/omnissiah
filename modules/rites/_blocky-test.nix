@@ -204,8 +204,8 @@ pkgs.testers.runNixOSTest {
         blocky.succeed("curl -fsS http://127.0.0.1:4000/metrics | grep blocky_ > /dev/null")
 
     with subtest("mapped ugalabugala vhost goes to cerberus"):
-        assert q("ha.${lab.domain}") == "${hosts.cerberus}", q("ha.${lab.domain}")
-        assert q("forge.${lab.domain}") == "${hosts.cerberus}"
+        assert q("ha.${lab.domain}") == "${hosts.cerberus.ip}", q("ha.${lab.domain}")
+        assert q("forge.${lab.domain}") == "${hosts.cerberus.ip}"
 
     with subtest("ugalabugala apex and unmapped names are NOT mapped"):
         assert q("${lab.domain}") == "152.53.34.16", q("${lab.domain}")
@@ -216,11 +216,11 @@ pkgs.testers.runNixOSTest {
         assert q("argocd.noosphere.uk") == "${vips.traefik}"
 
     with subtest("keksic.xyz subdomains go to keksic"):
-        assert q("x.keksic.xyz") == "${hosts.keksic}", q("x.keksic.xyz")
+        assert q("x.keksic.xyz") == "${hosts.keksic.ip}", q("x.keksic.xyz")
 
     with subtest("per-machine .omnissiah.internal names"):
-        assert q("ryza.omnissiah.internal") == "${hosts.ryza}"
-        assert q("cerberus.omnissiah.internal") == "${hosts.cerberus}"
+        assert q("ryza.omnissiah.internal") == "${hosts.ryza.ip}"
+        assert q("cerberus.omnissiah.internal") == "${hosts.cerberus.ip}"
 
     with subtest("filterUnmappedTypes: the public AAAA of a mapped name does not leak"):
         assert q("ha.${lab.domain}", "AAAA", server="${ip.upstream}", p=53) == "2001:db8::1"
@@ -232,7 +232,7 @@ pkgs.testers.runNixOSTest {
         sub = q("x.ha.${lab.domain}")
         print("x.ha.${lab.domain} via blocky:", repr(sub), status("x.ha.${lab.domain}"))
         # PIN: a mapping covers subdomains, so this goes to cerberus too.
-        assert sub == "${hosts.cerberus}", sub
+        assert sub == "${hosts.cerberus.ip}", sub
 
     with subtest("blocking: inline entry, NXDOMAIN, apex and subdomain"):
         assert status("sub.blocked.net") == "NXDOMAIN", status("sub.blocked.net")
@@ -273,7 +273,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("upstream DNS down: mapped names answer, blocked names stay blocked"):
         upstream.succeed("systemctl stop dnsmasq.service")
-        assert q("ha.${lab.domain}") == "${hosts.cerberus}"
+        assert q("ha.${lab.domain}") == "${hosts.cerberus.ip}"
         assert q("x.noosphere.uk") == "${vips.traefik}"
         assert status("x.listed.net") == "NXDOMAIN"
         assert status("sub.blocked.net") == "NXDOMAIN"
@@ -284,12 +284,12 @@ pkgs.testers.runNixOSTest {
         blocky2.wait_for_unit("blocky.service")
         blocky2.wait_for_open_port(53)
         print(blocky2.succeed("ss -lunpt | grep ':53 '"))
-        assert q("ha.${lab.domain}", server="${ip.blocky2}", p=53) == "${hosts.cerberus}"
+        assert q("ha.${lab.domain}", server="${ip.blocky2}", p=53) == "${hosts.cerberus.ip}"
         stub = blocky2.wait_until_succeeds("dig +short +time=3 @127.0.0.53 ha.${lab.domain}", timeout=60).strip()
         print("via resolved stub:", repr(stub))
-        assert stub == "${hosts.cerberus}", stub
+        assert stub == "${hosts.cerberus.ip}", stub
         # Blocky itself still answers on loopback.
-        assert blocky2.succeed("dig +short @127.0.0.1 ha.${lab.domain}").strip() == "${hosts.cerberus}"
+        assert blocky2.succeed("dig +short @127.0.0.1 ha.${lab.domain}").strip() == "${hosts.cerberus.ip}"
 
     with subtest("metrics proxy: /metrics through it, nothing else reaches Blocky; closed to other sources"):
         blocky.wait_for_unit("blocky-metrics-proxy.service")

@@ -10,14 +10,14 @@
     let
       fixture = ./_offsite-fixture;
       hosts = {
-        alfrost = "192.0.2.10";
-        cypramundi = "192.0.2.20";
-        servitor = "192.168.50.1";
-        luna = "192.168.50.10";
-        terra = "192.168.50.12";
-        sol = "192.168.50.13";
-        mars = "192.168.50.14";
-        lucius = "192.168.50.15";
+        alfrost.ip = "192.0.2.10";
+        cypramundi.ip = "192.0.2.20";
+        servitor.ip = "192.168.50.1";
+        luna.ip = "192.168.50.10";
+        terra.ip = "192.168.50.12";
+        sol.ip = "192.168.50.13";
+        mars.ip = "192.168.50.14";
+        lucius.ip = "192.168.50.15";
       };
       machines = {
         alfrost.tags = [ "offsite" ];
@@ -62,7 +62,7 @@
       gatewayLan = topology.gatewayAddress;
       gatewayLan6 = "fd42:6f66:6c61::1";
       lanProbe = "fd42:6f66:6c62::2";
-      scrapeClient = hosts.luna;
+      scrapeClient = hosts.luna.ip;
       unauthorizedClient = "192.168.50.11";
 
       # Publicly known test keys; the fixture must never be deployed.
@@ -252,7 +252,7 @@
               assert not machine.succeed(f"ss -H -ltn 'sport = :{port}'").strip()
 
           def wait_uplinks():
-              for machine, peer in [(cypramundi, "${gatewayWan}"), (servitor, "${hosts.cypramundi}")]:
+              for machine, peer in [(cypramundi, "${gatewayWan}"), (servitor, "${hosts.cypramundi.ip}")]:
                   machine.wait_for_unit(networkd_unit, timeout=WAIT)
                   machine.wait_until_succeeds(f"ping -n -I wan -c 1 -W 1 {peer}", timeout=WAIT)
 
@@ -393,11 +393,11 @@
           with subtest("Exporters accept traffic only from the gateway over WireGuard"):
               for machine, other, target, underlay, address, other_address in [
                   (
-                      alfrost, cypramundi, "${targets.alfrost}", "${hosts.alfrost}",
+                      alfrost, cypramundi, "${targets.alfrost}", "${hosts.alfrost.ip}",
                       "${topology.controllerAddress "alfrost"}", "${topology.controllerAddress "cypramundi"}",
                   ),
                   (
-                      cypramundi, alfrost, "${targets.cypramundi}", "${hosts.cypramundi}",
+                      cypramundi, alfrost, "${targets.cypramundi}", "${hosts.cypramundi.ip}",
                       "${topology.controllerAddress "cypramundi"}", "${topology.controllerAddress "alfrost"}",
                   ),
               ]:

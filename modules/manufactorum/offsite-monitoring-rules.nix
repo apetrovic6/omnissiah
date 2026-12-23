@@ -35,7 +35,7 @@
       fixtureTopology = import ../cartographa/_offsite-monitoring.nix {
         inherit lib vars;
         machines.third.tags = [ "offsite" ];
-        hosts.third = "203.0.113.42";
+        hosts.third.ip = "203.0.113.42";
       };
       rules =
         lib.concatMap

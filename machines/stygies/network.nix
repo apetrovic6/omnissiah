@@ -17,7 +17,7 @@ in
     useNetworkd = true;
 
     # Reach these cluster services through Cerberus's Caddy guard, not the VIP.
-    hosts.${hosts.cerberus} = [
+    hosts.${hosts.cerberus.ip} = [
       "ncps.noosphere.uk"
       "harbor.noosphere.uk"
       "forge.noosphere.uk"
@@ -46,7 +46,7 @@ in
             ip daddr { ${resolvers} } tcp dport 53 accept
             # Cerberus allows Forgejo SSH and guards HTTPS by vhost: only the two
             # forges, ncps, and Harbor are allowed from Stygies.
-            ip daddr ${hosts.cerberus} tcp dport { 443, 2222 } accept
+            ip daddr ${hosts.cerberus.ip} tcp dport { 443, 2222 } accept
             # Drop direct access to the Traefik VIP. kube-proxy SNAT hides Stygies's
             # source IP from Traefik, so Traefik cannot enforce the same IP guard.
             ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } counter drop
@@ -62,7 +62,7 @@ in
   # Match the NIC tofunix pins rather than relying on the kernel's interface name.
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:5a:6e:02";
-    address = [ "${hosts.stygies}/24" ];
+    address = [ "${hosts.stygies.ip}/24" ];
     gateway = [ lan.gateway ];
     dns = lan.resolvers;
     networkConfig.IPv6AcceptRA = false;

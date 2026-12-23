@@ -1,7 +1,7 @@
 { lib, self, ... }:
 {
   # Also cover Clan commands that fall back from inventory to NixOS.
-  clan.core.networking.targetHost = "root@${self.lib.hosts.lucius}";
+  clan.core.networking.targetHost = "root@${self.lib.hosts.lucius.ip}";
 
   # Networkd alone owns the static LAN link defined by taghmata-node.
   networking = {

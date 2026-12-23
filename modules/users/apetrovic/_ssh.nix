@@ -35,105 +35,107 @@
     enableDefaultConfig = false;
     # Not `k8s`: the Kubernetes API VIP, which moves between control-plane
     # nodes (and their host keys).
-    settings = lib.mapAttrs (_: ip: { HostName = ip; }) (removeAttrs self.lib.hosts [ "k8s" ]) // {
-      "github.com" = {
-        HostName = "github.com";
-        User = "git";
-        IdentityFile = "~/.ssh/devzero.pub";
-        IdentitiesOnly = true;
-      };
+    settings =
+      lib.mapAttrs (_: host: { HostName = host.ip; }) (removeAttrs self.lib.hosts [ "k8s" ])
+      // {
+        "github.com" = {
+          HostName = "github.com";
+          User = "git";
+          IdentityFile = "~/.ssh/devzero.pub";
+          IdentitiesOnly = true;
+        };
 
-      # Codilas self-hosted GitLab (natl/monorepo). Only the codilas key is
-      # authorized there; unpinned, it can sort past MaxAuthTries in the agent.
-      "gitlab.codilas.com" = {
-        User = "git";
-        Port = 8022;
-        IdentityFile = "~/.ssh/codilas.pub";
-        IdentitiesOnly = true;
-      };
+        # Codilas self-hosted GitLab (natl/monorepo). Only the codilas key is
+        # authorized there; unpinned, it can sort past MaxAuthTries in the agent.
+        "gitlab.codilas.com" = {
+          User = "git";
+          Port = 8022;
+          IdentityFile = "~/.ssh/codilas.pub";
+          IdentitiesOnly = true;
+        };
 
-      "forge.${self.lib.lab.domain}" = {
-        HostName = self.lib.hosts.cerberus;
-        Port = 2222;
-        # The wildcard *.ugalabugala.org record resolves to cerberus for every
-        # name, so the IP is pinned above and the host-IP check would fail.
-        CheckHostIP = false;
-        IdentityFile = "~/.ssh/apetrovic.pub";
-        IdentitiesOnly = true;
-      };
+        "forge.${self.lib.lab.domain}" = {
+          HostName = self.lib.hosts.cerberus.ip;
+          Port = 2222;
+          # The wildcard *.ugalabugala.org record resolves to cerberus for every
+          # name, so the IP is pinned above and the host-IP check would fail.
+          CheckHostIP = false;
+          IdentityFile = "~/.ssh/apetrovic.pub";
+          IdentitiesOnly = true;
+        };
 
-      # clan deploy targets (inventory/machines.nix). The Bitwarden agent holds
-      # more keys than sshd's MaxAuthTries (6) allows offers for, and the only
-      # key root accepts (modules/stc/sshd.nix) sorts 7th -- so without
-      # pinning it here the connection is cut with "Too many authentication
-      # failures" before that key is ever tried. clan overwrites NIX_SSHOPTS
-      # with its own options, so ssh_config is the only place this can be set
-      # for `clan machines update`.
-      #
-      # Keep the addresses in step with inventory/machines.nix: a target that
-      # is missing from this list silently reverts to the failure above.
-      "clan-targets" = {
-        header =
-          "Host "
-          + lib.concatStringsSep " " (
-            [
-              "localhost"
-              "127.0.0.1"
-              "::1"
-              "phalanx"
-              "enginseer"
-              "genetor"
-              "cerberus"
-              "cypramundi"
-              "terra"
-              "luna"
-              "sol"
-              "servitor"
-              "ryza"
-              "stygies"
-              "lucius"
-              "phobos"
-              self.lib.hosts.phalanx # phalanx
-              self.lib.hosts.enginseer # enginseer
-              self.lib.hosts.servitor # servitor
-              self.lib.hosts.genetor
-              self.lib.hosts.cerberus # cerberus
-              self.lib.hosts.terra # terra
-              self.lib.hosts.luna
-              self.lib.hosts.sol
-              self.lib.hosts.mars # mars
-              self.lib.hosts.cypramundi # cypramundi
-              self.lib.hosts.alfrost # alfrost
-              self.lib.hosts.ryza
-              self.lib.hosts.stygies
-              self.lib.hosts.lucius
-              self.lib.hosts.phobos
-            ]
-            ++ lib.optionals (self.lib.hosts ? titan) [
-              "titan"
-              self.lib.hosts.titan
-            ]
-          );
-        IdentityFile = "~/.ssh/apetrovic.pub";
-        IdentitiesOnly = true;
-      };
+        # clan deploy targets (inventory/machines.nix). The Bitwarden agent holds
+        # more keys than sshd's MaxAuthTries (6) allows offers for, and the only
+        # key root accepts (modules/stc/sshd.nix) sorts 7th -- so without
+        # pinning it here the connection is cut with "Too many authentication
+        # failures" before that key is ever tried. clan overwrites NIX_SSHOPTS
+        # with its own options, so ssh_config is the only place this can be set
+        # for `clan machines update`.
+        #
+        # Keep the addresses in step with inventory/machines.nix: a target that
+        # is missing from this list silently reverts to the failure above.
+        "clan-targets" = {
+          header =
+            "Host "
+            + lib.concatStringsSep " " (
+              [
+                "localhost"
+                "127.0.0.1"
+                "::1"
+                "phalanx"
+                "enginseer"
+                "genetor"
+                "cerberus"
+                "cypramundi"
+                "terra"
+                "luna"
+                "sol"
+                "servitor"
+                "ryza"
+                "stygies"
+                "lucius"
+                "phobos"
+                self.lib.hosts.phalanx.ip # phalanx
+                self.lib.hosts.enginseer.ip # enginseer
+                self.lib.hosts.servitor.ip # servitor
+                self.lib.hosts.genetor.ip
+                self.lib.hosts.cerberus.ip # cerberus
+                self.lib.hosts.terra.ip # terra
+                self.lib.hosts.luna.ip
+                self.lib.hosts.sol.ip
+                self.lib.hosts.mars.ip # mars
+                self.lib.hosts.cypramundi.ip # cypramundi
+                self.lib.hosts.alfrost.ip # alfrost
+                self.lib.hosts.ryza.ip
+                self.lib.hosts.stygies.ip
+                self.lib.hosts.lucius.ip
+                self.lib.hosts.phobos.ip
+              ]
+              ++ lib.optionals (self.lib.hosts ? titan) [
+                "titan"
+                self.lib.hosts.titan.ip
+              ]
+            );
+          IdentityFile = "~/.ssh/apetrovic.pub";
+          IdentitiesOnly = true;
+        };
 
-      # Home Manager's old implicit defaults, written out now that
-      # enableDefaultConfig is off (upstream is dropping them), so the generated
-      # ~/.ssh/config stays as it was. Last, like before.
-      "*" = lib.hm.dag.entryAfter [ "clan-targets" ] {
-        AddKeysToAgent = "no";
-        Compression = false;
-        ControlMaster = "no";
-        ControlPath = "~/.ssh/master-%r@%n:%p";
-        ControlPersist = "no";
-        ForwardAgent = false;
-        HashKnownHosts = false;
-        ServerAliveCountMax = 3;
-        ServerAliveInterval = 0;
-        UserKnownHostsFile = "~/.ssh/known_hosts";
+        # Home Manager's old implicit defaults, written out now that
+        # enableDefaultConfig is off (upstream is dropping them), so the generated
+        # ~/.ssh/config stays as it was. Last, like before.
+        "*" = lib.hm.dag.entryAfter [ "clan-targets" ] {
+          AddKeysToAgent = "no";
+          Compression = false;
+          ControlMaster = "no";
+          ControlPath = "~/.ssh/master-%r@%n:%p";
+          ControlPersist = "no";
+          ForwardAgent = false;
+          HashKnownHosts = false;
+          ServerAliveCountMax = 3;
+          ServerAliveInterval = 0;
+          UserKnownHostsFile = "~/.ssh/known_hosts";
+        };
       };
-    };
   };
 
   home.file = {

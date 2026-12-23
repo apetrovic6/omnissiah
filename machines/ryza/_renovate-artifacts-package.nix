@@ -6,7 +6,7 @@
   ncpsPublicKeyFile ? ../../vars/shared/ncps-signing-key/ncps-signing-key.pub/value,
   pinnedUpstreams ? {
     "ncps.noosphere.uk" = "${cartographa.vips.traefik}:443";
-    "forge.ugalabugala.org" = "${cartographa.hosts.cerberus}:443";
+    "forge.ugalabugala.org" = "${cartographa.hosts.cerberus.ip}:443";
   },
   publicCa ? "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt",
 }:

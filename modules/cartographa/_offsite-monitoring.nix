@@ -20,7 +20,7 @@ let
   endpoints = lib.mapAttrs (
     name: machine:
     let
-      address = hosts.${name} or "";
+      address = hosts.${name}.ip or "";
     in
     if
       (machine.machineClass or "nixos") == "nixos"
@@ -65,7 +65,7 @@ let
     inherit enableHosts;
     interface = "offsite-mon";
     gateway = "servitor";
-    gatewayAddress = hosts.${gateway};
+    gatewayAddress = hosts.${gateway}.ip;
     gatewayPort = 51822;
     # Alternate source port the gateway watchdog rotates to when the home NAT
     # keeps a stale SNAT entry for gatewayPort. Must stay clear of Newt's 51820.
@@ -88,7 +88,7 @@ let
     peerAddress = host: "${checkedPrefixes.${host}}:${suffix}";
     target = host: "[${topology.controllerAddress host}]:${toString exporterPort}";
     proxyUrl = "http://${topology.gatewayAddress}:${toString topology.proxyPort}";
-    scrapeSources = {
+    scrapeSources = lib.mapAttrs (_: host: host.ip) {
       inherit (hosts)
         luna
         terra

@@ -19,14 +19,16 @@ let
   allAdmin = client: (rule client) // { root_squash = "all_admin"; };
   # Every RKE2 node can run a csi-driver-nfs mount or a Longhorn backup.
   # The adopted three come first so their DSM order is unchanged.
-  clusterClients = with hosts; [
-    terra
-    luna
-    sol
-    mars # runs the csi-driver-nfs controller
-    lucius
-    phobos
-  ];
+  clusterClients =
+    with hosts;
+    map (host: host.ip) [
+      terra
+      luna
+      sol
+      mars # runs the csi-driver-nfs controller
+      lucius
+      phobos
+    ];
   settings = {
     vol_path = "/volume1";
     desc = "";
@@ -59,22 +61,22 @@ in
             enable_share_compress = false;
           };
           nfsRules = [
-            (lib.recursiveUpdate (allAdmin hosts.phalanx) { security_flavor.kerberos_privacy = true; })
-            (rule hosts.keksic)
+            (lib.recursiveUpdate (allAdmin hosts.phalanx.ip) { security_flavor.kerberos_privacy = true; })
+            (rule hosts.keksic.ip)
           ]
           ++ map rule clusterClients;
         };
-        media.nfsRules = [ (rule hosts.keksic) ];
-        postgres_backup.nfsRules = map rule (
+        media.nfsRules = [ (rule hosts.keksic.ip) ];
+        postgres_backup.nfsRules = map (host: rule host.ip) (
           with hosts;
           [
             cerberus
             keksic
           ]
         );
-        git.nfsRules = [ (rule hosts.cerberus) ];
-        photos.nfsRules = [ (rule hosts.cerberus) ];
-        iso.nfsRules = map allAdmin (
+        git.nfsRules = [ (rule hosts.cerberus.ip) ];
+        photos.nfsRules = [ (rule hosts.cerberus.ip) ];
+        iso.nfsRules = map (host: allAdmin host.ip) (
           with hosts;
           [
             proxmox
@@ -84,7 +86,7 @@ in
             phalanx
           ]
         );
-        programica.nfsRules = [ (rule hosts.keksic) ];
+        programica.nfsRules = [ (rule hosts.keksic.ip) ];
         # Its clients (.180, .16) are gone; keep the share, export it nowhere.
         programica2.nfsRules = [ ];
         nextcloud = {

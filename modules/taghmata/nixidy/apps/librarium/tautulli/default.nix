@@ -10,7 +10,7 @@
       namespace = "tautulli";
       host = "tautulli.${config.noosphere.domain}";
       port = 8181;
-      plexHost = cartographa.hosts.cerberus;
+      plexHost = cartographa.hosts.cerberus.ip;
       plexPort = "32400";
       labels = {
         app = "tautulli";

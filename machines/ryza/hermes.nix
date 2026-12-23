@@ -20,7 +20,7 @@
 }:
 let
   inherit (import ../../modules/cartographa/_cartographa.nix) noosphere lab;
-  inherit (self.lib.hosts) stygies;
+  stygies = self.lib.hosts.stygies.ip;
   inherit (config.services.imperium.hermes.stygies) knownHosts;
   hasHostPin = knownHosts != "";
   hostKeyAlgorithm = builtins.head (lib.splitString " " knownHosts);
@@ -620,14 +620,14 @@ in
         };
         # receiver.enable (default off) comes with the secrets and hooks.
         receiver = {
-          address = self.lib.hosts.ryza;
+          address = self.lib.hosts.ryza.ip;
           # Noosphere pods leave through their node's address (SNAT), cerberus directly.
-          allowedSources = with self.lib.hosts; [
-            terra
-            luna
-            sol
-            mars
-            cerberus
+          allowedSources = map (name: self.lib.hosts.${name}.ip) [
+            "terra"
+            "luna"
+            "sol"
+            "mars"
+            "cerberus"
           ];
         };
       };
@@ -637,11 +637,11 @@ in
         oidc.issuer = "https://id.${noosphere.domain}";
         # The cluster nodes: Traefik's traffic arrives from whichever one its
         # pod runs on.
-        allowedSources = with self.lib.hosts; [
-          terra
-          luna
-          sol
-          mars
+        allowedSources = map (name: self.lib.hosts.${name}.ip) [
+          "terra"
+          "luna"
+          "sol"
+          "mars"
         ];
       };
       # @hermes on the lab homeserver, registered on cypramundi

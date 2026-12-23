@@ -58,7 +58,7 @@
     services.imperium.smb.enable = true;
 
     services.imperium.smb.hosts.manjaca = {
-      host = self.lib.hosts.manjaca;
+      host = self.lib.hosts.manjaca.ip;
       credentialsVarName = "manjaca-nas-credentials";
 
       shares.games = {

@@ -48,7 +48,7 @@ The cluster roles come from tags: `fabricator` is the control plane (etcd,
 ArgoCD, the cluster's secret generators) and `skitarii` takes workloads
 (`modules/stc/_taghmata.nix`). Addresses are not written in modules; every
 one comes from `modules/cartographa/_chart.nix`, and a new host or device gets
-one line there.
+an entry in its `hosts` there (`hosts.<name>.ip`).
 
 ## Repository layout
 

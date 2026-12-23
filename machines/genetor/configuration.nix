@@ -214,7 +214,7 @@
   system.stateVersion = 6;
 
   # From the network chart, like the inventory's deploy.targetHost (HOM-43).
-  clan.core.networking.targetHost = "root@${self.lib.hosts.genetor}";
+  clan.core.networking.targetHost = "root@${self.lib.hosts.genetor.ip}";
   nixpkgs.hostPlatform = "aarch64-darwin";
 
   system.defaults = {

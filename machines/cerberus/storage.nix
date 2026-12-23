@@ -17,7 +17,7 @@
           nasRoot = "/volume1";
         in
         {
-          host = self.lib.hosts.manjaca;
+          host = self.lib.hosts.manjaca.ip;
 
           exports.backup = {
             remotePath = "${nasRoot}/postgres_backup"; # path on the NAS
@@ -64,7 +64,7 @@
   services.imperium.smb.enable = true;
 
   services.imperium.smb.hosts.manjaca = {
-    host = self.lib.hosts.manjaca;
+    host = self.lib.hosts.manjaca.ip;
     credentialsVarName = "manjaca-nas-credentials";
 
     shares.data = {

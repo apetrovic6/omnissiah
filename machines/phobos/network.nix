@@ -13,7 +13,7 @@
   # pve's Proxmox UI (the VM is not tofunix-managed).
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:5a:6e:04";
-    address = [ "${self.lib.hosts.phobos}/24" ];
+    address = [ "${self.lib.hosts.phobos.ip}/24" ];
     gateway = [ self.lib.lan.gateway ];
     # The LAN's Blocky resolvers (split-horizon names must resolve to the LAN).
     dns = self.lib.lan.resolvers;

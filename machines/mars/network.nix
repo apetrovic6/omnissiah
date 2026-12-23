@@ -16,7 +16,7 @@
   # first file that matches.
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:0d:aa:bc";
-    address = [ "${self.lib.hosts.mars}/24" ];
+    address = [ "${self.lib.hosts.mars.ip}/24" ];
     gateway = [ self.lib.lan.gateway ];
     # The LAN's Blocky resolvers (split-horizon names must resolve to the LAN).
     dns = self.lib.lan.resolvers;

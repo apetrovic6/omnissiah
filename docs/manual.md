@@ -148,7 +148,7 @@ Terra may announce MetalLB's LAN VIPs.
 #### The Kubernetes API VIP (HOM-232)
 
 kubectl reaches the API at `https://k8s.omnissiah.internal:6443`, the VIP
-192.168.1.12 (cartographa `vips.k8sApi`, also `hosts.k8s`, so Blocky and
+192.168.1.12 (cartographa `vips.k8sApi`, also `hosts.k8s.ip`, so Blocky and
 CoreDNS publish the name). It works with any one control-plane node up.
 
 - **Who holds it:** keepalived on every fabricator, VRRP over unicast between
@@ -5333,7 +5333,7 @@ jobs wait; Forgejo's `cancel_abandoned_jobs` cancels jobs waiting over 24 hours.
    flake="git+file://$PWD?rev=$(git rev-parse HEAD)"
    toplevel=$(nix build --no-link --print-out-paths \
      "$flake#nixosConfigurations.$node.config.system.build.toplevel")
-   target="root@$(nix eval --raw "$flake#lib.hosts.$node")"
+   target="root@$(nix eval --raw "$flake#lib.hosts.$node.ip")"
 
    links='
    set -eu
@@ -8627,8 +8627,8 @@ enabled; keep the credential, mount, forge/ncps, direct VIP and Caddy
 403 checks. Replace the host control endpoints with known listeners for
 this node. Add the following step with reviewed literal values:
 
-- `NODE_IP`: the primary node LAN IP (`nix eval --raw "$flake#lib.hosts.$node"`);
-- `OTHER_NODE_IP`: another server node's LAN IP (`lib.hosts.<other>`);
+- `NODE_IP`: the primary node LAN IP (`nix eval --raw "$flake#lib.hosts.$node.ip"`);
+- `OTHER_NODE_IP`: another server node's LAN IP (`lib.hosts.<other>.ip`);
 - `SNAT_IP`: this node's untrusted SNAT address
   (`nix eval --raw "$flake#lib.lan.$node-eph"`); it is a local address
   of the node, so the firewall's open ports and NodePorts answer on it
@@ -8721,7 +8721,7 @@ Take a 10-minute idle baseline before dispatching, then sample every
 
 ```bash
 fsync_p99() {  # usage: fsync_p99 <node>; prints the p99 bucket bound of the last 10 min
-  ssh "root@$(nix eval --raw "$flake#lib.hosts.$1")" bash -s <<'EOF'
+  ssh "root@$(nix eval --raw "$flake#lib.hosts.$1.ip")" bash -s <<'EOF'
 set -euo pipefail
 m() { curl -sf http://127.0.0.1:2381/metrics |
   awk '/^etcd_disk_wal_fsync_duration_seconds_bucket/ { match($0, /le="[^"]*"/); print substr($0, RSTART + 4, RLENGTH - 5), $2 }
@@ -9806,7 +9806,7 @@ from `modules/cartographa`:
 
 | Where | Addresses | Vars files |
 |---|---|---|
-| NixOS and Home Manager modules | `self.lib.hosts.cerberus`, `self.lib.lan.gateway`, `self.lib.vips.traefik` | `self.lib.vars.shared "<generator>" "<file>"` |
+| NixOS and Home Manager modules | `self.lib.hosts.cerberus.ip`, `self.lib.lan.gateway`, `self.lib.vips.traefik` | `self.lib.vars.shared "<generator>" "<file>"` |
 | nixidy apps | the `cartographa` module argument | the `vars` module argument |
 | OpenTofu config | the `noosphere` module argument | the `reliquary` option, over the `vars` module argument |
 | clan inventory | `import .../cartographa/_cartographa.nix` | the same import's `vars` |

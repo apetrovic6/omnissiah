@@ -73,7 +73,7 @@ in
     useDHCP = false;
     ipv4.addresses = [
       {
-        address = self.lib.hosts.phalanx;
+        address = self.lib.hosts.phalanx.ip;
         prefixLength = 24;
       }
     ];

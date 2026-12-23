@@ -915,7 +915,7 @@
                   );
                   egressName = "forgejo-ephemeral-trusted-egress@ryza-eph-1";
                   egressUnit = sc.systemd.services.${egressName} or null;
-                  egressRule = "POSTROUTING -s 10.99.2.2/32 -d ${self.lib.hosts.cerberus}/32 -p tcp --dport 443 -o ens18 -j SNAT --to-source ${self.lib.lan.ryza-eph-trusted}";
+                  egressRule = "POSTROUTING -s 10.99.2.2/32 -d ${self.lib.hosts.cerberus.ip}/32 -p tcp --dport 443 -o ens18 -j SNAT --to-source ${self.lib.lan.ryza-eph-trusted}";
                   vmPre = sc.systemd.services."microvm@ryza-eph-1".serviceConfig.ExecStartPre;
                   # Every name a guest pins must be a site on the guard, with Caddy's
                   # one-label wildcards: `*.noosphere.uk` never serves s3.main.garage.….
@@ -961,7 +961,7 @@
                       }
                     ];
                   };
-                  address = self.lib.hosts.${host};
+                  address = self.lib.hosts.${host}.ip;
                   # Only a public key is needed for eval; never generate a fixture var.
                   public = self.lib.vars.machine host "openssh" "ssh.id_ed25519.pub";
                   server = ryza.extendModules {
@@ -1100,7 +1100,7 @@
                 assert lib.hasInfix "@blockedEphemeralTrusted" caddy == egressOn;
                 assert !egressOn || lib.hasInfix "respond @blockedEphemeral 403\n\n${trustedMatcher}\n}" caddy;
                 assert
-                  guest.networking.hosts.${self.lib.hosts.cerberus} == pins ++ lib.optionals egressOn trustedPins;
+                  guest.networking.hosts.${self.lib.hosts.cerberus.ip} == pins ++ lib.optionals egressOn trustedPins;
                 assert lib.sort builtins.lessThan caddyNames == lib.sort builtins.lessThan (pins ++ trustedPins);
                 assert lib.any (lib.hasInfix "trusted-egress-preflight") vmPre == egressOn;
                 assert lib.all served (pins ++ lib.optionals egressOn trustedPins);
@@ -1312,13 +1312,13 @@
               && egressTrusted.egressOn
               && egressMoved.egressOn;
             assert !(default.egressOn || moved.egressOn || trusted.egressOn);
-            assert movedGuest.systemd.network.networks."10-uplink".dns == [ self.lib.hosts.terra ];
+            assert movedGuest.systemd.network.networks."10-uplink".dns == [ self.lib.hosts.terra.ip ];
             assert
-              movedGuest.networking.hosts ? ${self.lib.hosts.terra}
-              && !(movedGuest.networking.hosts ? ${self.lib.hosts.cerberus});
-            assert lib.hasInfix " -d ${self.lib.hosts.terra}/32 "
+              movedGuest.networking.hosts ? ${self.lib.hosts.terra.ip}
+              && !(movedGuest.networking.hosts ? ${self.lib.hosts.cerberus.ip});
+            assert lib.hasInfix " -d ${self.lib.hosts.terra.ip}/32 "
               movedGuard.services.imperium.forgejoEphemeral.internal.egress.ryza-eph-1.rule;
-            assert lib.hasInfix "-d ${self.lib.hosts.terra} -p udp --dport 53 -j ACCEPT"
+            assert lib.hasInfix "-d ${self.lib.hosts.terra.ip} -p udp --dport 53 -j ACCEPT"
               movedGuard.systemd.services.forgejo-ephemeral-firewall.script;
             assert lib.any (
               check:
@@ -1342,7 +1342,7 @@
               # The forced command is the stable /etc path, never a store path
               # (a multiplexed session keeps the string it authenticated with),
               # and that /etc entry is the current wrapper.
-              && lib.any (lib.hasPrefix ''command="/etc/${serverInternal.forcedCommandEtc}",restrict,from="${self.lib.hosts.${self.lib.ciDispatcher.host}}" ssh-ed25519 '') authorized
+              && lib.any (lib.hasPrefix ''command="/etc/${serverInternal.forcedCommandEtc}",restrict,from="${self.lib.hosts.${self.lib.ciDispatcher.host}.ip}" ssh-ed25519 '') authorized
               && !(lib.any (lib.hasInfix ''command="/nix/store/'') authorized)
               && server.environment.etc.${serverInternal.forcedCommandEtc}.source == serverInternal.forcedCommand
               && !(server.clan.core.vars.generators ? forgejo-slotctl-ssh)
@@ -1359,13 +1359,13 @@
                     --replace-fail ${client.ssh} ${offlineSsh}
                   chmod +x ./slotctl-ssh
                   ./slotctl-ssh "$SLOTCTL_TEST_COMMAND" > ssh-config
-                  grep -Fx 'hostname ${self.lib.hosts.ryza}' ssh-config
+                  grep -Fx 'hostname ${self.lib.hosts.ryza.ip}' ssh-config
                   grep -Fx 'bindaddress ${client.address}' ssh-config
                   grep -Fx 'user root' ssh-config
                   grep -Fx 'batchmode yes' ssh-config
                   grep -Fx 'stricthostkeychecking true' ssh-config
                   known_hosts=$(awk '$1 == "userknownhostsfile" { print $2 }' ssh-config)
-                  grep -Fx '${self.lib.hosts.ryza} ${ryzaHostKey}' "$known_hosts"
+                  grep -Fx '${self.lib.hosts.ryza.ip} ${ryzaHostKey}' "$known_hosts"
                 '')
                 [
                   default
@@ -1517,7 +1517,7 @@
               ./egress-cleanup
               [[ ! -s "$EGRESS_RULES" ]]
               # A flow still NATed to the trusted source refuses the boot too.
-              echo 'tcp 6 431999 ESTABLISHED src=10.99.2.2 dst=${self.lib.hosts.cerberus} sport=40000 dport=443' > "$EGRESS_FLOWS"
+              echo 'tcp 6 431999 ESTABLISHED src=10.99.2.2 dst=${self.lib.hosts.cerberus.ip} sport=40000 dport=443' > "$EGRESS_FLOWS"
               refused env EGRESS_FLUSH_FAILS=1 ./egress-stop
               refused ./egress-preflight
               grep -F 'flows from 10.99.2.2 via ${self.lib.lan.ryza-eph-trusted} remain' refused.err

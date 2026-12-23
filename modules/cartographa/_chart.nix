@@ -3,6 +3,7 @@
 # Plain data, so it can be read from any layer: NixOS and Home Manager modules
 # get it as `self.lib.{lan,hosts,vips}` (modules/litanies), nixidy apps as the
 # `cartographa` argument, and everything else by importing ./_cartographa.nix.
+# Each `hosts` entry is a record: its address is `hosts.<name>.ip`.
 #
 # Raw addresses only. `*.ugalabugala.org` is a wildcard that answers for every
 # name with cerberus's address, so a hostname here would silently point at the
@@ -46,41 +47,81 @@ rec {
     # going down or restarting never takes DNS away. Resolvers ask the first
     # and move on to the next when it fails.
     resolvers = with hosts; [
-      cerberus
-      ryza
-      servitor
+      cerberus.ip
+      ryza.ip
+      servitor.ip
     ];
   };
 
   hosts = {
     # Machines of this clan, at the address they are deployed to.
-    phalanx = "192.168.1.46";
-    enginseer = "192.168.1.146";
-    genetor = "192.168.1.59";
-    cerberus = "192.168.1.105";
-    servitor = "192.168.1.13";
-    terra = "192.168.1.138";
-    luna = "192.168.1.232";
-    sol = "192.168.1.42";
-    mars = "192.168.1.44";
-    ryza = "192.168.1.45"; # Incus VM on titan; static, reserved for BC:24:11:5A:6E:01
+    phalanx = {
+      ip = "192.168.1.46";
+    };
+    enginseer = {
+      ip = "192.168.1.146";
+    };
+    genetor = {
+      ip = "192.168.1.59";
+    };
+    cerberus = {
+      ip = "192.168.1.105";
+    };
+    servitor = {
+      ip = "192.168.1.13";
+    };
+    terra = {
+      ip = "192.168.1.138";
+    };
+    luna = {
+      ip = "192.168.1.232";
+    };
+    sol = {
+      ip = "192.168.1.42";
+    };
+    mars = {
+      ip = "192.168.1.44";
+    };
+    ryza = {
+      ip = "192.168.1.45"; # Incus VM on titan; static, reserved for BC:24:11:5A:6E:01
+    };
     # Static but not reserved on the router, which may lease it to another
     # device; .47 was taken that way, hence this higher address.
-    stygies = "192.168.1.248";
-    lucius = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP for BC:24:11:5A:6E:03.
-    titan = "192.168.1.11"; # Incus hypervisor; formerly pve2.
+    stygies = {
+      ip = "192.168.1.248";
+    };
+    lucius = {
+      ip = "192.168.1.234"; # Incus worker on titan; reserved outside DHCP for BC:24:11:5A:6E:03.
+    };
+    titan = {
+      ip = "192.168.1.11"; # Incus hypervisor; formerly pve2.
+    };
     # RKE2 server VM on pve (HOM-214); static, reserve it on the router for BC:24:11:5A:6E:04.
-    phobos = "192.168.1.236";
+    phobos = {
+      ip = "192.168.1.236";
+    };
     # The Kubernetes API on whichever control-plane node keepalived picked
     # (vips.k8sApi), published as k8s.omnissiah.internal like the machines.
-    k8s = vips.k8sApi;
-    cypramundi = "152.53.34.16";
-    alfrost = "172.245.55.111";
+    k8s = {
+      ip = vips.k8sApi;
+    };
+    cypramundi = {
+      ip = "152.53.34.16";
+    };
+    alfrost = {
+      ip = "172.245.55.111";
+    };
 
     # Devices this flake does not manage.
-    manjaca = "192.168.1.61"; # Synology NAS
-    proxmox = "192.168.1.10";
-    keksic = "192.168.1.243";
+    manjaca = {
+      ip = "192.168.1.61"; # Synology NAS
+    };
+    proxmox = {
+      ip = "192.168.1.10";
+    };
+    keksic = {
+      ip = "192.168.1.243";
+    };
   };
 
   # MetalLB addresses on taghmata.
@@ -110,7 +151,7 @@ rec {
     # The borg container on the NAS (modules/rites/borg-nas.nix). Not 22: that
     # is DSM's own sshd.
     nas = {
-      host = hosts.manjaca;
+      host = hosts.manjaca.ip;
       port = 2223;
       user = "borg";
       # Inside the container; each client gets <base>/<machine>.

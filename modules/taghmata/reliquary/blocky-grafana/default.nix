@@ -80,7 +80,7 @@ in
               uid: "${datasourceUid}",
               type: "grafana-postgresql-datasource",
               access: "proxy",
-              url: "${self.lib.hosts.cerberus}:${toString config.services.imperium.postgresql.port}",
+              url: "${self.lib.hosts.cerberus.ip}:${toString config.services.imperium.postgresql.port}",
               user: "blocky_grafana",
               editable: false,
               jsonData: {database: "blocky", sslmode: "disable", postgresVersion: ${

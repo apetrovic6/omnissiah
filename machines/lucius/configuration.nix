@@ -29,7 +29,7 @@
   };
 
   services.imperium.taghmata.rke2.agent = {
-    nodeIP = self.lib.hosts.lucius;
+    nodeIP = self.lib.hosts.lucius.ip;
     nodeLabels = [
       "taghmata.omnissiah.uk/node-pool=pve2"
       "node.longhorn.io/create-default-disk=false"

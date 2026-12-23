@@ -127,7 +127,7 @@ in
     extraConfig = ''
       &(stygies-access) {
         @blocked {
-          remote_ip ${self.lib.hosts.stygies}
+          remote_ip ${self.lib.hosts.stygies.ip}
           not host ${mkDomain "forge"} ncps.${config.noosphere.domain} harbor.${config.noosphere.domain} forge.${config.noosphere.domain}
         }
         respond @blocked 403
@@ -150,7 +150,7 @@ in
     "${mkDomain "syn"}" = {
       extraConfig = mkRevProxyVHost {
         port = 5000;
-        host = self.lib.hosts.manjaca;
+        host = self.lib.hosts.manjaca.ip;
       };
     };
   };
@@ -158,7 +158,7 @@ in
   services.caddy.virtualHosts = {
     "${mkDomain "proxmox"}" = {
       extraConfig = ''
-        reverse_proxy "https://${self.lib.hosts.proxmox}:8006" {
+        reverse_proxy "https://${self.lib.hosts.proxmox.ip}:8006" {
           transport http {
             tls_insecure_skip_verify
           }
@@ -300,7 +300,7 @@ in
   services.caddy.virtualHosts = {
     "*.keksic.xyz" = {
       extraConfig = ''
-        reverse_proxy https://${self.lib.hosts.keksic} {
+        reverse_proxy https://${self.lib.hosts.keksic.ip} {
           header_up Host {http.request.host}
           transport http {
             tls_server_name {http.request.host}

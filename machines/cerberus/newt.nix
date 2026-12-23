@@ -73,7 +73,7 @@
           ugala-bugala = {
             name = "Ugala Bugala";
             mode = "host";
-            destination = self.lib.hosts.cerberus;
+            destination = self.lib.hosts.cerberus.ip;
             alias = "*.${self.lib.lab.domain}";
             site = siteCerberus;
             disable-icmp = true;
@@ -90,7 +90,7 @@
           plex = {
             name = "plex";
             mode = "host";
-            destination = self.lib.hosts.cerberus;
+            destination = self.lib.hosts.cerberus.ip;
             alias = "plex.${self.lib.lab.domain}";
             site = siteCerberus;
             disable-icmp = true;

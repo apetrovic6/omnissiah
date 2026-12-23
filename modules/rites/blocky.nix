@@ -61,12 +61,12 @@
       # the whole domain and ignores `*`), so every real cerberus vhost gets its
       # own mapping and everything else under the domain is left unmapped and
       # resolves publicly (apex and matrix -> the VPS).
-      labMappings = lib.genAttrs labVhosts (_: self.lib.hosts.cerberus);
+      labMappings = lib.genAttrs labVhosts (_: self.lib.hosts.cerberus.ip);
 
       # The cluster's CoreDNS answers the same zone the same way
       # (modules/taghmata/nixidy/apps/enginarium/rke2-config/default.nix).
       internalMappings = mapAttrs' (
-        name: ip: nameValuePair "${name}.omnissiah.internal" ip
+        name: host: nameValuePair "${name}.omnissiah.internal" host.ip
       ) self.lib.hosts;
 
       nrdFile = "/var/lib/blocky-nrd/nrd.wildcard.txt";
@@ -102,9 +102,9 @@
           default =
             lib.optional (
               self.lib.hosts ? ${config.networking.hostName}
-            ) self.lib.hosts.${config.networking.hostName}
+            ) self.lib.hosts.${config.networking.hostName}.ip
             ++ [ "127.0.0.1" ];
-          defaultText = "[ self.lib.hosts.<hostName> \"127.0.0.1\" ]";
+          defaultText = "[ self.lib.hosts.<hostName>.ip \"127.0.0.1\" ]";
           description = "IPv4 addresses the DNS port is bound to. Never the wildcard: see ports.dns.";
         };
         nrdUrl = mkOption {
@@ -126,13 +126,13 @@
           };
           listenAddress = mkOption {
             type = types.str;
-            default = self.lib.hosts.${config.networking.hostName};
-            defaultText = "self.lib.hosts.<hostName>";
+            default = self.lib.hosts.${config.networking.hostName}.ip;
+            defaultText = "self.lib.hosts.<hostName>.ip";
             description = "The LAN address the proxy binds to. Never the wildcard.";
           };
           sources = mkOption {
             type = types.attrsOf types.str;
-            default = {
+            default = lib.mapAttrs (_: host: host.ip) {
               inherit (self.lib.hosts)
                 luna
                 terra
@@ -162,8 +162,8 @@
           };
           host = mkOption {
             type = types.str;
-            default = self.lib.hosts.${ql.databaseMachine};
-            defaultText = "self.lib.hosts.<databaseMachine>";
+            default = self.lib.hosts.${ql.databaseMachine}.ip;
+            defaultText = "self.lib.hosts.<databaseMachine>.ip";
             description = "Address Blocky connects to. An IP, so the query log never needs DNS.";
           };
           retentionDays = mkOption {
@@ -193,7 +193,7 @@
                 # outside it would never be asked, and one missing from it would be
                 # a resolver nobody configured.
                 assertion =
-                  !(self.lib.hosts ? ${hostName}) || lib.elem self.lib.hosts.${hostName} self.lib.lan.resolvers;
+                  !(self.lib.hosts ? ${hostName}) || lib.elem self.lib.hosts.${hostName}.ip self.lib.lan.resolvers;
                 message = "services.imperium.blocky: ${hostName} runs Blocky but is not in cartographa's lan.resolvers (modules/cartographa/_chart.nix).";
               }
             ];
@@ -272,7 +272,7 @@
                     # A mapping covers the apex and every subdomain, i.e. the
                     # wildcard `*.noosphere.uk` answer.
                     "noosphere.uk" = self.lib.vips.traefik;
-                    "keksic.xyz" = self.lib.hosts.keksic;
+                    "keksic.xyz" = self.lib.hosts.keksic.ip;
                   }
                   // labMappings
                   // internalMappings;

@@ -259,7 +259,7 @@
                 name: default
                 namespace: longhorn-system
               spec:
-                backupTargetURL: "nfs://${cartographa.hosts.manjaca}:/volume1/longhorn_backup"
+                backupTargetURL: "nfs://${cartographa.hosts.manjaca.ip}:/volume1/longhorn_backup"
                 credentialSecret: ""
                 # Kubernetes canonicalises metav1.Duration on write, so "300s" comes
                 # back as "5m0s" and Argo CD reports a diff it can never reconcile.

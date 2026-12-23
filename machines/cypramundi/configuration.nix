@@ -171,7 +171,7 @@ in
       };
 
       gerbil = {
-        base_endpoint = self.lib.hosts.cypramundi;
+        base_endpoint = self.lib.hosts.cypramundi.ip;
       };
 
       domains = {
@@ -246,7 +246,7 @@ in
   networking.interfaces.ens3 = {
     ipv4.addresses = [
       {
-        address = self.lib.hosts.cypramundi;
+        address = self.lib.hosts.cypramundi.ip;
         prefixLength = 22;
       }
     ];

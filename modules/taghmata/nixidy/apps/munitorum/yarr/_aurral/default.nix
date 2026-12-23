@@ -68,7 +68,7 @@ in
           {
             name = "data";
             nfs = {
-              server = cartographa.hosts.manjaca;
+              server = cartographa.hosts.manjaca.ip;
               path = "/volume1/data/";
             };
           }
