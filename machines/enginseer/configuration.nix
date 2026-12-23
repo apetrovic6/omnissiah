@@ -81,7 +81,7 @@ in
 
   boot.loader.grub.devices = [ diskId ];
 
-  # ── DNS: Blocky (cerberus) for the internal zones, Quad9 for the rest ────
+  # ── DNS: the LAN's Blocky resolvers for the internal zones, Quad9 for the rest ──
   # This machine only. modules/stc/_workstation.nix pins the LAN resolvers (Blocky)
   # alone, which is right for a desktop that never leaves the LAN; this is a
   # laptop, and with a single unreachable nameserver it loses DNS entirely on
@@ -129,13 +129,17 @@ in
       # would make dnsmasq forward back into resolved and loop.
       no-resolv = true;
 
-      # First match wins, bare address last as the default.
-      server = [
-        "/${self.lib.lab.domain}/${self.lib.hosts.cerberus.ip}"
-        "/noosphere.uk/${self.lib.hosts.cerberus.ip}"
-        "/keksic.xyz/${self.lib.hosts.cerberus.ip}"
-        "9.9.9.9"
-      ];
+      # Each internal zone goes to every LAN Blocky (cartographa lan.resolvers:
+      # cerberus, ryza, servitor), so one resolver down or restarting does not
+      # take the internal names away: dnsmasq tries the next server for that
+      # zone. The bare address last is the default for everything else.
+      server =
+        lib.concatMap (zone: map (resolver: "/${zone}/${resolver}") self.lib.lan.resolvers) [
+          self.lib.lab.domain
+          "noosphere.uk"
+          "keksic.xyz"
+        ]
+        ++ [ "9.9.9.9" ];
 
       # Blocky serves no 1.168.192.in-addr.arpa zone, so reverse lookups of
       # LAN addresses would otherwise be forwarded to Quad9. Answer them
