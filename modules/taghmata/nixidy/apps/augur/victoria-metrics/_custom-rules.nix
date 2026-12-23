@@ -1483,6 +1483,23 @@ in
                 description = "node_memory_MemAvailable_bytes on {{ $labels.node }} has been under 5% of the kubelet's allocatable memory for 15 minutes: the node is using more memory than Kubernetes thinks it can schedule, so the kubelet will evict or the kernel will OOM regardless of requests. Check `kubectl --context default top nodes` and `top pods -A --sort-by=memory`, and node_memory_MemAvailable_bytes in Grafana; move workload off the node or lower requests/limits elsewhere.";
               };
             }
+            {
+              alert = "KubeAPIServerGCPressure";
+              expr = ''
+                (
+                  (go_memstats_sys_bytes{job="apiserver"} - go_memstats_heap_released_bytes{job="apiserver"})
+                  / go_gc_gomemlimit_bytes{job="apiserver"} >= 0.95
+                )
+                and on (instance, job) (rate(go_gc_duration_seconds_count{job="apiserver"}[5m]) > 0.4)
+                and on (instance, job) (rate(process_cpu_seconds_total{job="apiserver"}[5m]) > 0.75)
+              '';
+              "for" = "15m";
+              labels.severity = "warning";
+              annotations = {
+                summary = "Kubernetes API server {{ $labels.instance }} has sustained Go GC pressure";
+                description = "Go-managed memory on {{ $labels.instance }} has stayed at or above 95% of GOMEMLIMIT while GC exceeded 0.4 cycles/s and process CPU exceeded 0.75 cores for 15 minutes. Compare watch payload throughput by resource (apiserver_watch_events_sizes_sum) and node memory headroom (node_memory_MemAvailable_bytes) before changing the limit.";
+              };
+            }
           ];
         }
         {
