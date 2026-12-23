@@ -124,10 +124,7 @@ in
           enabled = false;
         };
 
-        layoutManagement = {
-          autoApply = true;
-          minNodesHealthy = 2;
-        };
+        layoutManagement.autoApply = true;
         # Manual: we own the storage GarageNodes. One-way (the webhook rejects
         # Manual -> Auto). Setting this ejects the three operator-owned nodes by
         # dropping their GarageCluster ownerRef and app.kubernetes.io/managed-by

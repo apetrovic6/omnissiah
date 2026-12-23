@@ -7,9 +7,9 @@ metadata:
     app.kubernetes.io/instance: garage-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: garage-operator
-    app.kubernetes.io/version: 0.9.10
+    app.kubernetes.io/version: 0.10.0
     control-plane: controller-manager
-    helm.sh/chart: garage-operator-0.9.10
+    helm.sh/chart: garage-operator-0.10.0
   name: garage-operator-validating
 webhooks:
   - admissionReviewVersions:
@@ -88,27 +88,6 @@ webhooks:
           - garage.rajsingh.info
         apiVersions:
           - v1beta2
-        operations:
-          - CREATE
-          - UPDATE
-          - DELETE
-        resources:
-          - garageclusters
-    sideEffects: None
-  - admissionReviewVersions:
-      - v1
-    clientConfig:
-      service:
-        name: garage-operator-webhook
-        namespace: garage-operator
-        path: /validate-garage-rajsingh-info-v1beta1-garagecluster
-    failurePolicy: Fail
-    name: vgarageclusterv1beta1.kb.io
-    rules:
-      - apiGroups:
-          - garage.rajsingh.info
-        apiVersions:
-          - v1beta1
         operations:
           - CREATE
           - UPDATE
