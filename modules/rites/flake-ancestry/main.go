@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -17,13 +18,29 @@ import (
 const trailerName = "Flake-Ancestry-Exception"
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: flake-ancestry <base> <candidate>")
+	flags := flag.NewFlagSet("flake-ancestry", flag.ExitOnError)
+	var repo gitRepo
+	merge := flags.Bool("merge", false, "check the merged lock")
+	flags.StringVar(&repo.remote, "remote", "", "remote for missing Git history")
+	flags.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: flake-ancestry [--merge] [--remote <remote>] <base> <candidate>")
+	}
+	_ = flags.Parse(os.Args[1:])
+	if flags.NArg() != 2 {
+		flags.Usage()
 		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if err := check(ctx, gitRepo{}, os.Args[1], os.Args[2], newProver().prove, os.Stdout); err != nil {
+	prove := newProver().prove
+	verify := func(g gitRepo, base, candidate string) error {
+		return check(ctx, g, base, candidate, prove, os.Stdout)
+	}
+	run := repo.checkPair
+	if *merge {
+		run = repo.checkMerge
+	}
+	if err := run(ctx, flags.Arg(0), flags.Arg(1), verify); err != nil {
 		fmt.Fprintln(os.Stderr, "flake-ancestry:", err)
 		os.Exit(1)
 	}
@@ -93,18 +110,15 @@ func check(ctx context.Context, repo gitRepo, base, candidate string, prove func
 			continue
 		}
 		var result proof
-		switch archiveIssue := old.tarballChange(new); {
+		switch pinIssue := old.contentChange(new); {
 		case new.problem != "":
 			result = proof{unknown, "candidate " + new.problem}
 		case old.problem != "":
 			result = proof{unknown, "base " + old.problem}
-		case archiveIssue != "":
-			result = proof{approval, archiveIssue}
+		case pinIssue != "":
+			result = proof{approval, pinIssue}
 		case old.source != new.source:
 			result = proof{approval, "source repository changed"}
-		case old.rev == new.rev:
-			markOwner(input, true, false)
-			continue
 		case new.rev == "":
 			result = proof{approval, "candidate lost its Git revision"}
 		case old.rev == "":
@@ -149,8 +163,6 @@ func check(ctx context.Context, repo gitRepo, base, candidate string, prove func
 		return errors.Join(failures...)
 	}
 
-	// Do not attempt to deepen a shallow clone until all pin verdicts are
-	// visible. An inaccessible origin must not hide any of the diagnostics.
 	exceptions, err := repo.exceptions(ctx, oldCommit, newCommit)
 	if err != nil {
 		paths := make(map[string]bool)
@@ -171,8 +183,13 @@ func check(ctx context.Context, repo gitRepo, base, candidate string, prove func
 }
 
 type gitRepo struct {
-	dir string
-	env []string
+	dir    string
+	remote string // push target to fetch missing history from, if any
+	env    []string
+	// history is set in a temporary store (see history.go).
+	history *historyStore
+	// incoming is the real tip when the candidate is a synthetic merge.
+	incoming string
 }
 
 func (g gitRepo) run(ctx context.Context, limit int, args ...string) ([]byte, error) {
@@ -194,7 +211,8 @@ func (g gitRepo) run(ctx context.Context, limit int, args ...string) ([]byte, er
 		return nil, fmt.Errorf("git %s output exceeds %d bytes", args[0], limit)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %q", args[0], err, bytes.TrimSpace(stderr.buf.Bytes()))
+		// Some commands, such as merge-tree, report a result with exit code 1.
+		return out.buf.Bytes(), fmt.Errorf("git %s: %w: %q", args[0], err, bytes.TrimSpace(stderr.buf.Bytes()))
 	}
 	return out.buf.Bytes(), nil
 }
@@ -237,106 +255,9 @@ func (g gitRepo) readLock(ctx context.Context, blob string) (*lockNode, error) {
 	if blob == "" {
 		return nil, nil
 	}
-	content, err := g.run(ctx, 16<<20, "cat-file", "blob", blob)
+	content, err := g.readingBlobs().run(ctx, 16<<20, "cat-file", "blob", blob)
 	if err != nil {
 		return nil, err
 	}
 	return parseLock(content)
-}
-
-func (g gitRepo) exceptions(ctx context.Context, base, candidate string) (map[string]string, error) {
-	if err := g.completeIncomingRange(ctx, base, candidate); err != nil {
-		return nil, err
-	}
-	output, err := g.run(ctx, 4<<20, "log", "--no-notes", "--no-show-signature", "--no-color", "--format=%(trailers:key="+trailerName+",valueonly,unfold=true)", base+".."+candidate, "--")
-	if err != nil {
-		return nil, err
-	}
-	exceptions := make(map[string]string)
-	for line := range strings.SplitSeq(string(output), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 4 {
-			tuple := strings.Join(fields[:3], " ")
-			if _, ok := exceptions[tuple]; !ok {
-				exceptions[tuple] = strings.Join(fields[3:], " ")
-			}
-		}
-	}
-	return exceptions, nil
-}
-
-func (g gitRepo) completeIncomingRange(ctx context.Context, base, candidate string) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-
-	for _, depth := range []int{32, 128, 512, 0} {
-		boundaries, err := g.incomingBoundaries(ctx, base, candidate)
-		if err != nil {
-			return fmt.Errorf("cannot establish the exact incoming Git range: %w", err)
-		}
-		if len(boundaries) == 0 {
-			return nil
-		}
-		if depth == 0 {
-			break
-		}
-		// Fetch the shallow roots relevant to these two commits, not all
-		// refs. The candidate itself may have never been published.
-		args := []string{"fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules",
-			fmt.Sprintf("--deepen=%d", depth), "--", "origin"}
-		if _, err := g.run(ctx, 4096, append(args, boundaries...)...); err != nil {
-			// Don't print fetch stderr: a transport can include credentials
-			// from the local origin configuration in its diagnostics.
-			return errors.New("cannot deepen the incoming Git range from origin; fetch enough history to read its exception trailers")
-		}
-	}
-	return errors.New("incoming Git range is still shallow after bounded deepening; fetch enough history to read its exception trailers")
-}
-
-func (g gitRepo) incomingBoundaries(ctx context.Context, base, candidate string) ([]string, error) {
-	shallow, err := g.run(ctx, 64, "rev-parse", "--is-shallow-repository")
-	if err != nil || string(bytes.TrimSpace(shallow)) == "false" {
-		return nil, err
-	}
-
-	// If every visible incoming commit descends from base, no incoming
-	// history is cut off: any shallow edge on that side is behind base.
-	// This lets a shallow checkout with a local child read its trailers
-	// without contacting origin.
-	incoming := base + ".." + candidate
-	count, err := g.run(ctx, 64, "rev-list", "--count", incoming)
-	if err != nil {
-		return nil, err
-	}
-	alongBase, err := g.run(ctx, 64, "rev-list", "--count", "--ancestry-path="+base, incoming)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.Equal(count, alongBase) {
-		return nil, nil
-	}
-
-	path, err := g.run(ctx, 1<<16, "rev-parse", "--path-format=absolute", "--git-path", "shallow")
-	if err != nil {
-		return nil, err
-	}
-	shallowIDs, err := os.ReadFile(strings.TrimSuffix(string(path), "\n"))
-	if err != nil {
-		return nil, err
-	}
-	roots, err := g.run(ctx, 1<<20, "rev-list", "--max-parents=0", base, candidate)
-	if err != nil {
-		return nil, err
-	}
-	reachable := make(map[string]bool)
-	for _, id := range strings.Fields(string(roots)) {
-		reachable[id] = true
-	}
-	var needed []string
-	for _, id := range strings.Fields(string(shallowIDs)) {
-		if reachable[id] && objectID.MatchString(id) {
-			needed = append(needed, id)
-		}
-	}
-	return needed, nil
 }

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,16 +69,36 @@ func TestGitHubCompareEvidence(t *testing.T) {
 func fixtureHTTPGit(t *testing.T, filtered bool, commits int, observe func(*http.Request)) (remote, oldest, newest, fork string) {
 	t.Helper()
 	g := fixtureRepo(t)
-	fixtureGit(t, g, "config", "uploadpack.allowReachableSHA1InWant", "true")
-	if filtered {
-		fixtureGit(t, g, "config", "uploadpack.allowFilter", "true")
-	}
 	oldest = fixtureCommit(t, g, []byte("first tree"), "first revision")
 	for i := range commits - 1 {
 		newest = fixtureCommit(t, g, fmt.Appendf(nil, "tree %d", i), fmt.Sprintf("revision %d", i))
 	}
 	fixtureGit(t, g, "checkout", "--quiet", "-b", "fork", oldest)
 	fork = fixtureCommit(t, g, []byte("fork tree"), "forked revision")
+	return serveGit(t, g, filtered, observe), oldest, newest, fork
+}
+
+func serveGit(t *testing.T, g gitRepo, filtered bool, observe func(*http.Request)) string {
+	t.Helper()
+	return serveGitCounting(t, g, filtered, observe, new(atomic.Int64))
+}
+
+type countingWriter struct {
+	http.ResponseWriter
+	n *atomic.Int64
+}
+
+func (w countingWriter) Write(b []byte) (int, error) {
+	w.n.Add(int64(len(b)))
+	return w.ResponseWriter.Write(b)
+}
+
+func serveGitCounting(t *testing.T, g gitRepo, filtered bool, observe func(*http.Request), served *atomic.Int64) string {
+	t.Helper()
+	fixtureGit(t, g, "config", "uploadpack.allowReachableSHA1InWant", "true")
+	if filtered {
+		fixtureGit(t, g, "config", "uploadpack.allowFilter", "true")
+	}
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -91,31 +112,57 @@ func fixtureHTTPGit(t *testing.T, filtered bool, commits int, observe func(*http
 		if observe != nil {
 			observe(r)
 		}
-		backend.ServeHTTP(w, r)
+		backend.ServeHTTP(countingWriter{w, served}, r)
 	}))
 	t.Cleanup(server.Close)
-	return server.URL + "/" + filepath.Base(g.dir) + "/.git", oldest, newest, fork
+	return server.URL + "/" + filepath.Base(g.dir) + "/.git"
 }
 
-func TestShallowGitProofs(t *testing.T) {
+// uploadRequest returns an upload-pack request body, decompressed if
+// needed, and restores the body for the backend.
+func uploadRequest(t *testing.T, r *http.Request) []byte {
+	if r.Method != http.MethodPost {
+		return nil
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if r.Header.Get("Content-Encoding") != "gzip" {
+		return raw
+	}
+	decoded, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	defer decoded.Close()
+	request, err := io.ReadAll(decoded)
+	if err != nil {
+		t.Error(err)
+	}
+	return request
+}
+
+func TestGitProofs(t *testing.T) {
 	remote, oldest, newest, fork := fixtureHTTPGit(t, true, 6, nil)
 	for _, tc := range []struct {
 		name, old, new string
-		depths         []int
 		transfer       int64
 		want           verdict
 		reason         string
 	}{
-		{"deepens-to-forward", oldest, newest, []int{2, 8}, 1 << 20, forward, ""},
-		{"reverse-proof", newest, oldest, []int{2, 8}, 1 << 20, behind, "ancestor of the base"},
-		{"complete-fork", newest, fork, []int{2, 8}, 1 << 20, diverged, "complete Git history"},
-		{"shallow-miss-is-not-divergence", oldest, newest, []int{2}, 1 << 20, unknown, "depth budget"},
-		{"unavailable-object", oldest, revA, []int{2, 8}, 1 << 20, unknown, "shallow-fetch both exact"},
-		{"transfer-exhausted", oldest, newest, []int{2, 8}, 32, unknown, "transfer budget"},
+		{"forward", oldest, newest, 1 << 20, forward, ""},
+		{"reverse-proof", newest, oldest, 1 << 20, behind, "ancestor of the base"},
+		{"diverged", newest, fork, 1 << 20, diverged, "neither revision is an ancestor"},
+		{"unavailable-object", oldest, revA, 1 << 20, unknown, "fetch both exact"},
+		{"transfer-exhausted", oldest, newest, 32, unknown, "transfer budget"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newProver()
-			p.git.depths, p.git.transfer = tc.depths, tc.transfer
+			p.git.transfer = tc.transfer
 			got := p.gitProof(t.Context(), remote, tc.old, tc.new)
 			if got.kind != tc.want || !strings.Contains(got.reason, tc.reason) {
 				t.Fatalf("got %+v, want verdict=%v and reason containing %q", got, tc.want, tc.reason)
@@ -124,37 +171,163 @@ func TestShallowGitProofs(t *testing.T) {
 	}
 }
 
-func TestDeepGitProofRelaysGzippedNegotiation(t *testing.T) {
+// linearHistory serves one linear branch of n commits and returns their
+// IDs, oldest first, and a count of the bytes the server has sent.
+func linearHistory(t *testing.T, n int) (string, []string, *atomic.Int64) {
+	t.Helper()
+	g := fixtureRepo(t)
+	var stream bytes.Buffer
+	for i := range n {
+		fmt.Fprintf(&stream, "commit refs/heads/fixture\nmark :%d\ncommitter fixture <fixture@localhost> %d +0000\ndata %d\n%d\n", i+1, 1_700_000_000+i*60, len(strconv.Itoa(i))+1, i)
+		if i > 0 {
+			fmt.Fprintf(&stream, "from :%d\n", i)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), "git", "fast-import", "--quiet")
+	cmd.Dir, cmd.Env, cmd.Stdin = g.dir, g.env, &stream
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fast-import: %v\n%s", err, out)
+	}
+	ids := strings.Fields(fixtureGit(t, g, "rev-list", "--reverse", "refs/heads/fixture"))
+	if len(ids) != n {
+		t.Fatalf("fixture has %d commits, want %d", len(ids), n)
+	}
+	served := new(atomic.Int64)
+	return serveGitCounting(t, g, true, nil, served), ids, served
+}
+
+// A weekly nixpkgs move is thousands of commits. Its proof must fetch the
+// range between the two revisions, not a depth ladder or the history.
+func TestGitProofOfLargeMoveFetchesOnlyTheRange(t *testing.T) {
+	remote, ids, served := linearHistory(t, 6000)
+	full := proofRepo(t.TempDir())
+	fixtureGit(t, full, "init", "--quiet", "--bare", "--template=")
+	served.Store(0)
+	if err := full.fetchCommits(t.Context(), remote, "", ids[len(ids)-1]); err != nil {
+		t.Fatal(err)
+	}
+	history := served.Load()
+	for _, tc := range []struct {
+		name     string
+		old, new int
+		want     verdict
+	}{
+		{"forward", 4800, 5999, forward},
+		{"behind", 5999, 4800, behind},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			served.Store(0)
+			got := newProver().gitProof(t.Context(), remote, ids[tc.old], ids[tc.new])
+			if got.kind != tc.want || served.Load() > history/3 {
+				t.Fatalf("got %+v after %d of %d history bytes, want %v from the range alone", got, served.Load(), history, tc.want)
+			}
+		})
+	}
+}
+
+func TestGitRelayRequestsSelfContainedPacks(t *testing.T) {
+	var forwarded []byte
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded, _ = io.ReadAll(r.Body)
+		if r.Header.Get("Content-Encoding") != "" {
+			t.Errorf("decoded request forwarded with Content-Encoding %q", r.Header.Get("Content-Encoding"))
+		}
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+		fmt.Fprint(w, "0000")
+	}))
+	defer upstream.Close()
+	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	v2 := pkt("command=fetch\n") + "0001" + pkt("thin-pack\n") + pkt("ofs-delta\n") + pkt("want "+revA+"\n") + pkt("done\n") + "0000"
+	v0 := pkt("want "+revA+" multi_ack_detailed thin-pack side-band-64k ofs-delta\n") + "0000" + pkt("done\n")
+	var compressed bytes.Buffer
+	zw := gzip.NewWriter(&compressed)
+	fmt.Fprint(zw, v2)
+	zw.Close()
+	for _, tc := range []struct {
+		name, body, encoding, want string
+	}{
+		{"protocol-v2", v2, "", pkt("command=fetch\n") + "0001" + pkt("ofs-delta\n") + pkt("want "+revA+"\n") + pkt("done\n") + "0000"},
+		{"gzipped", compressed.String(), "gzip", pkt("command=fetch\n") + "0001" + pkt("ofs-delta\n") + pkt("want "+revA+"\n") + pkt("done\n") + "0000"},
+		{"protocol-v0", v0, "", pkt("want "+revA+" multi_ack_detailed side-band-64k ofs-delta\n") + "0000" + pkt("done\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &gitHTTP{remote: upstream.URL, client: newProver().client, remaining: 1 << 20}
+			req := httptest.NewRequest("POST", "/git-upload-pack", strings.NewReader(tc.body))
+			if tc.encoding != "" {
+				req.Header.Set("Content-Encoding", tc.encoding)
+			}
+			out := httptest.NewRecorder()
+			g.ServeHTTP(out, req)
+			if out.Code != http.StatusOK || string(forwarded) != tc.want {
+				t.Fatalf("HTTP %d (%s); forwarded %q, want %q", out.Code, g.failure(), forwarded, tc.want)
+			}
+		})
+	}
+}
+
+func TestDeepGitFetchRelaysGzippedNegotiation(t *testing.T) {
 	var size atomic.Int64
 	remote, oldest, newest, _ := fixtureHTTPGit(t, true, 70, func(r *http.Request) {
-		if r.Header.Get("Content-Encoding") != "gzip" {
-			return
-		}
-		compressed, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(compressed))
-		decoded, err := gzip.NewReader(bytes.NewReader(compressed))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer decoded.Close()
-		request, err := io.ReadAll(decoded)
-		if err != nil {
-			t.Error(err)
-			return
-		}
+		// The relay forwards the request decoded.
+		request := uploadRequest(t, r)
 		if len(request) > 1024 && bytes.Contains(request, []byte("command=fetch")) && bytes.Contains(request, []byte("have ")) {
 			size.Store(int64(len(request)))
 		}
 	})
 	p := newProver()
-	p.git.depths = []int{32, 128}
-	if got := p.gitProof(t.Context(), remote, oldest, newest); got.kind != forward || size.Load() <= 1024 {
-		t.Fatalf("deepening must prove forward through a gzipped Git request > 1024 bytes: %+v (observed %d bytes)", got, size.Load())
+	loopback, bridge, stop, err := startRelay(t.Context(), remote, p.client, 1<<20, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	g := proofRepo(t.TempDir())
+	fixtureGit(t, g, "init", "--quiet", "--bare", "--template=")
+	// Deepening sends one "have" per local commit: more than 1024 bytes,
+	// which Git compresses.
+	for _, depth := range []string{"--depth=32", "--depth=128"} {
+		if err := g.fetchCommits(t.Context(), loopback, depth, oldest, newest); err != nil {
+			t.Fatalf("%s: %v (relay: %s)", depth, err, bridge.failure())
+		}
+	}
+	if _, err := g.run(t.Context(), 64, "merge-base", "--is-ancestor", oldest, newest); err != nil || size.Load() <= 1024 {
+		t.Fatalf("a gzipped Git request > 1024 bytes must pass the relay: %v (observed %d bytes)", err, size.Load())
+	}
+}
+
+func TestRateLimitedGitHubIsAskedOnceAndPairsAreCached(t *testing.T) {
+	var fetches atomic.Int64
+	remote, oldest, newest, fork := fixtureHTTPGit(t, true, 6, func(r *http.Request) {
+		if r.Method == http.MethodPost {
+			fetches.Add(1)
+		}
+	})
+	upstream, err := url.Parse(remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compares atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		compares.Add(1)
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	}))
+	defer api.Close()
+	p := newProver()
+	p.githubAPI = api.URL
+	p.client.Transport = rewriteGitHub{p.client.Transport, upstream}
+	at := func(rev string) pin { return pin{source: sourceURL, rev: rev, public: true} }
+
+	if got := p.prove(t.Context(), at(oldest), at(newest)); got.kind != forward || compares.Load() != 1 {
+		t.Fatalf("rate-limited compare must fall back to Git once: %+v, %d API calls", got, compares.Load())
+	}
+	before := fetches.Load()
+	if got := p.prove(t.Context(), at(oldest), at(newest)); got.kind != forward || fetches.Load() != before {
+		t.Fatalf("repeated pair was proven again: %+v", got)
+	}
+	if got := p.prove(t.Context(), at(newest), at(oldest)); got.kind != behind || fetches.Load() != before {
+		t.Fatalf("reverse of a proven pair was proven again: %+v", got)
+	}
+	if got := p.prove(t.Context(), at(oldest), at(fork)); got.kind != forward || compares.Load() != 1 {
+		t.Fatalf("a rate-limited run asked the GitHub API again: %+v, %d API calls", got, compares.Load())
 	}
 }
 
@@ -203,7 +376,7 @@ func TestGitFetchDoesNotFollowRedirects(t *testing.T) {
 	defer redirect.Close()
 	g := proofRepo(t.TempDir())
 	fixtureGit(t, g, "init", "--quiet", "--bare", "--template=")
-	if err := g.fetchExact(t.Context(), redirect.URL, oldest, newest, 4); err == nil || !strings.Contains(err.Error(), "307") {
+	if err := g.fetchCommits(t.Context(), redirect.URL, "--depth=4", oldest, newest); err == nil || !strings.Contains(err.Error(), "307") {
 		t.Fatalf("Git must reject redirects from the relay: %v", err)
 	}
 }
@@ -214,7 +387,7 @@ func TestGitProofDisallowsNonHTTPTransport(t *testing.T) {
 	g := proofRepo(t.TempDir())
 	fixtureGit(t, g, "init", "--quiet", "--bare", "--template=")
 	remote := (&url.URL{Scheme: "file", Path: upstream.dir}).String()
-	if err := g.fetchExact(t.Context(), remote, rev, rev, 4); err == nil || !strings.Contains(err.Error(), "transport 'file' not allowed") {
+	if err := g.fetchCommits(t.Context(), remote, "--depth=4", rev, rev); err == nil || !strings.Contains(err.Error(), "transport 'file' not allowed") {
 		t.Fatalf("Git can only use the relay's HTTP transport: %v", err)
 	}
 }
@@ -432,8 +605,14 @@ func TestFlakeHubArchiveEvidence(t *testing.T) {
 				return normal
 			}
 			api := mockArchiveProof(t, func(w http.ResponseWriter, r *http.Request) {
+				// Like the live API: "=<version>" is that exact release, while a
+				// bare version is a requirement answered by the newest release.
+				if requirement, ok := strings.CutPrefix(r.URL.Path, "/version/example/project/"); ok && !strings.HasPrefix(requirement, "=") {
+					fmt.Fprintf(w, `{"repo_url":%q,"version":"1.1.0","revision":%q}`, sourceURL, revB)
+					return
+				}
 				switch r.Method + " " + r.URL.Path {
-				case "GET /version/example/project/" + version:
+				case "GET /version/example/project/=" + version:
 					padding := ""
 					if tc.big {
 						padding = strings.Repeat("x", 512<<10)
@@ -521,5 +700,54 @@ func TestGitTimeBudget(t *testing.T) {
 	case <-hit:
 	default:
 		t.Fatal("test did not reach the stalled upstream")
+	}
+}
+
+func TestGitHubCompareFollowsOnlyAMovedRepositorysStableID(t *testing.T) {
+	pair := "/compare/" + revA + "..." + revB + "?per_page=1"
+	for _, tc := range []struct {
+		name, location string
+		status         int
+		want           verdict
+	}{
+		{"renamed-repository", "/repositories/42" + pair, http.StatusMovedPermanently, forward},
+		{"other-comparison", "/repositories/42/compare/" + revC + "..." + revB + "?per_page=1", http.StatusMovedPermanently, unknown},
+		{"other-endpoint", "/repos/other/project" + pair, http.StatusMovedPermanently, unknown},
+		{"temporary-redirect", "/repositories/42" + pair, http.StatusFound, unknown},
+		{"non-numeric-id", "/repositories/x42" + pair, http.StatusMovedPermanently, unknown},
+		{"repeated-redirect", "/repositories/43" + pair, http.StatusMovedPermanently, unknown},
+		{"other-host", "https://api.example.invalid/repositories/42" + pair, http.StatusMovedPermanently, unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.RequestURI() {
+				case "/repos/example/project" + pair:
+					location := tc.location
+					if strings.HasPrefix(location, "/") {
+						location = server.URL + location
+					}
+					w.Header().Set("Location", location)
+					w.WriteHeader(tc.status)
+				case "/repositories/43" + pair:
+					w.Header().Set("Location", server.URL+"/repositories/42"+pair)
+					w.WriteHeader(http.StatusMovedPermanently)
+				case "/repositories/42" + pair:
+					if tc.want != forward && tc.name != "repeated-redirect" {
+						t.Error("followed a redirect that is not the moved repository's stable ID")
+					}
+					fmt.Fprintf(w, `{"base_commit":{"sha":%q},"merge_base_commit":{"sha":%q},"status":"ahead"}`, revA, revA)
+				default:
+					t.Errorf("unexpected request %s", r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			p := newProver()
+			p.githubAPI = server.URL
+			if got, fallback := p.githubCompare(t.Context(), "example/project", revA, revB); got.kind != tc.want || fallback {
+				t.Fatalf("got %+v, fallback=%v; want %v", got, fallback, tc.want)
+			}
+		})
 	}
 }

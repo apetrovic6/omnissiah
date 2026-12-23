@@ -76,8 +76,12 @@ func TestWorkflowGatesPublication(t *testing.T) {
 		"${{ success() && steps.commit.outputs.changed == 'true' }}" {
 		t.Errorf("publish must require a successful candidate, got %q", got)
 	}
-	if got := fmt.Sprint(update.step(t, "checkout").With["fetch-depth"]); got != "0" {
+	checkout := update.step(t, "checkout")
+	if got := fmt.Sprint(checkout.With["fetch-depth"]); got != "0" {
 		t.Errorf("update needs full history for ancestry exceptions, got fetch-depth %s", got)
+	}
+	if got := fmt.Sprint(checkout.With["persist-credentials"]); got != "false" {
+		t.Errorf("update must not persist checkout credentials, got %q", got)
 	}
 	for _, id := range []string{"ancestry", "render"} {
 		if got := update.step(t, id).If; got != "${{ steps.commit.outputs.changed == 'true' }}" {
@@ -254,7 +258,14 @@ case "$*" in
   'flake update --option max-connection-attempts 3 alias') ;;
   'flake update --option max-connection-attempts 3 cuda-packages') ;;
   'flake update --option max-connection-attempts 3 z-later') [ "$MODE" != partial ] ;;
-  *flake-ancestry*) [ "$MODE" != ancestry-failure ] ;;
+  *flake-ancestry*)
+    if [ "$#" != 6 ] || [ "$1 $2" != 'run --no-update-lock-file' ] ||
+      [ "$3" != "git+file://$PWD?rev=$BASE_SHA#flake-ancestry" ] ||
+      [ "$4" != -- ] || [ "$5" != "$BASE_SHA" ] || [ "$6" != "$(git rev-parse HEAD)" ]; then
+      echo 'fixture: ancestry must run the base-pinned checker on the committed candidate' >&2
+      exit 1
+    fi
+    [ "$MODE" != ancestry-failure ] ;;
   'run --no-update-lock-file .#gen-crd')
     if [ "$MODE" != lock-only ]; then
       mkdir -p '%s'; echo '{}' >'%s/chart.nix'
@@ -325,7 +336,7 @@ func contains(t *testing.T, text string, parts ...string) {
 
 func TestProducerPublication(t *testing.T) {
 	job := machinesWorkflow(t).Jobs["update"]
-	render, publish := job.step(t, "render").Run, job.step(t, "publish").Run
+	ancestry, render, publish := job.step(t, "ancestry").Run, job.step(t, "render").Run, job.step(t, "publish").Run
 	for _, mode := range []string{"rendered", "lock-only", "unchanged", "ancestry-failure", "render-failure", "render-leftovers", "dirty", "missing-token"} {
 		t.Run(mode, func(t *testing.T) {
 			f := setup(t, mode)
@@ -336,7 +347,7 @@ func TestProducerPublication(t *testing.T) {
 				f.notPublished()
 				return
 			}
-			out, err := f.exec("bash", "rituals/machines-flake-update.sh", "ancestry", f.base)
+			out, err := f.exec("bash", "-c", ancestry)
 			if mode == "ancestry-failure" {
 				if err == nil {
 					t.Fatal("ancestry failure was accepted")

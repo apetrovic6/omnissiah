@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +32,15 @@ type prover struct {
 	client    *http.Client
 	githubAPI string
 	git       gitLimits
+	cache     *proofCache
+}
+
+// One run often compares the same repository pair through several inputs.
+// Ask once, and stop asking the GitHub API once it has rate-limited the run.
+type proofCache struct {
+	mu            sync.Mutex
+	ancestry      map[[3]string]proof
+	githubLimited bool
 }
 
 func newProver() prover {
@@ -48,8 +59,8 @@ func newProver() prover {
 			},
 		},
 		githubAPI: "https://api.github.com",
+		cache:     &proofCache{ancestry: make(map[[3]string]proof)},
 		git: gitLimits{
-			depths:   []int{8, 32, 128, 512},
 			timeout:  30 * time.Second,
 			transfer: 64 << 20,
 		},
@@ -71,13 +82,52 @@ func (p prover) prove(ctx context.Context, old, new pin) proof {
 		result.reason = "base " + result.reason
 		return result
 	}
+	key := [3]string{old.source, old.rev, new.rev}
+	if result, ok := p.cached(key); ok {
+		return result
+	}
+	result := p.ancestry(ctx, old, new)
+	if result.kind != unknown {
+		p.cache.mu.Lock()
+		p.cache.ancestry[key] = result
+		p.cache.mu.Unlock()
+	}
+	return result
+}
+
+// cached returns a decided comparison of this pair, or of its reverse.
+func (p prover) cached(key [3]string) (proof, bool) {
+	p.cache.mu.Lock()
+	defer p.cache.mu.Unlock()
+	if result, ok := p.cache.ancestry[key]; ok {
+		return result, true
+	}
+	switch reverse := p.cache.ancestry[[3]string{key[0], key[2], key[1]}]; reverse.kind {
+	case forward:
+		return proof{behind, "candidate is behind the base revision"}, true
+	case behind:
+		return proof{forward, ""}, true
+	case diverged:
+		return reverse, true
+	}
+	return proof{}, false
+}
+
+func (p prover) ancestry(ctx context.Context, old, new pin) proof {
 	var apiFailure string
 	if repo, ok := strings.CutPrefix(old.source, "https://github.com/"); ok {
-		response, fallback := p.githubCompare(ctx, repo, old.rev, new.rev)
-		if !fallback {
-			return response
+		p.cache.mu.Lock()
+		limited := p.cache.githubLimited
+		p.cache.mu.Unlock()
+		if limited {
+			apiFailure = "GitHub compare is rate-limited for this run"
+		} else {
+			response, fallback := p.githubCompare(ctx, repo, old.rev, new.rev)
+			if !fallback {
+				return response
+			}
+			apiFailure = response.reason
 		}
-		apiFailure = response.reason
 	}
 	remote := old.source
 	if remote != "https://spectrum-os.org/git/spectrum" {
@@ -126,7 +176,9 @@ func (p prover) attestArchive(ctx context.Context, pin pin) proof {
 	if err := json.Unmarshal(body, &release); err != nil || release.Version == "" || release.RepoURL == "" || !objectID.MatchString(release.Revision) {
 		return proof{unknown, "FlakeHub did not provide valid release metadata"}
 	}
-	version := pin.archive.versionPath[strings.LastIndexByte(pin.archive.versionPath, '/')+1:]
+	// "=<version>" asks for that exact release; a bare version is a
+	// requirement that FlakeHub answers with the newest compatible release.
+	version := strings.TrimPrefix(pin.archive.versionPath[strings.LastIndexByte(pin.archive.versionPath, '/')+1:], "=")
 	host, path, ok := splitPublicURL(release.RepoURL, false)
 	if !ok || gitRepository(host, path) != pin.source || release.Version != version || release.Revision != pin.rev {
 		return proof{approval, "FlakeHub release does not match the locked repository, version, or revision"}
@@ -192,27 +244,48 @@ func archiveHTTPStatus(code int) proof {
 	return proof{kind, fmt.Sprintf("archive evidence returned HTTP %d", code)}
 }
 
+var repositoryID = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
 func (p prover) githubCompare(ctx context.Context, repo, old, new string) (proof, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	endpoint := p.githubAPI + "/repos/" + repo + "/compare/" + old + "..." + new + "?per_page=1"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return proof{unknown, "could not construct GitHub compare request"}, false
+	compare := "/compare/" + old + "..." + new
+	endpoint := p.githubAPI + "/repos/" + repo + compare + "?per_page=1"
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return proof{unknown, "could not construct GitHub compare request"}, false
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("User-Agent", "flake-ancestry")
+		if resp, err = p.client.Do(req); err != nil {
+			return proof{unknown, "GitHub compare request failed"}, true
+		}
+		defer resp.Body.Close()
+		// A renamed or transferred repository answers with its stable ID.
+		// Follow that one redirect: same API, same comparison, once.
+		if location := resp.Header.Get("Location"); attempt == 0 && resp.StatusCode == http.StatusMovedPermanently && location != "" {
+			if moved, ok := strings.CutPrefix(location, p.githubAPI+"/repositories/"); ok {
+				if id, rest, ok := strings.Cut(moved, "/"); ok && repositoryID.MatchString(id) && rest == strings.TrimPrefix(compare, "/")+"?per_page=1" {
+					endpoint = location
+					continue
+				}
+			}
+		}
+		break
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "flake-ancestry")
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return proof{unknown, "GitHub compare request failed"}, true
-	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		transient := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout
 		if resp.StatusCode == http.StatusForbidden {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 			transient = resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" ||
 				strings.Contains(strings.ToLower(string(body)), "rate limit")
+		}
+		if transient && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout {
+			p.cache.mu.Lock()
+			p.cache.githubLimited = true
+			p.cache.mu.Unlock()
 		}
 		return proof{unknown, fmt.Sprintf("GitHub compare returned HTTP %d", resp.StatusCode)}, transient
 	}

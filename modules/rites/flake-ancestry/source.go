@@ -24,6 +24,7 @@ type pin struct {
 	source  string // canonical repository (also used in exception trailers)
 	rev     string
 	public  bool
+	narHash string
 	problem string // malformed evidence, not an approvable history change
 	archive archivePin
 }
@@ -45,6 +46,9 @@ var (
 
 func (s lockedSource) normalize() pin {
 	p := pin{rev: strings.ToLower(s.Rev)}
+	if p.rev == "" && s.Type != "tarball" {
+		p.narHash = s.NarHash
+	}
 	if p.rev != "" && !objectID.MatchString(p.rev) {
 		p.problem = "revision is not a full Git object ID"
 	}
@@ -156,7 +160,7 @@ func (a *archivePin) repository(host string, path []string, rev string) string {
 		if host == "api.flakehub.com" && len(path) == 7 && path[0] == "f" && path[1] == "pinned" &&
 			sourcePart.MatchString(path[4]) && releaseID.MatchString(path[5]) && path[6] == "source.tar.gz" {
 			if repo := gitRepository("github.com", path[2:4]); repo != "" {
-				a.versionPath = "/version/" + strings.Join(path[2:5], "/")
+				a.versionPath = "/version/" + strings.Join(path[2:4], "/") + "/=" + path[4]
 				return repo
 			}
 		}
@@ -184,7 +188,10 @@ func (a *archivePin) repository(host string, path []string, rev string) string {
 	return ""
 }
 
-func (p pin) tarballChange(next pin) string {
+func (p pin) contentChange(next pin) string {
+	if p.rev == "" && next.rev == "" && p.narHash != next.narHash {
+		return "narHash changed without a Git revision"
+	}
 	if next.archive.issue != "" {
 		return "candidate " + next.archive.issue
 	}
@@ -214,6 +221,9 @@ func (p pin) tuple() string {
 		// exposing arbitrary URLs, including any embedded credentials.
 		identity, _ := json.Marshal([2]string{p.archive.url, p.archive.narHash})
 		tuple += fmt.Sprintf("#tarball:%x", sha256.Sum256(identity))
+	}
+	if p.narHash != "" {
+		tuple += fmt.Sprintf("#nar:%x", sha256.Sum256([]byte(p.narHash)))
 	}
 	return tuple
 }

@@ -319,7 +319,7 @@ cmd_history() { # [report]
 
 check_push_lock() ( # repository remote remote-url destination before after
   local root=$1 remote=$2 url=$3 dest=$4 before=$5 after=$6
-  local cached touched forks fork outgoing=0 checkout
+  local cached touched checkout
   cd "$root" || return
   export GIT_NO_REPLACE_OBJECTS=1
   case "$dest" in
@@ -333,37 +333,16 @@ check_push_lock() ( # repository remote remote-url destination before after
       fi
       before=$(git ls-remote --exit-code -- "$url" refs/heads/master) || return
       before=${before%%$'\t'*}
+      flake-ancestry --merge --remote "$url" "$before" "$after"
+      return
       ;;
     refs/heads/master) ;;
     *) return 0 ;;
   esac
-  if ! have_commit "$before"; then
-    git fetch --no-tags --no-write-fetch-head -- "$url" "$before" || return
-  fi
-  if [ "$dest" = refs/for/master ]; then
-    # Don't interpret a stale but unchanged lock as a rollback. When the push
-    # does change it, compare against real master without merging other files.
-    if forks=$(git merge-base --all "$before" "$after"); then
-      while IFS= read -r fork; do
-        if ! git diff --quiet "$fork" "$after" -- flake.lock; then
-          outgoing=1
-          break
-        fi
-      done <<<"$forks"
-    elif [ "$?" = 1 ]; then
-      # In a shallow clone the fork may not be visible. Check the two lock
-      # blobs directly; the checker deepens only to read a needed trailer.
-      outgoing=1
-    else
-      return 1
-    fi
-    [ "$outgoing" = 1 ] || return 0
-  fi
-  if git diff --quiet "$before" "$after" -- flake.lock; then
+  if have_commit "$before" && have_commit "$after" && git diff --quiet "$before" "$after" -- flake.lock; then
     return 0
   fi
-  flake-ancestry "$before" "$after" || return
-  [ "$dest" = refs/heads/master ] || return 0
+  flake-ancestry --remote "$url" "$before" "$after" || return
 
   # Verify the exact commit being pushed, not an edited or unrelated worktree.
   checkout=$(mktemp -d "$workdir/lock-check.XXXXXX") || return
@@ -372,6 +351,9 @@ check_push_lock() ( # repository remote remote-url destination before after
   (
     mapfile -t git_env < <(git rev-parse --local-env-vars)
     unset "${git_env[@]}"
+    # The list includes GIT_NO_REPLACE_OBJECTS; a replace ref must not swap
+    # the pushed commit for another inside the checkout either.
+    export GIT_NO_REPLACE_OBJECTS=1
     cd "$checkout" || exit
     bash "$lock_render_check"
   )

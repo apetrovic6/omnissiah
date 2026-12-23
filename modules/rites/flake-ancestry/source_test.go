@@ -92,8 +92,8 @@ func TestTarballChangesRequireExactApproval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			old := archiveFixture(t, tc.oldURL, tc.oldRev, tc.oldHash)
 			next := archiveFixture(t, tc.newURL, tc.newRev, tc.newHash)
-			if old.problem != "" || next.problem != "" || !strings.Contains(old.tarballChange(next), tc.reason) {
-				t.Fatalf("want approvable archive issue %q, got %q with pin problems %q and %q", tc.reason, old.tarballChange(next), old.problem, next.problem)
+			if old.problem != "" || next.problem != "" || !strings.Contains(old.contentChange(next), tc.reason) {
+				t.Fatalf("want approvable archive issue %q, got %q with pin problems %q and %q", tc.reason, old.contentChange(next), old.problem, next.problem)
 			}
 			if old.tuple() == next.tuple() || strings.Contains(next.tuple(), tc.newURL) || strings.Contains(next.tuple(), tc.newHash) {
 				t.Fatalf("archive change did not yield a distinct, redacted exception tuple: %s -> %s", old.tuple(), next.tuple())

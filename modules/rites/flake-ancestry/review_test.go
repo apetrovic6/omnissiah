@@ -222,7 +222,7 @@ func TestReplaceRefsCannotChangeCheckedCommit(t *testing.T) {
 }
 
 func TestShallowExceptionsReadOnlyTheExactIncomingRange(t *testing.T) {
-	for _, name := range []string{"deepen", "unavailable", "complete-without-fetch"} {
+	for _, name := range []string{"deepen", "unavailable", "no-remote", "complete-without-fetch", "no-pending-exception"} {
 		t.Run(name, func(t *testing.T) {
 			lock := func(rev string) []byte {
 				return fixtureLock(t, "root", attrs{"input": "node", "second": "node2"}, attrs{
@@ -242,17 +242,51 @@ func TestShallowExceptionsReadOnlyTheExactIncomingRange(t *testing.T) {
 			candidate := fixtureCommit(t, remote, nil, "incoming tip; no trailers here")
 			g := gitRepo{dir: t.TempDir(), env: remote.env}
 			fixtureGit(t, g, "clone", "--quiet", "--no-hardlinks", "--depth=1", "--no-single-branch", "file://"+remote.dir, ".")
-			if name != "deepen" {
-				fixtureGit(t, g, "remote", "set-url", "origin", filepath.Join(g.dir, "missing-origin"))
+			// The push target is not necessarily called origin.
+			fixtureGit(t, g, "remote", "rename", "origin", "upstream")
+			g.remote = "upstream"
+			switch name {
+			case "no-remote":
+				g.remote = ""
+			case "deepen":
+			default:
+				fixtureGit(t, g, "remote", "set-url", "upstream", filepath.Join(g.dir, "missing-origin"))
 			}
 			if name == "complete-without-fetch" {
 				fixtureGit(t, g, "switch", "--detach", base)
 				candidate = fixtureCommit(t, g, lock(revA), approval)
 			}
+			boundary, err := os.ReadFile(filepath.Join(g.dir, ".git", "shallow"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				after, err := os.ReadFile(filepath.Join(g.dir, ".git", "shallow"))
+				if err != nil || !bytes.Equal(after, boundary) {
+					t.Errorf("the check changed the caller's shallow boundary: %v", err)
+				}
+				if count := fixtureGit(t, g, "count-objects"); !strings.HasPrefix(count, "0 objects") && name != "complete-without-fetch" {
+					t.Errorf("the check wrote objects into the caller's clone: %s", count)
+				}
+			}()
 			var verdicts bytes.Buffer
-			err := check(t.Context(), g, base, candidate, backwards, &verdicts)
-			if name == "unavailable" {
-				if err == nil || !strings.Contains(err.Error(), "for input, second: cannot deepen") {
+			run := func(prove func(context.Context, pin, pin) proof) error {
+				return g.checkPair(t.Context(), base, candidate, func(repo gitRepo, base, candidate string) error {
+					return check(t.Context(), repo, base, candidate, prove, &verdicts)
+				})
+			}
+			if name == "no-pending-exception" {
+				err := run(func(context.Context, pin, pin) proof { return proof{forward, ""} })
+				if err != nil || strings.Count(verdicts.String(), ": forward") != 2 {
+					t.Fatalf("ordinary forward moves tried to read incomplete history: %v\n%s", err, &verdicts)
+				}
+				return
+			}
+			err = run(backwards)
+			switch name {
+			case "unavailable", "no-remote":
+				want := map[string]string{"unavailable": "for input, second: cannot deepen", "no-remote": "for input, second: history is shallow"}[name]
+				if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "missing-origin") {
 					t.Fatalf("lost incomplete-range diagnostic: %v", err)
 				}
 				for _, want := range []string{"input: ", "second: ", "rollback (requires an exception)"} {
@@ -260,8 +294,10 @@ func TestShallowExceptionsReadOnlyTheExactIncomingRange(t *testing.T) {
 						t.Fatalf("missing verdict %q before history lookup: %s", want, &verdicts)
 					}
 				}
-			} else if err != nil || strings.Count(verdicts.String(), "flake-ancestry: approved ") != 2 {
-				t.Fatalf("exact range trailers not applied: %v\n%s", err, &verdicts)
+			default:
+				if err != nil || strings.Count(verdicts.String(), "flake-ancestry: approved ") != 2 {
+					t.Fatalf("exact range trailers not applied: %v\n%s", err, &verdicts)
+				}
 			}
 		})
 	}

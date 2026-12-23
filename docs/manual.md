@@ -5853,21 +5853,31 @@ It runs in three places:
   the PR and rerun checks if master has moved and can affect its lock or
   render; branch protection does not require the head to be current.
 - **Locally:** the devshell installs a `pre-push` hook in the common git dir
-  (every worktree) that scans what the push sends, checks lock ancestry on
-  AGit pushes to master, and checks both ancestry and render on direct
-  master pushes. Skip one push with
+  (every worktree) that scans what the push sends. On an AGit push to master
+  it checks the lock that merging the push into current master would land,
+  as the PR job does, so a stale branch is judged on its own lock edits. On
+  a direct master push it checks both ancestry and render. Missing or
+  shallow history is fetched from the push target into a temporary object
+  store; the clone's objects, refs and shallow boundary are never changed.
+  Skip one push with
   `SECRET_SCAN_SKIP=1 git push …` or `--no-verify`. Skip installing the hook
   with `SECRET_SCAN_NO_HOOK=1`. A pre-existing hook that isn't ours is left
   alone.
 
-Use `nix run .#flake-ancestry -- <base> <candidate>` to check a lock change
-before pushing. For an intentional rollback, divergence or source change,
+Use `nix run .#flake-ancestry -- [--merge] [--remote <remote>] <base> <candidate>`
+to check a lock change before pushing. `--merge` checks the merge of the
+candidate into base. `--remote` names a remote or URL to fetch missing or
+deeper history from, into a temporary store. Revisions are compared with
+the GitHub compare API. When it is rate-limited or unavailable, and for
+other forges, a commit-only Git fetch negotiates one revision as common and
+fetches the other, so the transfer is the size of the move, not of the
+repository. For an intentional rollback, divergence or source change,
 add an exact commit trailer to the incoming range:
 `Flake-Ancestry-Exception: <input/path> <old-source>@<old-rev> <new-source>@<new-rev> <reason>`.
-Use the pin tokens reported by the checker, including any tarball fingerprint
+Use the pin tokens reported by the checker, including any content fingerprint
 and `@-` for a missing revision. This is not a way to bypass a failed ancestry
-lookup. If a shallow clone cannot read the incoming trailer range, fetch
-more history and retry.
+lookup. If a shallow clone cannot read the incoming trailer range, pass
+`--remote`, or fetch more history and retry.
 
 `checks.secret-scan` scans the tree and runs a self-test: every rule must
 fire on secrets generated at build time, and the allowlisted shapes must

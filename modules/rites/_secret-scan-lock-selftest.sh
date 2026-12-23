@@ -106,16 +106,8 @@ changed=$(git rev-parse HEAD)
 hook "$remote" refs/for/master "$zero" "$changed" || fail 'an unrelated merge conflict rejected an AGit lock update'
 expect_calls ''
 
-# Both tips exist in a shallow clone, but their fork is cut off. The hook
-# should still compare their locks without eagerly deepening the repository.
-git -C "$remote" fetch -q "$repo" "$changed:refs/heads/outgoing"
-git clone --quiet --depth=1 --no-single-branch "file://$remote" "$scratch/shallow"
-(
-  cd "$scratch/shallow"
-  git update-ref refs/remotes/fixture/master "$master"
-  hook "$remote" refs/for/master "$zero" "$changed" || fail 'a hidden shallow fork prevented lock comparison'
-  [[ $(git rev-parse --is-shallow-repository) == true ]] || fail 'ordinary lock comparison deepened the clone'
-)
+hook "$scratch/nonexistent" refs/heads/topic "$base" "$changed" || fail 'lock checks rejected a different destination'
+expect_calls ''
 
 # The cached master misses an outgoing edit that real master already includes.
 # The final lock is identical to the cache, but it does change real master.
@@ -146,6 +138,11 @@ if FIXTURE_MODE=render-fails hook "$remote" refs/heads/master "$base" "$changed"
   fail 'direct-master push ignored render failure'
 fi
 grep -q 'production render mismatch' "$scratch/output" || fail 'direct-master push failed before checking the render'
+git replace "$changed" "$base"
+FIXTURE_RENDER_COMMIT=$changed hook "$remote" refs/heads/master "$base" "$changed" ||
+  fail 'a replacement hid the pushed lock'
+expect_calls $'gen-crd\nfmt\nrender'
+git replace -d "$changed" >/dev/null
 
 # The production render check rejects both missing generated options and a
 # changed lock, before building the manifest render.
@@ -184,4 +181,87 @@ grep -q 'lock ancestry failed' "$scratch/output" || fail 'PR dependency checks f
 expect_calls ancestry
 dependency || fail 'valid lock update failed PR dependency checks'
 expect_calls $'ancestry\ngen-crd\nfmt\nrender'
+archive=https://forge.noosphere.uk/fixture/input/archive/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar.gz
+pins() {
+  cat >flake.lock <<EOF
+{
+  "version": 7,
+  "root": "root",
+  "nodes": {
+    "root": {"inputs": {"master-pin":"master-pin","outgoing-pin":"outgoing-pin"}},
+     "master-pin": {"locked":{"type":"tarball","url":"$archive","narHash":"$1"}},
+ 
+     "outgoing-pin": {"locked":{"type":"tarball","url":"$archive","narHash":"$2"}}
+  }
+}
+EOF
+}
+pin_tuple() {
+  local sum
+  sum=$(printf '["%s","%s"]' "$archive" "$1" | sha256sum)
+  printf 'https://forge.noosphere.uk/fixture/input@-#tarball:%s' "${sum%% *}"
+}
+
+git switch -qc pin-base "$base"
+pins master-old outgoing-old
+git commit -qam 'initial pins'
+pin_base=$(git rev-parse HEAD)
+git switch -qc pin-master
+pins master-new outgoing-old
+git commit -qam 'advance master pin'
+pin_master=$(git rev-parse HEAD)
+git init -q --bare -b master "$scratch/pins"
+git -C "$scratch/pins" fetch -q "$repo" "$pin_master:refs/heads/master"
+
+git switch -qc pin-outgoing "$pin_base"
+pins master-old outgoing-new
+git commit -qam 'advance outgoing pin' -m \
+  "Flake-Ancestry-Exception: outgoing-pin $(pin_tuple outgoing-old) $(pin_tuple outgoing-new) fixture approval"
+pin_outgoing=$(git rev-parse HEAD)
+hook "$scratch/pins" refs/for/master "$zero" "$pin_outgoing" ||
+  fail 'an independent lock bump on a stale branch was treated as a rollback'
+expect_calls ''
+
+git switch -qc pin-rollback "$pin_master"
+pins master-old outgoing-old
+git commit -qam 'roll back master pin'
+rollback=$(git rev-parse HEAD)
+if hook "$scratch/pins" refs/for/master "$zero" "$rollback"; then
+  fail 'a real pin rollback was accepted'
+fi
+grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
+  fail 'the real rollback did not require a master-pin exception'
+hook "$scratch/nonexistent" refs/heads/topic "$pin_master" "$rollback" ||
+  fail 'a rollback was checked for a different destination'
+expect_calls ''
+
+git -C "$scratch/pins" fetch -q "$repo" "$rollback:refs/heads/outgoing"
+git clone --quiet --depth=1 --no-single-branch "file://$scratch/pins" "$scratch/shallow"
+(
+  cd "$scratch/shallow"
+  git update-ref refs/remotes/fixture/master "$pin_master"
+  if git merge-base "$pin_master" "$rollback" >/dev/null; then
+    fail 'the shallow fixture exposed the fork'
+  fi
+  cp .git/shallow "$scratch/shallow-before"
+  if hook "$scratch/pins" refs/for/master "$zero" "$rollback"; then
+    fail 'a hidden shallow fork skipped the rollback check'
+  fi
+  grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
+    fail 'the hidden fork was not recovered for the rollback check'
+  cmp .git/shallow "$scratch/shallow-before" || fail 'lock comparison changed the shallow boundary'
+)
+
+joined=$(git merge-tree --write-tree "$pin_master" "$pin_outgoing")
+cross_master=$(git commit-tree "$joined" -p "$pin_master" -p "$pin_outgoing" -m 'merge master side')
+cross_outgoing=$(git commit-tree "$pin_outgoing^{tree}" -p "$pin_outgoing" -p "$pin_master" -m 'merge outgoing side and roll back master pin')
+[[ $(git merge-base --all "$cross_master" "$cross_outgoing" | wc -l) == 2 ]] ||
+  fail 'the criss-cross fixture did not produce two merge bases'
+git -C "$scratch/pins" fetch -q "$repo" "$cross_master:refs/heads/master"
+if hook "$scratch/pins" refs/for/master "$zero" "$cross_outgoing"; then
+  fail 'a criss-cross merge hid the master pin rollback'
+fi
+grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
+  fail 'the criss-cross merge did not check the actual lock'
+
 printf 'lock guard self-test passed\n'
