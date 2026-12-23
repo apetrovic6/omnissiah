@@ -3632,8 +3632,8 @@ s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
   && printf %s "$s" | clan vars set cerberus forgejo-oidc/client-secret; unset s
 ```
 
-Then deploy cerberus: `forgejo-oidc-config.service` updates the existing
-"Pocket ID" login source (ID 2) in place.
+Then deploy cerberus. Changed credentials restart Forgejo, which updates the
+"Pocket ID" login source before serving requests. No manual restart is needed.
 
 ### Pocket ID users
 
