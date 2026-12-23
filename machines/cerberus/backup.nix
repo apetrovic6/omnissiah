@@ -107,43 +107,54 @@ in
     ];
 
     preHook = lib.mkAfter ''
-      # PostgreSQL dump pre-check (HOM-249): pick the newest scheduled dump per
-      # stateful database in ${dumpDir}, require it is younger than 26 h and
-      # readable by pg_restore --list. Runs after _borgbackup-client.nix's
-      # `trap 'exit 143'`, so a failure sets borgbackup_last_exit_status != 0.
+      # Check each database independently: a bad dump must not stop Borg from
+      # archiving the other databases and services.
       pg_now=$(${pkgs.coreutils}/bin/date +%s)
+      pg_ok_lines=""
       pg_ts_lines=""
       pg_sz_lines=""
-      for db in ${lib.escapeShellArgs databases}; do
-        newest_file=$(${pkgs.findutils}/bin/find ${lib.escapeShellArg dumpDir} -maxdepth 1 -type f \
+
+      check_pg_dump() {
+        local db=$1 newest_file dump_stat dump_epoch dump_size age
+        if ! newest_file=$(${pkgs.findutils}/bin/find ${lib.escapeShellArg dumpDir} -maxdepth 1 -type f \
           -name "$db-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].dump" \
-          | LC_ALL=C ${pkgs.coreutils}/bin/sort | ${pkgs.coreutils}/bin/tail -n 1)
+          | LC_ALL=C ${pkgs.coreutils}/bin/sort | ${pkgs.coreutils}/bin/tail -n 1); then
+          echo "postgresql backup pre-check: could not find dumps for $db in ${dumpDir}" >&2
+          return 1
+        fi
         if [ -z "$newest_file" ]; then
           echo "postgresql backup pre-check: no scheduled dump for $db in ${dumpDir}" >&2
-          exit 1
+          return 1
         fi
-        dump_epoch=$(${pkgs.coreutils}/bin/stat -c %Y "$newest_file")
+        dump_stat=$(${pkgs.coreutils}/bin/stat -c '%Y %s' "$newest_file") || return 1
+        read -r dump_epoch dump_size <<< "$dump_stat"
         age=$(( pg_now - dump_epoch ))
         if [ "$age" -ge $((26 * 3600)) ]; then
           echo "postgresql backup pre-check: newest dump $newest_file is $((age / 3600)) h old (>= 26 h)" >&2
-          exit 1
+          return 1
         fi
-        dump_size=$(${pkgs.coreutils}/bin/stat -c %s "$newest_file")
         if [ "$dump_size" -le 0 ] || ! ${pg_restore} --list "$newest_file" >/dev/null 2>&1; then
           echo "postgresql backup pre-check: ${pg_restore} --list failed on $newest_file" >&2
-          exit 1
+          return 1
         fi
         pg_ts_lines="''${pg_ts_lines}postgresql_backup_newest_timestamp_seconds{database=\"$db\"} $dump_epoch"$'\n'
         pg_sz_lines="''${pg_sz_lines}postgresql_backup_newest_size_bytes{database=\"$db\"} $dump_size"$'\n'
+      }
+
+      for db in ${lib.escapeShellArgs databases}; do
+        if check_pg_dump "$db"; then ok=1; else ok=0; fi
+        pg_ok_lines="''${pg_ok_lines}postgresql_backup_dump_ok{database=\"$db\"} $ok"$'\n'
       done
     '';
 
     postHook = lib.mkAfter ''
       # Only the last successful archive counts: keep the previous metrics after
-      # a failed run, so PostgresqlBackupOffHostStale measures from the last
-      # dump that actually reached borg-nas.
-      if [ "$exitStatus" -eq 0 ] && [ -n "''${pg_ts_lines:-}" ]; then
+      # a failed run. Publish the outcome even if no dump passed its check.
+      if [ "$exitStatus" -eq 0 ]; then
         {
+          echo '# HELP postgresql_backup_dump_ok Whether the newest scheduled pg_dump passed the pre-check for the last successful borg archive.'
+          echo '# TYPE postgresql_backup_dump_ok gauge'
+          printf '%s' "$pg_ok_lines"
           echo '# HELP postgresql_backup_newest_timestamp_seconds Modification time (Unix seconds) of the newest verified pg_dump in the last successful borg archive.'
           echo '# TYPE postgresql_backup_newest_timestamp_seconds gauge'
           printf '%s' "$pg_ts_lines"

@@ -9383,10 +9383,10 @@ machines and their start times; and which machine reads the Koofr status
     local database is excluded from `postgresqlBackup-*` via
     `backup.excludeDatabases` without dropping the database. Leftover
     `{davical,kaneo,memos}-*.dump` files in `manjo/` can be deleted by hand on
-    cerberus after checking `ls -lh`.) Before borg runs, `preHook` checks that
-    each of the six databases has a scheduled dump under 26 hours old that
-    passes `pg_restore --list`; on success `postHook` writes
-    `postgresql-backup.prom`.
+    cerberus after checking `ls -lh`.) Before Borg runs, it checks that the
+    newest scheduled dump for each database is under 26 hours old and passes
+    `pg_restore --list`. A missing, stale or corrupt dump is logged but does
+    not stop the archive.
   - *Vaultwarden files:* `/var/lib/vaultwarden` (attachments, Sends and
     `rsa_key*`), excluding `icon_cache` and `tmp`.
   - *Forgejo repositories (`/mnt/nas/git`, ~15 GB):* excludes rebuildable/live
@@ -9567,10 +9567,12 @@ from before the compaction is kept.
   `--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile`
   (`prometheus-stack/default.nix`); every RKE2 node creates the directory
   (`modules/stc/_taghmata.nix` `common`, including lucius).
-- **Cerberus** also writes `postgresql_backup_newest_timestamp_seconds` and
-  `postgresql_backup_newest_size_bytes` (labelled `database`) to
-  `/var/lib/node-exporter-textfile/postgresql-backup.prom`, only after a
-  successful borg run.
+- **Cerberus** writes `/var/lib/node-exporter-textfile/postgresql-backup.prom`
+  only after a successful Borg run. `postgresql_backup_dump_ok` is `1` for each
+  database whose newest dump passed the check and `0` otherwise. Only passing
+  dumps get `postgresql_backup_newest_timestamp_seconds` and
+  `postgresql_backup_newest_size_bytes`. A failed Borg run leaves the previous
+  metrics untouched.
 - **The Koofr sync** writes `koofr_sync_*` to
   `/volume1/postgres_backup/backup-status/koofr-sync.prom`. On the reader,
   `koofr-sync-status.service` copies it into node_exporter every 10 minutes,
@@ -9590,6 +9592,8 @@ from before the compaction is kept.
     keeps failing pages here as well as in `BorgBackupFailed`
   - `EtcdSnapshotBackupMissing`: per fabricator, no
     `etcd_snapshot_backup_newest_timestamp_seconds` at all, after 2 hours
+  - `PostgresqlBackupDumpInvalid`: a database's newest scheduled dump failed
+    the check in the last successful Borg run, for 30 minutes
   - `PostgresqlBackupOffHostStale`: on cerberus, the newest verified `pg_dump`
     for an active database in the last successful archive is older than 30 hours
   - `PostgresqlBackupMissing`: on cerberus, no

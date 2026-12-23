@@ -1011,10 +1011,20 @@ in
         }
         {
           # HOM-249: cerberus's active PostgreSQL dumps (/mnt/nas/postgres_backup/manjo),
-          # verified by pg_restore --list in borgbackup-job-nas's preHook and
-          # recorded in postgresql-backup.prom only after a successful archive.
+          # checked by pg_restore --list in borgbackup-job-nas's preHook, with
+          # the results recorded only after a successful archive.
           name = "backups.postgresql";
           rules = [
+            {
+              alert = "PostgresqlBackupDumpInvalid";
+              expr = "postgresql_backup_dump_ok == 0";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "The cerberus PostgreSQL dump for {{ $labels.database }} failed its backup check";
+                description = "In the last successful borg run on cerberus, the newest scheduled dump for {{ $labels.database }} was missing, at least 26 hours old, or unreadable by pg_restore --list. Borg still ran. Check `systemctl status postgresqlBackup-{{ $labels.database }}` and `journalctl -u borgbackup-job-nas` on cerberus. See ${restore}.";
+              };
+            }
             {
               alert = "PostgresqlBackupOffHostStale";
               expr = "time() - postgresql_backup_newest_timestamp_seconds{${cerberusSel}} > ${staleSeconds}";
@@ -1035,8 +1045,8 @@ in
               database = db;
             };
             annotations = {
-              summary = "cerberus has never reported an archived PostgreSQL dump for ${db}";
-              description = "cerberus exports no postgresql_backup_newest_timestamp_seconds for database ${db} (cartographa backup.cerberusDatabases): machines/cerberus/backup.nix is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), or /mnt/nas/postgres_backup/manjo lacks a valid ${db}-*.dump. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/${db}-*.dump` on cerberus. See ${restore}.";
+              summary = "cerberus is not reporting a verified archived PostgreSQL dump for ${db}";
+              description = "cerberus exports no postgresql_backup_newest_timestamp_seconds for database ${db} (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for ${db} failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/${db}-*.dump` on cerberus. See ${restore}.";
             };
           }) cerberusDatabases;
         }

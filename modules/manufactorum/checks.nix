@@ -3265,8 +3265,31 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
-                              summary: "cerberus has never reported an archived PostgreSQL dump for pilot"
-                              description: "cerberus exports no postgresql_backup_newest_timestamp_seconds for database pilot (cartographa backup.cerberusDatabases): machines/cerberus/backup.nix is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), or /mnt/nas/postgres_backup/manjo lacks a valid pilot-*.dump. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/pilot-*.dump` on cerberus. See docs/manual.md \"Backups\"."
+                              summary: "cerberus is not reporting a verified archived PostgreSQL dump for pilot"
+                              description: "cerberus exports no postgresql_backup_newest_timestamp_seconds for database pilot (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for pilot failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/pilot-*.dump` on cerberus. See docs/manual.md \"Backups\"."
+                  - interval: 1m
+                    input_series:
+                      - series: 'postgresql_backup_dump_ok{job="cerberus-node",instance="192.168.1.105:9100",database="pilot"}'
+                        values: '0+0x45'
+                      - series: 'postgresql_backup_dump_ok{job="cerberus-node",instance="192.168.1.105:9100",database="vaultwarden"}'
+                        values: '1+0x45'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: PostgresqlBackupDumpInvalid
+                        exp_alerts: []
+                      - eval_time: 45m
+                        alertname: PostgresqlBackupDumpInvalid
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: 192.168.1.105:9100
+                              database: pilot
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "The cerberus PostgreSQL dump for pilot failed its backup check"
+                              description: "In the last successful borg run on cerberus, the newest scheduled dump for pilot was missing, at least 26 hours old, or unreadable by pg_restore --list. Borg still ran. Check `systemctl status postgresqlBackup-pilot` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md \"Backups\"."
               '';
               # vm-etcd rules (etcd-metrics): the label set the VMNodeScrape
               # carries in production, job="etcd" plus node=<hostname> and

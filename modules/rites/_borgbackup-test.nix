@@ -29,6 +29,8 @@
 #   - retention is ours (14d/8w/12m), not clan-core's;
 #   - the metrics file: exit 0 and a success time after a good run; after a failed
 #     run (NAS down) a non-zero exit and the SAME success time; promtool accepts it;
+#   - a missing, stale or corrupt PostgreSQL dump does not fail the job, and
+#     only dumps that passed the check get timestamp and size metrics;
 #   - the forced command confines the key to its own repository;
 #   - koofr-sync: copies the repository without lock files, writes valid metrics,
 #     purges borg-old by the displacement date in the directory name (a displaced
@@ -536,9 +538,9 @@ pkgs.testers.runNixOSTest {
           client.succeed("test ! -e /tmp/restore${refsStaging}/manjo/omnissiah.git/refs/heads/master.lock")
           client.succeed("grep -q lfsblob /tmp/restore${forgejoDir}/data/lfs/b1")
           client.succeed("test ! -e /tmp/restore${forgejoDir}/data/indexers && test ! -e /tmp/restore${forgejoDir}/data/queues && test ! -e /tmp/restore${forgejoDir}/log")
-          pg_metrics = client.succeed("cat ${pgProm}")
+          pg_metrics = client.succeed("cat ${pgProm}").splitlines()
           for db in ${builtins.toJSON cerberusDatabases}:
-              assert f'postgresql_backup_newest_timestamp_seconds{{database="{db}"}} ' in pg_metrics, pg_metrics
+              assert f'postgresql_backup_dump_ok{{database="{db}"}} 1' in pg_metrics, pg_metrics
           client.succeed("promtool check metrics < ${pgProm}")
 
       with subtest("a file changing during the run makes borg warn, not fail"):
@@ -586,30 +588,43 @@ pkgs.testers.runNixOSTest {
           set_drop_in(None)
           client.succeed("systemctl reset-failed borgbackup-job-nas")
 
-      with subtest("a failed run keeps the last success time"):
+      vaultwarden_dump = "${pgDumpDir}/vaultwarden-20261223-011500.dump"
+
+      with subtest("a failed run keeps the last success time and database metrics"):
           success = client.succeed("sed -n 's/^borgbackup_last_success_timestamp_seconds{[^}]*} //p' ${prom}").strip()
+          pg_before = client.succeed("cat ${pgProm}")
+          client.succeed(f"mv {vaultwarden_dump} {vaultwarden_dump}.saved")
           nas.succeed("systemctl stop sshd.service")
           client.fail("systemctl start --wait borgbackup-job-nas")
           metrics = client.succeed("cat ${prom}")
           assert 'borgbackup_last_exit_status{borg_job="nas"} 0' not in metrics, metrics
           assert f'borgbackup_last_success_timestamp_seconds{{borg_job="nas"}} {success}' in metrics, metrics
+          assert client.succeed("cat ${pgProm}") == pg_before
+          client.succeed(f"mv {vaultwarden_dump}.saved {vaultwarden_dump}")
           client.succeed("systemctl is-active stopped-svc.service")
           nas.systemctl("start sshd.service")
           nas.wait_for_unit("sshd.service")
 
-      with subtest("postgresql pre-check: stale or corrupt dump fails the run, metrics kept"):
-          pg_before = client.succeed("cat ${pgProm}")
-          client.succeed("touch -d '27 hours ago' ${pgDumpDir}/vaultwarden-20261223-011500.dump")
-          client.fail("systemctl start --wait borgbackup-job-nas")
-          assert 'borgbackup_last_exit_status{borg_job="nas"} 1' in client.succeed("cat ${prom}")
-          assert client.succeed("cat ${pgProm}") == pg_before
-          client.succeed("journalctl -u borgbackup-job-nas | grep -q '>= 26 h'")
-          client.succeed("echo corrupt > ${pgDumpDir}/vaultwarden-20261223-011500.dump")
-          client.fail("systemctl start --wait borgbackup-job-nas")
-          assert 'borgbackup_last_exit_status{borg_job="nas"} 1' in client.succeed("cat ${prom}")
-          assert client.succeed("cat ${pgProm}") == pg_before
-          client.succeed("journalctl -u borgbackup-job-nas | grep -q 'pg_restore --list failed'")
-          client.succeed("cp ${validPgDump} ${pgDumpDir}/vaultwarden-20261223-011500.dump")
+      for problem, setup, diagnostic in [
+          ("stale", f"touch -d '27 hours ago' {vaultwarden_dump}", ">= 26 h"),
+          ("corrupt", f"echo corrupt > {vaultwarden_dump}", "pg_restore --list failed"),
+          ("missing", f"rm {vaultwarden_dump}", "no scheduled dump for vaultwarden"),
+      ]:
+          with subtest(f"postgresql pre-check: a {problem} dump does not fail the archive"):
+              client.succeed(setup)
+              client.succeed("systemctl start --wait borgbackup-job-nas")
+              assert 'borgbackup_last_exit_status{borg_job="nas"} 0' in client.succeed("cat ${prom}")
+              pg_metrics = client.succeed("cat ${pgProm}").splitlines()
+              for db in ${builtins.toJSON cerberusDatabases}:
+                  ok = int(db != "vaultwarden")
+                  assert f'postgresql_backup_dump_ok{{database="{db}"}} {ok}' in pg_metrics, pg_metrics
+                  for metric in ("newest_timestamp_seconds", "newest_size_bytes"):
+                      prefix = f'postgresql_backup_{metric}{{database="{db}"}} '
+                      assert any(line.startswith(prefix) for line in pg_metrics) == bool(ok), pg_metrics
+              client.succeed("promtool check metrics < ${pgProm}")
+              journal = client.succeed("journalctl -u borgbackup-job-nas -I --no-pager")
+              assert diagnostic in journal, journal
+              client.succeed(f"cp ${validPgDump} {vaultwarden_dump}")
 
       with subtest("the key reaches only its own repository, append-only"):
           env = "BORG_DELETE_I_KNOW_WHAT_I_AM_DOING=YES BORG_RSH='ssh -i /etc/borg-test-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/root/.ssh/known_hosts' BORG_PASSCOMMAND='cat ${passphrase}'"
