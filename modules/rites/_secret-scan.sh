@@ -317,12 +317,20 @@ cmd_history() { # [report]
   finish "$status"
 }
 
-check_push_lock() ( # repository remote-url destination before after
-  local root=$1 url=$2 dest=$3 before=$4 after=$5 checkout fork tree
+check_push_lock() ( # repository remote remote-url destination before after
+  local root=$1 remote=$2 url=$3 dest=$4 before=$5 after=$6
+  local cached touched forks fork outgoing=0 checkout
   cd "$root" || return
+  export GIT_NO_REPLACE_OBJECTS=1
   case "$dest" in
     refs/for/master)
-      # AGit advertises a fresh ref. Resolve the actual target tip.
+      # AGit advertises a fresh ref. Avoid a second connection if the outgoing
+      # commits don't touch the lock. Look at history, not just the net diff:
+      # real master might already include an edit that the outgoing tip reverts.
+      if cached=$(git rev-parse --verify "refs/remotes/$remote/master^{commit}" 2>/dev/null); then
+        touched=$(git rev-list -1 --full-history "$cached..$after" -- flake.lock) || return
+        [ -n "$touched" ] || return 0
+      fi
       before=$(git ls-remote --exit-code -- "$url" refs/heads/master) || return
       before=${before%%$'\t'*}
       ;;
@@ -333,18 +341,23 @@ check_push_lock() ( # repository remote-url destination before after
     git fetch --no-tags --no-write-fetch-head -- "$url" "$before" || return
   fi
   if [ "$dest" = refs/for/master ]; then
-    fork=$(git merge-base "$before" "$after") || return
-    if [ "$fork" != "$before" ]; then
-      if git diff --quiet "$fork" "$after" -- flake.lock; then return 0; fi
-      # A newer lock on master is not a PR rollback unless the merge moves it.
-      if ! tree=$(git merge-tree --write-tree "$before" "$after"); then
-        printf '%s\n' "$tree" >&2
-        say 'could not merge the outgoing lock update into remote master'
-        return 1
-      fi
-      after=$(git -c user.name='Flake lock checks' -c user.email='lock-checks@localhost' \
-        -c commit.gpgsign=false commit-tree "$tree" -p "$before" -p "$after" -m 'Pre-push check merge') || return
+    # Don't interpret a stale but unchanged lock as a rollback. When the push
+    # does change it, compare against real master without merging other files.
+    if forks=$(git merge-base --all "$before" "$after"); then
+      while IFS= read -r fork; do
+        if ! git diff --quiet "$fork" "$after" -- flake.lock; then
+          outgoing=1
+          break
+        fi
+      done <<<"$forks"
+    elif [ "$?" = 1 ]; then
+      # In a shallow clone the fork may not be visible. Check the two lock
+      # blobs directly; the checker deepens only to read a needed trailer.
+      outgoing=1
+    else
+      return 1
     fi
+    [ "$outgoing" = 1 ] || return 0
   fi
   if git diff --quiet "$before" "$after" -- flake.lock; then
     return 0
@@ -380,7 +393,7 @@ cmd_pre_push() { # remote url
       # A new ref (an AGit refs/for/... push included): whatever no remote has.
       scan_commits "$root" "$lsha" --not --remotes || status=1
     fi
-    if ! check_push_lock "$root" "$2" "$rref" "$rsha" "$lsha"; then
+    if ! check_push_lock "$root" "$1" "$2" "$rref" "$rsha" "$lsha"; then
       say "flake lock checks failed for $rref"
       status=1
     fi

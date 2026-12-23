@@ -137,8 +137,8 @@ func parseLock(blob []byte) (*lockNode, error) {
 }
 
 type retainedInput struct {
-	path     string
-	old, new pin
+	path, owner string
+	old, new    pin
 }
 
 func retainedInputs(oldRoot, newRoot *lockNode) ([]retainedInput, error) {
@@ -148,14 +148,20 @@ func retainedInputs(oldRoot, newRoot *lockNode) ([]retainedInput, error) {
 	type nodePair struct{ old, new *lockNode }
 	type visit struct {
 		nodePair
-		path string
+		path, owner string
 	}
-	// Use a stable direct path for shared nodes when one exists. If an alias
-	// retargets a retained logical input, its distinct pair still gets checked.
-	// Visiting pairs (not individual nodes) also terminates graph cycles.
-	direct := []visit{{nodePair: nodePair{oldRoot, newRoot}}}
+	// Use a direct path for shared nodes when possible. Keep separate owners
+	// for real direct edges so one root cannot waive another root's rollback.
+	// Visiting node pairs within each owner also terminates graph cycles.
+	const pairLimit = 100_000
+	roots := nodePair{oldRoot, newRoot}
+	direct := []visit{{nodePair: roots}}
 	var aliases []visit
-	seen := make(map[nodePair]bool)
+	seen := make(map[struct {
+		nodePair
+		owner string
+	}]bool)
+	directPairs := make(map[nodePair]bool)
 	var retained []retainedInput
 	for len(direct)+len(aliases) > 0 {
 		var cur visit
@@ -163,36 +169,80 @@ func retainedInputs(oldRoot, newRoot *lockNode) ([]retainedInput, error) {
 			cur, direct = direct[0], direct[1:]
 		} else {
 			cur, aliases = aliases[0], aliases[1:]
+			// Nested aliases do not own a pin already checked directly.
+			// A root alias cannot inherit a nested input's rollback waiver.
+			if rootDirect, direct := directPairs[cur.nodePair]; direct && (rootDirect || cur.path != cur.owner) {
+				continue
+			}
 		}
-		if seen[cur.nodePair] {
+		key := struct {
+			nodePair
+			owner string
+		}{cur.nodePair, cur.owner}
+		if seen[key] {
 			continue
 		}
-		seen[cur.nodePair] = true
-		if len(seen) > 100_000 || len(cur.path) > 16<<10 {
+		seen[key] = true
+		if len(seen) > pairLimit || len(cur.path) > 16<<10 {
 			return nil, fmt.Errorf("paired lock graph exceeds complexity limit")
 		}
-		if cur.path != "" && cur.old.pin != cur.new.pin {
-			retained = append(retained, retainedInput{cur.path, cur.old.pin, cur.new.pin})
+		if cur.path != "" && (cur.path == cur.owner || cur.old.pin != cur.new.pin) {
+			retained = append(retained, retainedInput{cur.path, cur.owner, cur.old.pin, cur.new.pin})
 		}
-		for _, name := range slices.Sorted(maps.Keys(cur.old.resolved)) {
-			oldEdge := cur.old.resolved[name]
-			newEdge, ok := cur.new.resolved[name]
-			if !ok {
-				continue
-			}
+		queue := func(name string, oldEdge, newEdge resolvedEdge) error {
 			pair := nodePair{oldEdge.node, newEdge.node}
-			if seen[pair] {
-				continue
+			if pair == roots {
+				return nil
 			}
-			path := name
-			if cur.path != "" {
+			if len(direct)+len(aliases) >= pairLimit {
+				return fmt.Errorf("paired lock graph exceeds complexity limit")
+			}
+			path, owner := name, cur.owner
+			if cur.path == "" {
+				owner = name
+			} else {
 				path = cur.path + "/" + name
 			}
-			next := visit{pair, path}
+			next := visit{pair, path, owner}
 			if oldEdge.follows || newEdge.follows {
 				aliases = append(aliases, next)
 			} else {
+				directPairs[pair] = directPairs[pair] || cur.path == ""
 				direct = append(direct, next)
+			}
+			return nil
+		}
+
+		var removed map[string][]resolvedEdge
+		for _, name := range slices.Sorted(maps.Keys(cur.old.resolved)) {
+			oldEdge := cur.old.resolved[name]
+			if newEdge, ok := cur.new.resolved[name]; ok {
+				if err := queue(name, oldEdge, newEdge); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if oldEdge.node.pin.public {
+				if removed == nil {
+					removed = make(map[string][]resolvedEdge)
+				}
+				source := oldEdge.node.pin.source
+				removed[source] = append(removed[source], oldEdge)
+			}
+		}
+		if len(removed) != 0 {
+			for _, name := range slices.Sorted(maps.Keys(cur.new.resolved)) {
+				if _, exists := cur.old.resolved[name]; exists {
+					continue
+				}
+				newEdge := cur.new.resolved[name]
+				// Ambiguous rename? Require the new pin to pass against
+				// each removed pin for that repository, not an arbitrary one.
+				for _, oldEdge := range removed[newEdge.node.pin.source] {
+					if err := queue(name, oldEdge, newEdge); err != nil {
+						return nil, err
+					}
+				}
 			}
 		}
 	}

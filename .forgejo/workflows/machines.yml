@@ -90,6 +90,8 @@ jobs:
       - id: checkout
         uses: actions/checkout@v4
         with:
+          # An ancestry failure may need the exact incoming commit range.
+          fetch-depth: 0
           persist-credentials: false
 
       - id: update
@@ -121,7 +123,7 @@ jobs:
 
       - id: publish
         name: Publish the final candidate
-        if: ${{ steps.commit.outputs.changed == 'true' }}
+        if: ${{ success() && steps.commit.outputs.changed == 'true' }}
         env:
           # The AGit bot has read access here, not master push access. Keep its
           # token out of the steps that evaluate new dependencies.

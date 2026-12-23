@@ -5841,9 +5841,11 @@ It runs in three places:
   daily scheduled run scans everything master gained in the last 50 hours,
   which catches secrets from a force-merge past a red or unapproved scan.
   The same PR job runs the dependency checks on the merge of the event's
-  base and head. A changed `flake.lock` must move inputs forward and agree
-  with the generated CRD options and committed prod manifests. A direct
-  master push with a changed lock reruns these checks and alerts on failure.
+  base and head. A changed `flake.lock` must agree with the generated CRD
+  options and committed prod manifests. Changed root revisions must advance.
+  A backward nested pin is a warning only when its owning root advanced or
+  stayed unchanged. A direct master push with a changed lock reruns these
+  checks and alerts on failure.
 - **Merge gate:** `Secret scan / scan (pull_request)` is a required check on
   master's branch rule (forge-cerberus.nix `status_check_patterns`). It
   gates pull request merges only. It never gates direct pushes, the owner
@@ -5862,8 +5864,10 @@ Use `nix run .#flake-ancestry -- <base> <candidate>` to check a lock change
 before pushing. For an intentional rollback, divergence or source change,
 add an exact commit trailer to the incoming range:
 `Flake-Ancestry-Exception: <input/path> <old-source>@<old-rev> <new-source>@<new-rev> <reason>`.
-Use the canonical HTTPS URLs reported by the checker, and `@-` for a missing
-revision. This is not a way to bypass a failed ancestry lookup.
+Use the pin tokens reported by the checker, including any tarball fingerprint
+and `@-` for a missing revision. This is not a way to bypass a failed ancestry
+lookup. If a shallow clone cannot read the incoming trailer range, fetch
+more history and retry.
 
 `checks.secret-scan` scans the tree and runs a self-test: every rule must
 fire on secrets generated at build time, and the allowlisted shapes must

@@ -22,6 +22,21 @@ type gitLimits struct {
 	transfer int64
 }
 
+func proofRepo(dir string) gitRepo {
+	return gitRepo{dir: dir, env: []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "XDG_CONFIG_HOME=" + dir,
+		"LANG=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_ALLOW_PROTOCOL=http", "GIT_TERMINAL_PROMPT=0",
+	}}
+}
+
+func (g gitRepo) fetchExact(ctx context.Context, remote, old, new string, depth int) error {
+	_, err := g.run(ctx, 4096, "-c", "http.followRedirects=false", "-c", "http.proxy=", "-c", "protocol.version=2",
+		"fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance",
+		"--depth="+strconv.Itoa(depth), "--filter=blob:none", "--", remote, old+":refs/heads/old", new+":refs/heads/new")
+	return err
+}
+
 func (p prover) gitProof(ctx context.Context, remote, old, new string) proof {
 	ctx, cancel := context.WithTimeout(ctx, p.git.timeout)
 	defer cancel()
@@ -30,11 +45,7 @@ func (p prover) gitProof(ctx context.Context, remote, old, new string) proof {
 		return proof{unknown, "could not create a temporary Git repository"}
 	}
 	defer os.RemoveAll(scratch)
-	g := gitRepo{dir: scratch, env: []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + scratch, "XDG_CONFIG_HOME=" + scratch,
-		"LANG=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_ALLOW_PROTOCOL=http", "GIT_TERMINAL_PROMPT=0",
-	}}
+	g := proofRepo(scratch)
 	format := "sha1"
 	if len(old) == 64 {
 		format = "sha256"
@@ -64,9 +75,7 @@ func (p prover) gitProof(ctx context.Context, remote, old, new string) proof {
 	loopback := "http://" + listener.Addr().String()
 
 	for _, depth := range p.git.depths {
-		_, fetchErr := g.run(ctx, 4096, "-c", "http.followRedirects=false", "-c", "http.proxy=", "-c", "protocol.version=2",
-			"fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance",
-			"--depth="+strconv.Itoa(depth), "--filter=blob:none", "--", loopback, old+":refs/heads/old", new+":refs/heads/new")
+		fetchErr := g.fetchExact(ctx, loopback, old, new, depth)
 		if ctx.Err() != nil {
 			return proof{unknown, "Git ancestry time budget exhausted"}
 		}
@@ -162,7 +171,9 @@ func (g *gitHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail("could not construct Git upload-pack request")
 		return
 	}
-	for _, name := range []string{"Content-Type", "Git-Protocol"} {
+	// Git may gzip a buffered upload-pack negotiation, including during
+	// deepening. The body and its encoding header must travel together.
+	for _, name := range []string{"Accept", "Content-Type", "Content-Encoding", "Git-Protocol"} {
 		if value := r.Header.Get(name); value != "" {
 			req.Header.Set(name, value)
 		}

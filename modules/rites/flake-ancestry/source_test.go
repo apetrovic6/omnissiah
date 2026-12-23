@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -44,6 +46,7 @@ func TestDoNotRelayUntrustedURLs(t *testing.T) {
 		"file:///tmp/project", "ssh://github.com/example/project", "https://github.com:443/example/project",
 		"https://fake-test-credential@github.com/example/project", "https://github.com.example.com/example/project",
 		"https://github.com/example/project?token=fake-test-credential", "https://github.com/example%2fother/project",
+		"https://gitlab.com/group%2fsubgroup/project",
 		"https://gitlab.com/example/../project", "https://spectrum-os.org/git/not-spectrum",
 	} {
 		got := (lockedSource{Type: "git", URL: url, Rev: revA}).normalize()
@@ -51,8 +54,57 @@ func TestDoNotRelayUntrustedURLs(t *testing.T) {
 			t.Errorf("unsafe normalization for %s: %+v", url, got)
 		}
 	}
-	archive := (lockedSource{Type: "tarball", URL: "https://git.clan.lol/clan/clan-core/archive/" + revA + ".tar.gz", Rev: revB}).normalize()
-	if archive.problem == "" {
-		t.Fatal("mismatched archive revision accepted")
+}
+
+const (
+	fixtureFlakeHubOld = "https://api.flakehub.com/f/pinned/example/project/1.0.0/01948eb7-9cba-704f-bbf3-3fa956735b52/source.tar.gz"
+	fixtureFlakeHubNew = "https://api.flakehub.com/f/pinned/example/project/1.1.0/0197059a-e45f-7446-86b5-411ccc894ab0/source.tar.gz"
+	fixtureHashOld     = "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU="
+	fixtureHashNew     = "sha256-DNBZmuk1YRM2PmwbHzVdXumRjCUzQkMarg4iI/37rOQ="
+)
+
+func archiveFixture(t *testing.T, url, rev, narHash string) pin {
+	t.Helper()
+	var src lockedSource
+	raw := fmt.Appendf(nil, `{"type":"tarball","url":%q,"rev":%q,"narHash":%q}`, url, rev, narHash)
+	if err := json.Unmarshal(raw, &src); err != nil {
+		t.Fatal(err)
+	}
+	return src.normalize()
+}
+
+func TestTarballChangesRequireExactApproval(t *testing.T) {
+	const forge = "https://git.clan.lol/clan/clan-core/archive/"
+	const release = "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1137158.aaaaaaaaaaaa/nixexprs.tar.xz"
+	const mutable = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
+	for _, tc := range []struct {
+		name, oldURL, newURL, oldRev, newRev, oldHash, newHash, reason string
+	}{
+		{"flakehub-url-rollback-at-same-revision", fixtureFlakeHubNew, fixtureFlakeHubOld, revB, revB, fixtureHashNew, fixtureHashNew, "same Git revision"},
+		{"digest-changed-at-same-revision", fixtureFlakeHubNew, fixtureFlakeHubNew, revB, revB, fixtureHashOld, fixtureHashNew, "same Git revision"},
+		{"digest-changed-without-revisions", forge + revA + ".tar.gz", forge + revA + ".tar.gz", "", "", fixtureHashOld, fixtureHashNew, "without a Git revision"},
+		{"channel-alias-claims-newer-revision", release, mutable, revA, revB, fixtureHashOld, fixtureHashNew, "candidate mutable channel URL"},
+		{"channel-alias-lacks-a-verifiable-base", mutable, release, revB, revA, fixtureHashOld, fixtureHashNew, "base mutable channel URL"},
+		{"flakehub-alias-claims-newer-revision", fixtureFlakeHubOld, "https://flakehub.com/f/example/project/1.tar.gz", revA, revB, fixtureHashOld, fixtureHashNew, "candidate mutable FlakeHub URL"},
+		{"forgejo-archive-claims-newer-revision", forge + revA + ".tar.gz", forge + revA + ".tar.gz", revA, revB, fixtureHashOld, fixtureHashNew, "does not match the locked revision"},
+		{"release-archive-claims-newer-revision", release, release, revA, revB, fixtureHashOld, fixtureHashNew, "does not match the locked revision"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := archiveFixture(t, tc.oldURL, tc.oldRev, tc.oldHash)
+			next := archiveFixture(t, tc.newURL, tc.newRev, tc.newHash)
+			if old.problem != "" || next.problem != "" || !strings.Contains(old.tarballChange(next), tc.reason) {
+				t.Fatalf("want approvable archive issue %q, got %q with pin problems %q and %q", tc.reason, old.tarballChange(next), old.problem, next.problem)
+			}
+			if old.tuple() == next.tuple() || strings.Contains(next.tuple(), tc.newURL) || strings.Contains(next.tuple(), tc.newHash) {
+				t.Fatalf("archive change did not yield a distinct, redacted exception tuple: %s -> %s", old.tuple(), next.tuple())
+			}
+		})
+	}
+}
+
+func TestForgejoArchiveRequiresFullRevisionInURL(t *testing.T) {
+	pin := archiveFixture(t, "https://git.clan.lol/clan/clan-core/archive/"+revA[:12]+".tar.gz", revA, fixtureHashOld)
+	if pin.public {
+		t.Fatal("a short object name must not establish a publicly verifiable archive")
 	}
 }

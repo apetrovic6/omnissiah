@@ -110,7 +110,7 @@ func TestRenumberedTransitiveNodesAndFollowsUseCommittedTrees(t *testing.T) {
 			parent:     fixtureNode("example", "parent", revC, attrs{"leaf": child}),
 			child:      fixtureNode("example", "project", rev, nil),
 			twin:       fixtureNode("example", "project", rev, nil),
-			"unpaired": fixtureNode("example", "unpaired", rev, nil),
+			"unpaired": fixtureNode("example", varyingInput, rev, nil),
 		})
 	}
 	g := fixtureRepo(t)
