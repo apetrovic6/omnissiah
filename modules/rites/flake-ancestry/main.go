@@ -10,40 +10,53 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const trailerName = "Flake-Ancestry-Exception"
 
 func main() {
-	flags := flag.NewFlagSet("flake-ancestry", flag.ExitOnError)
+	os.Exit(realMain(os.Args[1:], newProver().prove, os.Stdout, os.Stderr))
+}
+
+func realMain(args []string, prove func(context.Context, pin, pin) proof, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("flake-ancestry", flag.ContinueOnError)
+	flags.SetOutput(stderr)
 	var repo gitRepo
 	merge := flags.Bool("merge", false, "check the merged lock")
 	flags.StringVar(&repo.remote, "remote", "", "remote for missing Git history")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: flake-ancestry [--merge] [--remote <remote>] <base> <candidate>")
+		fmt.Fprintln(stderr, "usage: flake-ancestry [--merge] [--remote <remote>] <base> <candidate>")
 	}
-	_ = flags.Parse(os.Args[1:])
-	if flags.NArg() != 2 {
-		flags.Usage()
-		os.Exit(2)
+	if err := flags.Parse(args); err != nil || flags.NArg() != 2 {
+		if err == nil {
+			flags.Usage()
+		}
+		return 2
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	// An interrupted or terminated check cancels its Git commands and
+	// returns through every deferred cleanup: no temporary store is left
+	// behind, with or without the push URL.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	prove := newProver().prove
 	verify := func(g gitRepo, base, candidate string) error {
-		return check(ctx, g, base, candidate, prove, os.Stdout)
+		return check(ctx, g, base, candidate, prove, stdout)
 	}
 	run := repo.checkPair
 	if *merge {
 		run = repo.checkMerge
 	}
 	if err := run(ctx, flags.Arg(0), flags.Arg(1), verify); err != nil {
-		fmt.Fprintln(os.Stderr, "flake-ancestry:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "flake-ancestry:", err)
+		return 1
 	}
+	return 0
 }
 
 func check(ctx context.Context, repo gitRepo, base, candidate string, prove func(context.Context, pin, pin) proof, output io.Writer) error {

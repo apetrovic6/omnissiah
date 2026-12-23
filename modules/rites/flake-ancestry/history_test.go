@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,5 +225,128 @@ func TestShallowBaseDoesNotLendLandedTrailersToTheBranch(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "to approve") {
 		t.Fatalf("a trailer that master already has approved the branch: %v\n%s", err, &out)
+	}
+}
+
+func fileCommit(t *testing.T, g gitRepo, name, message string) string {
+	t.Helper()
+	content, _ := os.ReadFile(filepath.Join(g.dir, name))
+	fixtureWrite(t, g, name, append(content, message+"\n"...))
+	fixtureGit(t, g, "add", "--", name)
+	return fixtureCommit(t, g, nil, message)
+}
+
+// Fable's round-3 scenario: a clone made at one depth and fetched later at
+// another sees an older common ancestor while the real fork is cut off.
+// Merging from that ancestor hides the branch's rollback.
+func TestShallowMergeBaseMustBeTheRealFork(t *testing.T) {
+	seed := fixtureRepo(t)
+	fixtureGit(t, seed, "config", "uploadpack.allowFilter", "true")
+	for _, m := range []string{"old 1", "old 2", "old 3"} {
+		fileCommit(t, seed, "f.txt", m)
+	}
+	fixtureWrite(t, seed, "flake.lock", twoInputs(t, revA, revA))
+	fixtureGit(t, seed, "add", "--", "flake.lock")
+	old := fileCommit(t, seed, "f.txt", "O: b at its old pin")
+	fixtureCommit(t, seed, twoInputs(t, revA, revB), "T: master advances b")
+
+	work := gitRepo{dir: t.TempDir(), env: seed.env}
+	fixtureGit(t, work, "clone", "--quiet", "--depth=2", "file://"+seed.dir, ".")
+	rollback := fixtureCommit(t, work, twoInputs(t, revA, revA), "C: put b back")
+
+	fileCommit(t, seed, "f.txt", "M2")
+	fileCommit(t, seed, "f.txt", "M1")
+	fixtureGit(t, seed, "switch", "--quiet", "-c", "side", old)
+	fileCommit(t, seed, "g.txt", "P: side branch from O")
+	fixtureGit(t, seed, "switch", "--quiet", "fixture")
+	fixtureGit(t, seed, "merge", "--quiet", "--no-ff", "-m", "M: merge the side branch", "side")
+	master := fixtureGit(t, seed, "rev-parse", "HEAD")
+	fixtureGit(t, work, "fetch", "--quiet", "--depth=3", "origin", "fixture")
+	if fork := fixtureGit(t, work, "merge-base", master, rollback); fork != old {
+		t.Fatalf("the fixture must show the older ancestor as the merge base, got %s", fork)
+	}
+
+	work.remote = "origin"
+	out, err := runMerge(t, work, master, rollback)
+	if err == nil || !strings.HasPrefix(err.Error(), "b: ") {
+		t.Fatalf("rollback behind a wrong shallow merge base passed: %v\n%s", err, out)
+	}
+}
+
+// A pre-push hook can run with GIT_DIR, GIT_OBJECT_DIRECTORY and the like
+// set. None of them may point the store's commands at the caller's clone.
+func TestStoreIgnoresTheCallersGitEnvironment(t *testing.T) {
+	remote := fixtureRepo(t)
+	fork := fixtureCommit(t, remote, oneInput(t, "project", revA), "fork")
+	base := fixtureCommit(t, remote, oneInput(t, "project", revC), "remote master")
+	g := gitRepo{dir: t.TempDir(), env: remote.env}
+	fixtureGit(t, g, "init", "--quiet", "--template=", "-b", "fixture")
+	fixtureGit(t, g, "fetch", "--quiet", "file://"+remote.dir, fork+":refs/heads/start")
+	fixtureGit(t, g, "switch", "--quiet", "start")
+	candidate := fixtureCommit(t, g, oneInput(t, "project", revB), "rewritten master")
+	git := filepath.Join(g.dir, ".git")
+	g.env = append(slices.Clone(remote.env), "GIT_DIR="+git, "GIT_OBJECT_DIRECTORY="+filepath.Join(git, "objects"), "GIT_INDEX_FILE="+filepath.Join(git, "index"))
+	g.remote = "file://" + remote.dir
+	err := g.checkPair(t.Context(), base, candidate, func(repo gitRepo, base, candidate string) error {
+		return check(t.Context(), repo, base, candidate, byRevision, io.Discard)
+	})
+	if err == nil || !strings.HasPrefix(err.Error(), "input: ") {
+		t.Fatalf("rollback against a fetched base: %v", err)
+	}
+	if _, err := g.commit(t.Context(), base); err == nil {
+		t.Fatal("the store's fetch wrote into the caller's object directory")
+	}
+}
+
+// Lazy fetching a missing commit would download its whole history without
+// negotiation. Store commands must fail instead; only blob reads may fetch.
+func TestStoreDoesNotLazilyFetchCommits(t *testing.T) {
+	remote := fixtureRepo(t)
+	fixtureGit(t, remote, "config", "uploadpack.allowFilter", "true")
+	fixtureGit(t, remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+	fork := fixtureCommit(t, remote, oneInput(t, "project", revA), "fork")
+	missing := fixtureCommit(t, remote, oneInput(t, "project", revB), "not in the clone")
+	g := gitRepo{dir: t.TempDir(), env: remote.env}
+	fixtureGit(t, g, "init", "--quiet", "--template=", "-b", "fixture")
+	fixtureGit(t, g, "fetch", "--quiet", "file://"+remote.dir, fork+":refs/heads/start")
+	g.remote = "file://" + remote.dir
+	o, cleanup, err := g.overlay(t.Context())
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.commit(t.Context(), missing); err == nil {
+		t.Fatal("a store command lazily fetched a missing commit")
+	}
+}
+
+// The branch tip merges its fork, so a merge base is visible, but the
+// branch's own history is cut off below its tip: the commit carrying the
+// trailer is hidden until the range is deepened.
+func TestShallowIncomingRangeIsDeepenedForItsTrailers(t *testing.T) {
+	remote := fixtureRepo(t)
+	fileCommit(t, remote, "f.txt", "root")
+	fork := fixtureCommit(t, remote, oneInput(t, "project", revB), "fork")
+	master := fileCommit(t, remote, "f.txt", "master work")
+	fixtureGit(t, remote, "switch", "--quiet", "-c", "branch", fork)
+	trailer := trailerName + ": input " + sourceURL + "@" + revB + " " + sourceURL + "@" + revA + " reviewed rollback"
+	fixtureCommit(t, remote, oneInput(t, "project", revA), "roll back\n\n"+trailer)
+	middle := fixtureCommit(t, remote, nil, "more branch work")
+	tip := fixtureGit(t, remote, "commit-tree", middle+"^{tree}", "-p", middle, "-p", fork, "-m", "merge the fork back in")
+	fixtureGit(t, remote, "update-ref", "refs/heads/branch", tip)
+
+	g := gitRepo{dir: t.TempDir(), env: remote.env}
+	fixtureGit(t, g, "clone", "--quiet", "--depth=3", "--single-branch", "-b", "fixture", "file://"+remote.dir, ".")
+	fixtureGit(t, g, "fetch", "--quiet", "--depth=2", "origin", "branch")
+	if fixtureGit(t, g, "merge-base", master, tip) != fork {
+		t.Fatal("the fixture must show the fork")
+	}
+	g.remote = "origin"
+	var out bytes.Buffer
+	err := g.checkPair(t.Context(), master, tip, func(repo gitRepo, base, candidate string) error {
+		return check(t.Context(), repo, base, candidate, byRevision, &out)
+	})
+	if err != nil || !strings.Contains(out.String(), "approved input ") {
+		t.Fatalf("the hidden trailer was not read: %v\n%s", err, &out)
 	}
 }

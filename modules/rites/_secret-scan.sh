@@ -323,8 +323,8 @@ check_push_lock() ( # repository remote remote-url destination before after
   cd "$root" || return
   export GIT_NO_REPLACE_OBJECTS=1
   case "$dest" in
-    refs/for/master)
-      # AGit advertises a fresh ref. Avoid a second connection if the outgoing
+    refs/for/master | refs/for/master/*)
+      # AGit (refs/for/master, or refs/for/master/<topic>) advertises a fresh ref. Avoid a second connection if the outgoing
       # commits don't touch the lock. Look at history, not just the net diff:
       # real master might already include an edit that the outgoing tip reverts.
       if cached=$(git rev-parse --verify "refs/remotes/$remote/master^{commit}" 2>/dev/null); then

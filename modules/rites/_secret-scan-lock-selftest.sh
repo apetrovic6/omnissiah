@@ -264,4 +264,57 @@ fi
 grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
   fail 'the criss-cross merge did not check the actual lock'
 
+# AGit also takes a topic in the destination: refs/for/master/<topic>.
+if hook "$scratch/pins" refs/for/master/fixture-topic "$zero" "$rollback"; then
+  fail 'an AGit push with a topic in its destination skipped the lock check'
+fi
+grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
+  fail 'the topic push was not checked against master'
+
+# A merge can take real master's lock bump and revert it in its own tree.
+# Only --full-history shows that the outgoing range touches the lock.
+git switch -qc side-work "$pin_master"
+printf 'side\n' >side.txt
+git add side.txt
+git commit -qm 'side work'
+git switch -qc master-bump "$pin_master"
+pins master-new outgoing-new
+git commit -qam 'real master advances the outgoing pin'
+bumped=$(git rev-parse HEAD)
+reverting=$(git commit-tree "side-work^{tree}" -p side-work -p "$bumped" -m 'merge master, keep the old lock')
+git init -q --bare -b master "$scratch/bumped"
+git -C "$scratch/bumped" fetch -q "$repo" "$bumped:refs/heads/master"
+git update-ref refs/remotes/fixture/master "$pin_master"
+if hook "$scratch/bumped" refs/for/master "$zero" "$reverting"; then
+  fail 'a merge that reverts the real master lock was not checked'
+fi
+grep -q 'outgoing-pin:.*requires an exception' "$scratch/output" ||
+  fail 'the reverting merge was not checked against real master'
+
+# A forced direct master push: the old remote tip is not in this clone, and
+# the check fetches it from the push target.
+git clone --quiet "$scratch/pins" "$scratch/force"
+git switch -q --detach "$cross_master"
+printf 'ahead\n' >ahead.txt
+git add ahead.txt
+git commit -qm 'remote master moves on'
+ahead=$(git rev-parse HEAD)
+git -C "$scratch/pins" fetch -q "$repo" "$ahead:refs/heads/master"
+(
+  cd "$scratch/force"
+  git switch -q --detach "$cross_master"
+  pins master-old outgoing-new
+  git commit -qam 'force master back to the old pin'
+  forced=$(git rev-parse HEAD)
+  if git cat-file -e "$ahead^{commit}" 2>/dev/null; then
+    fail 'the force fixture already has the remote tip'
+  fi
+  if hook "$scratch/pins" refs/heads/master "$ahead" "$forced"; then
+    fail 'a forced master rollback was accepted'
+  fi
+  grep -q 'master-pin:.*requires an exception' "$scratch/output" ||
+    fail 'the missing remote tip was not fetched for the check'
+)
+
 printf 'lock guard self-test passed\n'
+

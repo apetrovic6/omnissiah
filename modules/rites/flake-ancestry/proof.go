@@ -135,7 +135,9 @@ func (p prover) ancestry(ctx context.Context, old, new pin) proof {
 	}
 	response := p.gitProof(ctx, remote, old.rev, new.rev)
 	if apiFailure != "" && response.kind == unknown {
-		response.reason = apiFailure + "; " + response.reason
+		// A large move, such as one stable nixpkgs release to the next,
+		// exceeds the Git budget. Say what will work: a trailer won't.
+		response.reason = apiFailure + "; " + response.reason + "; " + needsGitHubAPI
 	}
 	return response
 }
@@ -342,3 +344,6 @@ func compareEvidence(body io.Reader) (status, base, merge string, err error) {
 	}
 	return "", "", "", fmt.Errorf("missing GitHub compare evidence")
 }
+
+const needsGitHubAPI = "this move cannot be proven without the GitHub API: re-run when it answers again " +
+	"(its rate limit resets within an hour); no exception trailer can approve an unproven move"

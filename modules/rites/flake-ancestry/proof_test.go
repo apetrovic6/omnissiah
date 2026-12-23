@@ -751,3 +751,116 @@ func TestGitHubCompareFollowsOnlyAMovedRepositorysStableID(t *testing.T) {
 		})
 	}
 }
+
+func TestUnprovenMoveWithoutTheAPISaysToRetry(t *testing.T) {
+	remote, oldest, newest, _ := fixtureHTTPGit(t, true, 6, nil)
+	upstream, err := url.Parse(remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	}))
+	defer api.Close()
+	p := newProver()
+	p.githubAPI = api.URL
+	p.git.transfer = 64 // far too little for the move
+	p.client.Transport = rewriteGitHub{p.client.Transport, upstream}
+	got := p.prove(t.Context(), pin{source: sourceURL, rev: oldest, public: true}, pin{source: sourceURL, rev: newest, public: true})
+	if got.kind != unknown || !strings.Contains(got.reason, "transfer budget") || !strings.HasSuffix(got.reason, needsGitHubAPI) {
+		t.Fatalf("an unproven move must say to re-run with the API: %+v", got)
+	}
+}
+
+// An undecided comparison is asked again, and a 5xx is not a rate limit:
+// the next request still goes to the API.
+func TestUnknownIsNotCachedAndServerErrorsAreNotRateLimits(t *testing.T) {
+	remote, _, _, _ := fixtureHTTPGit(t, true, 2, nil)
+	upstream, err := url.Parse(remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compares atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if compares.Add(1) == 1 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintf(w, `{"base_commit":{"sha":%q},"merge_base_commit":{"sha":%q},"status":"ahead"}`, revA, revA)
+	}))
+	defer api.Close()
+	p := newProver()
+	p.githubAPI = api.URL
+	p.git.transfer = 64 // the Git fallback cannot decide either
+	p.client.Transport = rewriteGitHub{p.client.Transport, upstream}
+	old, next := pin{source: sourceURL, rev: revA, public: true}, pin{source: sourceURL, rev: revB, public: true}
+	if got := p.prove(t.Context(), old, next); got.kind != unknown {
+		t.Fatalf("first comparison: %+v", got)
+	}
+	if got := p.prove(t.Context(), old, next); got.kind != forward || compares.Load() != 2 {
+		t.Fatalf("second comparison: %+v after %d API calls", got, compares.Load())
+	}
+}
+
+func TestCachedBehindAnswersTheReverseAsForward(t *testing.T) {
+	var compares atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		compares.Add(1)
+		fmt.Fprintf(w, `{"base_commit":{"sha":%q},"merge_base_commit":{"sha":%q},"status":"behind"}`, revB, revA)
+	}))
+	defer api.Close()
+	p := newProver()
+	p.githubAPI = api.URL
+	at := func(rev string) pin { return pin{source: sourceURL, rev: rev, public: true} }
+	if got := p.prove(t.Context(), at(revB), at(revA)); got.kind != behind {
+		t.Fatalf("first comparison: %+v", got)
+	}
+	if got := p.prove(t.Context(), at(revA), at(revB)); got.kind != forward || compares.Load() != 1 {
+		t.Fatalf("reverse of a cached rollback: %+v after %d API calls", got, compares.Load())
+	}
+}
+
+func TestGitProofFetchesCommitsOnly(t *testing.T) {
+	remote, _, newest, _ := fixtureHTTPGit(t, true, 4, nil)
+	g := proofRepo(t.TempDir())
+	fixtureGit(t, g, "init", "--quiet", "--bare", "--template=")
+	if err := g.fetchCommits(t.Context(), remote, "", newest); err != nil {
+		t.Fatal(err)
+	}
+	types := fixtureGit(t, g, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)")
+	if strings.Trim(strings.ReplaceAll(types, "commit", ""), "\n") != "" {
+		t.Fatalf("the proof fetched more than commits:\n%s", types)
+	}
+}
+
+func TestGitRelayRejectsMalformedRequests(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("a malformed request reached the upstream")
+	}))
+	defer upstream.Close()
+	var bomb bytes.Buffer
+	zw := gzip.NewWriter(&bomb)
+	zw.Write(make([]byte, 2<<20))
+	zw.Close()
+	for _, tc := range []struct{ name, body, encoding, reason string }{
+		{"decoded-size-limit", bomb.String(), "gzip", "could not decode"},
+		{"unsupported-encoding", "0000", "deflate", "unsupported Git upload-pack request encoding"},
+		{"reserved-length", "0003", "", "malformed"},
+		{"truncated-line", "00ffwant", "", "malformed"},
+		{"truncated-length", "00", "", "malformed"},
+		{"not-hexadecimal", "zzzzwant", "", "malformed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &gitHTTP{remote: upstream.URL, client: newProver().client, remaining: 1 << 20}
+			req := httptest.NewRequest("POST", "/git-upload-pack", strings.NewReader(tc.body))
+			if tc.encoding != "" {
+				req.Header.Set("Content-Encoding", tc.encoding)
+			}
+			out := httptest.NewRecorder()
+			g.ServeHTTP(out, req)
+			if out.Code != http.StatusBadGateway || !strings.Contains(g.failure(), tc.reason) {
+				t.Fatalf("HTTP %d, reason %q; want %q", out.Code, g.failure(), tc.reason)
+			}
+		})
+	}
+}

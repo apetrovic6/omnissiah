@@ -34,6 +34,10 @@ const historyRemote = "ancestry"
 // Each deepen fetches commits and trees, not blobs.
 var deepenSteps = []int{64, 512, 4096}
 
+// Each fetch from the push target has its own limit, well inside the
+// overall budget, so that a hanging remote fails the check promptly.
+var historyFetchTimeout = 30 * time.Second
+
 // overlay creates the temporary store. The caller must call the returned
 // cleanup function.
 func (g gitRepo) overlay(ctx context.Context) (gitRepo, func(), error) {
@@ -71,9 +75,15 @@ func (g gitRepo) overlay(ctx context.Context) (gitRepo, func(), error) {
 	drop := strings.Fields(string(localVars))
 	env = slices.DeleteFunc(slices.Clone(env), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
-		return slices.Contains(drop, name) || name == "GIT_NO_LAZY_FETCH" || name == "GIT_NO_REPLACE_OBJECTS"
+		return slices.Contains(drop, name) || name == "GIT_NO_LAZY_FETCH" || name == "GIT_NO_REPLACE_OBJECTS" ||
+			name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
 	})
 	env = append(env, "GIT_DIR="+dir, "GIT_NO_REPLACE_OBJECTS=1")
+	if url != "" {
+		// The URL may carry credentials. Give it to each command in its
+		// environment, never in the store's config file or in argv.
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=remote."+historyRemote+".url", "GIT_CONFIG_VALUE_0="+url)
+	}
 	noLazy := append(slices.Clone(env), "GIT_NO_LAZY_FETCH=1")
 	store := &historyStore{fetch: url != "", blobs: noLazy}
 	if url != "" {
@@ -102,7 +112,6 @@ func (g gitRepo) overlay(ctx context.Context) (gitRepo, func(), error) {
 	config := [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}, {"fetch.writeCommitGraph", "false"}}
 	if url != "" {
 		config = append(config,
-			[2]string{"remote." + historyRemote + ".url", url},
 			[2]string{"remote." + historyRemote + ".promisor", "true"},
 			[2]string{"remote." + historyRemote + ".partialclonefilter", "blob:none"},
 			[2]string{"core.repositoryformatversion", "1"},
@@ -150,10 +159,9 @@ func (g gitRepo) resolve(ctx context.Context, caller gitRepo, revision string) (
 	} else if shallow {
 		args = append(args, "--depth=1")
 	}
-	if _, err := g.run(ctx, 4096, append(args, "--", historyRemote, revision)...); err != nil {
-		// Don't print fetch stderr: a transport can include credentials
-		// from the URL or configuration in its diagnostics.
-		return "", fmt.Errorf("cannot fetch commit %s from the push remote", revision)
+	if _, err := g.fetch(ctx, append(args, "--", historyRemote, revision)...); err != nil {
+		// fetch never returns Git's stderr, which can include credentials.
+		return "", fmt.Errorf("cannot fetch commit %s from the push remote: %w", revision, err)
 	}
 	return g.commit(ctx, revision)
 }
@@ -193,16 +201,16 @@ func (g gitRepo) checkMerge(ctx context.Context, base, candidate string, verify 
 	}
 	var forks []string
 	for step := 0; ; step++ {
-		out, err := o.run(ctx, 1<<20, "merge-base", "--all", base, candidate)
-		if err == nil {
-			forks = strings.Fields(string(out))
-			break
-		}
-		if !exitCode(err, 1) {
+		found, known, err := o.knownForks(ctx, base, candidate)
+		if err != nil {
 			return err
 		}
+		if known {
+			forks = found
+			break
+		}
 		if step == len(deepenSteps) {
-			return errors.New("no merge base within the bounded history; fetch more history")
+			return errors.New("no certain merge base within the bounded history; fetch more history")
 		}
 		if err := o.deepen(ctx, base, candidate, deepenSteps[step]); err != nil {
 			return fmt.Errorf("cannot find the merge base: %w", err)
@@ -371,9 +379,8 @@ func (g gitRepo) deepen(ctx context.Context, base, tip string, depth int) error 
 	}
 	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules",
 		"--filter=blob:none", fmt.Sprintf("--deepen=%d", depth), "--", historyRemote}
-	if _, err := g.run(ctx, 4096, append(args, boundaries...)...); err != nil {
-		// Don't print fetch stderr: it can include credentials.
-		return errors.New("cannot deepen the incoming Git range from the push remote; fetch enough history to read its exception trailers")
+	if _, err := g.fetch(ctx, append(args, boundaries...)...); err != nil {
+		return fmt.Errorf("cannot deepen the incoming Git range from the push remote (%w); fetch enough history to read its exception trailers", err)
 	}
 	return nil
 }
@@ -384,4 +391,36 @@ func (g gitRepo) readingBlobs() gitRepo {
 		g.env = g.history.blobs
 	}
 	return g
+}
+
+// fetch runs one fetch from the push target within historyFetchTimeout.
+// Its error never includes Git's stderr, which can contain credentials.
+func (g gitRepo) fetch(ctx context.Context, args ...string) ([]byte, error) {
+	fetchCtx, cancel := context.WithTimeout(ctx, historyFetchTimeout)
+	defer cancel()
+	out, err := g.run(fetchCtx, 4096, args...)
+	if err != nil && ctx.Err() == nil && fetchCtx.Err() != nil {
+		return nil, fmt.Errorf("timed out after %s", historyFetchTimeout)
+	}
+	if err != nil {
+		return nil, errors.New("failed")
+	}
+	return out, nil
+}
+
+// knownForks returns the merge bases of base and candidate, and whether
+// they are the true ones. In a shallow history Git can find an older
+// common ancestor while the real fork is cut off. That is ruled out when
+// no shallow boundary reachable from either commit lies outside the merge
+// bases: a better fork would be an ancestor of such a boundary.
+func (g gitRepo) knownForks(ctx context.Context, base, candidate string) ([]string, bool, error) {
+	out, err := g.run(ctx, 1<<20, "merge-base", "--all", base, candidate)
+	if exitCode(err, 1) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	forks := strings.Fields(string(out))
+	hidden, err := g.shallowRoots(ctx, append([]string{base, candidate, "--not"}, forks...)...)
+	return forks, err == nil && len(hidden) == 0, err
 }

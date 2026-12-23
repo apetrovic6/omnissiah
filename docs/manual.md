@@ -5854,11 +5854,15 @@ It runs in three places:
   render; branch protection does not require the head to be current.
 - **Locally:** the devshell installs a `pre-push` hook in the common git dir
   (every worktree) that scans what the push sends. On an AGit push to master
-  it checks the lock that merging the push into current master would land,
-  as the PR job does, so a stale branch is judged on its own lock edits. On
+  (`refs/for/master`, or `refs/for/master/<topic>`) it checks the lock that
+  merging the push into current master would land, as the PR job does, so
+  a stale branch is judged on its own lock edits. On
   a direct master push it checks both ancestry and render. Missing or
   shallow history is fetched from the push target into a temporary object
   store; the clone's objects, refs and shallow boundary are never changed.
+  The store is removed on exit, Ctrl-C or SIGTERM included, and the push URL
+  is passed to each Git command, never written to disk. Each fetch from the
+  push target has a 30-second limit.
   Skip one push with
   `SECRET_SCAN_SKIP=1 git push …` or `--no-verify`. Skip installing the hook
   with `SECRET_SCAN_NO_HOOK=1`. A pre-existing hook that isn't ours is left
@@ -5876,8 +5880,12 @@ add an exact commit trailer to the incoming range:
 `Flake-Ancestry-Exception: <input/path> <old-source>@<old-rev> <new-source>@<new-rev> <reason>`.
 Use the pin tokens reported by the checker, including any content fingerprint
 and `@-` for a missing revision. This is not a way to bypass a failed ancestry
-lookup. If a shallow clone cannot read the incoming trailer range, pass
-`--remote`, or fetch more history and retry.
+lookup. With the GitHub API rate-limited, the Git fallback cannot decide a
+very large move, such as one stable nixpkgs release to the next, within its
+budget (64 MiB, 30 seconds). The checker reports it as unproven: re-run once
+the API answers again (the unauthenticated limit resets within an hour).
+If a shallow clone cannot read the incoming trailer range, pass `--remote`,
+or fetch more history and retry.
 
 `checks.secret-scan` scans the tree and runs a self-test: every rule must
 fire on secrets generated at build time, and the allowlisted shapes must
