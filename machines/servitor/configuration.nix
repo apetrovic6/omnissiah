@@ -21,7 +21,7 @@
     useDHCP = false;
     ipv4.addresses = [
       {
-        address = self.lib.hosts.servitor;
+        address = self.lib.hosts.servitor.ip;
         prefixLength = 24;
       }
     ];
@@ -108,7 +108,7 @@
     title = "CUPS";
     # The default di:cups is black on the dark theme.
     icon = "di:cups-light";
-    url = "http://${self.lib.hosts.servitor}:631";
+    url = "http://${self.lib.hosts.servitor.ip}:631";
   };
 
   # cupsd advertises its shared queues by registering them with avahi-daemon

@@ -47,7 +47,7 @@ let
   hostOf =
     address:
     let
-      names = builtins.filter (n: cartographa.hosts.${n} == address) (
+      names = builtins.filter (n: cartographa.hosts.${n}.ip == address) (
         builtins.attrNames cartographa.hosts
       );
     in
@@ -829,7 +829,7 @@ in
             if isOffsite then
               overlay.target host
             else
-              "${cartographa.hosts.${host}}:${toString nodeExporterPort}";
+              "${cartographa.hosts.${host}.ip}:${toString nodeExporterPort}";
           job = "${host}-node";
         in
         {
@@ -891,7 +891,7 @@ in
               jobName = job;
               targetEndpoints = [
                 {
-                  targets = [ "${cartographa.hosts.${host}}:${toString blockyProxyPort}" ];
+                  targets = [ "${cartographa.hosts.${host}.ip}:${toString blockyProxyPort}" ];
                   labels = { inherit host; };
                   interval = "30s";
                   scrapeTimeout = "10s";
@@ -920,7 +920,7 @@ in
           jobName = "titan-incus";
           targetEndpoints = [
             {
-              targets = [ "${cartographa.hosts.titan}:8444" ];
+              targets = [ "${cartographa.hosts.titan.ip}:8444" ];
               interval = "30s";
               scrapeTimeout = "10s";
               scheme = "https";

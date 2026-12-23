@@ -129,7 +129,7 @@ in
                   # Direct node-exporter probe on lucius so disk-missing,
                   # read-only, and low-space alerts work even if VMSingle is down.
                   name = "LUCIUS_NODE_EXPORTER_URL";
-                  value = "http://${cartographa.hosts.lucius}:9100/metrics";
+                  value = "http://${cartographa.hosts.lucius.ip}:9100/metrics";
                 }
                 {
                   name = "METRICS_MOUNTPOINT";

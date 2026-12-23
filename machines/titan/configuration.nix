@@ -18,7 +18,7 @@ let
     builtins.attrValues config.services.imperium.nodeExporter.scrapeSources
   );
   incus = "${config.virtualisation.incus.package}/bin/incus";
-  incusUI = "https://${self.lib.hosts.titan}:${toString titanUI.port}";
+  incusUI = "https://${self.lib.hosts.titan.ip}:${toString titanUI.port}";
   clientCert = self.lib.vars.machine "titan" "incus-ui-client" "client.crt";
 in
 {
@@ -124,8 +124,8 @@ in
     socketActivation = false;
     preseed = {
       config = {
-        "core.https_address" = "${hosts.titan}:${toString titanUI.port}";
-        "core.metrics_address" = "${hosts.titan}:8444";
+        "core.https_address" = "${hosts.titan.ip}:${toString titanUI.port}";
+        "core.metrics_address" = "${hosts.titan.ip}:8444";
         "core.metrics_authentication" = "false";
         "oidc.issuer" = "https://${noosphere.sso.provider}.${noosphere.domain}";
         "oidc.client.id" = titanUI.clientId;

@@ -239,7 +239,7 @@
         # short-lived process per connection, and a per-connection process
         # never registers a service. Confirmed on servitor: `avahi-browse -rtp
         # _sane-port._tcp` returns nothing while _ipp._tcp lists the printer.
-        netConf = self.lib.hosts.servitor;
+        netConf = self.lib.hosts.servitor.ip;
       };
 
       services.avahi = {

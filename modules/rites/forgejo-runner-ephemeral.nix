@@ -643,7 +643,7 @@ in
       ];
       # The one LAN host guests reach: DNS and HTTPS through its Caddy guard.
       # Fixtures may move it (specialArgs.ciGuard), like the fleet data.
-      guardAddress = self.lib.hosts.${args.ciGuard or self.lib.ciGuard};
+      guardAddress = self.lib.hosts.${args.ciGuard or self.lib.ciGuard}.ip;
       # Every slot SNAT source must be unique and its own chart address:
       # Caddy on the guard tells slots apart only by source.
       egressNames = lib.concatMap (
@@ -670,7 +670,7 @@ in
           addr = self.lib.lan.${name};
         in
         !(builtins.elem addr (
-          chartStrings self.lib.hosts
+          map (host: host.ip) (builtins.attrValues self.lib.hosts)
           ++ chartStrings (builtins.removeAttrs self.lib.lan [ name ])
           ++ chartStrings self.lib.vips
         ))
@@ -2109,14 +2109,14 @@ in
       sshClient =
         machine:
         let
-          address = self.lib.hosts.${machine};
+          address = self.lib.hosts.${machine}.ip;
           hostKey = readEd25519 (self.lib.vars.machine machine "openssh" "ssh.id_ed25519.pub");
           knownHosts = pkgs.writeText "${machine}-slotctl-known-hosts" "${address} ${hostKey}\n";
           sshConfig = pkgs.writeText "${machine}-slotctl-ssh-config" ''
             Host slot-host
               HostName ${address}
               User root
-              BindAddress ${self.lib.hosts.${hostName}}
+              BindAddress ${self.lib.hosts.${hostName}.ip}
               BatchMode yes
               PreferredAuthentications publickey
               IdentitiesOnly yes
@@ -2830,7 +2830,7 @@ in
           environment.etc.${forcedCommandEtc}.source = forcedCommand;
           users.users.root.openssh.authorizedKeys.keys = [
             ''command="/etc/${forcedCommandEtc}",restrict,from="${
-              self.lib.hosts.${sourceDispatcher}
+              self.lib.hosts.${sourceDispatcher}.ip
             }" ${readEd25519 cfg.dispatcherPublicKeyFile}''
           ];
         })

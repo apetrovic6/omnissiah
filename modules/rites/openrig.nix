@@ -231,7 +231,7 @@
             useNetworkd = true;
             useDHCP = false;
             # As on the host: the forges, ncps and Harbor through Cerberus's guard.
-            hosts.${hosts.cerberus} = hostConfig.networking.hosts.${hosts.cerberus} or [ ];
+            hosts.${hosts.cerberus.ip} = hostConfig.networking.hosts.${hosts.cerberus.ip} or [ ];
           };
           systemd.network.networks."10-uplink" = {
             matchConfig.MACAddress = mac instance;
@@ -510,7 +510,7 @@
               chain guest_egress {
                 ip daddr { ${resolvers} } udp dport 53 accept
                 ip daddr { ${resolvers} } tcp dport 53 accept
-                ip daddr ${hosts.cerberus} tcp dport { 443, 2222 } accept
+                ip daddr ${hosts.cerberus.ip} tcp dport { 443, 2222 } accept
                 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } counter drop
                 meta nfproto ipv6 counter drop
                 accept

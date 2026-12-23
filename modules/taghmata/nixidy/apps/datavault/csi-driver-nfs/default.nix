@@ -23,7 +23,7 @@
           allowVolumeExpansion = true;
 
           parameters = {
-            server = cartographa.hosts.manjaca;
+            server = cartographa.hosts.manjaca.ip;
             share = "/volume1/selfhosted";
             subDir = "\${pvc.metadata.namespace}/\${pvc.metadata.name}/\${pv.metadata.name}";
             # onDelete = "delete"; # delete|retain|archive

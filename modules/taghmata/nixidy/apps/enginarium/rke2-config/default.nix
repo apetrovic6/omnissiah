@@ -23,7 +23,7 @@
       # the lines need inside the YAML block below; interpolated text is not
       # re-indented by Nix.
       machineHosts = builtins.concatStringsSep "\n          " (
-        map (name: "${cartographa.hosts.${name}} ${name}.omnissiah.internal") (
+        map (name: "${cartographa.hosts.${name}.ip} ${name}.omnissiah.internal") (
           builtins.attrNames cartographa.hosts
         )
       );

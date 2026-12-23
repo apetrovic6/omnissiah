@@ -58,7 +58,7 @@
         useDHCP = false;
         ipv4.addresses = [
           {
-            address = self.lib.hosts.${hostName};
+            address = self.lib.hosts.${hostName}.ip;
             prefixLength = 24;
           }
         ];

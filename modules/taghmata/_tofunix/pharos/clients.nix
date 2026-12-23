@@ -23,7 +23,7 @@ in
     # Restrict the public PKCE client at Pocket ID, not only in the UI.
     incus_titan = {
       name = "Incus (titan)";
-      url = "https://${hosts.titan}:${toString titanUI.port}";
+      url = "https://${hosts.titan.ip}:${toString titanUI.port}";
       callbacks = [ "/oidc/callback" ];
       groups = [ "admin" ];
       public = true;

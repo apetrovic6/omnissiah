@@ -216,8 +216,8 @@ pkgs.testers.runNixOSTest {
 
     firewall.start()
 
-    node = "${self.lib.hosts.luna}"
-    guard = "${self.lib.hosts.${data.guard}}"
+    node = "${self.lib.hosts.luna.ip}"
+    guard = "${self.lib.hosts.${data.guard}.ip}"
     snat = "${self.lib.lan.luna-eph}"
     trusted_snat = "${self.lib.lan.luna-eph-trusted}"
     cluster = "10.43.0.1"

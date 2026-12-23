@@ -40,7 +40,7 @@ in
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "bc:24:11:5a:6e:01";
     address = [
-      "${self.lib.hosts.ryza}/24"
+      "${self.lib.hosts.ryza.ip}/24"
     ]
     # The slots' dedicated SNAT source (modules/rites/_ci-slots.nix).
     ++ lib.optional (enable && egressAddress != null) "${egressAddress}/32";

@@ -65,7 +65,7 @@ let
   hostOf =
     address:
     let
-      names = builtins.filter (n: cartographa.hosts.${n} == address) (
+      names = builtins.filter (n: cartographa.hosts.${n}.ip == address) (
         builtins.attrNames cartographa.hosts
       );
     in
@@ -123,7 +123,7 @@ let
   );
 
   # ---- Cerberus -------------------------------------------------------------
-  cerberusTarget = "${cartographa.hosts.cerberus}:9100";
+  cerberusTarget = "${cartographa.hosts.cerberus.ip}:9100";
   cerberusSel = ''job="cerberus-node"'';
   cerberusFs = ''fstype=~"ext4|btrfs|xfs",mountpoint!="/nix/store"'';
 
@@ -152,7 +152,7 @@ let
             if offsite host then
               "The scrape of ${overlay.target host} via ${overlay.gateway} has failed for over 5 minutes: check the VPS exporter, gateway proxy, WireGuard handshake, and provider UDP ${toString overlay.controllerPort}."
             else
-              "The scrape of ${cartographa.hosts.${host}}:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).";
+              "The scrape of ${cartographa.hosts.${host}.ip}:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).";
         };
       }
       {

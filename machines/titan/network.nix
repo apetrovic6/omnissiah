@@ -56,7 +56,7 @@ in
       matchConfig.Name = "br0";
       linkConfig.RequiredForOnline = "routable";
       networkConfig.IPv6AcceptRA = false;
-      address = [ "${hosts.titan}/24" ];
+      address = [ "${hosts.titan.ip}/24" ];
       gateway = [ lan.gateway ];
       dns = lan.resolvers;
     };

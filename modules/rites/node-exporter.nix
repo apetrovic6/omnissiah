@@ -85,7 +85,7 @@
         };
         scrapeSources = mkOption {
           type = types.attrsOf types.str;
-          default = {
+          default = lib.mapAttrs (_: host: host.ip) {
             inherit (self.lib.hosts)
               luna
               terra

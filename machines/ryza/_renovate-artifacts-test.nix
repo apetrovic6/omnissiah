@@ -67,7 +67,7 @@ let
     ncpsPublicKeyFile = "${mockNcps}/cache-key.pub";
     pinnedUpstreams = {
       "ncps.noosphere.uk" = "127.0.0.1:18443";
-      "forge.ugalabugala.org" = "${cartographa.hosts.cerberus}:443";
+      "forge.ugalabugala.org" = "${cartographa.hosts.cerberus.ip}:443";
     };
     publicCa = "${mockNcps}/ca.pem";
   };

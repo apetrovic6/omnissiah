@@ -52,7 +52,7 @@ let
     if explicit != null then
       explicit
     else
-      "https://${self.lib.hosts.${head founders}}:${toString supervisorPort}";
+      "https://${self.lib.hosts.${head founders}.ip}:${toString supervisorPort}";
 
   # What every node needs, whichever roles it holds. Imported exactly once per
   # machine: by fabricator, or by skitarii on a machine that is not one.
@@ -174,8 +174,8 @@ in
           }:
           let
             vip = self.lib.vips.k8sApi;
-            nodeIP = self.lib.hosts.${machine.name};
-            peers = map (name: self.lib.hosts.${name}) (
+            nodeIP = self.lib.hosts.${machine.name}.ip;
+            peers = map (name: self.lib.hosts.${name}.ip) (
               filter (name: name != machine.name) (attrNames roles.fabricator.machines)
             );
             tls = "/var/lib/rancher/rke2/server/tls";
@@ -273,7 +273,7 @@ in
               # Pinned to the machine's address in modules/cartographa/_chart.nix
               # (see the option). Changing it rewrites rke2's config and
               # restarts rke2-server: one fabricator at a time.
-              nodeIP = self.lib.hosts.${config.networking.hostName};
+              nodeIP = self.lib.hosts.${config.networking.hostName}.ip;
               nodeLabels = [
                 "role=control-plane"
                 "cluster=${clusterName}"
@@ -508,7 +508,7 @@ in
               # Pinned like the servers' (rke2/server.nix nodeIP): the machine's
               # address in modules/cartographa/_chart.nix, not whatever kubelet
               # picks among the CI slots' /32s and a second NIC.
-              nodeIP = self.lib.hosts.${config.networking.hostName};
+              nodeIP = self.lib.hosts.${config.networking.hostName}.ip;
               nodeLabels = [
                 "role=worker"
                 "cluster=${clusterName}"

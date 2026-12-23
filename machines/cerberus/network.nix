@@ -18,7 +18,7 @@
     useDHCP = lib.mkForce false;
     ipv4.addresses = [
       {
-        address = self.lib.hosts.cerberus;
+        address = self.lib.hosts.cerberus.ip;
         prefixLength = 24;
       }
     ];
