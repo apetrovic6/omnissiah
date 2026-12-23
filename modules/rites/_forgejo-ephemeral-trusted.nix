@@ -112,7 +112,7 @@
 #   (0/false branch flow, 1/true AGit); head.sha == commit_sha; payload number ==
 #   pull_request.number; prettyref == "#<number>"; and head.ref is
 #   refs/pull/<number>/head for AGit or the branch name for branch flow.
-#   Forgejo (cerberus 17.0.2, noosphere 17.0.3) marks EVERY AGit PR
+#   Forgejo (cerberus and noosphere, 17.0.3) marks EVERY AGit PR
 #   is_fork_pull_request=true (models/issues/pull.go) and lets any read-only
 #   account push refs/for (routers/private/serv.go), so the fork flag and
 #   head==base alone prove nothing. In v17 an AGit head refs/pull/<N>/head is

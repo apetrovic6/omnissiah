@@ -36,6 +36,8 @@ in
     gid = 65540;
   };
 
+  services.forgejo.package = pkgs.forgejo;
+
   # Keep external targets and allow delivery to the Hermes webhook on ryza:8644.
   services.forgejo.settings.webhook.ALLOWED_HOST_LIST = "external,${self.lib.hosts.ryza}";
 
@@ -56,7 +58,6 @@ in
 
   services.imperium.forgejo = {
     enable = true;
-    package = pkgs.forgejo;
 
     user = "forgejo";
     group = "git";
