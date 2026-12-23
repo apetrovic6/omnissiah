@@ -1136,7 +1136,7 @@ func trustUserDenial(userMap map[string]any, trustIDs map[string]int64) string {
 // ownPullRequestRun returns "" when a pull_request run is the owner's own same-repo PR (branch flow
 // or AGit), else a fixed reason. Every field is server-set; nothing the job controls.
 //
-// Forgejo v17 semantics (verified against the v17.0.3 tag; noosphere runs 17.0.3, cerberus 15.0.13 until its upgrade):
+// Forgejo v17 semantics (verified against the v17.0.3 tag; both forges run 17.0.3):
 //   - is_fork_pull_request is true for forks AND every AGit PR (models/issues/pull.go IsForkPullRequest),
 //     so it is used only for the flow-consistency cross-check, never as a rejection here.
 //   - The runs API has no poster field; the poster is event_payload.pull_request.user (services/convert/

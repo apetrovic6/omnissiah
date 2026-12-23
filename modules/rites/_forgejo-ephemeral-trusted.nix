@@ -51,10 +51,10 @@
 #   filters, not restrictions Forgejo enforces on the PAT.
 #
 # DECISION (in the dispatcher, forgejo-dispatcher/forgejo.go, trustedRun):
-#   Every job boots untrusted. Forgejo v15.0.12's job listing has no run id
-#   (routers/api/v1/shared/runners.go:73-92), so nothing reliable is known
-#   before pickup. A repo absent from the pool's trust.repos stays untrusted
-#   with no repo lookups. There is no up-front repository verification. After
+#   Every job boots untrusted. Forgejo 17's job listing includes a run id,
+#   but the dispatcher does not make a trust decision before pickup. A repo
+#   absent from the pool's trust.repos stays untrusted with no repo lookups.
+#   There is no up-front repository verification. After
 #   pickup (job status `running`, `task_id` set, and this slot's own runner
 #   row `active`, so another runner sharing the label didn't take the job:
 #   Forgejo sets it only on that runner's UpdateTask/UpdateLog), the mapping
