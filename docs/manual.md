@@ -3759,8 +3759,8 @@ too: `tofunix-forgejo-secret`, `tofunix-forgejo-nix-secret`,
 `tofunix-{advisory-bot,ci-bot,rig-personal}-forgejo-password`,
 `tofunix-glance-reader-noosphere-password`, `tofunix-github-secret`,
 `tofunix-harbor-secrets`, `tofunix-harbor-robot-{pilot,davical}`,
-`tofunix-pocketid-{secret,owner,lu}`, `tofunix-synology-secret`,
-`tofunix-proxmox-secret` (legacy pve2, unused), and `tofunix-s3-secrets`
+`tofunix-pocketid-{secret,owner,lu}`, `tofunix-synology-secret` and
+`tofunix-s3-secrets`
 (the state bucket credentials). Non-`tofunix-*` vars OpenTofu also reads
 (`arr-api-keys`, `ntfy-access`, `ocr-review-bot`, `renovate-bot`) are shared
 with the cluster or machines and stay on their existing keys. Existing vars
