@@ -638,6 +638,93 @@
                   '.CORSRules | map(.AllowedOrigins) == [[$origin]]'
                 touch "$out"
               '';
+          # SABnzbd's init script, as rendered, under busybox like the init
+          # container: the keys it owns are replaced in place when present,
+          # inserted under [misc] when absent, a second run changes nothing, and
+          # with no INI it does nothing (docs/manual.md "SABnzbd behind Traefik
+          # (HOM-261)").
+          sabnzbd-init-config =
+            let
+              host = "sab.${config.noosphere.domain}";
+              configMap = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/sabnzbd/ConfigMap-sabnzbd-init.yaml";
+              key = "fixture-key";
+            in
+            pkgs.runCommand "sabnzbd-init-config" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+              set -euo pipefail
+              yq -r '.data["init-config.sh"]' ${configMap} > init.sh
+
+              # Like the init container: busybox sh, grep and sed only.
+              run() {
+                env -i PATH=${pkgs.busybox}/bin SABNZBD_INI="$1" SABNZBD_API_KEY=${key} \
+                  ${pkgs.busybox}/bin/sh init.sh
+              }
+              # Patch $1.ini, compare with $1.expected, then again after a second run.
+              case_() {
+                run "$PWD/$1.ini"
+                diff -u "$1.expected" "$1.ini"
+                run "$PWD/$1.ini"
+                diff -u "$1.expected" "$1.ini"
+              }
+
+              # An INI from an older SABnzbd: every key present, XFF off, the
+              # empty list as configobj writes it.
+              cat > present.ini <<'EOF'
+              __version__ = 19
+              [misc]
+              host_whitelist = old.example,
+              verify_xff_header = 0
+              api_key = minted-in-the-ui
+              xff_trusted_hosts = ,
+              port = 8080
+              [servers]
+              [[news.example]]
+              host = news.example
+              EOF
+              cat > present.expected <<'EOF'
+              __version__ = 19
+              [misc]
+              host_whitelist = ${host}
+              verify_xff_header = 1
+              api_key = ${key}
+              xff_trusted_hosts = 10.42.0.0/16
+              port = 8080
+              [servers]
+              [[news.example]]
+              host = news.example
+              EOF
+              case_ present
+
+              # None of the keys: each goes in right after [misc], so the last
+              # patch comes first; the next section is untouched.
+              cat > absent.ini <<'EOF'
+              __version__ = 19
+              [misc]
+              port = 8080
+              [servers]
+              [[news.example]]
+              host = news.example
+              EOF
+              cat > absent.expected <<'EOF'
+              __version__ = 19
+              [misc]
+              xff_trusted_hosts = 10.42.0.0/16
+              verify_xff_header = 1
+              api_key = ${key}
+              host_whitelist = ${host}
+              port = 8080
+              [servers]
+              [[news.example]]
+              host = news.example
+              EOF
+              case_ absent
+
+              # First start: SABnzbd has not written its INI yet.
+              mkdir fresh
+              run "$PWD/fresh/sabnzbd.ini"
+              [ -z "$(ls -A fresh)" ]
+
+              touch "$out"
+            '';
           # The backups (docs/manual.md "Backups"): client job, staging helpers, the NAS's
           # forced command and the Koofr sync, in VMs.
           borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };

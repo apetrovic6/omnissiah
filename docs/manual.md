@@ -3800,6 +3800,41 @@ nix run nixpkgs#sops -- decrypt --input-type yaml --output-type yaml \
 Do not paste that output into tickets or logs. Treat OpenTofu state and saved
 plans as secrets, too.
 
+### SABnzbd behind Traefik (HOM-261)
+
+SABnzbd's init container (`sabnzbd-init` ConfigMap,
+`apps/munitorum/yarr/_sabnzbd/default.nix`) owns four `[misc]` keys of
+`sabnzbd.ini` and rewrites them at every pod start: `host_whitelist`,
+`api_key`, `verify_xff_header = 1` and `xff_trusted_hosts = 10.42.0.0/16`
+(the pod CIDR, RKE2's default). Changing them in the UI lasts until the next
+restart. `checks.sabnzbd-init-config` runs the rendered script against sample
+INIs.
+
+Without the XFF keys SABnzbd (5.x) refuses every request through Traefik:
+"X-Forwarded-For received while verify_xff_header is off". SABnzbd adds the
+`::ffff:` form of each IPv4 entry itself, so one CIDR covers the IPv4-mapped
+peer it logs.
+
+**Every request through Traefik counts as local.** Traefik's Service is
+`externalTrafficPolicy: Cluster`, so the address Traefik forwards is always a
+node's (its LAN IP or Calico VXLAN tunnel address), never the real client's.
+SABnzbd's IP rules ("External internet access", `local_ranges`) can't tell
+LAN, VPN and pod clients apart. Its own login is the only gate, and SABnzbd
+skips it for local clients when External internet access is "Full Web
+interface - Only external access requires login" (`inet_exposure = 5`).
+
+**Check after a deploy that changes this:**
+
+1. `kubectl --context taghmata-ro -n yarr logs deploy/sabnzbd -c init-config`
+   shows `verify_xff_header patched` and `xff_trusted_hosts patched`.
+2. `https://sab.noosphere.uk` loads, and SABnzbd's log has no new "Refused
+   connection" line.
+3. **If the UI opens without a login prompt**, set a username and password in
+   Config ▸ General ▸ Security, with External internet access anything but
+   `inet_exposure = 5`. Or move the Ingress from `auth.native` to
+   `sso.groups = [ "admin" ]`.
+4. Sonarr and Radarr: Settings ▸ Download Clients ▸ SABnzbd ▸ Test passes.
+
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the

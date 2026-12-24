@@ -10,6 +10,57 @@ let
   labels = {
     app = "sabnzbd";
   };
+
+  # The pod network: RKE2's default cluster-cidr (rke2/server.nix sets none),
+  # the range Kanidm and figcraft also trust for X-Forwarded-For. SABnzbd
+  # listens on ::, so Traefik arrives as ::ffff:10.42.x.x; it adds that
+  # IPv4-mapped form of each entry itself.
+  podCidr = "10.42.0.0/16";
+
+  # Patches the keys it owns in sabnzbd.ini before SABnzbd starts. Each one
+  # replaces its line when present and inserts it under [misc] otherwise, so a
+  # second run changes nothing and the rest of the file is untouched.
+  # SABNZBD_INI is for checks.sabnzbd-init-config, which runs the rendered
+  # script against fixtures; the pod leaves it unset.
+  # docs/manual.md "SABnzbd behind Traefik (HOM-261)".
+  initScript = ''
+    #!/bin/sh
+    INI="''${SABNZBD_INI:-/config/sabnzbd.ini}"
+    if [ ! -f "$INI" ]; then
+      echo "sabnzbd.ini not found, skipping patch"
+      exit 0
+    fi
+    if grep -q '^host_whitelist' "$INI"; then
+      sed -i "s|^host_whitelist.*|host_whitelist = sab.${domain}|" "$INI"
+    else
+      sed -i '/^\[misc\]/a host_whitelist = sab.${domain}' "$INI"
+    fi
+    echo "host_whitelist patched"
+    # The generated API key (arr-api-keys Secret), written in place of the
+    # one SABnzbd minted in its UI.
+    if [ -n "$SABNZBD_API_KEY" ]; then
+      if grep -q '^api_key' "$INI"; then
+        sed -i "s|^api_key.*|api_key = $SABNZBD_API_KEY|" "$INI"
+      else
+        sed -i '/^\[misc\]/a api_key = '"$SABNZBD_API_KEY" "$INI"
+      fi
+      echo "api_key patched"
+    fi
+    # Believe X-Forwarded-For from Traefik, wherever its pods land. With it
+    # off, SABnzbd refuses every request that carries the header (HOM-261).
+    if grep -q '^verify_xff_header' "$INI"; then
+      sed -i "s|^verify_xff_header.*|verify_xff_header = 1|" "$INI"
+    else
+      sed -i '/^\[misc\]/a verify_xff_header = 1' "$INI"
+    fi
+    echo "verify_xff_header patched"
+    if grep -q '^xff_trusted_hosts' "$INI"; then
+      sed -i "s|^xff_trusted_hosts.*|xff_trusted_hosts = ${podCidr}|" "$INI"
+    else
+      sed -i '/^\[misc\]/a xff_trusted_hosts = ${podCidr}' "$INI"
+    fi
+    echo "xff_trusted_hosts patched"
+  '';
 in
 {
   applications.sabnzbd = {
@@ -31,32 +82,7 @@ in
 
     resources.configMaps.sabnzbd-init = {
       metadata = { inherit namespace; };
-      data."init-config.sh" = ''
-        #!/bin/sh
-        INI=/config/sabnzbd.ini
-        if [ ! -f "$INI" ]; then
-          echo "sabnzbd.ini not found, skipping patch"
-          exit 0
-        fi
-        if grep -q '^host_whitelist' "$INI"; then
-          sed -i "s|^host_whitelist.*|host_whitelist = sab.${domain}|" "$INI"
-        else
-          sed -i '/^\[misc\]/a host_whitelist = sab.${domain}' "$INI"
-        fi
-        echo "host_whitelist patched"
-        # The generated API key (arr-api-keys Secret), written in place of the
-        # one SABnzbd minted in its UI. Idempotent: replaces the line when
-        # present, inserts it under [misc] otherwise; the rest of the file is
-        # untouched.
-        if [ -n "$SABNZBD_API_KEY" ]; then
-          if grep -q '^api_key' "$INI"; then
-            sed -i "s|^api_key.*|api_key = $SABNZBD_API_KEY|" "$INI"
-          else
-            sed -i '/^\[misc\]/a api_key = '"$SABNZBD_API_KEY" "$INI"
-          fi
-          echo "api_key patched"
-        fi
-      '';
+      data."init-config.sh" = initScript;
     };
 
     resources.deployments.sabnzbd = {
@@ -73,7 +99,12 @@ in
       spec.template = {
         metadata = {
           inherit labels;
-          annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
+          annotations = {
+            "checksum/arr-api-keys" = yarr.apiKeysChecksum;
+            # The init container runs only at pod start: roll the pod when the
+            # script changes, or its patches wait for the next restart.
+            "checksum/sabnzbd-init" = builtins.hashString "sha256" initScript;
+          };
         };
         spec.initContainers = [
           {
@@ -194,7 +225,7 @@ in
       service = "sabnzbd";
       port = 80;
       tlsSecret = "sabnzbd-tls";
-      auth.native = "SABnzbd's own access control decides; today it refuses every request through Traefik (X-Forwarded-For with verify_xff_header off)";
+      auth.native = "SABnzbd's own login (Config > General > Security). Traefik forwards only node addresses, so every request counts as local to SABnzbd and its login is the only gate; docs/manual.md \"SABnzbd behind Traefik (HOM-261)\" says how to check one is set";
       protect = true;
       glance = {
         name = "sabnzbd";
