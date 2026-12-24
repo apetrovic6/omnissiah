@@ -1051,6 +1051,60 @@ in
             };
           }) cerberusDatabases;
         }
+        (
+          # HOM-251: garage-backup's metadata snapshot, staged and archived by
+          # the borg job of each `backup.garageMetadataHosts` machine
+          # (modules/taghmata/rke2/garage-metadata-backup.nix). An RKE2 node, so
+          # the DaemonSet scrape (job="node-exporter", node=<host>). Fail-soft:
+          # a failed staging check archives the previous copy and reports
+          # garage_metadata_backup_ok 0, and the .prom is rewritten only after a
+          # successful archive.
+          let
+            garageHosts = cartographa.backup.garageMetadataHosts;
+            garageRestore = "docs/manual.md \"Garage-backup metadata restore (HOM-251)\"";
+          in
+          {
+            name = "backups.garage";
+            rules =
+              map (host: {
+                alert = "GarageMetadataSnapshotOffNodeStale";
+                # 32 h: a snapshot is up to 7.2 h old when archived (6 h interval,
+                # Garage's +20% jitter) and the next run is 12 h later, so 19.2 h
+                # is normal and one missed run (31.2 h) does not page; a second
+                # one does.
+                expr = "time() - garage_metadata_backup_snapshot_timestamp_seconds{${rke2Job host}} > 32 * 3600";
+                "for" = "30m";
+                labels = phoneWarn;
+                annotations = {
+                  summary = "The newest garage-backup metadata snapshot off ${host} is more than 32 hours old";
+                  description = "The garage-backup metadata snapshot in ${host}'s last successful borg archive started more than 32 hours ago. Either Garage stopped writing snapshots (the storage pod restarting more often than every 3 h, a full disk), the staging check keeps rejecting them (GarageMetadataSnapshotInvalid), or borg has not succeeded since (BorgBackupFailed). Check `ls -l /mnt/storage/garage/pvc-*_garage-operator_metadata-garage-backup-*/snapshots` and `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on ${host}. See ${garageRestore}.";
+                };
+              }) garageHosts
+              ++ map (host: {
+                alert = "GarageMetadataSnapshotInvalid";
+                expr = "garage_metadata_backup_ok{${rke2Job host}} == 0";
+                "for" = "30m";
+                labels = phoneWarn;
+                annotations = {
+                  summary = "${host}'s last borg run archived no fresh garage-backup metadata snapshot";
+                  description = "In ${host}'s last successful borg run, staging the newest garage-backup metadata snapshot failed, so the archive holds the previous staged copy, if any. Causes: no or several garage-backup metadata PV directories under /mnt/storage/garage, no complete snapshot, the newest complete one older than 15 h or under 1 MiB, a failed quick_check, or no node_key. `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on ${host} names it. See ${garageRestore}.";
+                };
+              }) garageHosts
+              ++ map (host: {
+                alert = "GarageMetadataBackupMissing";
+                expr = "absent(garage_metadata_backup_snapshot_timestamp_seconds{${rke2Job host}})";
+                # As BorgBackupMissing: the first run is up to 12 h after a deploy.
+                "for" = "26h";
+                labels = phoneWarn // {
+                  instance = host;
+                };
+                annotations = {
+                  summary = "${host} has never reported an archived garage-backup metadata snapshot";
+                  description = "${host} is in cartographa backup.garageMetadataHosts, but the cluster node exporter has no garage_metadata_backup_snapshot_timestamp_seconds for it: the module is not deployed there, no borg run has succeeded since, staging has never succeeded (see GarageMetadataSnapshotInvalid), or the textfile directory is not read. `journalctl -u borgbackup-job-nas` and `ls -l /mnt/storage/garage-metadata-backup-staging/current` on ${host}. See ${garageRestore}.";
+                };
+              }) garageHosts;
+          }
+        )
         {
           name = "backups.koofr";
           rules = [

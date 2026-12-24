@@ -1,5 +1,9 @@
 { self, ... }: {
-  imports = [ self.nixosModules.taghmata-node ];
+  imports = [
+    self.nixosModules.taghmata-node
+    # garage-backup's metadata snapshot into the borg job (HOM-251).
+    self.nixosModules.garage-metadata-backup
+  ];
 
   # No kube-reserved yet: terra's pods' working set was 9.2-9.3 GiB with its
   # slot running (2026-12-01), against a pods limit of 10.39 GiB without it.

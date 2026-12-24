@@ -330,6 +330,14 @@ rec {
       "vaultwarden"
     ];
 
+    # Machines whose borg job archives garage-backup's newest metadata snapshot
+    # (HOM-251, modules/taghmata/rke2/garage-metadata-backup.nix, which each of
+    # them imports). One is enough while garage-backup has replication factor 3
+    # on exactly 3 storage nodes: every partition, so all metadata, is on every
+    # node. With more nodes than the factor, no single node holds it all, and
+    # this needs one host per node. Read by the module and by vm-backups' rules.
+    garageMetadataHosts = [ "terra" ];
+
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,
     # so it leaves a .prom file on a NAS share that `reader` mounts; the reader
     # copies it into its node_exporter textfile directory

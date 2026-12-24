@@ -2369,6 +2369,86 @@ credentials and carries the fence.
 first import after a rebuild, the Secret named in `importKey.secretRef` must exist again (restored)
 and the fence must be removed until the key is Ready; then put it back.
 
+### Garage-backup metadata restore (HOM-251)
+
+**Not yet drilled.** Run the read-only drill below first, and fix these steps after the first real
+use.
+
+`garage-backup` keeps its data blocks on the Synology (`synology-nfs`) but its SQLite metadata on
+`local-path` PVs under `/mnt/storage/garage` on luna, terra and sol. Without the metadata, the
+blocks on the NAS can't be read, and that takes every CNPG Barman backup with it. Garage writes a
+metadata snapshot every 6 to 7.2 hours (`metadataAutoSnapshotInterval`) into
+`<pv>/snapshots/<UTC time>/db.sqlite` and keeps the two newest. terra's borg job (00:10 and 12:10)
+copies the newest complete one, with the node's identity files, to
+`/mnt/storage/garage-metadata-backup-staging/current`, and archives that to the NAS, from where it
+goes on to Koofr ("Backups" > "How it works").
+
+One node is enough while the layout has replication factor 3 on exactly 3 storage nodes: every
+partition, so all metadata, is on every node, and terra's data PV `data-garage-backup-1` on the NAS
+holds every block. With more storage nodes than the replication factor this no longer holds, and
+`backup.garageMetadataHosts` in `modules/cartographa/_chart.nix` must name one host per node. If
+the NAS is lost as well, the blocks are gone and the metadata is useless. That case is outside
+this backup.
+
+`current/` holds:
+- `db.sqlite`, the snapshot (a `VACUUM INTO` copy, which passed `quick_check` when it was staged);
+- `node_key` and `node_key.pub`. They are required: the GarageNode `garage-backup-storage-1` pins
+  `spec.nodeId`, which the webhook won't let change, so terra must come back as the same node;
+- `cluster_layout`, `data_layout` (if Garage had one) and `peer_list`;
+- `SNAPSHOT`, with the snapshot's `name`, `epoch` (its start), `size` and `source`. It is not a
+  Garage file.
+
+**Drill (read-only, from a workstation).** As "Backups" > "Restore drill" A, with `m=terra`:
+```sh
+borg list                       # the newest terra archive
+borg extract --list ::<archive> mnt/storage/garage-metadata-backup-staging/current
+cd mnt/storage/garage-metadata-backup-staging/current
+cat SNAPSHOT                    # epoch within ~19 h of the archive's time
+sqlite3 db.sqlite 'PRAGMA integrity_check'          # ok
+sqlite3 db.sqlite "SELECT name FROM sqlite_master WHERE type = 'table'" | head
+ls -l node_key node_key.pub cluster_layout
+```
+Delete the extract afterwards: `node_key` is the node's private key. Record the drill in the table
+under "Restore drill".
+
+**Restore: the bare-metal disks lost, the NAS intact.** All `kubectl` writes use
+`--context default`. ArgoCD doesn't self-heal `garage-operator` (`selfHeal: false`), so a manual
+scale holds until the next sync. Don't merge garage-operator changes until this is done.
+1. Stop the operator and the three storage StatefulSets, so that no pod starts Garage on an empty
+   directory. A fresh start writes a new `node_key`, which no longer matches the GarageNode:
+   ```sh
+   kubectl --context default -n garage-operator scale deploy/garage-operator --replicas=0
+   kubectl --context default -n garage-operator scale \
+     sts/garage-backup-storage-0 sts/garage-backup-storage-1 sts/garage-backup-storage-3 --replicas=0
+   ```
+2. Find terra's metadata PV directory. The PV objects live in etcd, so they survive:
+   ```sh
+   pv=$(kubectl --context taghmata-ro -n garage-operator get pvc metadata-garage-backup-1 -o jsonpath='{.spec.volumeName}')
+   kubectl --context taghmata-ro get pv "$pv" -o jsonpath='{.spec.hostPath.path}'
+   ```
+   On terra, as root, create that directory if the new disk lacks it (`install -d -m 0777`, as
+   local-path makes it) and make sure it is empty, with no stale `db.sqlite-wal` or
+   `db.sqlite-shm`.
+3. Extract `current/` from terra's newest archive as in the drill, and check it the same way. Copy
+   `db.sqlite`, `node_key` (keep it `0600`), `node_key.pub`, `cluster_layout`, `data_layout` (if
+   there) and `peer_list` into the PV directory. Don't copy `SNAPSHOT`.
+4. Start terra's node alone:
+   `kubectl --context default -n garage-operator scale sts/garage-backup-storage-1 --replicas=1`.
+   Then check `kubectl --context default -n garage-operator exec garage-backup-storage-1-0 -- /garage status`:
+   terra's ID is `0b856d9c…`, and luna and sol show as down. `/garage layout show` should give the
+   layout from before. With 1 of 3 nodes, quorum operations fail until a second node is back.
+5. luna and sol lost their node keys, so they come back as new nodes. Replace them the way
+   `garage-backup-storage-3` was added (`_cluster-backup/default.nix`): a new GarageNode pinned
+   to the host, with fresh PVCs. Reusing an old claim for a new identity is rejected. For
+   `garage-backup-storage-0`, whose `spec.nodeId` is pinned, remove it in Git rather than editing
+   it. Remove the dead node IDs from the layout and apply it (`/garage layout remove <id>`,
+   `/garage layout apply --version <n>`). If the layout update waits on the dead nodes, see
+   `/garage layout skip-dead-nodes --help`. Nothing is missing here, because terra has every
+   partition and block. The new nodes then sync from terra.
+6. Scale `deploy/garage-operator` back to 1 and let it reconcile. Check `/garage status`
+   (3 nodes up), `/garage stats`, and that a CNPG cluster archives WAL again (`ContinuousArchiving`
+   True). The old data PVCs of the replaced nodes stay on the NAS until deleted by hand.
+
 ### Generated secrets (HOM-218)
 
 Prompt-based clan vars generators are being replaced by minted values, in
@@ -9641,6 +9721,7 @@ client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-onl
 | ryza | `hermes`: `/var/lib/hermes` (every profile, `.claude`, logins), SQLite databases through a staging copy | `machines/ryza/backup.nix` |
 | cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips; `postgresql-dumps`: `/mnt/nas/postgres_backup/manjo` (`vaultwarden`, `forgejo`, `immich`, `hass`, `nopresh` and `pilot` dumps); `vaultwarden`: `/var/lib/vaultwarden` (attachments and Sends); `forgejo`: `/mnt/nas/git` (repositories, LFS, packages, attachments) plus staged refs | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix`, `machines/cerberus/backup.nix` |
 | terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/etcd-snapshot-backup.nix` |
+| terra | `garage-backup-metadata`: `/mnt/storage/garage-metadata-backup-staging` (garage-backup's newest metadata snapshot and node identity, HOM-251) | `modules/taghmata/rke2/garage-metadata-backup.nix` |
 | titan | `incus-host` (01:50): Incus DB dumps, server identity, VM metadata and EFI NVRAM; no VM disks | `machines/titan/backup.nix` |
 
 The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
@@ -9659,6 +9740,8 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/taghmata/nixidy/apps/augur/victoria-metrics/_custom-rules.nix` (`vm-backups`) | The alerts (VMRule) |
 | `modules/rites/_borgbackup-test.nix` | VM test of the client side, the staging helpers, the forced command, the fabricator etcd snapshots and the Koofr sync (flake check `borgbackup`) |
 | `modules/taghmata/rke2/etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
+| `modules/taghmata/rke2/garage-metadata-backup.nix` | terra's garage-backup metadata state, staging preHook, metrics and I/O caps (HOM-251) |
+| `modules/rites/_garage-meta-stage.nix` | `garage-meta-stage ROOT PV_INFIX DEST MAX_AGE`: the newest complete Garage metadata snapshot and node identity into a stable path (flake check `garage-meta-stage`) |
 | `machines/cerberus/backup.nix` | Cerberus's PostgreSQL dumps, Vaultwarden files and Forgejo repository state, `pg_restore --list` pre-check and metrics (HOM-249) |
 
 ### How it works
@@ -9702,6 +9785,23 @@ machines and their start times; and which machine reads the Koofr status
   node_exporter on RKE2 nodes to see the failed unit. ioprio has no effect on
   the NVMe `none` scheduler, so the job caps the snapshot read and the borg
   cache write at 50 MB/s.
+- **Garage metadata (terra, HOM-251).** garage-backup's metadata is SQLite on
+  `local-path` PVs, and Garage writes a snapshot every 6 to 7.2 h into
+  `<pv>/snapshots/<UTC time>/db.sqlite`, in place (`VACUUM INTO`), keeping
+  the two newest. Before borg runs, the `preHook` runs `garage-meta-stage`:
+  it finds the PV directory by name (`/mnt/storage/garage/pvc-*_garage-operator_metadata-garage-backup-*`,
+  exactly one, never by uid), takes the newest snapshot whose `db.sqlite` has
+  not changed for 120 s, which skips one still being written, and requires it
+  to be younger than 15 h and larger than 1 MiB. The copy must match the
+  source and pass `quick_check`. With `node_key`, `node_key.pub`,
+  `cluster_layout`, `data_layout`, `peer_list` and a `SNAPSHOT` record, it
+  replaces `/mnt/storage/garage-metadata-backup-staging/current`. It is
+  **fail-soft**, unlike the etcd check (owner decision 2026-12-24): a failure
+  leaves the last good `current` to be archived and only sets
+  `garage_metadata_backup_ok` to 0, so a Garage problem can't stop terra's
+  etcd snapshots leaving the node. Restore: "Garage-backup metadata restore
+  (HOM-251)" under "Cluster applications". The job caps its reads and writes
+  on `/mnt/storage` at 50 MB/s too.
 - **Cerberus PostgreSQL dumps, Vaultwarden and Forgejo (HOM-249).** `manjaca`
   exports `postgres_backup` and `git` without root squashing
   (`root_squash = "root"` in `_tofunix/nas.nix` is Synology's "no mapping"), so
@@ -9786,6 +9886,11 @@ Nothing is compacted yet, so every repository only grows:
 - **Fabricators:** about 1–2 GB each in the first year. Each twice-daily run
   adds one ~105 MiB snapshot; borg reads only the new snapshot thanks to its
   files cache.
+- **terra's Garage metadata (HOM-251):** an estimate, to be checked with
+  `borg info` after the first week. Each run archives one ~186 MB snapshot.
+  `VACUUM INTO` rewrites the file in key order, so most of it should
+  deduplicate against the last one under borg's content-defined chunking. At
+  worst it adds about 370 MB a day before compression.
 - **Total:** well under the 1 TB Koofr plan for the first year.
   `KoofrQuotaHigh` fires at 80%.
 
@@ -9908,6 +10013,12 @@ from before the compaction is kept.
   `--collector.textfile.directory=/host/root/var/lib/node-exporter-textfile`
   (`prometheus-stack/default.nix`); every RKE2 node creates the directory
   (`modules/stc/_taghmata.nix` `common`, including lucius).
+- **terra** also writes `garage_metadata_backup_ok` and, once something has
+  been staged, `garage_metadata_backup_snapshot_timestamp_seconds` (the
+  archived snapshot's start time, from its name) and
+  `garage_metadata_backup_snapshot_size_bytes`, all `{cluster="garage-backup"}`,
+  to `/var/lib/node-exporter-textfile/garage-metadata-backup.prom`, only after
+  a successful run.
 - **Cerberus** writes `/var/lib/node-exporter-textfile/postgresql-backup.prom`
   only after a successful Borg run. `postgresql_backup_dump_ok` is `1` for each
   database whose newest dump passed the check and `0` otherwise. Only passing
@@ -9933,6 +10044,13 @@ from before the compaction is kept.
     keeps failing pages here as well as in `BorgBackupFailed`
   - `EtcdSnapshotBackupMissing`: per fabricator, no
     `etcd_snapshot_backup_newest_timestamp_seconds` at all, after 2 hours
+  - `GarageMetadataSnapshotOffNodeStale`: per `backup.garageMetadataHosts`
+    machine, the garage-backup metadata snapshot in its last successful
+    archive started more than 32 hours ago. 19.2 h is normal (7.2 h old at
+    archive time plus 12 h to the next run), and one missed run does not page
+  - `GarageMetadataSnapshotInvalid`: the last successful run's staging check
+    failed, so the archive holds the previous copy, for 30 minutes
+  - `GarageMetadataBackupMissing`: no snapshot timestamp at all, after 26 hours
   - `PostgresqlBackupDumpInvalid`: a database's newest scheduled dump failed
     the check in the last successful Borg run, for 30 minutes
   - `PostgresqlBackupOffHostStale`: on cerberus, the newest verified `pg_dump`

@@ -275,6 +275,39 @@ spec:
             instance: cerberus
             notify: phone
             severity: warning
+    - name: backups.garage
+      rules:
+        - alert: GarageMetadataSnapshotOffNodeStale
+          annotations:
+            description: The garage-backup metadata snapshot in terra's last successful borg archive started more than 32 hours ago. Either Garage stopped writing snapshots (the storage pod restarting more often than every 3 h, a full disk), the staging check keeps rejecting them (GarageMetadataSnapshotInvalid), or borg has not succeeded since (BorgBackupFailed). Check `ls -l /mnt/storage/garage/pvc-*_garage-operator_metadata-garage-backup-*/snapshots` and `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra. See docs/manual.md "Garage-backup metadata restore (HOM-251)".
+            summary: The newest garage-backup metadata snapshot off terra is more than 32 hours old
+          expr: time() - garage_metadata_backup_snapshot_timestamp_seconds{job="node-exporter",node="terra"} > 32 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: GarageMetadataSnapshotInvalid
+          annotations:
+            description: 'In terra''s last successful borg run, staging the newest garage-backup metadata snapshot failed, so the archive holds the previous staged copy, if any. Causes: no or several garage-backup metadata PV directories under /mnt/storage/garage, no complete snapshot, the newest complete one older than 15 h or under 1 MiB, a failed quick_check, or no node_key. `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra names it. See docs/manual.md "Garage-backup metadata restore (HOM-251)".'
+            summary: terra's last borg run archived no fresh garage-backup metadata snapshot
+          expr: garage_metadata_backup_ok{job="node-exporter",node="terra"} == 0
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: GarageMetadataBackupMissing
+          annotations:
+            description: 'terra is in cartographa backup.garageMetadataHosts, but the cluster node exporter has no garage_metadata_backup_snapshot_timestamp_seconds for it: the module is not deployed there, no borg run has succeeded since, staging has never succeeded (see GarageMetadataSnapshotInvalid), or the textfile directory is not read. `journalctl -u borgbackup-job-nas` and `ls -l /mnt/storage/garage-metadata-backup-staging/current` on terra. See docs/manual.md "Garage-backup metadata restore (HOM-251)".'
+            summary: terra has never reported an archived garage-backup metadata snapshot
+          expr: absent(garage_metadata_backup_snapshot_timestamp_seconds{job="node-exporter",node="terra"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
     - name: backups.koofr
       rules:
         - alert: KoofrSyncFailed
