@@ -9,7 +9,8 @@
       ...
     }:
     {
-      # The network configuration's DHCP against cartographa (networkCheck).
+      # The network configuration's DHCP against cartographa, and its firewall
+      # invariants (networkCheck).
       checks.tofunix-network = self'.packages.tofunix.network.check;
 
       packages.tofunix =
@@ -207,8 +208,11 @@
           pinnedTofu = pkgs.opentofu.withPlugins (_: plugins);
 
           # `checks.<system>.tofunix-network`: the network configuration's DHCP
-          # (./_tofunix/network/dhcp.nix) says what cartographa says, and the
-          # whole configuration validates against the pinned providers. Offline:
+          # (./_tofunix/network/dhcp.nix) says what cartographa says, its
+          # firewall holds the invariants in ./_tofunix/network/check-firewall.jq
+          # (pinned rule order, no drop that can match LAN traffic, management
+          # accept before any drop, masquerade-only NAT), and the whole
+          # configuration validates against the pinned providers. Offline:
           # `validate` neither configures a provider nor reads a data source, so
           # it needs no router and no secret.
           networkCheck =
@@ -265,6 +269,13 @@
                 # The switch is a plain boolean, never a reference or unset.
                 jq -e '.resource.routeros_ip_dhcp_server | add | .lan.disabled | type == "boolean"' "$json" > /dev/null \
                   || { echo "tofunix-network: routeros_ip_dhcp_server.lan.disabled is not a boolean" >&2; exit 1; }
+
+                # The firewall's invariants: one line per violation.
+                jq -r -f ${./_tofunix/network/check-firewall.jq} "$json" > firewall-errors
+                if [[ -s firewall-errors ]]; then
+                  sed 's/^/tofunix-network: /' firewall-errors >&2
+                  exit 1
+                fi
 
                 # Validation needs neither the backend nor the state key.
                 mkdir work
