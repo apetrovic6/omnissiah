@@ -641,6 +641,8 @@
           # The backups (docs/manual.md "Backups"): client job, staging helpers, the NAS's
           # forced command and the Koofr sync, in VMs.
           borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };
+          # terra's garage-backup metadata staging (HOM-251) on fake local-path trees.
+          garage-meta-stage = import ../rites/_garage-meta-stage-test.nix { inherit pkgs; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
           # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {
@@ -3280,6 +3282,112 @@
                               summary: "phobos has never reported a successful etcd snapshot backup"
                               description: "phobos is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos. See docs/manual.md \"Backups\"."
               '';
+              # vm-backups' garage-backup metadata rules (HOM-251), with the
+              # DaemonSet scrape's label set (no node label in the .prom, so no
+              # exported_node), on vmalert-tool's 2000-01-01T00:00:00Z clock
+              # (946684800).
+              garageMetaUnittest = pkgs.writeText "vm-garage-meta-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-backups.yaml
+                tests:
+                  # terra archived a snapshot that started 33 h ago, and this run's check failed.
+                  - interval: 1m
+                    input_series:
+                      - series: 'garage_metadata_backup_snapshot_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",cluster="garage-backup",namespace="observability",pod="kube-prometheus-stack-prometheus-node-exporter-jgs9n",service="kube-prometheus-stack-prometheus-node-exporter",container="node-exporter",endpoint="http-metrics",prometheus="observability/victoria-metrics"}'
+                        values: '946566000+0x60'
+                      - series: 'garage_metadata_backup_ok{job="node-exporter",node="terra",instance="192.168.1.138:9100",cluster="garage-backup",namespace="observability",pod="kube-prometheus-stack-prometheus-node-exporter-jgs9n",service="kube-prometheus-stack-prometheus-node-exporter",container="node-exporter",endpoint="http-metrics",prometheus="observability/victoria-metrics"}'
+                        values: '0+0x60'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: GarageMetadataSnapshotOffNodeStale
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: GarageMetadataSnapshotInvalid
+                        exp_alerts: []
+                      - eval_time: 45m
+                        alertname: GarageMetadataSnapshotOffNodeStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              cluster: garage-backup
+                              namespace: observability
+                              pod: kube-prometheus-stack-prometheus-node-exporter-jgs9n
+                              service: kube-prometheus-stack-prometheus-node-exporter
+                              container: node-exporter
+                              endpoint: http-metrics
+                              prometheus: observability/victoria-metrics
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "The newest garage-backup metadata snapshot off terra is more than 32 hours old"
+                              description: "The garage-backup metadata snapshot in terra's last successful borg archive started more than 32 hours ago. Either Garage stopped writing snapshots (the storage pod restarting more often than every 3 h, a full disk), the staging check keeps rejecting them (GarageMetadataSnapshotInvalid), or borg has not succeeded since (BorgBackupFailed). Check `ls -l /mnt/storage/garage/pvc-*_garage-operator_metadata-garage-backup-*/snapshots` and `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
+                      - eval_time: 45m
+                        alertname: GarageMetadataSnapshotInvalid
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              cluster: garage-backup
+                              namespace: observability
+                              pod: kube-prometheus-stack-prometheus-node-exporter-jgs9n
+                              service: kube-prometheus-stack-prometheus-node-exporter
+                              container: node-exporter
+                              endpoint: http-metrics
+                              prometheus: observability/victoria-metrics
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "terra's last borg run archived no fresh garage-backup metadata snapshot"
+                              description: "In terra's last successful borg run, staging the newest garage-backup metadata snapshot failed, so the archive holds the previous staged copy, if any. Causes: no or several garage-backup metadata PV directories under /mnt/storage/garage, no complete snapshot, the newest complete one older than 15 h or under 1 MiB, a failed quick_check, or no node_key. `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra names it. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
+                      - eval_time: 45m
+                        alertname: GarageMetadataBackupMissing
+                        exp_alerts: []
+                  # terra archived a 1 h old snapshot and its check passed: still quiet at 27 h (28 h old).
+                  - interval: 1m
+                    input_series:
+                      - series: 'garage_metadata_backup_snapshot_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",cluster="garage-backup"}'
+                        values: '946681200+0x1650'
+                      - series: 'garage_metadata_backup_ok{job="node-exporter",node="terra",instance="192.168.1.138:9100",cluster="garage-backup"}'
+                        values: '1+0x1650'
+                    alert_rule_test:
+                      - eval_time: 27h
+                        alertname: GarageMetadataSnapshotOffNodeStale
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: GarageMetadataSnapshotInvalid
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: GarageMetadataBackupMissing
+                        exp_alerts: []
+                  # Staging has never succeeded: only the ok series, no timestamp.
+                  - interval: 1m
+                    input_series:
+                      - series: 'garage_metadata_backup_ok{job="node-exporter",node="terra",instance="192.168.1.138:9100",cluster="garage-backup"}'
+                        values: '0+0x1650'
+                    alert_rule_test:
+                      - eval_time: 25h
+                        alertname: GarageMetadataBackupMissing
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: GarageMetadataBackupMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: terra
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "terra has never reported an archived garage-backup metadata snapshot"
+                              description: "terra is in cartographa backup.garageMetadataHosts, but the cluster node exporter has no garage_metadata_backup_snapshot_timestamp_seconds for it: the module is not deployed there, no borg run has succeeded since, staging has never succeeded (see GarageMetadataSnapshotInvalid), or the textfile directory is not read. `journalctl -u borgbackup-job-nas` and `ls -l /mnt/storage/garage-metadata-backup-staging/current` on terra. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
+              '';
               # vm-backups' cerberus PostgreSQL dump rules (HOM-249), evaluated on
               # vmalert-tool's fixed 2000-01-01T00:00:00Z clock (946684800).
               pgBackupUnittest = pkgs.writeText "vm-pg-backup-unittest.yaml" ''
@@ -4201,6 +4309,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
                 cp ${pgBackupUnittest} pg-backup-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=pg-backup-unittest.yaml
+                cp ${garageMetaUnittest} garage-meta-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=garage-meta-unittest.yaml
                 cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
                 cp ${capacityUnittest} capacity-unittest.yaml
