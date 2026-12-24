@@ -110,6 +110,9 @@ in
 
     garage_main_ui = {
       name = "garage-main-ui";
+      # The Garage admin UI: administrators only. garage-ui maps the Admin
+      # group to its admin role; nobody else needs a session at all.
+      groups = [ "admin" ];
       url = "https://ui.main.garage.${domain}";
       callbacks = [ "/auth/oidc/callback" ];
       secret = {
@@ -120,6 +123,9 @@ in
 
     garage_backup_ui = {
       name = "garage-backup-ui";
+      # The Garage admin UI: administrators only. garage-ui maps the Admin
+      # group to its admin role; nobody else needs a session at all.
+      groups = [ "admin" ];
       url = "https://ui.backup.garage.${domain}";
       callbacks = [ "/auth/oidc/callback" ];
       secret = {

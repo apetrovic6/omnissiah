@@ -27,6 +27,9 @@
     email = relic "pocket_lu_user" "email";
     first_name = relic "pocket_lu_user" "first_name";
     last_name = relic "pocket_lu_user" "last_name";
+    # Left unset, the provider sends false, and oauth2-proxy (nixidy app sso)
+    # refuses unverified addresses with 403 "email not verified".
+    email_verified = true;
     groups = [
       ref.pocketid_group.users.id
       ref.pocketid_group.developers.id
