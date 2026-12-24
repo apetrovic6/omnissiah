@@ -4606,7 +4606,7 @@ Then deploy cerberus. Changed credentials restart Forgejo, which updates the
 their names and email are clan vars (`tofunix-pocketid-<who>`), since the
 repository is public. `groups` is the whole membership: a group missing from
 the list is one the next apply takes away. A group's members are not a
-resource of their own in the provider (pocket-id/pocketid 2.6.0), so
+resource of their own in the provider (pocket-id/pocketid 3.2.0), so
 membership changes only in the user.
 
 The owner's account (`pocketid_user.manjo`) predates tofu and was imported
@@ -4637,6 +4637,32 @@ once. The same steps adopt any user made in the UI:
 renamed or removed: `nix run .#tofunix -- state mv` it instead. Until step 3
 runs, a plan proposes to create the user, and the apply fails, because the
 username is taken. That's harmless, but it's the sign the import is missing.
+
+### Pocket ID API key
+
+tofunix logs in to Pocket ID (v3) with its `STATIC_API_KEY`: an admin key
+that belongs to no user and never expires, so it can't run out into a
+`401 You are not signed in` on every `pocketid_*` resource, as the
+personal key it replaced did. It holds every admin permission, Admin access
+included, and never asks for a passkey: treat it like a root password. The
+audit log lists its actions under *Static API key*; the UI doesn't show it.
+
+It is one shared var, `pocket-id-static-api-key`
+(`taghmata/reliquary/pocket-id`): a SopsSecret that the nixidy app
+`pocket-id` ships and the pod reads as `STATIC_API_KEY`, and that
+`_tofunix/conduits.nix` decrypts as the relic `pocket_static_key`.
+
+To rotate it:
+
+1. `clan vars generate terra --generator pocket-id-static-api-key --regenerate`,
+   then commit `vars/shared/pocket-id-static-api-key/`.
+2. `nix run .#render-prod`, commit the render, merge. The new var changes
+   the pod's `checksum/static-api-key` annotation, so Argo CD rolls Pocket
+   ID onto the new key; the old one stops working with it.
+3. `nix run .#tofunix -- plan`: no changes.
+
+`tofunix-pocketid-secret` (the personal key of the v2 days) is no longer
+used; delete the key named "tofu" in Settings → Administration → API Keys.
 
 ### Adopting existing Synology NFS exports
 

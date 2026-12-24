@@ -67,9 +67,10 @@
               version = "6.6.0";
               hash = "sha256-4YaFJfGo7NPRGS51musdgGTtDTeYUtkkZYjDW7ISgHE=";
             };
+            # 3.x speaks the Pocket ID v3 API (/api/admin/...), 2.x only v2.
             "pocket-id/pocketid" = {
-              version = "2.6.0";
-              hash = "sha256-bjv5DWh5KUACZY1xFNALx4WU7SreZ/eOwnEXaZQU534=";
+              version = "3.2.0";
+              hash = "sha256-azbhosFMvH8v8bWLfqmMLwD4V8LEu4SrzTovbPOC7ts=";
             };
             "hashicorp/kubernetes" = {
               version = "3.2.1";

@@ -98,10 +98,10 @@ provider "registry.opentofu.org/manjo/synology" {
 }
 
 provider "registry.opentofu.org/pocket-id/pocketid" {
-  version     = "2.6.0"
-  constraints = "2.6.0"
+  version     = "3.2.0"
+  constraints = "3.2.0"
   hashes = [
-    "h1:fAykvNOr09H6RxpUr72iwvjFDZonL/kB/4b3QqZfreA=",
+    "h1:v2U+i3/QrWJexp709TiLWPR68bSnNe7uEhvgX1ajKQk=",
   ]
 }
 
