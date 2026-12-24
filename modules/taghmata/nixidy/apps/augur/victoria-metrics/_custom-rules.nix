@@ -8,7 +8,8 @@
 # Plus rule sets written natively here after the switch, with no
 # PrometheusRule twin (so not in _rule-overrides.json `custom_crs`): Backups,
 # Etcd (RKE2 etcd alerts), Capacity (HOM-189 OOM/eviction/memory-pressure,
-# HOM-182 disk-full predictions), and VictoriaLogs ingestion (HOM-71).
+# HOM-182 disk-full predictions), VictoriaLogs ingestion (HOM-71), and Disk
+# health (HOM-70 SMART).
 {
   cartographa,
   lib,
@@ -1370,6 +1371,134 @@ in
   # cerberus keeps its own CerberusFilesystemSpaceFillingUp (24 h) and is
   # excluded from the clan 24 h rule to avoid double paging; it is still
   # covered by the 4-day and /boot rules, which cerberus.storage lacks.
+  # SMART disk health (HOM-70) from the smartctl exporter on the bare-metal
+  # hosts (modules/rites/disk-health.nix, scrape `smartctl` in _scrapes.nix).
+  # "Rising" is `x > min_over_time(x[24h])`, not increase()/delta(): those can
+  # count a new series' first value as an increase, which would page at the
+  # first deploy for a disk with old errors. A rise alerts for up to 24 h.
+  # The ATA attribute rules (5 Reallocated_Sector_Ct, 197
+  # Current_Pending_Sector) match no disk today: every listed disk is NVMe.
+  vm-disk-health =
+    let
+      sel = ''job="smartctl"'';
+      diskHosts = builtins.filter (name: cartographa.hosts ? ${name}) (
+        builtins.attrNames cartographa.disks
+      );
+      runbook = ''docs/manual.md "Disk health (SMART, HOM-70)"'';
+      smartctlX = "`smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}";
+      rising = metric: "${metric} > min_over_time(${metric}[24h])";
+      ataRaw = id: ''smartctl_device_attribute{${sel},attribute_id="${id}",attribute_value_type="raw"}'';
+    in
+    {
+      metadata = meta;
+      spec.groups = [
+        {
+          name = "disk-health";
+          rules = [
+            {
+              alert = "SmartDeviceFailing";
+              expr = "smartctl_device_smart_status{${sel}} == 0";
+              "for" = "5m";
+              labels.severity = "critical";
+              annotations = {
+                summary = "{{ $labels.host }} disk {{ $labels.device }} fails its SMART health check";
+                description = "smartctl reports the overall SMART health of {{ $labels.device }} on {{ $labels.host }} as FAILED: the drive itself predicts failure. Back up what lives on it now (Longhorn replicas, etcd, Garage, the ZFS pool on titan) and plan the replacement. Details: ${smartctlX}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartNvmeCriticalWarning";
+              expr = "smartctl_device_critical_warning{${sel}} > 0";
+              "for" = "5m";
+              labels.severity = "critical";
+              annotations = {
+                summary = "{{ $labels.host }} NVMe {{ $labels.device }} raises a critical warning";
+                description = "The NVMe critical warning field of {{ $labels.device }} on {{ $labels.host }} is {{ $value }} (bits: 1 spare below threshold, 2 temperature, 4 reliability degraded, 8 read-only, 16 volatile backup failed). Read `Critical Warning` in ${smartctlX}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartReallocatedSectorsIncreasing";
+              expr = rising (ataRaw "5");
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }} disk {{ $labels.device }} reallocated more sectors";
+                description = "Reallocated_Sector_Ct (SMART 5) of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: the drive is remapping bad sectors. A steady climb means it is wearing out. Check ${smartctlX}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartPendingSectorsIncreasing";
+              expr = rising (ataRaw "197");
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }} disk {{ $labels.device }} has more pending sectors";
+                description = "Current_Pending_Sector (SMART 197) of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: sectors the drive could not read and has not yet remapped. Data on them may be lost. Check ${smartctlX}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartNvmeMediaErrorsIncreasing";
+              expr = rising "smartctl_device_media_errors{${sel}}";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }} NVMe {{ $labels.device }} logged new media errors";
+                description = "Media and Data Integrity Errors of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: the controller hit unrecovered data integrity errors. Check ${smartctlX} and the kernel log for I/O errors; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartNvmeWearHigh";
+              expr = "smartctl_device_percentage_used{${sel}} >= 80";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }} NVMe {{ $labels.device }} is {{ $value }}% worn";
+                description = "Percentage Used of {{ $labels.device }} on {{ $labels.host }} is {{ $value }}%: the vendor's estimate of how much of the drive's rated endurance is spent. Plan its replacement before 100%. Check ${smartctlX}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartDeviceUnreadable";
+              # Configured devices against those that report a status; a device
+              # that never read successfully has no series at all.
+              expr = ''
+                smartctl_devices{${sel}}
+                >
+                (
+                  count by (job, instance, host) (smartctl_device_smart_status{${sel}})
+                  or
+                  0 * smartctl_devices{${sel}}
+                )
+              '';
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }}'s smartctl exporter cannot read every configured disk";
+                description = "prometheus-smartctl-exporter on {{ $labels.host }} is configured with {{ $value }} disks but reports a SMART status for fewer: a disk is missing, renamed, or smartctl cannot open it. Compare modules/cartographa/_disks.nix with `ls -l /dev/disk/by-id/` and read `journalctl -u prometheus-smartctl-exporter` on {{ $labels.host }}; ${runbook}.";
+              };
+            }
+            {
+              alert = "SmartExporterDown";
+              expr = "up{${sel}} == 0";
+              "for" = "15m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.host }}'s smartctl exporter is not answering";
+                description = "The scrape of {{ $labels.host }}:9633 has failed for over 15 minutes, so its disks are unwatched: the host is down, prometheus-smartctl-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/disk-health.nix); ${runbook}.";
+              };
+            }
+          ]
+          ++ map (host: {
+            alert = "SmartExporterAbsent";
+            expr = ''absent(up{${sel},host="${host}"})'';
+            "for" = "15m";
+            labels = phoneWarn // {
+              inherit host;
+            };
+            annotations = {
+              summary = "${host}'s disks are not being scraped at all";
+              description = "No target for job=smartctl, host=${host} exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; ${runbook}.";
+            };
+          }) diskHosts;
+        }
+      ];
+    };
+
   vm-capacity =
     let
       clanHosts = lanHosts ++ offsiteHosts;

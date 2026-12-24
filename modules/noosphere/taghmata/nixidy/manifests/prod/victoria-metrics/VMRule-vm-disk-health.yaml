@@ -1,0 +1,137 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-disk-health
+  namespace: observability
+spec:
+  groups:
+    - name: disk-health
+      rules:
+        - alert: SmartDeviceFailing
+          annotations:
+            description: 'smartctl reports the overall SMART health of {{ $labels.device }} on {{ $labels.host }} as FAILED: the drive itself predicts failure. Back up what lives on it now (Longhorn replicas, etcd, Garage, the ZFS pool on titan) and plan the replacement. Details: `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} disk {{ $labels.device }} fails its SMART health check'
+          expr: smartctl_device_smart_status{job="smartctl"} == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: SmartNvmeCriticalWarning
+          annotations:
+            description: 'The NVMe critical warning field of {{ $labels.device }} on {{ $labels.host }} is {{ $value }} (bits: 1 spare below threshold, 2 temperature, 4 reliability degraded, 8 read-only, 16 volatile backup failed). Read `Critical Warning` in `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} NVMe {{ $labels.device }} raises a critical warning'
+          expr: smartctl_device_critical_warning{job="smartctl"} > 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: SmartReallocatedSectorsIncreasing
+          annotations:
+            description: 'Reallocated_Sector_Ct (SMART 5) of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: the drive is remapping bad sectors. A steady climb means it is wearing out. Check `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} disk {{ $labels.device }} reallocated more sectors'
+          expr: smartctl_device_attribute{job="smartctl",attribute_id="5",attribute_value_type="raw"} > min_over_time(smartctl_device_attribute{job="smartctl",attribute_id="5",attribute_value_type="raw"}[24h])
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartPendingSectorsIncreasing
+          annotations:
+            description: 'Current_Pending_Sector (SMART 197) of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: sectors the drive could not read and has not yet remapped. Data on them may be lost. Check `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} disk {{ $labels.device }} has more pending sectors'
+          expr: smartctl_device_attribute{job="smartctl",attribute_id="197",attribute_value_type="raw"} > min_over_time(smartctl_device_attribute{job="smartctl",attribute_id="197",attribute_value_type="raw"}[24h])
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartNvmeMediaErrorsIncreasing
+          annotations:
+            description: 'Media and Data Integrity Errors of {{ $labels.device }} on {{ $labels.host }} rose within 24 hours, to {{ $value }}: the controller hit unrecovered data integrity errors. Check `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }} and the kernel log for I/O errors; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} NVMe {{ $labels.device }} logged new media errors'
+          expr: smartctl_device_media_errors{job="smartctl"} > min_over_time(smartctl_device_media_errors{job="smartctl"}[24h])
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartNvmeWearHigh
+          annotations:
+            description: 'Percentage Used of {{ $labels.device }} on {{ $labels.host }} is {{ $value }}%: the vendor''s estimate of how much of the drive''s rated endurance is spent. Plan its replacement before 100%. Check `smartctl -x /dev/disk/by-id/{{ $labels.device }}` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }} NVMe {{ $labels.device }} is {{ $value }}% worn'
+          expr: smartctl_device_percentage_used{job="smartctl"} >= 80
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartDeviceUnreadable
+          annotations:
+            description: 'prometheus-smartctl-exporter on {{ $labels.host }} is configured with {{ $value }} disks but reports a SMART status for fewer: a disk is missing, renamed, or smartctl cannot open it. Compare modules/cartographa/_disks.nix with `ls -l /dev/disk/by-id/` and read `journalctl -u prometheus-smartctl-exporter` on {{ $labels.host }}; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }}''s smartctl exporter cannot read every configured disk'
+          expr: |
+            smartctl_devices{job="smartctl"}
+            >
+            (
+              count by (job, instance, host) (smartctl_device_smart_status{job="smartctl"})
+              or
+              0 * smartctl_devices{job="smartctl"}
+            )
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartExporterDown
+          annotations:
+            description: 'The scrape of {{ $labels.host }}:9633 has failed for over 15 minutes, so its disks are unwatched: the host is down, prometheus-smartctl-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/disk-health.nix); docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: '{{ $labels.host }}''s smartctl exporter is not answering'
+          expr: up{job="smartctl"} == 0
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SmartExporterAbsent
+          annotations:
+            description: 'No target for job=smartctl, host=luna exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: luna's disks are not being scraped at all
+          expr: absent(up{job="smartctl",host="luna"})
+          for: 15m
+          labels:
+            alert_source: vmalert
+            host: luna
+            notify: phone
+            severity: warning
+        - alert: SmartExporterAbsent
+          annotations:
+            description: 'No target for job=smartctl, host=sol exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: sol's disks are not being scraped at all
+          expr: absent(up{job="smartctl",host="sol"})
+          for: 15m
+          labels:
+            alert_source: vmalert
+            host: sol
+            notify: phone
+            severity: warning
+        - alert: SmartExporterAbsent
+          annotations:
+            description: 'No target for job=smartctl, host=terra exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: terra's disks are not being scraped at all
+          expr: absent(up{job="smartctl",host="terra"})
+          for: 15m
+          labels:
+            alert_source: vmalert
+            host: terra
+            notify: phone
+            severity: warning
+        - alert: SmartExporterAbsent
+          annotations:
+            description: 'No target for job=smartctl, host=titan exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md "Disk health (SMART, HOM-70)".'
+            summary: titan's disks are not being scraped at all
+          expr: absent(up{job="smartctl",host="titan"})
+          for: 15m
+          labels:
+            alert_source: vmalert
+            host: titan
+            notify: phone
+            severity: warning

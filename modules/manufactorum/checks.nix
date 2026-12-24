@@ -3954,6 +3954,219 @@
                         alertname: VictoriaLogsRowsDropped
                         exp_alerts: []
               '';
+              # vm-disk-health (HOM-70): each SMART rule fires once on its
+              # synthetic disk. Negative controls: terra's healthy disk (wear
+              # 79, media errors flat at a non-zero 5), sol's power-on hours
+              # rising every minute and the flat normalized value of
+              # attribute 5, and every rising rule just before the rise.
+              diskHealthUnittest = pkgs.writeText "vm-disk-health-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-disk-health.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      # terra: a healthy disk (status 1, no warning, wear 79 just under the
+                      # gate, media errors constant at 5: an old count must not alert) and a
+                      # failing one. Both read, so smartctl_devices=2 matches.
+                      - series: 'up{job="smartctl",host="terra",instance="terra"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_devices{job="smartctl",host="terra",instance="terra"}'
+                        values: '2+0x100'
+                      - series: 'smartctl_device_smart_status{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_device_critical_warning{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
+                        values: '0+0x100'
+                      - series: 'smartctl_device_media_errors{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
+                        values: '5+0x100'
+                      - series: 'smartctl_device_percentage_used{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
+                        values: '79+0x100'
+                      - series: 'smartctl_device_smart_status{job="smartctl",host="terra",instance="terra",device="nvme-bad"}'
+                        values: '0+0x100'
+                      # luna: one NVMe with a critical warning (2, temperature), wear 85, and
+                      # media errors 3 -> 4 at 10m. No `up` series: luna is absent.
+                      - series: 'smartctl_devices{job="smartctl",host="luna",instance="luna"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_device_smart_status{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_device_critical_warning{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
+                        values: '2+0x100'
+                      - series: 'smartctl_device_percentage_used{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
+                        values: '85+0x100'
+                      - series: 'smartctl_device_media_errors{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
+                        values: '3+0x9 4+0x90'
+                      # sol: a SATA disk whose reallocated (5) and pending (197) raw counts
+                      # rise at 10m; power-on hours (9) rise every minute and the normalized
+                      # value of 5 stays flat: neither may alert.
+                      - series: 'up{job="smartctl",host="sol",instance="sol"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_devices{job="smartctl",host="sol",instance="sol"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_device_smart_status{job="smartctl",host="sol",instance="sol",device="ata-disk"}'
+                        values: '1+0x100'
+                      - series: 'smartctl_device_attribute{job="smartctl",host="sol",instance="sol",device="ata-disk",attribute_id="5",attribute_name="Reallocated_Sector_Ct",attribute_flags_short="PO--CK",attribute_flags_long="prefailure,updated_online,event_count,auto_keep",attribute_value_type="raw"}'
+                        values: '0+0x9 1+0x90'
+                      - series: 'smartctl_device_attribute{job="smartctl",host="sol",instance="sol",device="ata-disk",attribute_id="5",attribute_name="Reallocated_Sector_Ct",attribute_flags_short="PO--CK",attribute_flags_long="prefailure,updated_online,event_count,auto_keep",attribute_value_type="value"}'
+                        values: '100+0x100'
+                      - series: 'smartctl_device_attribute{job="smartctl",host="sol",instance="sol",device="ata-disk",attribute_id="197",attribute_name="Current_Pending_Sector",attribute_flags_short="-O--CK",attribute_flags_long="updated_online,event_count,auto_keep",attribute_value_type="raw"}'
+                        values: '0+0x9 2+0x90'
+                      - series: 'smartctl_device_attribute{job="smartctl",host="sol",instance="sol",device="ata-disk",attribute_id="9",attribute_name="Power_On_Hours",attribute_flags_short="-O--CK",attribute_flags_long="updated_online,event_count,auto_keep",attribute_value_type="raw"}'
+                        values: '1000+1x100'
+                      # titan: the scrape fails, and before that two disks were configured
+                      # but only one reported a status.
+                      - series: 'up{job="smartctl",host="titan",instance="titan"}'
+                        values: '0+0x100'
+                      - series: 'smartctl_devices{job="smartctl",host="titan",instance="titan"}'
+                        values: '2+0x100'
+                      - series: 'smartctl_device_smart_status{job="smartctl",host="titan",instance="titan",device="nvme-only"}'
+                        values: '1+0x100'
+                    alert_rule_test:
+                      - eval_time: 4m
+                        alertname: SmartDeviceFailing
+                        exp_alerts: []
+                      - eval_time: 6m
+                        alertname: SmartDeviceFailing
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: terra
+                              instance: terra
+                              device: nvme-bad
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "terra disk nvme-bad fails its SMART health check"
+                              description: "smartctl reports the overall SMART health of nvme-bad on terra as FAILED: the drive itself predicts failure. Back up what lives on it now (Longhorn replicas, etcd, Garage, the ZFS pool on titan) and plan the replacement. Details: `smartctl -x /dev/disk/by-id/nvme-bad` on terra; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 6m
+                        alertname: SmartNvmeCriticalWarning
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: luna
+                              instance: luna
+                              device: nvme-worn
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "luna NVMe nvme-worn raises a critical warning"
+                              description: "The NVMe critical warning field of nvme-worn on luna is 2 (bits: 1 spare below threshold, 2 temperature, 4 reliability degraded, 8 read-only, 16 volatile backup failed). Read `Critical Warning` in `smartctl -x /dev/disk/by-id/nvme-worn` on luna; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 9m
+                        alertname: SmartReallocatedSectorsIncreasing
+                        exp_alerts: []
+                      - eval_time: 11m
+                        alertname: SmartReallocatedSectorsIncreasing
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: sol
+                              instance: sol
+                              device: ata-disk
+                              attribute_id: "5"
+                              attribute_name: Reallocated_Sector_Ct
+                              attribute_flags_short: PO--CK
+                              attribute_flags_long: prefailure,updated_online,event_count,auto_keep
+                              attribute_value_type: raw
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "sol disk ata-disk reallocated more sectors"
+                              description: "Reallocated_Sector_Ct (SMART 5) of ata-disk on sol rose within 24 hours, to 1: the drive is remapping bad sectors. A steady climb means it is wearing out. Check `smartctl -x /dev/disk/by-id/ata-disk` on sol; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 11m
+                        alertname: SmartPendingSectorsIncreasing
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: sol
+                              instance: sol
+                              device: ata-disk
+                              attribute_id: "197"
+                              attribute_name: Current_Pending_Sector
+                              attribute_flags_short: -O--CK
+                              attribute_flags_long: updated_online,event_count,auto_keep
+                              attribute_value_type: raw
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "sol disk ata-disk has more pending sectors"
+                              description: "Current_Pending_Sector (SMART 197) of ata-disk on sol rose within 24 hours, to 2: sectors the drive could not read and has not yet remapped. Data on them may be lost. Check `smartctl -x /dev/disk/by-id/ata-disk` on sol; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 9m
+                        alertname: SmartNvmeMediaErrorsIncreasing
+                        exp_alerts: []
+                      - eval_time: 11m
+                        alertname: SmartNvmeMediaErrorsIncreasing
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: luna
+                              instance: luna
+                              device: nvme-worn
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "luna NVMe nvme-worn logged new media errors"
+                              description: "Media and Data Integrity Errors of nvme-worn on luna rose within 24 hours, to 4: the controller hit unrecovered data integrity errors. Check `smartctl -x /dev/disk/by-id/nvme-worn` on luna and the kernel log for I/O errors; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 59m
+                        alertname: SmartNvmeWearHigh
+                        exp_alerts: []
+                      - eval_time: 62m
+                        alertname: SmartNvmeWearHigh
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: luna
+                              instance: luna
+                              device: nvme-worn
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "luna NVMe nvme-worn is 85% worn"
+                              description: "Percentage Used of nvme-worn on luna is 85%: the vendor's estimate of how much of the drive's rated endurance is spent. Plan its replacement before 100%. Check `smartctl -x /dev/disk/by-id/nvme-worn` on luna; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 29m
+                        alertname: SmartDeviceUnreadable
+                        exp_alerts: []
+                      - eval_time: 32m
+                        alertname: SmartDeviceUnreadable
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: titan
+                              instance: titan
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "titan's smartctl exporter cannot read every configured disk"
+                              description: "prometheus-smartctl-exporter on titan is configured with 2 disks but reports a SMART status for fewer: a disk is missing, renamed, or smartctl cannot open it. Compare modules/cartographa/_disks.nix with `ls -l /dev/disk/by-id/` and read `journalctl -u prometheus-smartctl-exporter` on titan; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 16m
+                        alertname: SmartExporterDown
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: titan
+                              instance: titan
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "titan's smartctl exporter is not answering"
+                              description: "The scrape of titan:9633 has failed for over 15 minutes, so its disks are unwatched: the host is down, prometheus-smartctl-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/disk-health.nix); docs/manual.md \"Disk health (SMART, HOM-70)\"."
+                      - eval_time: 16m
+                        alertname: SmartExporterAbsent
+                        exp_alerts:
+                          - exp_labels:
+                              job: smartctl
+                              host: luna
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              summary: "luna's disks are not being scraped at all"
+                              description: "No target for job=smartctl, host=luna exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md \"Disk health (SMART, HOM-70)\"."
+              '';
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -3996,6 +4209,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
                 cp ${breakglassUnittest} breakglass-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=breakglass-unittest.yaml
+                cp ${diskHealthUnittest} disk-health-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=disk-health-unittest.yaml
 
                 # Run the production writer on a kubeconfig with a synthetic
                 # 10-day cert. A bad read must not refresh the published check.

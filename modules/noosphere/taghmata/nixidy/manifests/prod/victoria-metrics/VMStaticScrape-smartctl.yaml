@@ -1,0 +1,70 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMStaticScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: smartctl
+  namespace: observability
+spec:
+  jobName: smartctl
+  targetEndpoints:
+    - interval: 60s
+      labels:
+        host: luna
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: luna
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 30s
+      targets:
+        - 192.168.1.232:9633
+    - interval: 60s
+      labels:
+        host: sol
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: sol
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 30s
+      targets:
+        - 192.168.1.42:9633
+    - interval: 60s
+      labels:
+        host: terra
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: terra
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 30s
+      targets:
+        - 192.168.1.138:9633
+    - interval: 60s
+      labels:
+        host: titan
+      path: /metrics
+      relabelConfigs:
+        - action: replace
+          regex: .*
+          replacement: titan
+          sourceLabels:
+            - __address__
+          targetLabel: instance
+      scheme: http
+      scrapeTimeout: 30s
+      targets:
+        - 192.168.1.11:9633

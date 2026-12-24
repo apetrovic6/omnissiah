@@ -57,6 +57,13 @@ let
 
   nodeExporterPort = 9100;
   blockyProxyPort = 4001;
+  smartctlExporterPort = 9633;
+
+  # Hosts running the smartctl exporter (modules/rites/disk-health.nix), the
+  # live ones only.
+  diskHosts = builtins.filter (name: cartographa.hosts ? ${name}) (
+    builtins.attrNames cartographa.disks
+  );
 
   meta = {
     inherit namespace;
@@ -913,6 +920,35 @@ in
         }
       ) resolvers
     )
+    // lib.optionalAttrs (diskHosts != [ ]) {
+      # SMART (HOM-70): one job for every bare-metal host, `host` names the
+      # machine; the rules are vm-disk-health in _custom-rules.nix.
+      smartctl = {
+        metadata = meta;
+        spec = {
+          jobName = "smartctl";
+          targetEndpoints = map (host: {
+            targets = [ "${cartographa.hosts.${host}.ip}:${toString smartctlExporterPort}" ];
+            labels = { inherit host; };
+            interval = "60s";
+            # The exporter runs smartctl during the scrape when its cache is
+            # older than a minute.
+            scrapeTimeout = "30s";
+            scheme = "http";
+            path = "/metrics";
+            relabelConfigs = [
+              {
+                action = "replace";
+                sourceLabels = [ "__address__" ];
+                regex = ".*";
+                replacement = host;
+                targetLabel = "instance";
+              }
+            ];
+          }) diskHosts;
+        };
+      };
+    }
     // lib.optionalAttrs (builtins.elem "titan" lanHosts) {
       titan-incus = {
         metadata = meta;
