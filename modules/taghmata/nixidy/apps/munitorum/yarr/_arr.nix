@@ -3,15 +3,18 @@
 # (./default.nix declares the database and role).
 #
 #   (import ./_arr.nix { name = "radarr"; port = 7878; description = "Pvr"; auth.native = "..."; })
+#   (import ./_arr.nix { name = "bazarr"; port = 6767; description = "..."; sso.groups = [ "admin" ]; })
 {
   name,
   # Port the application listens on.
   port,
   # Shown on the Glance dashboard.
   description,
-  # The Ingress's auth mode: `{ native = "<why>"; }` or `{ public = "<why>"; }`
-  # (_modules/ingress.nix). No default, so each app states its own.
-  auth,
+  # The Ingress's auth mode (_modules/ingress.nix), exactly one of
+  # `auth.native = "<why>"`, `auth.public = "<why>"` or `sso.groups = [ ... ]`.
+  # Each app states its own: with none, the Ingress check fails the render.
+  auth ? { },
+  sso ? null,
   title ? lib.toSentenceCase name,
   # Prefix of the application's environment variables (<prefix>__POSTGRES__HOST).
   envPrefix ? lib.toUpper name,
@@ -298,7 +301,7 @@ in
       port = 80;
       tlsSecret = "${name}-tls";
       protect = true;
-      inherit auth;
+      inherit auth sso;
       glance = {
         name = title;
         icon = "di:${name}";

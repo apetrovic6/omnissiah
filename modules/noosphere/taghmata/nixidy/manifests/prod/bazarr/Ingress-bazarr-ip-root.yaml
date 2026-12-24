@@ -12,6 +12,7 @@ metadata:
     glance/parent: bazarr
     glance/url: https://bazarr.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: yarr-sso-admin@kubernetescrd
   name: bazarr-ip-root
   namespace: yarr
 spec:
