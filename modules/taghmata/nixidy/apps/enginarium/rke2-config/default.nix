@@ -21,7 +21,8 @@
       # (_modules/ingress.nix `outside`), so routing to a machine outside the
       # cluster never depends on the LAN resolvers. The joiner carries the indentation
       # the lines need inside the YAML block below; interpolated text is not
-      # re-indented by Nix.
+      # re-indented by Nix. `omnissiah.internal` here and in the zone below is
+      # cartographa's lan.domain, spelled out (modules/cartographa/_chart.nix).
       machineHosts = builtins.concatStringsSep "\n          " (
         map (name: "${cartographa.hosts.${name}.ip} ${name}.omnissiah.internal") (
           builtins.attrNames cartographa.hosts

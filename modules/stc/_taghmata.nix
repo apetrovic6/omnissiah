@@ -326,7 +326,8 @@ in
                 # The API VIP and its name (HOM-232), so kubectl can verify the
                 # apiserver whichever node holds it. Changing these rewrites
                 # the rke2-server unit and regenerates the serving cert: one
-                # server at a time, etcd 3/3 between.
+                # server at a time, etcd 3/3 between. The domain is cartographa's
+                # lan.domain, spelled out (modules/cartographa/_chart.nix).
                 "--tls-san=${vip}"
                 "--tls-san=k8s.omnissiah.internal"
                 # Spegel, RKE2's embedded registry mirror, on every node

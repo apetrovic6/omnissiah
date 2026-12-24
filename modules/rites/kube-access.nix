@@ -57,6 +57,7 @@ let
           {
             name = "taghmata";
             cluster = {
+              # cartographa's lan.domain, spelled out (modules/cartographa/_chart.nix).
               server = "https://k8s.omnissiah.internal:6443";
               certificate-authority = "${./_kube-access/taghmata-server-ca.crt}";
             };

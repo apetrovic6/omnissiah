@@ -3,7 +3,8 @@
 # `tofunix`, from the same pinned providers and lock file.
 #
 #   conduits.nix  the RouterOS provider and the relic it logs in with
-#   router.nix    what tofunix manages on the hAP ax3
+#   router.nix    the hAP ax3's identity
+#   dhcp.nix      its LAN DHCP from cartographa, staged disabled
 #
 # Its own state, not the estate's: the RouterOS provider calls the router
 # while it is being configured, so with the router in the estate's state every
@@ -34,6 +35,7 @@ in
     ../patterns/reliquary.nix
     ./conduits.nix
     ./router.nix
+    ./dhcp.nix
   ];
 
   # tofunix's module has no option for `terraform.encryption`, and its

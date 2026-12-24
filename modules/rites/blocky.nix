@@ -66,7 +66,7 @@
       # The cluster's CoreDNS answers the same zone the same way
       # (modules/taghmata/nixidy/apps/enginarium/rke2-config/default.nix).
       internalMappings = mapAttrs' (
-        name: host: nameValuePair "${name}.omnissiah.internal" host.ip
+        name: host: nameValuePair "${name}.${self.lib.lan.domain}" host.ip
       ) self.lib.hosts;
 
       nrdFile = "/var/lib/blocky-nrd/nrd.wildcard.txt";
