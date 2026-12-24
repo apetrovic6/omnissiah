@@ -1,5 +1,7 @@
-# HOM-121: Zot (project-zot/zot) as a TRIAL registry next to Harbor. One Go
-# binary, no database. Nothing here changes Harbor, the RKE2 registries or CI.
+# HOM-121: Zot (project-zot/zot), the cluster's registry: the pull-through cache
+# the nodes use after Spegel (rke2/rke2-registry-cache.nix), the homelab/ images,
+# and the rust-app-template products' images (../../../../_products.nix), which
+# move here from Harbor. One Go binary, no database.
 #
 # nixhelm has no zot chart, so this follows the raw-resource pattern of
 # apps/lexicanum/searxng: a Deployment and Service plus the `ingresses` helper
@@ -7,10 +9,20 @@
 # carries the UI, search, sync and metrics extensions. Pull-through for docker.io
 # and ghcr.io is on-demand; anonymous reads are limited to the repositories
 # listed below.
-{ ... }: {
+{ lib, ... }: {
   nixidy.envs.prod.apps.zot =
     { config, ... }:
     let
+      # Each product pushes to `<name>/**` as its own user `<name>-ci`, minted by
+      # reliquary/zot (zot-product-<name>).
+      products = import ../../../../_products.nix;
+      # Top-level prefixes zot uses for itself: a product of the same name would
+      # get push rights there.
+      reservedPrefixes = [
+        "homelab"
+        "docker.io"
+        "ghcr.io"
+      ];
       namespace = "zot";
       domain = config.noosphere.domain;
       labels = {
@@ -34,6 +46,11 @@
           # objects self-contained so a pod replacement can discard local state.
           dedupe = false;
           gc = true;
+          # No `retention` yet: old product tags stay. In v2.1.24
+          # `retention.dryRun = true` stops ALL garbage collection, in every
+          # repository, for as long as it is set (pkg/storage/gc/gc.go), so a
+          # retention policy comes as its own time-boxed step (docs/manual.md
+          # "Zot push users", Retention).
           storageDriver = {
             name = "s3";
             region = "main";
@@ -49,8 +66,9 @@
           # Let `docker push` store Docker-format images.
           compat = [ "docker2s2" ];
           auth.htpasswd.path = "/etc/zot-auth/htpasswd";
-          # Two users, full access; no anonymousPolicy => anonymous denied,
-          # and no defaultPolicy => any other authenticated user denied too.
+          # Two owners (ci, manjo) with full access; no anonymousPolicy =>
+          # anonymous denied, and no defaultPolicy => any other authenticated
+          # user (a product's `<name>-ci`) denied too, except on its own prefix.
           # Zot applies the most specific matching pattern, so a repository
           # with its own entry repeats the push policy.
           accessControl.repositories =
@@ -112,7 +130,33 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
-            };
+            }
+            # The products (../../../../_products.nix): `<name>-ci` may push to
+            # `<name>/**` and nowhere else, because `**` lists only ci and
+            # manjo. No delete, as with Harbor's robots: retention prunes. A
+            # `public` product is read anonymously, so the kubelet needs no
+            # pull secret, as on Harbor.
+            // lib.mapAttrs' (
+              name: product:
+              assert lib.assertMsg (
+                !(builtins.elem name reservedPrefixes)
+              ) "zot: product '${name}' is a repository prefix zot already uses for itself";
+              lib.nameValuePair "${name}/**" (
+                {
+                  policies = owners ++ [
+                    {
+                      users = [ "${name}-ci" ];
+                      actions = [
+                        "read"
+                        "create"
+                        "update"
+                      ];
+                    }
+                  ];
+                }
+                // lib.optionalAttrs (product.public or false) { anonymousPolicy = [ "read" ]; }
+              )
+            ) products;
         };
         log.level = "info";
         extensions = {
@@ -178,9 +222,11 @@
         inherit namespace;
         createNamespace = true;
 
-        # The htpasswd push credential, minted by reliquary/zot (`clan vars
-        # generate terra --generator zot-push-auth`). Only the htpasswd key is
-        # mounted into the pod; username/password stay in the Secret for the owner.
+        # The ci/manjo logins, minted by reliquary/zot (docs/manual.md "Zot
+        # push users"). Never `clan vars generate --generator zot-push-auth`:
+        # with --generator clan runs the full closure and rotates both, even
+        # without --regenerate. Only the htpasswd key is mounted into the pod;
+        # username/password stay in the Secret for the owner.
         sopsSecrets = [ pushAuth ];
 
         resources.configMaps.${configMap} = {
@@ -201,7 +247,14 @@
             strategy.type = "Recreate";
             selector.matchLabels = labels;
             template = {
-              metadata = { inherit labels; };
+              metadata = {
+                inherit labels;
+                # zot reads its config once at start: a changed config (a new
+                # product's rules, say) restarts it. Recreate, so the pull
+                # cache is gone for a few seconds; containerd falls back to
+                # the upstream meanwhile.
+                annotations."checksum/config" = builtins.hashString "sha256" (builtins.toJSON zotConfig);
+              };
               spec = {
                 securityContext = {
                   runAsNonRoot = true;
@@ -363,7 +416,7 @@
             name = "Zot";
             # Zot's own logo (white disc), pinned to the deployed version.
             icon = "https://zotregistry.dev/v2.1.24/assets/images/logo.svg";
-            description = "OCI registry trial (next to Harbor)";
+            description = "OCI registry";
             id = "zot";
             parent = "zot";
             category = "platform";

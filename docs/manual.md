@@ -343,6 +343,112 @@ loop (memory: forceConflicts on rke2-gateway-api-crd and the other two).
 on one node is shared without them, and a tag planted in one node's
 containerd is trusted by the rest. Pin images by digest.
 
+### Zot push users
+
+zot (`apps/scriptorium/zot`) logs users in from one htpasswd file. Each holder's
+password has its own clan vars generator in `modules/taghmata/reliquary/zot`,
+and a combiner joins their lines. Adding or rotating one holder never changes
+another.
+
+| Generator | Holds | Who reads it |
+|---|---|---|
+| `zot-push-auth` | `ci` (the owner's push user for images built by hand) and `manjo` (UI/CLI login) | the owner: Secret `zot-push-auth`, keys `username`/`password`, `manjo-username`/`manjo-password` |
+| `zot-product-<p>`, one per product in `modules/taghmata/_products.nix` | `<p>-ci`, which may push to `<p>/**` only | OpenTofu: a sops document (`username`, `password`) that fabricata puts in the product repo's action secrets |
+| `zot-auth` | nothing random: the lines of all of the above, joined and checked by `zot-htpasswd-join` | zot, as Secret `zot-auth`, key `htpasswd` |
+
+Each holder's generator also keeps its lines in a clan secret named `htpasswd`.
+It is not deployed. It exists because a generator can read another one's files
+(`dependencies`, `$in/<generator>/<file>`) only if clan can decrypt them, and the
+documents are encrypted to the cluster's key or the owner's. `checks.zot-htpasswd-join`
+tests the join on fake lines. Until zot mounts `zot-auth` (the step after the
+vars exist), it still reads `zot-push-auth`'s own `htpasswd` key.
+
+**Access.** `**` lists only `ci` and `manjo`, and zot uses the longest pattern
+that matches. So `<p>-ci` can read, create and update `<p>/**` and nothing else:
+not `homelab/`, and not the pull-through cache every node trusts. Never give a
+product the `ci` login. A product with `public = true` is readable anonymously,
+as on Harbor, so the kubelet needs no pull secret. A product must not be named
+like one of zot's own prefixes (`homelab`, `docker.io`, `ghcr.io`); evaluation
+refuses it. zot applies `anonymousPolicy` only to requests with no login. So a
+product's CI logged in as `<p>-ci` gets 403 on `docker.io/**`; it must pull base
+images without logging in to zot.
+
+**Owner steps:**
+
+- **Adding a product:** add it to `_products.nix`, then `clan vars generate terra`.
+  Only `zot-product-<p>` is missing, so only it and its dependent `zot-auth`
+  run. Commit the vars, re-render, and sync zot. A changed config restarts zot
+  through its `checksum/config` annotation. Then run tofunix for the repo's
+  secrets.
+- **Rotating one:** `clan vars generate terra --regenerate --generator zot-product-<p>`
+  (or `zot-push-auth`). clan re-runs `zot-auth`, a dependent; the rest keep
+  their values.
+- **Removing one:** drop it from `_products.nix`, delete
+  `vars/shared/zot-product-<p>`, then
+  `clan vars generate terra --regenerate --generator zot-auth`. After a removal
+  nothing is missing, so clan would not re-run the combiner by itself.
+- **Never `clan vars generate --generator zot-push-auth`** unless you mean to
+  rotate ci and manjo. With `--generator`, clan always runs that generator
+  (full closure), `--regenerate` or not.
+
+**Seeding `zot-push-auth/htpasswd`.** `zot-push-auth` gained its `htpasswd`
+file after its passwords were minted. The file was seeded from the live Secret
+in the same change (HOM-121), so the change never reached master unseeded.
+
+While the file is missing, **anything that runs the generators regenerates
+`zot-push-auth` and rotates ci and manjo**. That includes `clan vars generate`,
+`clan machines update`, `clan machines build`, `clan machines install` and a
+flash: each runs every missing generator of every machine, whichever machine it
+targets.
+
+If the file is ever missing again (say, deleted by hand), seed it before running
+any of them. Run this in the checkout that will carry the commit:
+
+```sh
+h="$(kubectl --context default -n zot get secret zot-push-auth -o jsonpath='{.data.htpasswd}' | base64 -d)" \
+  && [ "$(printf '%s\n' "$h" | grep -cE '^(ci|manjo):\$2[aby]\$')" -eq 2 ] \
+  && printf '%s\n' "$h" | clan vars set terra zot-push-auth/htpasswd
+unset h
+```
+
+The count guard stops an empty or partial read from being stored.
+
+**Checking the seed.** `clan vars set` commits what it writes. So check the
+commit, not `git status`:
+- `git show --stat HEAD` should be `vars: update zot-push-auth/htpasswd for
+  machine terra`, touching only `vars/shared/zot-push-auth/htpasswd/`.
+- `git diff HEAD~1 -- vars/shared/zot-push-auth/zot-push-auth` should be empty:
+  the Secret did not change.
+- `clan vars get terra zot-push-auth/htpasswd | cut -d: -f1` should print `ci`
+  and `manjo`.
+
+If the `kubectl` half failed anyway and an empty value was stored, the combiner
+refuses it (no accepted line), so nothing reaches zot. **Re-run the seed**, which
+overwrites the file. Do not `--regenerate`: that rotates ci and manjo.
+
+**Retention (not on yet).** zot keeps every product tag for now. A retention
+policy is a later, time-boxed step:
+1. Add `storage.retention` for the product repositories only, with
+   `dryRun = true`.
+2. Read zot's `module=retention` decisions for a few days. Check them again
+   after a pod restart, because the metadata DB is rebuilt from S3.
+3. Turn `dryRun` off.
+
+Two v2.1.24 behaviours to know before starting:
+- **`retention.dryRun = true` stops ALL garbage collection**, in every
+  repository: no orphan blobs, untagged manifests or stale uploads are deleted
+  anywhere while it is set (`pkg/storage/gc/gc.go`). The Garage bucket only
+  grows. Keep the dry run short, and put its end date in the commit that starts
+  it.
+- **`pulledWithin` also keeps anything *pushed* within that window**
+  (`PullTimestamp` or `PushTimestamp` after the cut-off, `pkg/retention/rules.go`).
+  With `mostRecentlyPushedCount = 10` plus `pulledWithin = "720h"`, the cap of 10
+  only bites on tags older than 30 days.
+
+A repository that no policy matches keeps every tag (`homelab/`, the pull-through
+cache). A tag that matches no `keepTags` entry is deleted, but an empty
+`patterns` list matches every tag.
+
 ### Scheduler scoring (request headroom)
 
 RKE2 runs kube-scheduler with no `--config` (default profile). For **scoring**
