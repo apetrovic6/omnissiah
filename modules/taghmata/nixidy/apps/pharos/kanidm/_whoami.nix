@@ -80,6 +80,7 @@ in
     service = proxy;
     port = 80;
     tlsSecret = "${whoami}-tls";
+    auth.native = "the backend is oauth2-proxy (sso-kanidm), logging in against Kanidm";
   };
 
   resources.deployments.${whoami}.spec = {

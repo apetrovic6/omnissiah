@@ -2,13 +2,16 @@
 # Service and an Ingress, storing its data in the shared pg-yarr cluster
 # (./default.nix declares the database and role).
 #
-#   (import ./_arr.nix { name = "radarr"; port = 7878; description = "Pvr"; })
+#   (import ./_arr.nix { name = "radarr"; port = 7878; description = "Pvr"; auth.native = "..."; })
 {
   name,
   # Port the application listens on.
   port,
   # Shown on the Glance dashboard.
   description,
+  # The Ingress's auth mode: `{ native = "<why>"; }` or `{ public = "<why>"; }`
+  # (_modules/ingress.nix). No default, so each app states its own.
+  auth,
   title ? lib.toSentenceCase name,
   # Prefix of the application's environment variables (<prefix>__POSTGRES__HOST).
   envPrefix ? lib.toUpper name,
@@ -295,6 +298,7 @@ in
       port = 80;
       tlsSecret = "${name}-tls";
       protect = true;
+      inherit auth;
       glance = {
         name = title;
         icon = "di:${name}";

@@ -152,6 +152,7 @@
           service = "grafana";
           port = 80;
           tlsSecret = "grafana-tls";
+          auth.native = "Grafana's own login, the local admin only; Pocket ID OIDC is still to do (HOM-76)";
           glance = {
             name = "Grafana";
             icon = "di:grafana";

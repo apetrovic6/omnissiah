@@ -64,6 +64,7 @@ in
         tlsSecret
         ;
       inherit (shipping) host;
+      auth.native = "vmauth checks each shipping machine's own VMUser credentials, and only POST reaches it";
       annotations."traefik.ingress.kubernetes.io/router.priority" = "10";
       paths = map (path: {
         inherit path;

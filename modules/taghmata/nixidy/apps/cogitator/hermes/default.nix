@@ -23,6 +23,7 @@
           port = 9119;
           host = "hermes.${domain}";
           tlsSecret = "hermes-tls";
+          auth.native = "Hermes' own OIDC login against Pocket ID, admins only";
           glance = {
             name = "Hermes";
             icon = "di:hermes-agent-alt-light";

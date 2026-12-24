@@ -115,6 +115,7 @@ in
       service = "seerr";
       port = 80;
       tlsSecret = "seerr-tls";
+      auth.native = "Seerr's own login (Plex, Jellyfin or local users)";
       protect = true;
       glance = {
         name = "Seerr";

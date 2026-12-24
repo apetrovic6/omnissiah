@@ -18,6 +18,8 @@
       objectStoreName = "yarr-object-store";
 
       arr = args: import ./_arr.nix (args // { inherit lib; });
+      # The Servarr apps' Ingress auth mode (_modules/ingress.nix).
+      servarrLogin = "Servarr forms login, set in config.xml on its config volume (not in this repo)";
     in
     {
       imports = [
@@ -31,6 +33,7 @@
           name = "radarr";
           port = 7878;
           description = "Pvr";
+          auth.native = servarrLogin;
           # Lower case here and upper case on the others. Kept as deployed: the
           # variable names are part of the rendered Deployment.
           envPrefix = "radarr";
@@ -44,6 +47,7 @@
           name = "sonarr";
           port = 8989;
           description = "Pvr";
+          auth.native = servarrLogin;
           # 7-day usage: memory p95 246 Mi / max 273 Mi, CPU p90 0.059 cores.
           resources = {
             requests.cpu = "60m";
@@ -54,6 +58,7 @@
           name = "lidarr";
           port = 8686;
           description = "Music collection manager";
+          auth.native = servarrLogin;
           # 7-day usage: memory p95 254 Mi / max 278 Mi, CPU p90 0.075 cores.
           resources = {
             requests.cpu = "80m";
@@ -64,6 +69,7 @@
           name = "prowlarr";
           port = 9696;
           description = "Indexer Management";
+          auth.native = servarrLogin;
           mediaLibrary = false;
           # 7-day usage: memory p95 156 Mi / max 188 Mi, CPU p90 0.051 cores.
           resources = {
@@ -75,6 +81,7 @@
           name = "bazarr";
           port = 6767;
           description = "Subtitle manager";
+          auth.public = "no login yet (HOM-76)";
           dbEnv = "bazarr";
           # Python, not .NET: no GC tuning (HOM-139).
           dotnetGcTuning = false;

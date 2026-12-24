@@ -184,6 +184,7 @@ in
       service = "aurral";
       port = 80;
       tlsSecret = "aurral-tls";
+      auth.native = "Aurral's own login: Pocket ID OIDC (above) and local users; the Subsonic API at /rest checks its own credentials";
       protect = true;
       glance = {
         name = "Aurral";

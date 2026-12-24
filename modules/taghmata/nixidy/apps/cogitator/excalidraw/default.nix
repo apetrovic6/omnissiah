@@ -62,6 +62,7 @@
           service = "excalidraw";
           port = 80;
           tlsSecret = "excalidraw-tls";
+          auth.public = "no login yet (HOM-76)";
           glance = {
             name = "Excalidraw";
             icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/excalidraw.svg";

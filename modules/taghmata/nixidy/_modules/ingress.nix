@@ -21,6 +21,14 @@
 # `paths`; anything else it cannot express (several hosts) is still written as
 # `resources.ingresses` directly.
 #
+# Every Ingress declares who may use it (HOM-76), with exactly one of the
+# three below; none, or more than one, fails the render naming the Ingress.
+# There is no default, so an app is never left open by omission.
+#
+#   sso.groups = [ "admin" ];       # Pocket ID single sign-on in front
+#   auth.native = "<why>";          # the app does its own login
+#   auth.public = "<why>";          # deliberately open to the LAN and VPN
+#
 # Pocket ID single sign-on in front of the app (oauth2-proxy, apps/pharos/sso;
 # see its README): `sso.groups` lists the Pocket ID groups (keys of
 # ../../_pocketid-groups.nix) allowed in. There is no default, so an Ingress is
@@ -32,7 +40,8 @@
 #   };
 #
 # adds a forwardAuth Middleware `sso-admin` in the Ingress's namespace and the
-# Traefik router annotation that uses it.
+# Traefik router annotation that uses it. `auth.native` and `auth.public` add
+# nothing to the manifests: the reason is for the reader, and the check.
 #
 # `ingressAnnotations`, a module argument, builds the same annotations for a
 # chart that renders its own Ingress and only takes annotations as a value.
@@ -200,6 +209,24 @@ let
           }
         );
       };
+      # The other two auth modes; see the header. Each needs a reason.
+      auth = mkOption {
+        default = { };
+        type = types.submodule {
+          options = {
+            native = mkOption {
+              type = types.nullOr types.nonEmptyStr;
+              default = null;
+              description = "Why there is no SSO in front: the app does its own login (OIDC, accounts, keys).";
+            };
+            public = mkOption {
+              type = types.nullOr types.nonEmptyStr;
+              default = null;
+              description = "Why it is deliberately open to everyone who reaches the LAN Traefik.";
+            };
+          };
+        };
+      };
       service = mkOption {
         type = types.str;
         description = "Service that receives the traffic.";
@@ -254,12 +281,32 @@ let
     };
   };
 
+  # The auth modes an Ingress sets; exactly one is allowed.
+  authModes =
+    ingress:
+    lib.optional (ingress.sso != null) "sso.groups"
+    ++ lib.optional (ingress.auth.native != null) "auth.native"
+    ++ lib.optional (ingress.auth.public != null) "auth.public";
+
   module = { config, ... }: {
     options.ingresses = mkOption {
       type = types.attrsOf ingressType;
       default = { };
       description = "Single-host Traefik ingresses of this application.";
     };
+
+    config.assertions = lib.mapAttrsToList (
+      ingressName: ingress:
+      let
+        modes = authModes ingress;
+      in
+      {
+        assertion = lib.length modes == 1;
+        message = "ingresses.${ingressName} must declare its auth with exactly one of sso.groups, auth.native or auth.public; it sets ${
+          if modes == [ ] then "none" else lib.concatStringsSep " and " modes
+        } (docs/manual.md \"Cluster applications\")";
+      }
+    ) config.ingresses;
 
     config.resources.ingresses = lib.mapAttrs (_: ingress: {
       metadata = {

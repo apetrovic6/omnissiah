@@ -49,6 +49,7 @@
           host = idmHost;
           service = idm; # The Service kaniop creates for the Kanidm resource.
           port = "https";
+          auth.native = "Kanidm is the identity provider: its own login";
           # `issuer` defaults to true: cert-manager's ingress-shim issues the
           # Certificate into `tlsSecret` from the Ingress host. The same secret
           # fronts Traefik's re-encrypt and is mounted into the Kanidm pod.

@@ -149,6 +149,7 @@
           service = "oauth2-proxy";
           port = 80;
           tlsSecret = "sso-auth-tls";
+          auth.native = "oauth2-proxy's own /oauth2 endpoints: the SSO login itself";
           glance = {
             name = "Sign out";
             icon = "di:pocket-id";
@@ -175,6 +176,7 @@
           # The certificate is requested by sso-auth.
           issuer = false;
           tlsSecret = "sso-auth-tls";
+          auth.public = "only redirects / to Pocket ID's own page, which every user may see";
           annotations."traefik.ingress.kubernetes.io/router.middlewares" =
             "${namespace}-sso-auth-root@kubernetescrd";
         };

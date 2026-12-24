@@ -194,6 +194,7 @@ in
       service = "sabnzbd";
       port = 80;
       tlsSecret = "sabnzbd-tls";
+      auth.native = "SABnzbd's own access control decides; today it refuses every request through Traefik (X-Forwarded-For with verify_xff_header off)";
       protect = true;
       glance = {
         name = "sabnzbd";

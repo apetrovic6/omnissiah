@@ -177,6 +177,7 @@
           inherit namespace host port;
           service = "davical";
           tlsSecret = "davical-tls";
+          auth.native = "DAViCal's own CalDAV/CardDAV login";
           glance = {
             name = "DAViCal";
             # glance-k8s does not resolve mdi: shorthands.

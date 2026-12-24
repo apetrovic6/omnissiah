@@ -197,6 +197,7 @@
           inherit namespace host port;
           service = "figcraft";
           tlsSecret = "figcraft-tls";
+          auth.public = "no accounts by design: a share link or join code is the access (see the top of this file)";
           glance = {
             name = "FigCraft";
             # dashboard-icons (di:) has no FigCraft; selfh.st does.

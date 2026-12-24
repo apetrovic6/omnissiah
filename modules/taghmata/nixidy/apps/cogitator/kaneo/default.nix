@@ -207,6 +207,7 @@
             port
             ;
           tlsSecret = "kaneo-tls";
+          auth.native = "Kaneo's own accounts (Better Auth)";
           glance = {
             name = "Kaneo";
             # dashboard-icons (di:) has no Kaneo; selfh.st does. glance-k8s
