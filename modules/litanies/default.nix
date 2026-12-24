@@ -40,6 +40,7 @@ in
       lab
       obsidian
       backup
+      disks
       ;
 
     # The nix-eph fleet settings and slot inventory.

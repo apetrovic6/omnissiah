@@ -10,6 +10,8 @@ chart
 
   noosphere = import ./_noosphere-values.nix;
   lab = import ./_lab.nix;
+  # The disks SMART monitoring reads, see ./_disks.nix.
+  disks = import ./_disks.nix;
   obsidian = import ./_obsidian.nix;
   vars = import ./_vars.nix;
   ownerAgePq = import ./_owner-age-pq.nix;

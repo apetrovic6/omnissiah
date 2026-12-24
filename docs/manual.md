@@ -666,6 +666,83 @@ databases, run `kubectl --context default -n trivy-system scale deployment/trivy
 In-flight Jobs can finish; existing reports stop refreshing. To resume, scale
 back to `1` or sync the app. Do not delete the report CRDs to pause scanning.
 
+## Disk health (SMART, HOM-70)
+
+The bare-metal hosts run `smartd` and `prometheus-smartctl-exporter`
+(`modules/rites/disk-health.nix`, imported by the `base` role):
+
+- **terra, luna and sol** each have a Kingston SFYRD2000G (boot and etcd) and
+  a WD Red SN700 (storage).
+- **titan** has its Crucial T500, which holds root and the ZFS pool `tank`.
+
+All of them are NVMe.
+
+The VMs are not covered, because their virtio disks have no SMART. Neither is
+servitor (eMMC) or the workstations. pve, cerberus's Proxmox host, is not
+NixOS. The USB sticks terra, luna and sol report as `/dev/sda` are left out on
+purpose.
+
+**One list.** `modules/cartographa/_disks.nix` maps each host to its
+`/dev/disk/by-id/` paths. The NixOS module switches itself on for the hosts
+listed there. The VictoriaMetrics scrape (`VMStaticScrape smartctl`,
+job=`smartctl`, label `host`) and the `SmartExporterAbsent` rules come from the
+same list. To add a disk, add its path from the host's `facter.json`. Eval fails
+if a listed path is not in the host's facter report, so re-capture
+`facter.json` after a disk swap.
+
+**smartd** monitors only the listed disks (no DEVICESCAN), with every
+notification off. What it finds goes to the journal. Alerting is done by
+VictoriaMetrics.
+
+**The exporter** listens on :9633. The firewall admits only the cluster node
+IPs, the same list as node_exporter. A scrape of the vmagent pod's own node
+arrives from the pod IP, and Calico accepts it before the NixOS firewall
+(`FELIX_DEFAULTENDPOINTTOHOSTACTION=ACCEPT`). The exporter has one limit to
+know about. A disk that never reads emits no series; `SmartDeviceUnreadable`
+catches that case. A disk that fails after a good read keeps showing its last
+good values until the exporter restarts.
+
+**Alerts** are in the `vm-disk-health` VMRule:
+
+| Alert | Severity | Meaning |
+|---|---|---|
+| `SmartDeviceFailing` | critical | The drive's own SMART health check says FAILED |
+| `SmartNvmeCriticalWarning` | critical | The NVMe critical warning field is non-zero: spare below threshold, over temperature, reliability degraded, read-only, or volatile backup failed |
+| `SmartNvmeMediaErrorsIncreasing` | phone | Media and Data Integrity Errors rose within 24 h |
+| `SmartNvmeWearHigh` | phone | Percentage Used is at or over 80 |
+| `SmartReallocatedSectorsIncreasing`, `SmartPendingSectorsIncreasing` | phone | ATA attributes 5 or 197 rose within 24 h. No SATA disk is listed today |
+| `SmartDeviceUnreadable` | phone | The exporter has fewer status series than configured disks |
+| `SmartExporterDown`, `SmartExporterAbsent` | phone | The scrape fails, or the host has no target at all |
+
+"Rose" means higher than its own minimum over the last 24 hours. A disk with
+old errors does not page when it is first scraped, and an alert clears 24
+hours after the last rise. The unit test is in
+`modules/manufactorum/checks.nix` (`victoria-metrics-shadow`,
+`diskHealthUnittest`).
+
+**When one fires.** On the host:
+
+```sh
+smartctl -x /dev/disk/by-id/<device>     # the device label is the name after by-id/
+journalctl -u smartd -u prometheus-smartctl-exporter
+```
+
+For a failing or worn disk, find what lives on it first:
+
+- **The Kingston:** etcd and the root filesystem.
+- **The SN700:** `/mnt/storage`, with Longhorn, Garage and swap.
+- **titan:** everything, its guests included.
+
+Then plan the replacement, one node at a time.
+
+**After a deploy**, check that the exporter answers from a cluster node:
+
+```sh
+curl -s http://<host-ip>:9633/metrics | grep '^smartctl_device_smart_status'
+```
+
+In Grafana, `smartctl_device_smart_status` should show all seven disks.
+
 ## Working with it
 
 ```sh
