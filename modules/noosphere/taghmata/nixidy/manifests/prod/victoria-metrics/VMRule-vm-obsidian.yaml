@@ -12,6 +12,7 @@ spec:
         - alert: ObsidianVaultUnhealthy
           annotations:
             description: '{{ $labels.name }} has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u {{ $labels.name }}` on stygies.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#obsidian-sync-hom-53
             summary: An Obsidian agent vault on stygies needs attention
           expr: node_systemd_unit_state{job="stygies-node",name=~"(livesync-watchdog|obsidian-history|obsidian-perms)-.+[.]service",state="failed"} == 1
           for: 10m

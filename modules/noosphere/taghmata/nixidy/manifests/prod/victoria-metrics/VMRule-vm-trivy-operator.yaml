@@ -12,6 +12,7 @@ spec:
         - alert: TrivyRunningImageFixableCritical
           annotations:
             description: '{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} is running in {{ $labels.namespace }} with {{ $value }} Critical vulnerabilities that have a fixed version. Its VulnerabilityReport lists them; the Grafana "Trivy Operator" dashboard has the overview.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#trivy-operator-hom-222
             summary: '{{ $labels.image_repository }}: {{ $value }} fixable Critical CVEs'
           expr: |
             count by (namespace, image_registry, image_repository, image_digest) (
@@ -39,6 +40,7 @@ spec:
         - alert: TrivyRunningImageHigh
           annotations:
             description: '{{ $labels.image_registry }}/{{ $labels.image_repository }}@{{ $labels.image_digest }} has {{ $value }} High findings and is running in {{ $labels.namespace }}. Review its VulnerabilityReport during triage.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#trivy-operator-hom-222
             summary: '{{ $labels.image_repository }} has High vulnerabilities'
           expr: |
             (

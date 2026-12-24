@@ -12,6 +12,7 @@ spec:
         - alert: KubeContainerOOMKilled
           annotations:
             description: 'The container restarted and its last termination reason is OOMKilled: it hit its memory limit and the kernel killed it. Check `kubectl --context default -n {{ $labels.namespace }} describe pod {{ $labels.pod }}` (Last State, limits) and `kubectl --context default -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous`. Raise the container''s memory limit or fix the leak; if it repeats, look at what changed in the workload.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled
           expr: |
             increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[10m]) > 0
@@ -27,6 +28,7 @@ spec:
         - alert: KubePodPressureEvicted
           annotations:
             description: The kubelet evicted this pod under node pressure (MemoryPressure/DiskPressure); the pod is left in phase Failed with reason Evicted. This is NOT a descheduler eviction (those delete the pod and are alerted by DeschedulerEvictionSpike). The alert fires for the first hour after the eviction and then resolves on its own, but the Failed pod object stays until deleted. Find the node with `kubectl --context default -n {{ $labels.namespace }} get pod {{ $labels.pod }} -o wide`, check `kubectl --context default describe node <node>` for the pressure condition and `kubectl --context default top nodes`, then delete the pod (`kubectl --context default -n {{ $labels.namespace }} delete pod {{ $labels.pod }}`); its controller reschedules it.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} was evicted by node pressure
           expr: |
             kube_pod_status_reason{job="kube-state-metrics",reason="Evicted"} == 1
@@ -42,6 +44,7 @@ spec:
         - alert: KubeNodeMemoryPressure
           annotations:
             description: 'The kubelet on {{ $labels.node }} reports MemoryPressure for over 5 minutes: it is evicting pods to reclaim memory. Check `kubectl --context default describe node {{ $labels.node }}` (conditions, allocatable, allocated resources) and `kubectl --context default top nodes` / `top pods -A --sort-by=memory`. Requests on terra/luna/sol run close to allocatable (KubeMemoryOvercommit); a node above its actual memory is eviction territory.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: Node {{ $labels.node }} has MemoryPressure
           expr: kube_node_status_condition{job="kube-state-metrics",condition="MemoryPressure",status="true"} == 1
           for: 5m
@@ -52,6 +55,7 @@ spec:
         - alert: KubeNodeMemoryOverAllocatable
           annotations:
             description: 'node_memory_MemAvailable_bytes on {{ $labels.node }} has been under 5% of the kubelet''s allocatable memory for 15 minutes: the node is using more memory than Kubernetes thinks it can schedule, so the kubelet will evict or the kernel will OOM regardless of requests. Check `kubectl --context default top nodes` and `top pods -A --sort-by=memory`, and node_memory_MemAvailable_bytes in Grafana; move workload off the node or lower requests/limits elsewhere.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: Node {{ $labels.node }} has under 5% of allocatable memory available
           expr: |
             (
@@ -68,6 +72,7 @@ spec:
         - alert: KubeAPIServerGCPressure
           annotations:
             description: Go-managed memory on {{ $labels.instance }} has stayed at or above 95% of GOMEMLIMIT while GC exceeded 0.4 cycles/s and process CPU exceeded 0.75 cores for 15 minutes. Compare watch payload throughput by resource (apiserver_watch_events_sizes_sum) and node memory headroom (node_memory_MemAvailable_bytes) before changing the limit.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: Kubernetes API server {{ $labels.instance }} has sustained Go GC pressure
           expr: |
             (
@@ -85,6 +90,7 @@ spec:
         - alert: NodeFilesystemFullIn4Days
           annotations:
             description: 'predict_linear over 6 h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} ({{ $labels.device }}) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: '{{ $labels.instance }} {{ $labels.mountpoint }} is predicted to fill within 4 days'
           expr: |
             (
@@ -108,6 +114,7 @@ spec:
         - alert: ClanNodeFilesystemSpaceFillingUp
           annotations:
             description: predict_linear over 6 h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} ({{ $labels.device }}) crossing zero within 24 hours while available is already under 15%. Check `df -h {{ $labels.mountpoint }}` and `du -xh --max-depth=2 {{ $labels.mountpoint }} | sort -h | tail` on {{ $labels.host }}; nix store/gc margins, runner workspaces and /var/lib volumes are the usual suspects. cerberus has its own CerberusFilesystemSpaceFillingUp; cluster nodes are covered by the ported NodeFilesystemSpaceFillingUp.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: '{{ $labels.host }} {{ $labels.mountpoint }} is predicted to fill within 24 hours'
           expr: |
             (
@@ -133,6 +140,7 @@ spec:
         - alert: NodeBootSpaceLow
           annotations:
             description: '/boot on {{ $labels.instance }} ({{ $labels.device }}) has under 25% available space: NixOS generations accumulate kernels and initrds there, and a full /boot fails switch-to-configuration/bootctl updates. Check `bootctl list` and `df -h /boot` on the host, remove old generations (`nix-collect-garbage -d` or `nix-env --delete-generations` plus the boot entry cleanup the host''s boot setup documents), and keep at least two good generations.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#capacity-alerts
             summary: '{{ $labels.instance }} /boot is under 25% free'
           expr: |
             node_filesystem_avail_bytes{job=~"node-exporter|cerberus-node|enginseer-node|phalanx-node|ryza-node|servitor-node|stygies-node|titan-node|alfrost-node|cypramundi-node",mountpoint="/boot"}

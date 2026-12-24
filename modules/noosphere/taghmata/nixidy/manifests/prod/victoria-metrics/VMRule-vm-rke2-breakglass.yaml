@@ -11,7 +11,8 @@ spec:
       rules:
         - alert: RKE2AdminKubeconfigExpiring
           annotations:
-            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass (HOM-162)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
           expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="mars"}) - time() <= 30 * 24 * 3600
           labels:
@@ -21,6 +22,7 @@ spec:
         - alert: RKE2AdminKubeconfigCheckUnavailable
           annotations:
             description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
           expr: |
             absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="mars"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="mars"})
@@ -32,7 +34,8 @@ spec:
             severity: warning
         - alert: RKE2AdminKubeconfigExpiring
           annotations:
-            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass (HOM-162)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
           expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="phobos"}) - time() <= 30 * 24 * 3600
           labels:
@@ -42,6 +45,7 @@ spec:
         - alert: RKE2AdminKubeconfigCheckUnavailable
           annotations:
             description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
           expr: |
             absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="phobos"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="phobos"})
@@ -53,7 +57,8 @@ spec:
             severity: warning
         - alert: RKE2AdminKubeconfigExpiring
           annotations:
-            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass".
+            description: Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md "Etcd restore path and break-glass (HOM-162)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired
           expr: max by (job, node) (rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="terra"}) - time() <= 30 * 24 * 3600
           labels:
@@ -63,6 +68,7 @@ spec:
         - alert: RKE2AdminKubeconfigCheckUnavailable
           annotations:
             description: Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#etcd-restore-path-and-break-glass-hom-162
             summary: No fresh RKE2 break-glass kubeconfig check on {{ $labels.node }}
           expr: |
             absent(rke2_admin_kubeconfig_expiry_timestamp_seconds{job="node-exporter",node="terra"}) or absent(rke2_admin_kubeconfig_check_timestamp_seconds{job="node-exporter",node="terra"})

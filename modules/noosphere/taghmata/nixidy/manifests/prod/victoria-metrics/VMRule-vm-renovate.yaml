@@ -12,6 +12,7 @@ spec:
         - alert: RenovateRunFailed
           annotations:
             description: renovate.service is failed on {{ $labels.instance }}. Check `journalctl -u renovate` on ryza; `sudo systemctl start renovate` retries.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#renovate
             summary: The weekly Renovate run on ryza failed
           expr: node_systemd_unit_state{job="ryza-node",name="renovate.service",state="failed"} == 1
           for: 10m

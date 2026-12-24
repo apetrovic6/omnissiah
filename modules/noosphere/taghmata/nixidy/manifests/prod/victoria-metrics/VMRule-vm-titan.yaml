@@ -12,6 +12,7 @@ spec:
         - alert: ClanNodeTargetDown
           annotations:
             description: 'The scrape of 192.168.1.11:9100 has failed for over 5 minutes: the host is down, prometheus-node-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/node-exporter.nix).'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: titan is not answering its metrics scrape
           expr: up{job="titan-node"} == 0
           for: 5m
@@ -22,6 +23,7 @@ spec:
         - alert: ClanNodeTargetAbsent
           annotations:
             description: 'No target for job=titan-node exists in the VMAgent configuration: check VMStaticScrape titan-node in observability.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: titan is not being scraped at all
           expr: absent(up{job="titan-node"})
           for: 5m
@@ -34,6 +36,7 @@ spec:
         - alert: IncusInstanceDrift
           annotations:
             description: The reconciler reports but does not apply this change. Compare the expanded Incus config (or list of managed VMs) with machines/titan/instances.nix.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-hypervisor-titan-disk-limits
             summary: Incus VM {{ $labels.exported_instance }} has {{ $labels.category }} drift on titan
           expr: incus_reconcile_drift_info{job="titan-node",category!="cpu_memory_pending_restart"} == 1
           for: 15m
@@ -43,6 +46,7 @@ spec:
         - alert: IncusInstanceRestartPending
           annotations:
             description: Reboot the guest (drain it first if it's a k8s node); a reboot from inside the guest is enough. See docs/manual.md "Incus CPU and memory changes".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-cpu-and-memory-changes
             summary: Incus VM {{ $labels.exported_instance }} needs a reboot to get its new vCPU/memory
           expr: incus_reconcile_drift_info{job="titan-node",category="cpu_memory_pending_restart"} == 1
           for: 15m
@@ -52,6 +56,7 @@ spec:
         - alert: IncusReconcileFailed
           annotations:
             description: Check `journalctl -u incus-reconcile.service` on titan.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-hypervisor-titan-disk-limits
             summary: Incus reconcile on titan exited with status {{ $value }}
           expr: incus_reconcile_last_exit_status{job="titan-node"} != 0
           for: 15m
@@ -61,6 +66,7 @@ spec:
         - alert: IncusReconcileStale
           annotations:
             description: The last success is older than 30 minutes or missing. Check `incus-reconcile.timer`, `journalctl -u incus-reconcile.service` and the node_exporter textfile.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-hypervisor-titan-disk-limits
             summary: Incus reconcile on titan has no recent success
           expr: |
             (time() - incus_reconcile_last_success_timestamp_seconds{job="titan-node"} > 1800)
@@ -75,6 +81,7 @@ spec:
         - alert: TitanZfsPoolDegraded
           annotations:
             description: Run `zpool status tank` on titan and inspect the affected devices.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-hypervisor-titan-disk-limits
             summary: Titan ZFS pool {{ $labels.zpool }} is {{ $labels.state }}
           expr: node_zfs_zpool_state{job="titan-node",zpool="tank",state!="online"} > 0
           for: 2m
@@ -84,6 +91,7 @@ spec:
         - alert: TitanZfsPoolSpaceHigh
           annotations:
             description: The physical pool is below its 20% free-space floor. Check `zpool list tank` and review snapshot and dataset growth before writing more data.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#incus-hypervisor-titan-disk-limits
             summary: Titan ZFS pool tank is over 80% full
           expr: |
             titan_zpool_allocated_bytes{job="titan-node",zpool="tank"}

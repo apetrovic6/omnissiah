@@ -748,6 +748,267 @@ In Grafana, `smartctl_device_smart_status` should show all seven disks.
 health, wear, media errors, temperature and power-on time, now and over time,
 by host and device.
 
+## Alert runbooks
+
+Our own alerts carry a `runbook_url` that links to a section of this manual
+(HOM-85). The table is `sections` in
+`modules/taghmata/nixidy/apps/augur/victoria-metrics/_runbooks.nix`, which
+maps each rule set to a heading. The upstream kube-prometheus alerts keep
+their runbooks.prometheus-operator.dev links. Rule sets with a home elsewhere
+point there: the backup alerts at [Monitoring](#monitoring) under Backups
+(the garage-backup metadata ones at
+[Garage-backup metadata restore](#garage-backup-metadata-restore-hom-251)),
+SMART at [Disk health](#disk-health-smart-hom-70), and the titan Incus and
+ZFS alerts at
+[Incus hypervisor (titan) & disk limits](#incus-hypervisor-titan-disk-limits).
+The sections below cover the rest. The `victoria-metrics-shadow` check fails
+when a critical alert has no `runbook_url`, or when a link or a
+`docs/manual.md "<section>"` citation names no unique heading. So rename a
+heading only together with the table, and never reuse a heading's text.
+
+### Host availability alerts
+
+`ClanNodeTargetDown`, `CerberusTargetDown`: the scrape of `<host>:9100`
+(node_exporter) has failed for 5 minutes (3 on cerberus). In order:
+
+1. Is the host up? Try ssh, or look at its console.
+2. Run `systemctl status prometheus-node-exporter` on it.
+3. Does its firewall still admit the cluster node the VMAgent pod runs on
+   (`modules/rites/node-exporter.nix`)?
+
+`ClanNodeTargetAbsent`, `CerberusTargetAbsent`: VMAgent has no target for
+`job=<host>-node` at all. Check `VMStaticScrape <host>-node` in
+`observability` (`_scrapes.nix`).
+
+For an off-site host, the scrape goes through servitor's proxy; see
+[Off-site metrics (HOM-11)](#off-site-metrics-hom-11).
+
+Cerberus also has its own disk and unit alerts:
+- `CerberusFilesystemAlmostFull`: above 95%, where Postgres, Forgejo and the
+  nix daemon start failing writes.
+- `CerberusFilesystemHighUsage` and `CerberusFilesystemSpaceFillingUp`:
+  look first at nix store/gc margins, runner workspaces and `/var/lib`
+  container volumes.
+- `CerberusSystemdUnitFailed`: read the unit's journal, fix it, then
+  `systemctl reset-failed <unit>`.
+- `CerberusMemoryPressure`: under 10% of memory available for 15 minutes.
+
+### Blocky alerts
+
+Blocky runs on cerberus, ryza and servitor. Each serves metrics through
+`blocky-metrics-proxy` on :4001 (`modules/rites/blocky.nix`).
+
+- `BlockyAllInstancesDown` (critical): no resolver was scraped for 2 minutes.
+  First tell "no DNS" apart from "no scrape": run
+  `dig @192.168.1.105 example.org` from a LAN machine.
+  - If DNS fails, restart `blocky` on the resolvers.
+  - If DNS works, the scrape path is broken: the proxy, the firewall
+    (`metricsProxy.sources`) or VMAgent.
+- `BlockyInstanceDown`: one resolver is gone. Clients fail over, so DNS
+  still works, but redundancy is lost. Check
+  `systemctl status blocky blocky-metrics-proxy` on the host. If
+  `dig @<host>` answers, the proxy or the firewall is at fault, not DNS.
+- `BlockyBlockingDisabled`: re-enable blocking with
+  `curl -X GET http://127.0.0.1:4000/api/blocking/enable` on the host, or
+  restart `blocky.service`.
+- `BlockyDenylist*TooSmall` and `BlockyDenylist*Missing`: a list failed to
+  download or parse. Read `journalctl -u blocky` and check
+  `blocky_failed_downloads_total`. For nrd, also check `blocky-nrd.service`,
+  which converts the list into `/var/lib/blocky-nrd`.
+- `BlockyHelperUnitFailed`: if `blocky-nrd` fails, the nrd list goes stale
+  (the previous file is kept). `blocky-querylog-watchdog` fails on purpose
+  when Postgres refuses Blocky's login. Fix the cause, then run
+  `systemctl reset-failed <unit>`.
+
+### etcd alerts
+
+etcd is scraped on :2381 of every `role=control-plane` node, as `job=etcd`. The `etcd_on` helper and
+the member checks are in
+[Phase 1 — Health, backups and workload quiesce (30–45 min)](#phase-1-health-backups-and-workload-quiesce-30-45-min):
+`etcd member list -w table`, `etcd endpoint status --cluster -w table` and
+`etcd endpoint health --cluster`.
+
+- `etcdNoLeader` (critical): a member has had no leader for a minute. This
+  usually means an etcd outage or a network partition, and the apiserver may
+  already be failing. Run `endpoint health`, then `journalctl -u rke2-server`
+  on that node.
+- `etcdMembersDown`: a member is not scraped. Quorum survives one member
+  down, but not two. Check `kubectl --context default get nodes`,
+  `endpoint health`, and `journalctl -u rke2-server` on the node.
+- `etcdHighFsyncDurations` (warning above 0.5 s p99, critical above 1 s) and
+  `etcdHighCommitDurations`: the datastore disk cannot keep up. Check
+  `iostat`, SMART ([Disk health](#disk-health-smart-hom-70)) and what else
+  writes there. The CI slots on luna, sol and terra are a known cause; see
+  [The fsync sampler](#the-fsync-sampler).
+- `etcdHighNumberOfLeaderChanges`: correlate the elections with node load
+  and the fsync alerts.
+- `etcdBackendQuotaLowSpace` (critical, 95%) and `etcdDatabaseQuotaLowSpace`
+  (80%): at the quota, writes stop and the cluster freezes. Defragment
+  (`etcdctl defrag`), or raise the quota.
+
+For a lost quorum or a restore, see
+[Etcd restore path and break-glass (HOM-162)](#etcd-restore-path-and-break-glass-hom-162).
+
+### Garage alerts
+
+Two Garage clusters run in namespace `garage-operator`, with 3 nodes each and
+replication factor 3:
+
+- **garage-main** keeps data and metadata on `local-path`
+  (`/mnt/storage/garage`).
+- **garage-backup** keeps data on the NAS (`synology-nfs`) and metadata on
+  `local-path`.
+
+Inside one of a cluster's pods, `garage status` shows the nodes. The alerts
+carry `garage_cluster`.
+
+- `GarageClusterUnavailable`: quorum is lost, and reads and writes are
+  refused.
+- `GarageStorageNodesMissing` and `GaragePartitionsWithoutQuorum`: fewer
+  nodes are connected or OK than the replication factor. Find the missing
+  pod: `kubectl --context default -n garage-operator get pods -o wide`.
+- `GarageClusterUnhealthy` and `GaragePartitionsUnderReplicated`: the
+  cluster still serves, but it is one node loss away from losing quorum.
+- `GarageTargetDown` and `GarageClusterNotScraped`: the admin endpoint
+  (:3903) of a pod does not answer, or fewer than 3 targets exist.
+- `GarageDiskAlmostFull` (95%) and `GarageDiskCapacityHigh` (85%): writes
+  start failing, and a full metadata volume takes the node out of the
+  cluster. On garage-main, `/mnt/storage` is shared with CNPG, Longhorn, the
+  slot images and swap (`CNPGStorageDiskLow`).
+- `GarageBlockResyncErrors` and `GarageResyncQueueStalled`: blocks fail to
+  resync. Check the node's log and its disk.
+- `GarageBucketQuotaNearing`: the sccache buckets are near their size quota.
+- `GarageDataMarkerMissing`: the `garage-marker` file is gone from a live
+  data directory. On 2026-11-07, hand-deleted blocks went unnoticed until a
+  restart crashlooped. **Do not restart the node.** Restore the marker
+  first, then run `garage repair --yes blocks`.
+- `GarageBlockCountDivergence` and `GarageBlockCensusIncomplete`: the block
+  census (the `*-block-census` workloads) shows nodes holding different
+  block counts, or it has not scanned within an hour.
+
+Keys and buckets: [Garage keys](#garage-keys).
+
+### CNPG alerts
+
+Read the cluster state first:
+`kubectl cnpg status <cluster> -n <namespace> --context default`. The
+`--context` flag goes after the plugin name.
+
+- `CNPGWalHuge` (critical, above 8 GiB) and `CNPGWalLarge` (above 2 GiB):
+  pg_wal is keeping WAL it should recycle. The cause is failing archiving,
+  or a replication slot whose standby is gone. On the primary, run
+  `SELECT slot_name, active, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) FROM pg_replication_slots`.
+  On `local-path-cnpg`, nothing caps the directory, so it grows into
+  `/mnt/storage`.
+- `CNPGReplicationSlotInactive`: a standby is not streaming. Is that
+  instance down, Pending or re-cloning? Nothing bounds the WAL a slot holds.
+- `CNPGWalArchivingFailing` and `CNPGWalArchiveBacklog`: Barman to
+  garage-backup is failing or is too slow. Look at `Last Failed WAL` in the
+  status and the `plugin-barman-cloud` sidecar's log. Then check
+  `GarageClusterUnavailable` and the ObjectStore credentials.
+- `CNPGBackupTooOld`: no base backup in 36 hours. Run
+  `kubectl --context default -n <namespace> get scheduledbackups,backups.postgresql.cnpg.io`.
+- `CNPGStorageDiskCritical` (critical, under 10% free) and
+  `CNPGStorageDiskLow` (under 20%): `/mnt/storage` on the node holds
+  local-path-cnpg, Garage-main, Longhorn replicas, the slot images and swap.
+  When it fills, Postgres PANICs on a full pg_wal. Look for a growing
+  pg_wal first: run `sudo du -sh /mnt/storage/*` on the node.
+- `CNPGLocalPathVolumePending`: the PVC can't be provisioned. Read the
+  reason in
+  `kubectl --context default -n local-path-storage logs deploy/local-path-provisioner`.
+  `config doesn't contain node` means the instance was scheduled outside
+  terra, luna and sol.
+
+Background: [CNPG on local-path (HOM-138)](#cnpg-on-local-path-hom-138).
+
+### VictoriaMetrics self-monitoring
+
+Everything runs in namespace `observability`, and VMSingle and VictoriaLogs
+run on lucius. These alerts watch the alerting path itself, so a quiet phone
+proves nothing while they fire.
+
+- `VictoriaMetricsProberDown`, `VictoriaMetricsProberAbsent` and
+  `VictoriaMetricsProberHeartbeatFailing`: the independent prober posts the
+  30 s Watchdog to VMAlertmanager. If that stops, the hosted healthchecks.io
+  **VictoriaMetrics Watchdog** pages after 5 minutes of silence. Check the
+  prober's Deployment, Service and VMServiceScrape.
+- `VMSingleReadOnlyMode` and `VMSingleNotIngestingSamples`: VMSingle stopped
+  taking writes. Free space on `/mnt/victoria-metrics` fell below 5 GiB, or
+  the filesystem remounted read-only. Also check VMAgent's remoteWrite
+  errors and the NetworkPolicy. `VMSingleLowFreeDiskSpace` warns at 8 GiB.
+- `LuciusDataDiskAlmostFull` (90%), `LuciusDataDiskHighUsage` (80%) and
+  `LuciusDataDiskReadOnly` (ext4 `errors=remount-ro`): these cover
+  `/mnt/victoria-metrics` and `/mnt/victoria-logs`
+  (`machines/lucius/data-disks.nix`). Grow the volume (`vmdata` or `vldata`
+  in `machines/titan/instances.nix`) rather than shortening retention.
+- `VMAgentRemoteWriteErrors` and `VMAgentRemoteWriteQueueHigh`: VMAgent
+  can't push to VMSingle, and its 1 GiB on-disk queue is filling. When the
+  queue is full, the oldest samples are dropped.
+- `VMAgentConfigReloadFailed` and `VMAlertConfigReloadFailed`: a scrape or
+  rule change did not load. Read the pod's log.
+- `VMAlertRuleEvaluationErrors`, `VMAlertNotifiersSendingErrors` and
+  `VMAlertRuleGroupIterationMissed`: rules fail to evaluate, or alerts can't
+  reach VMAlertmanager.
+- `VictoriaMetricsOperatorDown`: the operator's admission webhook fails
+  closed, so VM CR updates are blocked until it is back. Its warnings are
+  `VictoriaMetricsOperatorReconcileErrors`, `VictoriaMetricsOperatorLogErrors`
+  and `VictoriaMetricsOperatorHighQueueDepth`.
+- `VictoriaMetricsBackupOverdue` (no success in 26 h) and
+  `VictoriaMetricsBackupJobFailed`: these watch CronJob
+  `victoria-metrics-backup`, which runs nightly at 03:30 UTC. Read the logs
+  of `gc-stale-snapshots` and `vmbackup-latest`.
+- The weekly rotation `victoria-metrics-backup-weekly` runs on Sundays at
+  04:30 UTC. Its alerts are `VictoriaMetricsBackupWeekly*`.
+
+### Capacity alerts
+
+- `KubeContainerOOMKilled`: the container hit its memory limit. Run
+  `kubectl --context default -n <ns> describe pod <pod>` (Last State,
+  limits) and `logs <pod> -c <container> --previous`. Then raise the limit or
+  fix the leak.
+- `KubePodPressureEvicted`: the kubelet evicted the pod under node pressure.
+  This is not the descheduler. The alert resolves on its own after an hour,
+  but the Failed pod object stays until you delete it. Find the node, check
+  `describe node` and `kubectl --context default top nodes`, then delete the
+  pod so its controller reschedules it.
+- `KubeNodeMemoryPressure`: the kubelet reports MemoryPressure and is
+  evicting pods. `KubeNodeMemoryOverAllocatable`: the node uses more memory
+  than its allocatable, so the kubelet evicts or the kernel OOM-kills
+  whatever the requests say. Check `describe node`, `top nodes` and
+  `top pods -A --sort-by=memory`. Move workload off the node, or lower
+  requests and limits elsewhere. See also
+  [Scheduler scoring (request headroom)](#scheduler-scoring-request-headroom).
+- `KubeAPIServerGCPressure`: the apiserver is at GOMEMLIMIT and its GC is
+  busy. Compare watch payloads (`apiserver_watch_events_sizes_sum`) and the
+  node's memory headroom before you change the limit.
+- `NodeFilesystemFullIn4Days`, `ClanNodeFilesystemSpaceFillingUp`: a
+  filesystem is predicted to fill. Run
+  `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host. The usual
+  suspects are nix store/gc margins, logs, runner workspaces, container
+  volumes and model caches.
+- `NodeBootSpaceLow`: `/boot` is under 25% free. Old generations' kernels
+  fill it, and a full `/boot` makes `switch-to-configuration` fail. Run
+  `bootctl list`, remove old generations, and keep at least two good ones.
+
+### Descheduler alerts
+
+The descheduler runs every 30 minutes. Each run evicts at most 5 pods, and at
+most 3 per node.
+
+- `DeschedulerEvictionSpike`: more than 10 evictions in an hour means
+  back-to-back saturated passes. Run
+  `kubectl --context default -n descheduler logs deploy/descheduler | grep 'Evicted pods'`,
+  and check node memory headroom.
+- `DeschedulerEvictionFailures`: the eviction API refused a pod. The reason
+  is usually a PodDisruptionBudget; `grep -i 'Error evicting'` in the same
+  log shows it.
+- `DeschedulerNotRunning`: the descheduler is not scraped, so the two alerts
+  above can't fire. Run
+  `kubectl --context default -n descheduler get deploy,po`.
+
+The kill switch is
+`kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.
+
 ## Working with it
 
 ```sh
