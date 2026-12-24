@@ -53,6 +53,7 @@ let
     };
     vm-descheduler = "Descheduler alerts";
     vm-disk-health = "Disk health (SMART, HOM-70)";
+    vm-end-of-life = "End-of-life tracking (HOM-191)";
     vm-etcd = "etcd alerts";
     vm-forge-collab-audit = "Forge write-access audit";
     vm-garage = "Garage alerts";

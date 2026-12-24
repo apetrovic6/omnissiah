@@ -1,0 +1,113 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-end-of-life
+  namespace: observability
+spec:
+  groups:
+    - name: end-of-life
+      rules:
+        - alert: EndOfLifeApproaching
+          annotations:
+            description: 'Forgejo 17.0 reaches end of life on 2027-01-28 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: cerberus (NixOS), the forgejo app (chart forgejo). The newest 17.0 release is 17.0.4. What to do: Upgrade Forgejo (the cluster''s forgejo chart, cerberus''s pkgs.forgejo) to a supported release, preferably an LTS; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: Forgejo 17.0 reaches end of life on 2027-01-28, within 90 days
+          expr: vector(time()) > 1793318400 <= 1798502400
+          labels:
+            alert_source: vmalert
+            cycle: "17.0"
+            notify: phone
+            product: forgejo
+            severity: warning
+        - alert: EndOfLifeImminent
+          annotations:
+            description: 'Forgejo 17.0 reaches end of life on 2027-01-28 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: cerberus (NixOS), the forgejo app (chart forgejo). The newest 17.0 release is 17.0.4. Upgrade now. What to do: Upgrade Forgejo (the cluster''s forgejo chart, cerberus''s pkgs.forgejo) to a supported release, preferably an LTS; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: 'Forgejo 17.0 reaches end of life on 2027-01-28: within 30 days, or already past'
+          expr: vector(time()) > 1798502400
+          labels:
+            alert_source: vmalert
+            cycle: "17.0"
+            product: forgejo
+            severity: critical
+        - alert: EndOfLifeApproaching
+          annotations:
+            description: 'Kubernetes (RKE2) 1.37 reaches end of life on 2027-10-28 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: RKE2 1.37 on every taghmata node. The newest 1.37 release is 1.37.4. What to do: Move RKE2 to the next minor in modules/taghmata/rke2/_version.nix, one minor per step, control plane first, node by node; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: Kubernetes (RKE2) 1.37 reaches end of life on 2027-10-28, within 90 days
+          expr: vector(time()) > 1816905600 <= 1822089600
+          labels:
+            alert_source: vmalert
+            cycle: "1.37"
+            notify: phone
+            product: kubernetes
+            severity: warning
+        - alert: EndOfLifeImminent
+          annotations:
+            description: 'Kubernetes (RKE2) 1.37 reaches end of life on 2027-10-28 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: RKE2 1.37 on every taghmata node. The newest 1.37 release is 1.37.4. Upgrade now. What to do: Move RKE2 to the next minor in modules/taghmata/rke2/_version.nix, one minor per step, control plane first, node by node; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: 'Kubernetes (RKE2) 1.37 reaches end of life on 2027-10-28: within 30 days, or already past'
+          expr: vector(time()) > 1822089600
+          labels:
+            alert_source: vmalert
+            cycle: "1.37"
+            product: kubernetes
+            severity: critical
+        - alert: EndOfLifeApproaching
+          annotations:
+            description: 'PostgreSQL 17 reaches end of life on 2029-11-08 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: cerberus (NixOS), cypramundi (NixOS). The newest 17 release is 17.12. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: PostgreSQL 17 reaches end of life on 2029-11-08, within 90 days
+          expr: vector(time()) > 1881014400 <= 1886198400
+          labels:
+            alert_source: vmalert
+            cycle: "17"
+            notify: phone
+            product: postgresql
+            severity: warning
+        - alert: EndOfLifeImminent
+          annotations:
+            description: 'PostgreSQL 17 reaches end of life on 2029-11-08 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: cerberus (NixOS), cypramundi (NixOS). The newest 17 release is 17.12. Upgrade now. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: 'PostgreSQL 17 reaches end of life on 2029-11-08: within 30 days, or already past'
+          expr: vector(time()) > 1886198400
+          labels:
+            alert_source: vmalert
+            cycle: "17"
+            product: postgresql
+            severity: critical
+        - alert: EndOfLifeApproaching
+          annotations:
+            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG harbor/pg-harbor-rev2, CNPG kaneo/pg-kaneo, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: PostgreSQL 18 reaches end of life on 2030-11-14, within 90 days
+          expr: vector(time()) > 1913068800 <= 1918252800
+          labels:
+            alert_source: vmalert
+            cycle: "18"
+            notify: phone
+            product: postgresql
+            severity: warning
+        - alert: EndOfLifeImminent
+          annotations:
+            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG harbor/pg-harbor-rev2, CNPG kaneo/pg-kaneo, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. Upgrade now. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: 'PostgreSQL 18 reaches end of life on 2030-11-14: within 30 days, or already past'
+          expr: vector(time()) > 1918252800
+          labels:
+            alert_source: vmalert
+            cycle: "18"
+            product: postgresql
+            severity: critical
+        - alert: EndOfLifeDatesStale
+          annotations:
+            description: modules/cartographa/_eol-dates.json was fetched on 2026-12-24. Dates endoflife.date announced since then (many cycles have none until the next release) are not alerted on. Run `nix run .#eol-dates`, then render and commit; docs/manual.md "End-of-life tracking (HOM-191)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
+            summary: The end-of-life dates are over 60 days old
+          expr: vector(time()) > 1803254400
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

@@ -20,6 +20,9 @@
         # smartd + smartctl exporter, only on the hosts with disks in
         # modules/cartographa/_disks.nix (modules/rites/disk-health.nix).
         self.nixosModules.disk-health
+        # Checks this host against modules/cartographa/_eol.nix (HOM-191,
+        # modules/rites/end-of-life.nix).
+        self.nixosModules.end-of-life
         self.nixosModules.forgejo-ephemeral-fleet
         # Tiles on the Glance Services page (modules/rites/dashboard.nix).
         self.nixosModules.dashboard
