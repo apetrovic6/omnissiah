@@ -360,8 +360,8 @@ Each holder's generator also keeps its lines in a clan secret named `htpasswd`.
 It is not deployed. It exists because a generator can read another one's files
 (`dependencies`, `$in/<generator>/<file>`) only if clan can decrypt them, and the
 documents are encrypted to the cluster's key or the owner's. `checks.zot-htpasswd-join`
-tests the join on fake lines. Until zot mounts `zot-auth` (the step after the
-vars exist), it still reads `zot-push-auth`'s own `htpasswd` key.
+tests the join on fake lines. The zot pod mounts only `zot-auth`'s `htpasswd`.
+`zot-push-auth`'s own `htpasswd` key is left in its Secret, unused.
 
 **Access.** `**` lists only `ci` and `manjo`, and zot uses the longest pattern
 that matches. So `<p>-ci` can read, create and update `<p>/**` and nothing else:
@@ -377,9 +377,9 @@ images without logging in to zot.
 
 - **Adding a product:** add it to `_products.nix`, then `clan vars generate terra`.
   Only `zot-product-<p>` is missing, so only it and its dependent `zot-auth`
-  run. Commit the vars, re-render, and sync zot. A changed config restarts zot
-  through its `checksum/config` annotation. Then run tofunix for the repo's
-  secrets.
+  run. Commit the vars, re-render, and sync zot. A changed config or htpasswd
+  restarts zot through its `checksum/config` and `checksum/htpasswd`
+  annotations. Then run tofunix for the repo's secrets.
 - **Rotating one:** `clan vars generate terra --regenerate --generator zot-product-<p>`
   (or `zot-push-auth`). clan re-runs `zot-auth`, a dependent; the rest keep
   their values.

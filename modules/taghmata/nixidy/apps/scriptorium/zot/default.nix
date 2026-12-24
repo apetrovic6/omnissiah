@@ -11,7 +11,7 @@
 # listed below.
 { lib, ... }: {
   nixidy.envs.prod.apps.zot =
-    { config, ... }:
+    { config, vars, ... }:
     let
       # Each product pushes to `<name>/**` as its own user `<name>-ci`, minted by
       # reliquary/zot (zot-product-<name>).
@@ -29,6 +29,9 @@
         app = "zot";
       };
       pushAuth = "zot-push-auth";
+      # The one htpasswd zot reads: every holder's lines, joined by
+      # reliquary/zot's combiner.
+      zotAuth = "zot-auth";
       s3Secret = "zot-s3-secret-key";
       # Keep the new pod paired with its S3 config during cutover and rollback.
       configMap = "zot-s3-config";
@@ -222,12 +225,16 @@
         inherit namespace;
         createNamespace = true;
 
-        # The ci/manjo logins, minted by reliquary/zot (docs/manual.md "Zot
-        # push users"). Never `clan vars generate --generator zot-push-auth`:
-        # with --generator clan runs the full closure and rotates both, even
-        # without --regenerate. Only the htpasswd key is mounted into the pod;
-        # username/password stay in the Secret for the owner.
-        sopsSecrets = [ pushAuth ];
+        # The logins, minted by reliquary/zot (docs/manual.md "Zot push
+        # users"). The pod mounts only zot-auth's `htpasswd`: ci, manjo and
+        # every product's `<name>-ci`. zot-push-auth stays for the owner to
+        # read ci's and manjo's username/password. Never
+        # `clan vars generate --generator zot-push-auth`: with --generator clan
+        # runs that generator and rotates both, even without --regenerate.
+        sopsSecrets = [
+          pushAuth
+          zotAuth
+        ];
 
         resources.configMaps.${configMap} = {
           metadata = {
@@ -254,6 +261,10 @@
                 # cache is gone for a few seconds; containerd falls back to
                 # the upstream meanwhile.
                 annotations."checksum/config" = builtins.hashString "sha256" (builtins.toJSON zotConfig);
+                # Likewise a new htpasswd: the sops-encrypted var changes
+                # exactly when the combiner runs (a product added, removed or
+                # rotated), as with obsidian's checksum/couchdb-admin.
+                annotations."checksum/htpasswd" = builtins.hashFile "sha256" (vars.shared zotAuth zotAuth);
               };
               spec = {
                 securityContext = {
@@ -271,7 +282,7 @@
                   {
                     name = "auth";
                     secret = {
-                      secretName = pushAuth;
+                      secretName = zotAuth;
                       items = [
                         {
                           key = "htpasswd";
