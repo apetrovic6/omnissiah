@@ -26,11 +26,9 @@
       applications.trivy-operator = {
         inherit namespace;
         createNamespace = true;
-        # First rollout is explicit. SSA also avoids large CRD last-applied annotations.
-        syncPolicy = {
-          autoSync.enable = false;
-          syncOptions.serverSideApply = true;
-        };
+        # Automated sync, the repo default (the first rollout was manual). SSA avoids large CRD
+        # last-applied annotations.
+        syncPolicy.syncOptions.serverSideApply = true;
 
         resources.persistentVolumeClaims.${javaCache}.spec = {
           # Lucius has NFS CSI but no Longhorn CSI. Scan pods need to mount this
