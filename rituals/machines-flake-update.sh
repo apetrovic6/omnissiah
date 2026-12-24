@@ -3,8 +3,15 @@ set -euo pipefail
 
 case "$1" in
   update)
-    # CUDA is moved manually after its upstream CI uploads the new builds.
-    inputs=$(jq -r '. as $lock | .nodes[$lock.root].inputs | keys[] | select(. != "cuda-packages")' flake.lock)
+    # update [input ...]: the named root inputs (flake-bump), or by default
+    # every one but CUDA, which is moved manually after its upstream CI
+    # uploads the new builds.
+    shift
+    if [ $# -gt 0 ]; then
+      inputs=$(printf '%s\n' "$@")
+    else
+      inputs=$(jq -r '. as $lock | .nodes[$lock.root].inputs | keys[] | select(. != "cuda-packages")' flake.lock)
+    fi
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       # Resolve inputs separately to retry transient GitHub API errors without
@@ -104,7 +111,7 @@ case "$1" in
     ' <(git show "$2:flake.lock") flake.lock
     ;;
   *)
-    echo 'usage: machines-flake-update.sh update|commit|ancestry BASE|publish|changes BASE' >&2
+    echo 'usage: machines-flake-update.sh update [INPUT...]|commit|ancestry BASE|publish|changes BASE' >&2
     exit 2
     ;;
 esac

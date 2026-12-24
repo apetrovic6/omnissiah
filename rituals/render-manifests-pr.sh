@@ -48,10 +48,8 @@ summary=$(mktemp)
 trap 'rm -f "$summary"' EXIT
 
 echo "::group::regenerate CRD option modules"
-nix run --no-update-lock-file .#gen-crd
-# The generator writes nixfmt-style output, but not necessarily what this
-# nixfmt version prints; `nix fmt` keeps the committed files stable.
-nix fmt --no-update-lock-file -- "$GENERATED"
+# gen-crd and nix fmt, as the lock checks run them (check-locked-render.sh).
+bash rituals/check-locked-render.sh crd
 # New option files are invisible to Git flakes until tracked. Commit them
 # before rendering so it evaluates the exact sources that will be published.
 if [ -n "$(git status --porcelain -- "$GENERATED")" ]; then
@@ -66,7 +64,7 @@ if [ -n "${RENDER_STAGE_FILE:-}" ]; then
   printf '%s\n' render >"$RENDER_STAGE_FILE"
 fi
 echo "::group::render $ENV_NAME"
-nix run --no-update-lock-file ".#render-$ENV_NAME"
+bash rituals/check-locked-render.sh render "$ENV_NAME"
 echo "::endgroup::"
 
 if [ ! -s "$summary" ] && [ -z "$(git status --porcelain -- "$MANIFESTS" "$GENERATED")" ]; then

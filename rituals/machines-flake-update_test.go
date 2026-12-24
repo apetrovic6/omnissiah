@@ -19,6 +19,18 @@ const (
 	newRev    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
+// The scripts the fixture repository holds: the producer, the render it runs,
+// the shared nixidy commands and flake-bump.
+var rituals = []string{"machines-flake-update.sh", "render-manifests-pr.sh", "check-locked-render.sh", "flake-bump.sh"}
+
+func ritualPaths() []string {
+	paths := make([]string, len(rituals))
+	for i, name := range rituals {
+		paths[i] = "rituals/" + name
+	}
+	return paths
+}
+
 type workflowStep struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
@@ -162,7 +174,7 @@ func TestWorkflowAlertAndSecretScope(t *testing.T) {
 type fixture struct {
 	t                              *testing.T
 	repo, pushed, output, attempts string
-	posts                          string
+	posts, ancestry                string
 	base                           string
 	env                            map[string]string
 }
@@ -206,17 +218,18 @@ func setup(t *testing.T, mode string) *fixture {
 	f := &fixture{
 		t: t, repo: filepath.Join(top, "repo"), pushed: filepath.Join(top, "pushed"),
 		output: filepath.Join(top, "outputs"), attempts: filepath.Join(top, "attempts"),
-		posts: filepath.Join(top, "posts"),
+		posts: filepath.Join(top, "posts"), ancestry: filepath.Join(top, "ancestry"),
 	}
 	f.env = map[string]string{
 		"PATH": bin + ":" + os.Getenv("PATH"), "PUSHED": f.pushed, "GIT_REAL": git,
 		"HOME": top, "LC_ALL": "C", "ATTEMPTS": f.attempts, "POSTS": f.posts,
-		"GITHUB_OUTPUT": f.output, "CI_PUSH_TOKEN": "fixture-push-token", "MODE": mode,
+		"ANCESTRY_LOG": f.ancestry, "GITHUB_OUTPUT": f.output, "CI_PUSH_TOKEN": "fixture-push-token", "MODE": mode,
 		"RENDER_DESCRIPTION_FILE": filepath.Join(top, "description"),
 		"RUNNER_TEMP":             top, "RENDER_STAGE_FILE": filepath.Join(top, "flake-render-stage"),
 		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+		"MANIFEST": manifest, "RENDERS": filepath.Join(top, "renders"),
 	}
-	for _, name := range []string{"machines-flake-update.sh", "render-manifests-pr.sh"} {
+	for _, name := range rituals {
 		writeScript(filepath.Join(f.repo, "rituals", name), read(t, name))
 	}
 	write(t, filepath.Join(f.repo, manifest), "  helm.sh/chart: app-1.0.0\n")
@@ -254,7 +267,8 @@ case "$*" in
   'flake update --option max-connection-attempts 3 dep')
     if [ "$MODE" != unchanged ]; then
       sed -i 's/%s/%s/g; s/dep_old/dep_new/g' flake.lock
-    fi ;;
+    fi
+    [ "$MODE" != update-touches ] || echo touched >>"$MANIFEST" ;;
   'flake update --option max-connection-attempts 3 alias') ;;
   'flake update --option max-connection-attempts 3 cuda-packages') ;;
   'flake update --option max-connection-attempts 3 z-later') [ "$MODE" != partial ] ;;
@@ -267,6 +281,7 @@ case "$*" in
     fi
     [ "$MODE" != ancestry-failure ] ;;
   'run --no-update-lock-file .#gen-crd')
+    [ "$MODE" != crd-failure ] || exit 1
     if [ "$MODE" != lock-only ]; then
       mkdir -p '%s'; echo '{}' >'%s/chart.nix'
     fi ;;
@@ -275,16 +290,47 @@ case "$*" in
     [ "$MODE" != render-failure ] || exit 1
     if [ "$MODE" != lock-only ]; then
       git cat-file -e HEAD:'%s/chart.nix' || exit 31
-      echo '  helm.sh/chart: app-2.0.0' >'%s'
+      [ "$MODE" = crd-only ] || echo '  helm.sh/chart: app-2.0.0' >'%s'
     fi
     if [ "$MODE" = render-leftovers ]; then echo '{}' >'%s/leftover.nix'; fi ;;
+  'build --no-update-lock-file --no-link .#nixidyChecks.x86_64-linux.prod')
+    if [ "$MODE" = verify-failure ]; then
+      echo 'fixture: the drift check failed' >&2
+      exit 1
+    fi ;;
+  'log --no-update-lock-file .#nixidyChecks.x86_64-linux.prod')
+    # The drift check's own log: only a stale render has one here.
+    [ "$MODE" = verify-failure ] || exit 1
+    echo 'Render them with: nix run .#render-prod' ;;
+  'run --no-update-lock-file .#render-staging') echo staging >>"$RENDERS" ;;
   *) exit 99 ;;
 esac
 `, oldRev, newRev, generated, generated, generated, generated, manifest, generated))
+	// flake-bump runs the checker from its own package: it must get the
+	// candidate lock commit, on top of the base, before anything is committed.
+	writeScript(filepath.Join(bin, "flake-ancestry"), `printf '%s\n' "$*" >>"$ANCESTRY_LOG"
+if [ "$#" != 2 ] || [ "$1" != "$BASE_SHA" ] || [ "$(git rev-parse HEAD)" != "$BASE_SHA" ] ||
+  [ "$(git rev-parse "$2^")" != "$BASE_SHA" ] || ! git show "$2:flake.lock" | grep -q '"dep_new"'; then
+  echo 'fixture: flake-bump must check the uncommitted candidate lock against the base' >&2
+  exit 1
+fi
+if [ "$MODE" = ancestry-failure ]; then
+  echo 'fixture: dep moved backwards' >&2
+  exit 1
+fi
+# As flake-ancestry reads exceptions (history.go): trailer values in base..candidate.
+if [ "$MODE" = ancestry-exception ]; then
+  trailers=$(git log --format='%(trailers:key=Flake-Ancestry-Exception,valueonly,unfold=true)' "$1..$2" --)
+  if ! printf '%s\n' "$trailers" | grep -qxF 'dep fixture@old fixture@new intended rollback'; then
+    echo 'dep: moved backwards; to approve, add the commit trailer Flake-Ancestry-Exception: dep fixture@old fixture@new <reason>' >&2
+    exit 1
+  fi
+fi
+`)
 	f.run("git", "init", "-q")
 	f.run("git", "config", "user.email", "fixture@example.invalid")
 	f.run("git", "config", "user.name", "Fixture")
-	f.run("git", "add", "--", "flake.lock", manifest, "rituals/machines-flake-update.sh", "rituals/render-manifests-pr.sh")
+	f.run("git", append([]string{"add", "--", "flake.lock", manifest}, ritualPaths()...)...)
 	f.run("git", "commit", "-qm", "base")
 	f.base = strings.TrimSpace(f.run("git", "rev-parse", "HEAD"))
 	f.env["BASE_SHA"] = f.base
