@@ -17,7 +17,8 @@ import tempfile
 from agent.delegation_provider import DelegationRouteError
 from agent.delegation_registry import backend_status
 from hermes_cli.plugins_discovery import collect_directory_manifests, gate_manifest, resolve_manifest_winners
-from agent.subagents.routes import _check_backend_effort, _declared_parameters, _route_one, schema_extension
+from agent.subagents.routes import (
+    _check_backend_effort, _declared_parameters, _route_one, _takes_context, schema_extension)
 
 manifest = resolve_manifest_winners(collect_directory_manifests()).get("delegation/tiers")
 assert manifest is not None, "delegation/tiers is not among the bundled plugins"
@@ -52,10 +53,12 @@ params, addendum = schema_extension(config)
 assert params["tier"]["enum"] == ["implement", "quick", "aliased", "other", "endpoint", "typo", "meta", "custom"], params
 assert "SOUL.md" in addendum, addendum
 declared = _declared_parameters(provider, config)
+# route_task declares no `context`, so core passes None to _route_one (resolve_task_routes).
+assert not _takes_context(provider)
 
 
 def route(**task):
-    result = _route_one(provider, declared, 0, {"goal": "g", **task}, config)
+    result = _route_one(provider, declared, 0, {"goal": "g", **task}, config, None)
     _check_backend_effort(0, result, config)
     return result
 

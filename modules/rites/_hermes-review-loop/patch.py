@@ -107,14 +107,14 @@ def main(root: Path, here: Path) -> None:
     cli = root / "hermes_cli/webhook.py"
     replace_once(cli, '''def _cmd_subscribe(args):
     name = args.name.strip().lower().replace(" ", "-")
-    if error := _subscribe_input_error(name, args.deliver or "log"):
+    if error := _subscribe_input_error(name, args.deliver or "log", args):
 ''', '''def _cmd_subscribe(args):
     if (_get_webhook_config().get("extra") or {}).get("nixos_review_loop") is True:
         print("Error: this webhook listener is managed by NixOS (the review loop); dynamic "
               "subscriptions are disabled on it. Use a separate listener or change the Nix config.")
         return 1
     name = args.name.strip().lower().replace(" ", "-")
-    if error := _subscribe_input_error(name, args.deliver or "log"):
+    if error := _subscribe_input_error(name, args.deliver or "log", args):
 ''')
 
 
