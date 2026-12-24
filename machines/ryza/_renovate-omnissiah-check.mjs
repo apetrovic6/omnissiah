@@ -68,6 +68,7 @@ assertLocations(literalDeps, [
   'cogitator/memos/default.nix python',
   'cogitator/memos/default.nix ghcr.io/usememos/memos',
   'cogitator/memos/default.nix amazon/aws-cli',
+  'cogitator/moodist/default.nix ghcr.io/remvze/moodist',
   'cogitator/obsidian/default.nix curlimages/curl',
   'datavault/garage-operator/_block-census.nix docker.io/library/busybox',
   'datavault/garage-operator/_cluster-backup/default.nix dxflrs/garage',
@@ -93,6 +94,7 @@ assert.deepEqual(providerDeps.map(({ depName }) => depName).sort(), [
   'adyxax/forgejo', 'carlpett/sops', 'devopsarr/prowlarr', 'devopsarr/radarr',
   'devopsarr/seerr', 'devopsarr/sonarr', 'go-gitea/gitea', 'goharbor/harbor',
   'hashicorp/kubernetes', 'hashicorp/local', 'integrations/github', 'pocket-id/pocketid',
+  'terraform-routeros/routeros',
 ]);
 for (const dep of providerDeps) {
   assert.equal(dep.packageFile, providerFile);
