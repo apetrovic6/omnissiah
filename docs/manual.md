@@ -3901,18 +3901,24 @@ of defconf's DHCP should survive to the cutover:
 1. Give the staging workstation (on ether2) a static address, for example
    192.168.88.10/24 with gateway 192.168.88.1. Without it, your REST access
    to the router breaks when its lease runs out.
-2. On the router:
+2. On the router, remove the server (defconf names it `defconf`), then its
+   network, then the pool. RouterOS refuses to remove a pool a server still
+   uses. In the terminal:
 
    ```
-   /ip dhcp-server remove [find name=dhcp1]
+   /ip dhcp-server remove [find name=defconf]
    /ip dhcp-server network remove [find address=192.168.88.0/24]
    /ip pool remove [find name=default-dhcp]
    ```
 
-   The router's own address (192.168.88.1/24 on `bridge`) stays.
+   Or in WebFig/WinBox: IP → DHCP Server, DHCP tab, remove `defconf`;
+   Networks tab, remove `192.168.88.0/24`; IP → Pool, remove
+   `default-dhcp`. The router's own address (192.168.88.1/24 on `bridge`,
+   IP → Addresses) stays.
 3. `nix run .#tofunix.network -- plan` must show only creates: pool `lan`,
    the 192.168.1.0/24 network, server `lan` with `disabled = true`, and one
-   lease per `dhcpLeases` host (plus the identity on a first run).
+   lease per `dhcpLeases` host: 11 with today's 8 leases (plus the identity
+   on a first run).
 
 Cutover, when the hAP becomes the LAN's gateway:
 
