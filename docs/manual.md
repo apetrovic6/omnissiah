@@ -743,6 +743,11 @@ curl -s http://<host-ip>:9633/metrics | grep '^smartctl_device_smart_status'
 
 In Grafana, `smartctl_device_smart_status` should show all seven disks.
 
+**The Grafana dashboard** "Disk health (SMART)" (HOM-146,
+`modules/taghmata/nixidy/apps/augur/grafana/smart.nix`) shows each disk's
+health, wear, media errors, temperature and power-on time, now and over time,
+by host and device.
+
 ## Working with it
 
 ```sh
