@@ -78,6 +78,7 @@ data:
           - dockerhub:seerr/seerr
           - excalidraw/excalidraw
           - meilisearch/meilisearch
+          - remvze/moodist
           - arnarg/nixidy
           - cloudnative-pg/cloudnative-pg
           - OT-CONTAINER-KIT/redis-operator
