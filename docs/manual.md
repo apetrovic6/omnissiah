@@ -2195,6 +2195,67 @@ with one render commit per application. Review the rendered diff before
 merging: merging is the deploy. `rituals/render-manifests-pr.sh` also runs by
 hand for a render-only PR; `--no-push` only makes the commits.
 
+### Bumping the flake by hand
+
+`nix run .#flake-bump -- [input ...]` (in the devshell: `flake-bump`) bumps
+the named root inputs, or every root input except `cuda-packages` when none
+are named. That is the same set the scheduled bot moves; `cuda-packages`
+moves only when named, after its upstream CI has uploaded the builds. It
+needs a clean tree on a branch and leaves up to three commits on it:
+
+1. `chore(flake): bump <inputs>` or `chore(flake): bump all inputs`, listing
+   each moved root input `old -> new`. The ancestry check (`flake-ancestry`)
+   runs before this commit; if it fails, nothing is committed and
+   `git checkout -- flake.lock` discards the update.
+   For an intended rollback or source change, the checker prints the pin
+   tuple to approve. Discard the update and rerun with it and a reason:
+   `flake-bump --ancestry-exception '<input/path> <old> <new> <reason>' [input ...]`
+   (repeat the option for each move; the trailer as printed, with its
+   `Flake-Ancestry-Exception:` key, is accepted too). It becomes the
+   `Flake-Ancestry-Exception` trailer of this commit, where the hook and
+   the PR job read it ([Secret scanning](#secret-scanning)). The tuple names
+   exact revisions: if the input moves again before the rerun, the checker
+   asks for a new one.
+2. `chore(nixidy): regenerate CRD options for the flake bump`, if `gen-crd`
+   changed `modules/taghmata/nixidy/_generated`.
+3. `chore(nixidy): render prod for the flake bump`, if the prod manifests
+   changed.
+
+Then it runs the pre-push hook's lock check on the result and prints the
+next step: `git push` on master, otherwise
+`git push origin HEAD:refs/for/master -o topic=<topic>`. It never pushes and
+never resets. If the render fails, the lock (and CRD) commits stay. A
+render that does not build with the new inputs needs a source fix (as in
+#536): fix it on top, or undo with the `git reset --hard <sha>` it prints.
+
+A lock change is checked by the pre-push hook
+([Secret scanning](#secret-scanning); an AGit push gets the ancestry check
+only, and the PR job does the rest), the required PR job and the
+master-push check. Root revisions must only move forward, `gen-crd` on the
+committed lock must reproduce the committed CRD options exactly, and
+`nix build .#nixidyChecks.x86_64-linux.prod` must pass. When the CRD options
+drift, the check lists the files and the fix:
+
+```sh
+nix run .#gen-crd && nix fmt -- modules/taghmata/nixidy/_generated &&
+  git add -- modules/taghmata/nixidy/_generated &&
+  nix run .#render-prod && git add -- modules/noosphere/taghmata/nixidy/manifests/prod
+```
+
+Stage the CRD options before rendering: a Git flake ignores untracked
+files, so a new option file would be missing from the render. Then commit,
+or redo the bump with `flake-bump` from before it. For stale manifests it
+asks for `nix run .#render-prod`. For a render that fails to build, it says
+a source fix is needed.
+
+The scheduled path is the Machines workflow's `update` job:
+`rituals/machines-flake-update.sh` updates and checks ancestry, and
+`rituals/render-manifests-pr.sh` regenerates and renders. It publishes all of
+it as the `ci-flake-update` pull request. The bot, the checks and flake-bump
+take their gen-crd, `nix fmt` and render commands from
+`rituals/check-locked-render.sh` (`crd`, `render`, `verify`), so they can't
+drift apart.
+
 ### Garage keys
 
 A Garage S3 key is a `GarageKey` (garage-operator), declared through `garage.keys.<name>`
@@ -5928,7 +5989,9 @@ It runs in three places:
   (`refs/for/master`, or `refs/for/master/<topic>`) it checks the lock that
   merging the push into current master would land, as the PR job does, so
   a stale branch is judged on its own lock edits. On
-  a direct master push it checks both ancestry and render. Missing or
+  a direct master push it checks both ancestry and render, and on failure
+  prints the fix ([Bumping the flake by hand](#bumping-the-flake-by-hand);
+  `flake-bump` makes a bump that passes the first time). Missing or
   shallow history is fetched from the push target into a temporary object
   store; the clone's objects, refs and shallow boundary are never changed.
   The store is removed on exit, Ctrl-C or SIGTERM included, and the push URL

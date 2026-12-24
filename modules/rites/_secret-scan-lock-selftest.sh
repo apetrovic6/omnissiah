@@ -38,10 +38,28 @@ case "$*" in
   'fmt --no-update-lock-file -- modules/taghmata/nixidy/_generated') echo fmt >>"$FIXTURE_LOG" ;;
   'build --no-update-lock-file --no-link .#nixidyChecks.x86_64-linux.prod')
     echo render >>"$FIXTURE_LOG"
-    if [[ ${FIXTURE_MODE:-} == render-fails ]]; then
-      echo 'fixture: production render mismatch' >&2
+    case "${FIXTURE_MODE:-}" in
+      render-fails)
+        echo 'fixture: production render mismatch' >&2
+        exit 3
+        ;;
+      render-drift)
+        echo 'fixture: the drift check failed' >&2
+        exit 1
+        ;;
+      tty-probe) if [[ -t 2 ]]; then : >"$FIXTURE_TTY"; fi ;;
+    esac
+    ;;
+  'log --no-update-lock-file .#nixidyChecks.x86_64-linux.prod')
+    echo log >>"$FIXTURE_LOG"
+    if [[ ${FIXTURE_MODE:-} != render-drift ]]; then
+      echo 'error: build log of the check is not available' >&2
       exit 1
     fi
+    # The drift check's summary, then more log: a reader that stops at the
+    # first match must not turn a stale render into a build failure.
+    echo 'Render them with: nix run .#render-prod'
+    seq 200000
     ;;
   'run --no-update-lock-file .#flake-ancestry -- '*)
     echo ancestry >>"$FIXTURE_LOG"
@@ -138,6 +156,7 @@ if FIXTURE_MODE=render-fails hook "$remote" refs/heads/master "$base" "$changed"
   fail 'direct-master push ignored render failure'
 fi
 grep -q 'production render mismatch' "$scratch/output" || fail 'direct-master push failed before checking the render'
+grep -q 'needs a source fix' "$scratch/output" || fail 'a render build failure did not ask for a source fix'
 git replace "$changed" "$base"
 FIXTURE_RENDER_COMMIT=$changed hook "$remote" refs/heads/master "$base" "$changed" ||
   fail 'a replacement hid the pushed lock'
@@ -154,12 +173,38 @@ render() {
 }
 if FIXTURE_MODE=stale-crd render; then fail 'render accepted an uncommitted CRD option'; fi
 grep -q 'missing.nix' "$scratch/output" || fail 'the report did not identify the missing CRD option'
+grep -qF 'nix run .#gen-crd && nix fmt -- modules/taghmata/nixidy/_generated && git add -- modules/taghmata/nixidy/_generated &&' "$scratch/output" ||
+  fail 'the CRD drift report did not give the regeneration commands, staging before the render'
+grep -qF 'nix run .#render-prod && git add -- modules/noosphere/taghmata/nixidy/manifests/prod' "$scratch/output" ||
+  fail 'the CRD drift report did not render after staging the options'
+grep -qF 'nix run .#flake-bump' "$scratch/output" || fail 'the CRD drift report did not mention flake-bump'
 expect_calls $'gen-crd\nfmt'
 rm modules/taghmata/nixidy/_generated/missing.nix
 if FIXTURE_MODE=dirty-lock render; then fail 'render accepted a generated change to the lock'; fi
 grep -q 'flake.lock' "$scratch/output" || fail 'the report did not identify the changed lock'
 expect_calls $'gen-crd\nfmt'
 git restore -- flake.lock
+if FIXTURE_MODE=render-drift render; then fail 'render accepted stale manifests'; fi
+grep -qF 'nix run .#render-prod && git add' "$scratch/output" || fail 'a stale render did not ask for render-prod'
+if grep -q 'source fix' "$scratch/output"; then fail 'a stale render was reported as a build failure'; fi
+expect_calls $'gen-crd\nfmt\nrender\nlog'
+# A render that does not build: the check has no log of its own. The
+# build's exit status is the script's.
+status=0
+FIXTURE_MODE=render-fails render || status=$?
+[[ $status == 3 ]] || fail "a failed render exited $status, not the build's 3"
+grep -q 'needs a source fix' "$scratch/output" || fail 'a render build failure did not ask for a source fix'
+if grep -qF 'nix run .#render-prod && git add' "$scratch/output"; then fail 'a build failure asked for a re-render'; fi
+expect_calls $'gen-crd\nfmt\nrender\nlog'
+# On a terminal, nix keeps its progress output: stderr reaches it untouched.
+export FIXTURE_TTY=$scratch/tty
+FIXTURE_MODE=tty-probe render || fail 'the terminal probe failed without a terminal'
+[[ ! -e $FIXTURE_TTY ]] || fail 'the terminal probe saw a terminal in a plain run'
+: >"$FIXTURE_LOG"
+FIXTURE_MODE=tty-probe SHELL=$(command -v bash) script -qec 'bash rituals/check-locked-render.sh' "$scratch/typescript" >"$scratch/output" 2>&1 ||
+  fail 'the check failed under a terminal'
+[[ -e $FIXTURE_TTY ]] || fail 'the prod check build did not get the terminal as stderr'
+expect_calls $'gen-crd\nfmt\nrender'
 
 # PR dependency checks must leave unrelated changes alone, and enforce ancestry
 # before regenerating CRD options or validating the render on a lock change.

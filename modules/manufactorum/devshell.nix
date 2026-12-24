@@ -31,6 +31,9 @@
           nix-diff
           # modules/rites/secret-scan.nix; the shellHook below installs its hook.
           self'.packages.secret-scan
+          # `flake-bump [input ...]`: a manual bump the pre-push hook accepts
+          # (modules/rites/flake-bump.nix).
+          self'.packages.flake-bump
         ];
         # The secret-scan pre-push hook, in the common git dir (every worktree).
         # Rewritten only when it differs, so entering the shell stays quick.

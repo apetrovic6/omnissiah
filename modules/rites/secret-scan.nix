@@ -64,6 +64,7 @@
               pkgs.gnugrep
               pkgs.gnused
               pkgs.openssh
+              pkgs.util-linux # script(1), for the terminal check of the lock render
             ];
           }
           ''
