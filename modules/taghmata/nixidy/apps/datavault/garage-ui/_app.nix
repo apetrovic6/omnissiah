@@ -34,6 +34,7 @@ in
       service = "${name}";
       port = 80;
       tlsSecret = "${name}-tls";
+      auth.native = "Pocket ID OIDC in the UI itself (auth.oidc below)";
       glance = {
         name = "Garage ${title}";
         icon = "di:garage";

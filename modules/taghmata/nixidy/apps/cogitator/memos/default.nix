@@ -282,6 +282,7 @@
           inherit namespace host port;
           service = "memos";
           tlsSecret = "memos-tls";
+          auth.native = "Memos accounts";
           glance = {
             name = "Memos";
             # Dashboard Icons has only the black outline; glance-k8s

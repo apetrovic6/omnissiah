@@ -135,6 +135,7 @@
           inherit namespace host port;
           service = "tautulli";
           tlsSecret = "tautulli-tls";
+          auth.native = "Tautulli's own login, set in its restored config";
           glance = {
             name = "Tautulli";
             icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/tautulli.svg";

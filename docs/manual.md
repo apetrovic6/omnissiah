@@ -2260,9 +2260,19 @@ Besides nixidy's own options, an application can use:
 | Option | For |
 |---|---|
 | `sopsSecrets = ["name"]` | Shipping a cluster secret generated in `taghmata/reliquary` |
-| `ingresses.<name>` | A single-host Traefik ingress with a certificate and Glance dashboard entry. `ingressAnnotations` builds the same annotations for charts that render their own Ingress |
+| `ingresses.<name>` | A single-host Traefik ingress with a certificate, Glance dashboard entry and auth mode. `ingressAnnotations` builds the same annotations for charts that render their own Ingress |
 | `garage.keys.<name>` (beside `applications`, not inside it) | An S3 key and its buckets on `garage-main` or `garage-backup`, with the credentials reflected into the application's namespace |
 | `templates.cnpg-database-cluster`, `templates.garageObjectStore`, `templates.rust-service` | A PostgreSQL cluster, its backup object store, a rust-app-template service |
+
+Every `ingresses.<name>` declares who may use it (HOM-76), with exactly one
+of `sso.groups = [ ... ]` (Pocket ID single sign-on in front, apps/pharos/sso),
+`auth.native = "<why>"` (the app does its own login) or
+`auth.public = "<why>"` (deliberately open to the LAN and the VPN). There is
+no default: with none, or more than one, the render fails, naming the
+application and the Ingress. `auth.native` and `auth.public` render nothing;
+the reason is for the reader. Ingresses built outside the helper
+(`ingressAnnotations` charts, `templates.rust-service`, plain
+`resources.ingresses`) are not checked yet.
 
 `nix run .#render-prod` renders the manifests into
 `modules/noosphere/taghmata/nixidy/manifests/prod`; what ArgoCD applies is that

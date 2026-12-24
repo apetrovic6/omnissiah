@@ -357,6 +357,7 @@
           service = "zot";
           port = 80;
           tlsSecret = "zot-tls";
+          auth.native = "Zot's htpasswd for push; anonymous pulls of the public repositories are deliberate (above)";
           protect = true;
           glance = {
             name = "Zot";

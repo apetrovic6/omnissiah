@@ -137,13 +137,13 @@
           };
         };
 
-        # No `sso`: open to everyone who reaches the LAN Traefik.
         ingresses.moodist-ip-root = {
           inherit namespace;
           host = "moodist.${domain}";
           service = "moodist";
           port = 80;
           tlsSecret = "moodist-tls";
+          auth.public = "a static PWA with no accounts or data; LAN and VPN only by design (HOM-156)";
           glance = {
             name = "Moodist";
             icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/moodist.svg";

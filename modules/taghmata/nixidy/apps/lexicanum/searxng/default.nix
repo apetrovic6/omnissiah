@@ -111,6 +111,7 @@
           service = "searxng";
           port = 80;
           tlsSecret = "searxng-tls";
+          auth.public = "no login yet; HOM-76 decides whether it stays open on the LAN";
           protect = true;
           glance = {
             name = "Searxng";
