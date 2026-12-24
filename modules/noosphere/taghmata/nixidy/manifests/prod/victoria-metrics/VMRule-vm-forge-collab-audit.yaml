@@ -12,6 +12,7 @@ spec:
         - alert: ForgeWriteAuditFailed
           annotations:
             description: forge-collab-audit.service is failed on {{ $labels.instance }}. `journalctl -u forge-collab-audit` on cerberus says why; `sudo systemctl start forge-collab-audit` re-checks.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#forge-write-access-audit
             summary: The forge write-access audit failed on cerberus
           expr: node_systemd_unit_state{job="cerberus-node",name="forge-collab-audit.service",state="failed"} == 1
           for: 10m
@@ -22,6 +23,7 @@ spec:
         - alert: ForgeWriteAuditStale
           annotations:
             description: forge-collab-audit.timer on {{ $labels.instance }} last fired {{ $value | humanizeDuration }} ago; it should fire daily. `systemctl list-timers forge-collab-audit` on cerberus.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#forge-write-access-audit
             summary: The forge write-access audit has not run for two days
           expr: time() - node_systemd_timer_last_trigger_seconds{job="cerberus-node",name="forge-collab-audit.timer"} > 50 * 3600
           for: 1h

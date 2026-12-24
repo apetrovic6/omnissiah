@@ -12,6 +12,7 @@ spec:
         - alert: CerberusTargetDown
           annotations:
             description: The scrape of 192.168.1.105:9100 has failed for over 3 minutes. Either the host is down, prometheus-node-exporter.service is not running, or the node-IP firewall rules no longer match the node the scraper pod is on.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus is not answering its metrics scrape
           expr: up{job="cerberus-node"} == 0
           for: 3m
@@ -21,6 +22,7 @@ spec:
         - alert: CerberusTargetAbsent
           annotations:
             description: No target for job=cerberus-node exists in the VMAgent configuration for over 3 minutes. Check VMStaticScrape cerberus-node in observability.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus is not being scraped at all
           expr: absent(up{job="cerberus-node"})
           for: 3m
@@ -32,6 +34,7 @@ spec:
         - alert: CerberusFilesystemHighUsage
           annotations:
             description: 'Used has been above 85% for over 15 minutes ({{ $value | humanizePercentage }} used on {{ $labels.mountpoint }}, device {{ $labels.device }}). First suspects: nix store/gc margins, runner workspaces, /var/lib container volumes.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus filesystem {{ $labels.mountpoint }} is over 85% full
           expr: |
             1 - (
@@ -47,6 +50,7 @@ spec:
         - alert: CerberusFilesystemAlmostFull
           annotations:
             description: Used has been above 95% for over 10 minutes ({{ $value | humanizePercentage }}). At this level Postgres, Forgejo and the nix daemon start failing writes.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus filesystem {{ $labels.mountpoint }} is over 95% full
           expr: |
             1 - (
@@ -61,6 +65,7 @@ spec:
         - alert: CerberusFilesystemSpaceFillingUp
           annotations:
             description: 'predict_linear over 6h projects node_filesystem_avail_bytes on {{ $labels.mountpoint }} crossing zero within the next 24 hours while available is already under 20% (available now: {{ $value | humanizePercentage }} of the filesystem).'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus filesystem {{ $labels.mountpoint }} is predicted to fill within 24 hours
           expr: |
             (
@@ -86,6 +91,7 @@ spec:
         - alert: CerberusSystemdUnitFailed
           annotations:
             description: node_systemd_unit_state{name={{ $labels.name }},state=failed} has been 1 for over 5 minutes (unit type {{ $labels.type }}). Check the unit and run `systemctl reset-failed`.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: systemd unit {{ $labels.name }} is failed on cerberus
           expr: node_systemd_unit_state{job="cerberus-node",state="failed"} == 1
           for: 5m
@@ -96,6 +102,7 @@ spec:
         - alert: CerberusMemoryPressure
           annotations:
             description: node_memory_MemAvailable_bytes has been under 10% of node_memory_MemTotal_bytes for over 15 minutes ({{ $value | humanizePercentage }} available).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#host-availability-alerts
             summary: cerberus has been low on available memory for 15 minutes
           expr: |
             node_memory_MemAvailable_bytes{job="cerberus-node"}

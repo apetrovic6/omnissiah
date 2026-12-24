@@ -12,6 +12,7 @@ spec:
         - alert: GarageClusterUnavailable
           annotations:
             description: 'cluster_available has been 0 for over a minute: the cluster lost quorum and is refusing reads/writes.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} is unavailable
           expr: min by (garage_cluster) (cluster_available{garage_cluster=~"garage-main|garage-backup"}) == 0
           for: 1m
@@ -21,6 +22,7 @@ spec:
         - alert: GarageClusterUnhealthy
           annotations:
             description: cluster_healthy has been 0 for over 3 minutes. The cluster still serves requests but is degraded.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} reports unhealthy
           expr: min by (garage_cluster) (cluster_healthy{garage_cluster=~"garage-main|garage-backup"}) == 0
           for: 3m
@@ -30,6 +32,7 @@ spec:
         - alert: GarageStorageNodesMissing
           annotations:
             description: cluster_connected_nodes or cluster_storage_nodes_ok has been below garage_replication_factor for over 5 minutes.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} has fewer than {{ $value }} storage nodes available
           expr: |
             (
@@ -50,6 +53,7 @@ spec:
         - alert: GaragePartitionsWithoutQuorum
           annotations:
             description: cluster_partitions_quorum < cluster_partitions for over 5 minutes ({{ $value }} partitions in quorum).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} has partitions without quorum
           expr: |
             min by (garage_cluster) (cluster_partitions_quorum{garage_cluster=~"garage-main|garage-backup"})
@@ -62,6 +66,7 @@ spec:
         - alert: GaragePartitionsUnderReplicated
           annotations:
             description: 'cluster_partitions_all_ok < cluster_partitions for over 15 minutes: quorum is one node loss away.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} has under-replicated partitions
           expr: |
             min by (garage_cluster) (cluster_partitions_all_ok{garage_cluster=~"garage-main|garage-backup"})
@@ -76,6 +81,7 @@ spec:
         - alert: GarageTargetDown
           annotations:
             description: The scrape of /metrics on admin port 3903 has failed for over 5 minutes.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage admin endpoint {{ $labels.pod }} ({{ $labels.garage_cluster }}) is down
           expr: up{garage_cluster=~"garage-main|garage-backup"} == 0
           for: 5m
@@ -85,6 +91,7 @@ spec:
         - alert: GarageClusterNotScraped
           annotations:
             description: Fewer than 3 Garage admin targets are present for this cluster for over 15 minutes ({{ $value }} seen).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} is not fully scraped
           expr: count by (garage_cluster) (up{garage_cluster=~"garage-main|garage-backup"}) < 3
           for: 15m
@@ -96,6 +103,7 @@ spec:
         - alert: GarageDiskCapacityHigh
           annotations:
             description: The most-used filesystem on this storage node has been above 85% for over 15 minutes ({{ $value }} used).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 85% full
           expr: |
             1 -
@@ -111,6 +119,7 @@ spec:
         - alert: GarageDiskAlmostFull
           annotations:
             description: Above 95% used for over 10 minutes ({{ $value }}). Writes start failing and a full metadata volume takes the node out of the cluster.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) is over 95% full
           expr: |
             1 -
@@ -126,6 +135,7 @@ spec:
         - alert: GarageBlockResyncErrors
           annotations:
             description: block_resync_errored_blocks has been non-zero for over 10 minutes ({{ $value }} blocks).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} has block resync errors
           expr: max by (garage_cluster) (block_resync_errored_blocks{garage_cluster=~"garage-main|garage-backup"}) > 0
           for: 10m
@@ -135,6 +145,7 @@ spec:
         - alert: GarageResyncQueueStalled
           annotations:
             description: block_resync_queue_length has been non-empty with fewer than one completed resync in the last hour ({{ $value }} blocks queued).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage node {{ $labels.pod }} ({{ $labels.garage_cluster }}) has a stalled resync queue
           expr: |
             (block_resync_queue_length{garage_cluster=~"garage-main|garage-backup"} > 0)
@@ -149,6 +160,7 @@ spec:
         - alert: GarageBucketQuotaNearing
           annotations:
             description: garage_operator_bucket_quota_size_utilization_ratio has been above 0.85 for over 15 minutes ({{ $value }} of quota used).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage bucket {{ $labels.bucket }} ({{ $labels.garage_cluster }}) is above 85% of its size quota
           expr: |
             max by (namespace, bucket)
@@ -164,6 +176,7 @@ spec:
         - alert: GarageDataMarkerMissing
           annotations:
             description: The garage-marker file is gone from a live data directory of {{ $labels.garage_cluster }}. Do not restart the node before restoring the marker and running `garage repair --yes blocks`.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage data directory {{ $labels.persistentvolumeclaim }} ({{ $labels.garage_cluster }}) has lost its garage-marker
           expr: |-
             (
@@ -179,6 +192,7 @@ spec:
         - alert: GarageBlockCountDivergence
           annotations:
             description: With replication factor 3 every node holds every block, but the nodes' block counts have differed by more than 1% for over 40 minutes ({{ $value | humanizePercentage }}).
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: Garage cluster {{ $labels.garage_cluster }} nodes hold different numbers of blocks
           expr: |
             (
@@ -211,6 +225,7 @@ spec:
         - alert: GarageBlockCensusIncomplete
           annotations:
             description: The census has not finished a scan in over an hour, or has fewer than 3 live data directories to report.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#garage-alerts
             summary: The {{ $labels.garage_cluster }} block census is stale or missing a node
           expr: |
             (time() - min by (garage_cluster) (garage_census_last_scan_timestamp_seconds{garage_cluster=~"garage-main|garage-backup"}) > 3600)

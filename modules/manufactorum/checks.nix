@@ -3066,6 +3066,7 @@
           victoria-metrics-shadow =
             let
               py = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+              runbooks = import ../taghmata/nixidy/apps/augur/victoria-metrics/_runbooks.nix { inherit lib; };
               appDir = "${self}/modules/taghmata/nixidy/apps/augur/victoria-metrics";
               manifestsDir = "${self}/modules/noosphere/taghmata/nixidy/manifests/prod/victoria-metrics";
               breakglassCheck =
@@ -3103,8 +3104,9 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-rke2-breakglass" "RKE2AdminKubeconfigExpiring"}"
                               summary: "RKE2 break-glass kubeconfig on terra expires within 30 days or has expired"
-                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\"."
+                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass (HOM-162)\"."
                           - exp_labels:
                               job: node-exporter
                               node: mars
@@ -3112,8 +3114,9 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-rke2-breakglass" "RKE2AdminKubeconfigExpiring"}"
                               summary: "RKE2 break-glass kubeconfig on mars expires within 30 days or has expired"
-                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\"."
+                              description: "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass (HOM-162)\"."
                       - eval_time: 20m
                         alertname: RKE2AdminKubeconfigCheckUnavailable
                         exp_alerts:
@@ -3124,6 +3127,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-rke2-breakglass" "RKE2AdminKubeconfigCheckUnavailable"}"
                               summary: "No fresh RKE2 break-glass kubeconfig check on mars"
                               description: "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape."
                           - exp_labels:
@@ -3133,6 +3137,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-rke2-breakglass" "RKE2AdminKubeconfigCheckUnavailable"}"
                               summary: "No fresh RKE2 break-glass kubeconfig check on phobos"
                               description: "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape."
               '';
@@ -3170,6 +3175,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-victoria-metrics-health" "VictoriaMetricsBackupJobFailed"}"
                               summary: "Latest nightly VictoriaMetrics backup job victoria-metrics-backup-1000 failed"
                               description: "The most recent Job for CronJob observability/victoria-metrics-backup failed. Check logs for gc-stale-snapshots and vmbackup-latest."
                       - eval_time: 15m
@@ -3185,6 +3191,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-victoria-metrics-health" "VictoriaMetricsBackupWeeklyJobFailed"}"
                               summary: "Latest weekly VictoriaMetrics backup rotation victoria-metrics-backup-weekly-1000 failed"
                               description: "The most recent Job for CronJob observability/victoria-metrics-backup-weekly failed. Check logs for bootstrap-weekly, rotate-current-to-previous, and snapshot-latest-to-current."
                       - eval_time: 15m
@@ -3233,6 +3240,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "EtcdSnapshotOffNodeStale"}"
                               summary: "The newest etcd snapshot off terra is more than 26 hours old"
                               description: "The newest etcd snapshot in terra's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra and `journalctl -u borgbackup-job-nas` there. See docs/manual.md \"Backups\"."
                       - eval_time: 45m
@@ -3256,6 +3264,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "EtcdSnapshotOffNodeStale"}"
                               summary: "The newest etcd snapshot off terra is more than 26 hours old"
                               description: "The newest etcd snapshot in terra's last successful borg archive was already older than 26 hours, so either RKE2 stopped writing snapshots (disk full, etcd unhealthy, its snapshot schedule changed) or the job has not archived a fresh one since. The metric is written only after a successful run, so a failing job shows here as well as in BorgBackupFailed. Check `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on terra and `journalctl -u borgbackup-job-nas` there. See docs/manual.md \"Backups\"."
                       - eval_time: 2h
@@ -3269,6 +3278,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "EtcdSnapshotBackupMissing"}"
                               summary: "mars has never reported a successful etcd snapshot backup"
                               description: "mars is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on mars. See docs/manual.md \"Backups\"."
                           - exp_labels:
@@ -3279,6 +3289,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "EtcdSnapshotBackupMissing"}"
                               summary: "phobos has never reported a successful etcd snapshot backup"
                               description: "phobos is a fabricator and a backup client (cartographa backup.clients), but the cluster node exporter has no etcd_snapshot_backup_newest_timestamp_seconds for it: the etcd snapshot module is not deployed there, its pre-check failed every run (the .prom is written only after a successful archive), the textfile directory is gone, or the cluster node-exporter DaemonSet no longer reads it. `journalctl -u borgbackup-job-nas` and `ls -lh /var/lib/rancher/rke2/server/db/snapshots` on phobos. See docs/manual.md \"Backups\"."
               '';
@@ -3323,6 +3334,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "GarageMetadataSnapshotOffNodeStale"}"
                               summary: "The newest garage-backup metadata snapshot off terra is more than 32 hours old"
                               description: "The garage-backup metadata snapshot in terra's last successful borg archive started more than 32 hours ago. Either Garage stopped writing snapshots (the storage pod restarting more often than every 3 h, a full disk), the staging check keeps rejecting them (GarageMetadataSnapshotInvalid), or borg has not succeeded since (BorgBackupFailed). Check `ls -l /mnt/storage/garage/pvc-*_garage-operator_metadata-garage-backup-*/snapshots` and `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
                       - eval_time: 45m
@@ -3343,6 +3355,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "GarageMetadataSnapshotInvalid"}"
                               summary: "terra's last borg run archived no fresh garage-backup metadata snapshot"
                               description: "In terra's last successful borg run, staging the newest garage-backup metadata snapshot failed, so the archive holds the previous staged copy, if any. Causes: no or several garage-backup metadata PV directories under /mnt/storage/garage, no complete snapshot, the newest complete one older than 15 h or under 1 MiB, a failed quick_check, or no node_key. `journalctl -u borgbackup-job-nas | grep garage-meta-stage` on terra names it. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
                       - eval_time: 45m
@@ -3385,6 +3398,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "GarageMetadataBackupMissing"}"
                               summary: "terra has never reported an archived garage-backup metadata snapshot"
                               description: "terra is in cartographa backup.garageMetadataHosts, but the cluster node exporter has no garage_metadata_backup_snapshot_timestamp_seconds for it: the module is not deployed there, no borg run has succeeded since, staging has never succeeded (see GarageMetadataSnapshotInvalid), or the textfile directory is not read. `journalctl -u borgbackup-job-nas` and `ls -l /mnt/storage/garage-metadata-backup-staging/current` on terra. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
               '';
@@ -3425,6 +3439,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "PostgresqlBackupOffHostStale"}"
                               summary: "The newest archived cerberus PostgreSQL dump for vaultwarden is more than 30 hours old"
                               description: "The newest vaultwarden pg_dump in cerberus's last successful borg archive was already older than 30 hours, so either postgresqlBackup-vaultwarden.service stopped writing fresh dumps to /mnt/nas/postgres_backup/manjo or borgbackup-job-nas on cerberus has not archived one since. The metric is written only after a successful borg run, so a failing job shows here as well as in BorgBackupFailed. Check `systemctl status postgresqlBackup-vaultwarden` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md \"Backups\"."
                       - eval_time: 45m
@@ -3441,6 +3456,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "PostgresqlBackupMissing"}"
                               summary: "cerberus is not reporting a verified archived PostgreSQL dump for pilot"
                               description: "cerberus exports no postgresql_backup_newest_timestamp_seconds for database pilot (cartographa backup.cerberusDatabases): the backup metrics are not deployed, no Borg run has succeeded, or the pre-check for pilot failed during the last successful run. Check `journalctl -u borgbackup-job-nas` and `ls -lh /mnt/nas/postgres_backup/manjo/pilot-*.dump` on cerberus. See docs/manual.md \"Backups\"."
                   - interval: 1m
@@ -3464,6 +3480,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "PostgresqlBackupDumpInvalid"}"
                               summary: "The cerberus PostgreSQL dump for pilot failed its backup check"
                               description: "In the last successful borg run on cerberus, the newest scheduled dump for pilot was missing, at least 26 hours old, or unreadable by pg_restore --list. Borg still ran. Check `systemctl status postgresqlBackup-pilot` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md \"Backups\"."
               '';
@@ -3502,6 +3519,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdMembersDown"}"
                               summary: "etcd has 1 member(s) down"
                               description: "1 etcd member(s) have not been scraped for 10 minutes (job=etcd). With 4 members quorum survives one down; two down takes the cluster down. Check `kubectl --context default get nodes -l role=control-plane`, `etcdctl endpoint health` from a healthy member, and `journalctl -u rke2-server` on the affected node(s)."
                   - interval: 1m
@@ -3522,6 +3540,7 @@
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdNoLeader"}"
                               summary: "etcd member terra has no leader"
                               description: "etcd_server_has_leader has been 0 on terra for 1 minute: the member cannot elect or reach a leader. This usually accompanies an etcd outage or a network partition, and the apiserver may already be failing. Check `etcdctl endpoint health` and `journalctl -u rke2-server` on terra."
                   - interval: 1m
@@ -3544,6 +3563,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdHighNumberOfLeaderChanges"}"
                               summary: "etcd has seen 15 leader changes in 15 minutes on terra"
                               description: "Frequent elections are a sign of insufficient resources, high network latency, or disruption by other components. Check `etcdctl endpoint status -w table`, correlate with node load (the CI slots on luna/sol/terra), and the fsync/commit duration alerts."
                   - interval: 1m
@@ -3568,6 +3588,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdHighFsyncDurations"}"
                               summary: "etcd WAL fsync p99 is 0.9949999999999999s on terra"
                               description: "The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on terra."
                   - interval: 1m
@@ -3595,6 +3616,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdHighFsyncDurations"}"
                               summary: "etcd WAL fsync p99 is 1.9899999999999998s on luna"
                               description: "The 99th percentile WAL fsync duration has been above 0.5s for 10 minutes. Slow fsync means the datastore disk cannot keep up and etcd writes (hence the apiserver) stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on luna."
                           - exp_labels:
@@ -3604,6 +3626,7 @@
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdHighFsyncDurations"}"
                               summary: "etcd WAL fsync p99 is 1.9899999999999998s on luna"
                               description: "The 99th percentile WAL fsync duration has been above 1s for 10 minutes. The datastore disk is severely overloaded or failing; etcd and the apiserver will stall. Check `iostat`, SMART, and `journalctl -u rke2-server` on luna."
                   - interval: 1m
@@ -3628,6 +3651,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdHighCommitDurations"}"
                               summary: "etcd commit p99 is 0.49749999999999994s on sol"
                               description: "The 99th percentile backend commit duration has been above 0.25s for 10 minutes. This is the same disk-pressure signature as slow fsync; check the datastore disk on sol."
                   - interval: 1m
@@ -3654,6 +3678,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdDatabaseQuotaLowSpace"}"
                               summary: "etcd database is over 80% of quota on terra"
                               description: "etcd's database is at 90% of its quota on terra. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes."
                           - exp_labels:
@@ -3664,6 +3689,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdDatabaseQuotaLowSpace"}"
                               summary: "etcd database is over 80% of quota on mars"
                               description: "etcd's database is at 97% of its quota on mars. Defragment (`etcdctl defrag`) to reclaim space or raise the quota; when the database hits the quota, writes stop and the cluster freezes."
                       - eval_time: 20m
@@ -3676,6 +3702,7 @@
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-etcd" "etcdBackendQuotaLowSpace"}"
                               summary: "etcd database is over 95% of quota on mars"
                               description: "etcd's database is at 97% of its quota on mars. Writes will be rejected when it reaches the quota, freezing the cluster. Defragment or raise the quota now."
               '';
@@ -3794,6 +3821,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "KubeContainerOOMKilled"}"
                               summary: "Container census in garage-operator/garage-main-block-census-abc was OOMKilled"
                               description: "The container restarted and its last termination reason is OOMKilled: it hit its memory limit and the kernel killed it. Check `kubectl --context default -n garage-operator describe pod garage-main-block-census-abc` (Last State, limits) and `kubectl --context default -n garage-operator logs garage-main-block-census-abc -c census --previous`. Raise the container's memory limit or fix the leak; if it repeats, look at what changed in the workload."
                       # The 10 m restart window has passed: a single OOM fires
@@ -3813,6 +3841,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "KubePodPressureEvicted"}"
                               summary: "Pod default/victim was evicted by node pressure"
                               description: "The kubelet evicted this pod under node pressure (MemoryPressure/DiskPressure); the pod is left in phase Failed with reason Evicted. This is NOT a descheduler eviction (those delete the pod and are alerted by DeschedulerEvictionSpike). The alert fires for the first hour after the eviction and then resolves on its own, but the Failed pod object stays until deleted. Find the node with `kubectl --context default -n default get pod victim -o wide`, check `kubectl --context default describe node <node>` for the pressure condition and `kubectl --context default top nodes`, then delete the pod (`kubectl --context default -n default delete pod victim`); its controller reschedules it."
                       # The pod is still Evicted, but the eviction is an hour
@@ -3838,6 +3867,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "KubeNodeMemoryPressure"}"
                               summary: "Node terra has MemoryPressure"
                               description: "The kubelet on terra reports MemoryPressure for over 5 minutes: it is evicting pods to reclaim memory. Check `kubectl --context default describe node terra` (conditions, allocatable, allocated resources) and `kubectl --context default top nodes` / `top pods -A --sort-by=memory`. Requests on terra/luna/sol run close to allocatable (KubeMemoryOvercommit); a node above its actual memory is eviction territory."
                       - eval_time: 14m
@@ -3854,6 +3884,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "KubeNodeMemoryOverAllocatable"}"
                               summary: "Node terra has under 5% of allocatable memory available"
                               description: "node_memory_MemAvailable_bytes on terra has been under 5% of the kubelet's allocatable memory for 15 minutes: the node is using more memory than Kubernetes thinks it can schedule, so the kubelet will evict or the kernel will OOM regardless of requests. Check `kubectl --context default top nodes` and `top pods -A --sort-by=memory`, and node_memory_MemAvailable_bytes in Grafana; move workload off the node or lower requests/limits elsewhere."
                       - eval_time: 10m
@@ -3873,6 +3904,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "NodeBootSpaceLow"}"
                               summary: "192.168.1.138:9100 /boot is under 25% free"
                               description: "/boot on 192.168.1.138:9100 (/dev/nvme0n1p1) has under 25% available space: NixOS generations accumulate kernels and initrds there, and a full /boot fails switch-to-configuration/bootctl updates. Check `bootctl list` and `df -h /boot` on the host, remove old generations (`nix-collect-garbage -d` or `nix-env --delete-generations` plus the boot entry cleanup the host's boot setup documents), and keep at least two good generations."
                       - eval_time: 30m
@@ -3901,6 +3933,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "NodeFilesystemFullIn4Days"}"
                               summary: "192.168.1.44:9100 / is predicted to fill within 4 days"
                               description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/sda1) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
                           - exp_labels:
@@ -3914,6 +3947,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "NodeFilesystemFullIn4Days"}"
                               summary: "ryza / is predicted to fill within 4 days"
                               description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/nvme0n1p2) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
                           - exp_labels:
@@ -3927,6 +3961,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "NodeFilesystemFullIn4Days"}"
                               summary: "cerberus / is predicted to fill within 4 days"
                               description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/sda2) crossing zero within 4 days while available is already under 15%. Slow-burn fill: check what grows there (nix store/gc margins, logs, container volumes, model caches) with `du -xh --max-depth=2 <mountpoint> | sort -h | tail` on the host, then clean up or grow the filesystem. Cluster nodes: job=node-exporter; clan hosts: <host>-node."
                       # cerberus is excluded (its own CerberusFilesystemSpaceFillingUp
@@ -3945,6 +3980,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-capacity" "ClanNodeFilesystemSpaceFillingUp"}"
                               summary: "ryza / is predicted to fill within 24 hours"
                               description: "predict_linear over 6 h projects node_filesystem_avail_bytes on / (/dev/nvme0n1p2) crossing zero within 24 hours while available is already under 15%. Check `df -h /` and `du -xh --max-depth=2 / | sort -h | tail` on ryza; nix store/gc margins, runner workspaces and /var/lib volumes are the usual suspects. cerberus has its own CerberusFilesystemSpaceFillingUp; cluster nodes are covered by the ported NodeFilesystemSpaceFillingUp."
                       # Ported 24 h prediction: now phone-delivered, and the
@@ -4021,6 +4057,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-victoria-logs" "VictoriaLogsIngestionErrors"}"
                               summary: "VictoriaLogs is reporting native ingestion errors"
                               description: "VLSingle failed to decode native ingestion requests over the last 10 minutes. Check the VLSingle and VLAgent logs."
                       - eval_time: 10m
@@ -4034,6 +4071,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-victoria-logs" "VictoriaLogsRowsDropped"}"
                               summary: "VictoriaLogs is dropping log rows (too_many_fields)"
                               description: "VLSingle dropped log rows over the last 10 minutes. Check agent/source timestamps, field limits, and VLSingle logs."
                       - eval_time: 19m
@@ -4050,6 +4088,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-victoria-metrics-health" "LuciusDataDiskHighUsage"}"
                               summary: "lucius data disk /mnt/victoria-logs is over 80% full"
                               description: "/mnt/victoria-logs on lucius has been above 80% used for 15 minutes (85%). Size up the disk in manufactorum.nix rather than shortening retention."
                       - eval_time: 20m
@@ -4143,6 +4182,7 @@
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartDeviceFailing"}"
                               summary: "terra disk nvme-bad fails its SMART health check"
                               description: "smartctl reports the overall SMART health of nvme-bad on terra as FAILED: the drive itself predicts failure. Back up what lives on it now (Longhorn replicas, etcd, Garage, the ZFS pool on titan) and plan the replacement. Details: `smartctl -x /dev/disk/by-id/nvme-bad` on terra; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 6m
@@ -4156,6 +4196,7 @@
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartNvmeCriticalWarning"}"
                               summary: "luna NVMe nvme-worn raises a critical warning"
                               description: "The NVMe critical warning field of nvme-worn on luna is 2 (bits: 1 spare below threshold, 2 temperature, 4 reliability degraded, 8 read-only, 16 volatile backup failed). Read `Critical Warning` in `smartctl -x /dev/disk/by-id/nvme-worn` on luna; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 9m
@@ -4178,6 +4219,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartReallocatedSectorsIncreasing"}"
                               summary: "sol disk ata-disk reallocated more sectors"
                               description: "Reallocated_Sector_Ct (SMART 5) of ata-disk on sol rose within 24 hours, to 1: the drive is remapping bad sectors. A steady climb means it is wearing out. Check `smartctl -x /dev/disk/by-id/ata-disk` on sol; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 11m
@@ -4197,6 +4239,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartPendingSectorsIncreasing"}"
                               summary: "sol disk ata-disk has more pending sectors"
                               description: "Current_Pending_Sector (SMART 197) of ata-disk on sol rose within 24 hours, to 2: sectors the drive could not read and has not yet remapped. Data on them may be lost. Check `smartctl -x /dev/disk/by-id/ata-disk` on sol; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 9m
@@ -4214,6 +4257,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartNvmeMediaErrorsIncreasing"}"
                               summary: "luna NVMe nvme-worn logged new media errors"
                               description: "Media and Data Integrity Errors of nvme-worn on luna rose within 24 hours, to 4: the controller hit unrecovered data integrity errors. Check `smartctl -x /dev/disk/by-id/nvme-worn` on luna and the kernel log for I/O errors; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 59m
@@ -4231,6 +4275,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartNvmeWearHigh"}"
                               summary: "luna NVMe nvme-worn is 85% worn"
                               description: "Percentage Used of nvme-worn on luna is 85%: the vendor's estimate of how much of the drive's rated endurance is spent. Plan its replacement before 100%. Check `smartctl -x /dev/disk/by-id/nvme-worn` on luna; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 29m
@@ -4247,6 +4292,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartDeviceUnreadable"}"
                               summary: "titan's smartctl exporter cannot read every configured disk"
                               description: "prometheus-smartctl-exporter on titan is configured with 2 disks but reports a SMART status for fewer: a disk is missing, renamed, or smartctl cannot open it. Compare modules/cartographa/_disks.nix with `ls -l /dev/disk/by-id/` and read `journalctl -u prometheus-smartctl-exporter` on titan; docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 16m
@@ -4260,6 +4306,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartExporterDown"}"
                               summary: "titan's smartctl exporter is not answering"
                               description: "The scrape of titan:9633 has failed for over 15 minutes, so its disks are unwatched: the host is down, prometheus-smartctl-exporter.service is not running, or its firewall no longer admits the scraper node (modules/rites/disk-health.nix); docs/manual.md \"Disk health (SMART, HOM-70)\"."
                       - eval_time: 16m
@@ -4272,6 +4319,7 @@
                               notify: phone
                               alert_source: vmalert
                             exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-disk-health" "SmartExporterAbsent"}"
                               summary: "luna's disks are not being scraped at all"
                               description: "No target for job=smartctl, host=luna exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md \"Disk health (SMART, HOM-70)\"."
               '';
@@ -4292,6 +4340,56 @@
 
                 # 1. Rule ledger, 46 custom-rule drift check, and alert_source invariants.
                 python3 ${appDir}/_generate-rules.py --check --repo-root ${self}
+
+                # 1b. HOM-85: runbook_url on our alerts and manual citations, then
+                # mutations of the render and the manual that must each fail.
+                runbook_check() {
+                  python3 ${appDir}/_runbook-check.py --manifests "$1" --manual "$2" \
+                    --baseline ${appDir}/_prometheus-baseline
+                }
+                runbook_check ${manifestsDir} ${self}/docs/manual.md
+                expect_runbook_failure() {  # what, expected message, manifests, manual
+                  if runbook_check "$3" "$4" > runbook.log 2>&1; then
+                    echo "runbook check accepted $1" >&2
+                    return 1
+                  fi
+                  if ! grep -Fq -- "$2" runbook.log; then
+                    cat runbook.log >&2
+                    echo "runbook check rejected $1 without: $2" >&2
+                    return 1
+                  fi
+                }
+                mutate() {  # file, yq expression
+                  rm -rf rb && cp -r ${manifestsDir} rb && chmod -R u+w rb
+                  yq -i "$2" "rb/$1"
+                }
+                garage='.spec.groups[].rules[] | select(.alert == "GarageClusterUnavailable")'
+                smart='.spec.groups[].rules[] | select(.alert == "SmartDeviceFailing")'
+                manual=${self}/docs/manual.md
+                base=${runbooks.url "Garage alerts"}
+                base=''${base%#*}
+                mutate VMRule-vm-garage.yaml "del($garage | .annotations.runbook_url)"
+                expect_runbook_failure "a critical alert without runbook_url" \
+                  "vm-garage/GarageClusterUnavailable: critical alert has no runbook_url" rb "$manual"
+                mutate VMRule-vm-garage.yaml "($garage).annotations.runbook_url = \"$base#no-such-heading\""
+                expect_runbook_failure "an anchor of no heading" \
+                  "vm-garage/GarageClusterUnavailable: runbook_url $base#no-such-heading names no manual heading" rb "$manual"
+                mutate VMRule-vm-garage.yaml "($garage).annotations.runbook_url = \"$base#rollback\""
+                expect_runbook_failure "a repeated heading" \
+                  "points at 'Rollback', which is not a unique heading" rb "$manual"
+                mutate VMRule-vm-garage.yaml "($garage).annotations.description = \"see docs/manual.md \\\"No such section\\\"\""
+                expect_runbook_failure "a citation of no heading" \
+                  "cites docs/manual.md 'No such section', which is 0 headings" rb "$manual"
+                mutate VMRule-vm-disk-health.yaml "($smart).annotations.runbook_url = \"$base#garage-alerts\""
+                expect_runbook_failure "a URL apart from the cited section" \
+                  "points at 'Garage alerts', but the description cites ['Disk health (SMART, HOM-70)']" rb "$manual"
+                mutate VMRule-vm-node-exporter.yaml "(.spec.groups[0].rules[0]).annotations.runbook_url = \"$base#garage-alerts\""
+                expect_runbook_failure "our URL on an upstream alert" \
+                  "upstream alert carries our runbook_url" rb "$manual"
+                sed 's/^### Garage alerts$/### Garage alarms/' "$manual" > renamed.md
+                expect_runbook_failure "a renamed heading" \
+                  "vm-garage/GarageClusterUnavailable: runbook_url $base#garage-alerts names no manual heading" \
+                  ${manifestsDir} renamed.md
 
                 # 2. Prober & backup-helper unit tests + real vmbackup auth/-origin contract.
                 VMBACKUP_BIN=${pkgs.victoriametrics}/bin/vmbackup \

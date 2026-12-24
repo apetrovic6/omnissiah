@@ -1320,7 +1320,7 @@ in
                   labels = phoneWarn;
                   annotations = {
                     summary = "RKE2 break-glass kubeconfig on {{ $labels.node }} expires within 30 days or has expired";
-                    description = "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass\".";
+                    description = "Check the RKE2 admin certificate and plan a one-node-at-a-time renewal; see docs/manual.md \"Etcd restore path and break-glass (HOM-162)\".";
                   };
                 }
                 {

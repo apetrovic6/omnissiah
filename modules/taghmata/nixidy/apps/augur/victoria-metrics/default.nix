@@ -199,6 +199,11 @@
       upstreamRules = import ./_upstream-rules.nix {
         inherit lib namespace partOfLabels;
       };
+      runbooks = import ./_runbooks.nix { inherit lib; };
+      # Our rule sets get runbook_url (HOM-85). `cnpg` is ours but generated
+      # into _upstream-rules.json with the kube-prometheus sets, which keep
+      # their own upstream runbook URLs.
+      ownRules = customRules // vmHealthRules // { inherit (upstreamRules) cnpg; };
 
       # HOM-137 N1 / B-M1: stamp `alert_source = "vmalert"` on alerting rules
       # only. Never use VMAlert `externalLabels`, which vmalert also merges into
@@ -1104,7 +1109,7 @@
             vmPodScrapes
             vmStaticScrapes
             ;
-          vmRules = tagAlertRules (customRules // vmHealthRules // upstreamRules);
+          vmRules = tagAlertRules (removeAttrs upstreamRules [ "cnpg" ] // runbooks.annotate ownRules);
         };
       };
     };

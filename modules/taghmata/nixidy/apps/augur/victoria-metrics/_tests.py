@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Unit and contract tests for _prober.py and _backup-helper.py (HOM-137).
+"""Unit and contract tests for _prober.py and _backup-helper.py (HOM-137),
+and the heading anchors of _runbook-check.py (HOM-85).
 
 Uses Python stdlib only so it runs cleanly inside `nix flake check`
 (`checks.<system>.victoria-metrics-shadow`) as well as directly via `python3`.
@@ -42,6 +43,7 @@ def _load_module(name: str, filename: str) -> Any:
 
 prober_mod = _load_module("vm_prober", "_prober.py")
 backup_mod = _load_module("vm_backup_helper", "_backup-helper.py")
+runbook_mod = _load_module("vm_runbook_check", "_runbook-check.py")
 
 
 class _MockState:
@@ -692,6 +694,35 @@ class TestBackupHelper(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+
+class TestRunbookAnchors(unittest.TestCase):
+    """Anchors as forge.ugalabugala.org (Forgejo 17.0.3) renders them."""
+
+    def test_forge_observed_slugs(self) -> None:
+        for title, anchor in [
+            ("Disk health (SMART, HOM-70)", "disk-health-smart-hom-70"),
+            ("Single instance: surge 1→2→1 (pilot, memos)", "single-instance-surge-1-2-1-pilot-memos"),
+            ("Hermes coder profile (ryza → stygies)", "hermes-coder-profile-ryza-stygies"),
+            ("Machines workflow (`nix-machines` + `nix-planner`)", "machines-workflow-nix-machines-nix-planner"),
+            ("Incus hypervisor (titan) & disk limits", "incus-hypervisor-titan-disk-limits"),
+            (
+                "Phase 1 — Health, backups and workload quiesce (30–45 min)",
+                "phase-1-health-backups-and-workload-quiesce-30-45-min",
+            ),
+        ]:
+            self.assertEqual(runbook_mod.slug(title), anchor)
+
+    def test_repeats_fences_and_parents(self) -> None:
+        hs = runbook_mod.headings(
+            "# Top\n## Rollback\n```sh\n# not a heading\n```\n### Rollback\n## Next ##\n"
+        )
+        self.assertEqual(
+            [(h.text, h.anchor) for h in hs],
+            [("Top", "top"), ("Rollback", "rollback"), ("Rollback", "rollback-1"), ("Next", "next")],
+        )
+        self.assertEqual(hs[2].parents, ["Top", "Rollback"])
+        self.assertEqual(hs[3].parents, ["Top"])
 
 
 if __name__ == "__main__":

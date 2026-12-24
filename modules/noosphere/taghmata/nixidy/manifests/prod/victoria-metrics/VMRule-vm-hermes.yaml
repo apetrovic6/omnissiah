@@ -12,6 +12,7 @@ spec:
         - alert: HermesWorkTokenUnitFailed
           annotations:
             description: hermes-work-token.service has been failed on {{ $labels.instance }} for 10 minutes. Check `journalctl -u hermes-work-token` on ryza.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#a-missing-or-bad-token-fails-soft-and-alerts
             summary: The Hermes work profile's DevZero token check is failing
           expr: node_systemd_unit_state{job="ryza-node",name="hermes-work-token.service",state="failed"} == 1
           for: 10m
