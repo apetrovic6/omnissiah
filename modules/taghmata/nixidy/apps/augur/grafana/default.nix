@@ -2,8 +2,8 @@
 #
 # Split out of `prometheus-grafana` (apps/augur/prometheus-stack), which keeps
 # kube-state-metrics and node-exporter. The chart is nixhelm's standalone
-# grafana-community/grafana 14.8.0 — byte-identical to the grafana subchart of the
-# pinned kube-prometheus-stack 94.6.0 it replaces.
+# grafana-community/grafana (14.8.0 at the split, byte-identical to the grafana
+# subchart of the pinned kube-prometheus-stack 94.6.0 it replaced; 15.5.4 now).
 #
 # The Helm release identity stays `kube-prometheus-stack` ON PURPOSE: the instance
 # label is the Deployment/Service selector AND the VictoriaMetrics ScrapeConfig
@@ -29,6 +29,7 @@
       kps = charts.prometheus-community.kube-prometheus-stack;
       releaseName = "kube-prometheus-stack";
       pve2Pool = import ../../_pve2-pool.nix;
+      victorialogsPlugin = import ./_victorialogs-plugin.nix;
     in
     {
       applications.grafana = {
@@ -66,6 +67,36 @@
                 cpu = "5m";
                 memory = "112Mi";
               };
+              # HOM-71: the VictoriaLogs datasource plugin, pinned in Nix and pulled
+              # from Zot, never downloaded from grafana.com at start. The plugin
+              # dir lives in the `storage` emptyDir, so the init container copies
+              # it there on every pod start (an image volume is noexec, and the
+              # plugin's Go backend must run). Off until the image is pushed.
+              extraInitContainers = lib.optionals (victorialogsPlugin.digest != null) [
+                {
+                  name = "victorialogs-plugin";
+                  image = "zot.${domain}/${victorialogsPlugin.repository}@${victorialogsPlugin.digest}";
+                  imagePullPolicy = "IfNotPresent";
+                  resources.requests = {
+                    cpu = "5m";
+                    memory = "16Mi";
+                  };
+                  securityContext = {
+                    allowPrivilegeEscalation = false;
+                    capabilities.drop = [ "ALL" ];
+                    privileged = false;
+                    readOnlyRootFilesystem = true;
+                    runAsNonRoot = true;
+                    seccompProfile.type = "RuntimeDefault";
+                  };
+                  volumeMounts = [
+                    {
+                      name = "storage";
+                      mountPath = "/var/lib/grafana";
+                    }
+                  ];
+                }
+              ];
               sidecar = {
                 dashboards = {
                   enabled = true;

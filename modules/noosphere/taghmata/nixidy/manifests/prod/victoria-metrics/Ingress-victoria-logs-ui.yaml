@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: observability
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Explore logs
+    glance/icon: di:victoriametrics-light
+    glance/name: VictoriaLogs
+    glance/url: https://victoria-logs.noosphere.uk/select/vmui/
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: observability-sso-admin@kubernetescrd
+  name: victoria-logs-ui
+  namespace: observability
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: victoria-logs.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: vlsingle-victoria-logs
+                port:
+                  number: 9428
+            path: /select/
+            pathType: Prefix
+  tls:
+    - hosts:
+        - victoria-logs.noosphere.uk
+      secretName: victoria-logs-tls

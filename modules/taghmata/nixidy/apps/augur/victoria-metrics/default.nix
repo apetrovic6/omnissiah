@@ -479,6 +479,20 @@
               port = 8080;
               path = "/vmalert";
             };
+          victoria-logs-ui =
+            adminIngress "victoria-logs" "/select/vmui/" {
+              name = "VictoriaLogs";
+              icon = "di:victoriametrics-light";
+              description = "Explore logs";
+            }
+            // {
+              service = vlService;
+              port = vlPort;
+              # Everything under /select/ is a read (VL v1.55.0 app/vlselect):
+              # VMUI and the LogsQL query API. Ingestion (/insert/), deletion
+              # (/delete/), /internal/, /metrics and /flags stay unreachable.
+              paths = [ { path = "/select/"; } ];
+            };
           vmalertmanager-ui =
             adminIngress "vmalertmanager" "/" {
               name = "VMAlertmanager";
@@ -1036,6 +1050,12 @@
                       {
                         podSelector.matchLabels."app.kubernetes.io/name" = "victoria-metrics-prober";
                       }
+                      # The Grafana datasource (apps/augur/grafana/victorialogs.nix)
+                      # and the VMUI ingress (read paths only, Pocket ID admin).
+                      {
+                        podSelector.matchLabels."app.kubernetes.io/name" = "grafana";
+                      }
+                      traefikPeer
                     ];
                   }
                 ];

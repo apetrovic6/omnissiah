@@ -736,17 +736,63 @@ history and may replay logs. On ryza, `/var/lib/private/fluent-bit` persists;
 both workstations persist all of `/var/lib`. In VMUI, try
 `_time:15m {_HOSTNAME="ryza"}` after rollout.
 
-VictoriaLogs itself has no ingress or external Service. For ad-hoc LogsQL queries:
+For ad-hoc LogsQL queries, open
+[VictoriaLogs VMUI](https://victoria-logs.noosphere.uk/select/vmui/), which
+sits behind Pocket ID (group `admin`). The ingress routes only `/select/`
+(VMUI and the read-only LogsQL API); ingestion, `/delete/`, `/internal/`,
+`/metrics` and `/flags` are not reachable through it. Try
+`_time:15m {kubernetes.pod_namespace="observability"}`. Add
+`kubernetes.pod_name` or `kubernetes.container_name` to the stream selector
+to narrow it down. Treat the results as sensitive: VictoriaLogs has no
+authentication of its own, so in-cluster access is limited by the
+`vlsingle-victoria-logs` NetworkPolicy (VLAgent, VMAgent, the journal
+vmauth, the prober, Grafana and Traefik). Without Pocket ID, port-forward:
 
 ```sh
 kubectl --context default -n observability port-forward svc/vlsingle-victoria-logs 9428:9428
 ```
 
-Open [VictoriaLogs VMUI](http://localhost:9428/select/vmui/) and try
-`_time:15m {kubernetes.pod_namespace="observability"}`. Add
-`kubernetes.pod_name` or `kubernetes.container_name` to the stream selector
-to narrow it down. Treat the results as sensitive; the API does not have
-application authentication.
+**Grafana** has a VictoriaLogs datasource (uid `victorialogs`,
+`apps/augur/grafana/victorialogs.nix`) and a starter "Logs overview"
+dashboard: journald lines by host, pod log lines by namespace, and journald
+errors (PRIORITY 0-3) by host and as a log list. Journald streams are keyed
+by `_HOSTNAME` and `_SYSTEMD_UNIT`; `PRIORITY` is a plain field.
+
+The plugin (`victoriametrics-logs-datasource`, signed by Grafana) is never
+downloaded from grafana.com at pod start. `services/grafana-victorialogs-plugin`
+fetches the signed grafana.com package, pinned by sha256, into an image with a
+static busybox. Grafana's init container `victorialogs-plugin` copies it into
+the plugin directory in the `storage` emptyDir on every pod start (about
+235 MB; an image volume would be mounted noexec, and the plugin's Go backend
+has to run). Nothing is removed from the package: Grafana checks every file
+against the signed `MANIFEST.txt`, and the copy loads as a signed plugin. The
+image is on Zot at `homelab/grafana-victorialogs-plugin` (anonymous read).
+The datasource, dashboard and init container render only while
+`apps/augur/grafana/_victorialogs-plugin.nix` has a `digest`.
+
+**Bumping the plugin:** set `version` and `hash` in
+`services/grafana-victorialogs-plugin/package.nix` (the `any` package's
+`sha256` from
+`https://grafana.com/api/plugins/victoriametrics-logs-datasource/versions/<version>`),
+then build, push and pin (`ci` is the zot-push-auth push user, its password
+read from the clan var, never written down):
+
+```sh
+nix build .#grafana-victorialogs-plugin-image
+nix shell nixpkgs#skopeo --command bash -c '
+  ZOT_PASSWORD="$(clan vars get terra zot-push-auth/password)"
+  ref=docker://zot.noosphere.uk/homelab/grafana-victorialogs-plugin:<version>
+  skopeo copy docker-archive:result --dest-creds "ci:$ZOT_PASSWORD" "$ref"
+  # The manifest digest the pod pins (with credentials: anonymous read only
+  # works once the zot app with the new repository policy is synced).
+  printf "sha256:%s\n" "$(skopeo inspect --creds "ci:$ZOT_PASSWORD" --raw "$ref" | sha256sum | cut -d" " -f1)"
+'
+```
+
+Put the printed digest in `_victorialogs-plugin.nix`'s `digest`, re-render
+and sync `grafana` (on the first rollout, sync `zot` first, then
+`victoria-metrics`, then `grafana`). In Grafana, Connections, Data sources, VictoriaLogs,
+"Save & test" should pass; the init container's log names the version.
 
 After rollout, check that the PVC is bound, the DaemonSet is ready on every
 node, and VMUI shows recent logs from more than one node:

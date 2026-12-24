@@ -252,6 +252,9 @@ data:
         - groups:
           - links:
             - icon: di:victoriametrics-light
+              title: VictoriaLogs
+              url: https://victoria-logs.noosphere.uk/select/vmui/
+            - icon: di:victoriametrics-light
               title: VictoriaMetrics
               url: https://victoria-metrics.noosphere.uk/vmui/
             - icon: di:victoriametrics-light
