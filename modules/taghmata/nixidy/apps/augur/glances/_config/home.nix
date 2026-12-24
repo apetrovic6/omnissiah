@@ -85,6 +85,7 @@ let
     "dockerhub:seerr/seerr" # docker.io/seerr/seerr
     "excalidraw/excalidraw" # excalidraw/excalidraw
     "meilisearch/meilisearch" # getmeili/meilisearch
+    "remvze/moodist" # ghcr.io/remvze/moodist
 
     # Infra / Operators
     "arnarg/nixidy" # internal project

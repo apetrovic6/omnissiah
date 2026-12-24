@@ -3610,6 +3610,37 @@ rebuild, push the new tag, update the pinned `digest` in
 `apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
 time.
 
+### Moodist (HOM-156)
+
+Moodist is an ambient-sound web app (rain, café, white noise, timers) that
+installs as a PWA. `apps/cogitator/moodist` runs upstream's image
+(`ghcr.io/remvze/moodist`: the static Astro build served by Caddy on 8080), one
+pod in namespace `moodist` on Lucius (`_pve2-pool.nix`, falls back to the other
+workers).
+
+- **URL:** `https://moodist.noosphere.uk`, INTERNAL ONLY like excalidraw. It is
+  served by the LAN Traefik with no Pocket ID in front, and the Pangolin VPN
+  (newt resource `noosphere`) reaches it too. Pangolin has no public resource
+  for it, so the VPS answers 404.
+- **Stateless:** no volume. Mixes and timers live in the browser, and the PWA's
+  offline cache keeps it working off the LAN once installed. `/config` and
+  `/data` are emptyDirs for Caddy's own files.
+- **Security context:** it runs as nobody with a read-only root filesystem and
+  all capabilities dropped except `NET_BIND_SERVICE`. The Caddy binary carries
+  that file capability, and without it in the bounding set exec fails with
+  `Operation not permitted`.
+
+**Upgrade:** Glance's releases widget watches `remvze/moodist`. Pin the new tag
+and its index digest in `apps/cogitator/moodist/default.nix`
+(`image = "ghcr.io/remvze/moodist:<tag>@sha256:…"`), then re-render:
+
+```sh
+T=$(curl -fsSL "https://ghcr.io/token?scope=repository:remvze/moodist:pull" | jq -r .token)
+curl -sI -H "Authorization: Bearer $T" \
+  -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://ghcr.io/v2/remvze/moodist/manifests/<tag> | grep -i docker-content-digest
+```
+
 ### yarr API key rotation (HOM-220)
 
 `arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.
