@@ -10,7 +10,7 @@ metadata:
   name: pocket-id
   namespace: pocket-id
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app.kubernetes.io/instance: pocket-id
