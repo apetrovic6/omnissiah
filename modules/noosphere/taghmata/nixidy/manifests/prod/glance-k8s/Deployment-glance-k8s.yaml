@@ -5,8 +5,8 @@ metadata:
     app.kubernetes.io/instance: glance-k8s
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: glance-k8s
-    app.kubernetes.io/version: v0.5.11
-    helm.sh/chart: glance-k8s-v0.5.11
+    app.kubernetes.io/version: v0.6.0
+    helm.sh/chart: glance-k8s-v0.6.0
   name: glance-k8s
   namespace: glance
 spec:
@@ -21,8 +21,8 @@ spec:
         app.kubernetes.io/instance: glance-k8s
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: glance-k8s
-        app.kubernetes.io/version: v0.5.11
-        helm.sh/chart: glance-k8s-v0.5.11
+        app.kubernetes.io/version: v0.6.0
+        helm.sh/chart: glance-k8s-v0.6.0
     spec:
       affinity:
         nodeAffinity:
@@ -35,7 +35,7 @@ spec:
                       - pve2
               weight: 100
       containers:
-        - image: ghcr.io/lukasdietrich/glance-k8s/glance-k8s:v0.5.11
+        - image: ghcr.io/lukasdietrich/glance-k8s/glance-k8s:v0.6.0
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
