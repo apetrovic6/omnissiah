@@ -14,6 +14,9 @@ spec:
     type: Recreate
   template:
     metadata:
+      annotations:
+        checksum/config: db30ff8cf235a28d7caa2d72f13cf43f0db9624e35ef0642bd050588bcee62c7
+        checksum/htpasswd: 378715e037d6f852fcad38cae8c174958bd934c70284b3579a40f8f44991c787
       labels:
         app: zot
     spec:
@@ -93,7 +96,7 @@ spec:
             items:
               - key: htpasswd
                 path: htpasswd
-            secretName: zot-push-auth
+            secretName: zot-auth
         - emptyDir:
             sizeLimit: 2Gi
           name: data

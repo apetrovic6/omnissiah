@@ -343,6 +343,112 @@ loop (memory: forceConflicts on rke2-gateway-api-crd and the other two).
 on one node is shared without them, and a tag planted in one node's
 containerd is trusted by the rest. Pin images by digest.
 
+### Zot push users
+
+zot (`apps/scriptorium/zot`) logs users in from one htpasswd file. Each holder's
+password has its own clan vars generator in `modules/taghmata/reliquary/zot`,
+and a combiner joins their lines. Adding or rotating one holder never changes
+another.
+
+| Generator | Holds | Who reads it |
+|---|---|---|
+| `zot-push-auth` | `ci` (the owner's push user for images built by hand) and `manjo` (UI/CLI login) | the owner: Secret `zot-push-auth`, keys `username`/`password`, `manjo-username`/`manjo-password` |
+| `zot-product-<p>`, one per product in `modules/taghmata/_products.nix` | `<p>-ci`, which may push to `<p>/**` only | OpenTofu: a sops document (`username`, `password`) that fabricata puts in the product repo's action secrets |
+| `zot-auth` | nothing random: the lines of all of the above, joined and checked by `zot-htpasswd-join` | zot, as Secret `zot-auth`, key `htpasswd` |
+
+Each holder's generator also keeps its lines in a clan secret named `htpasswd`.
+It is not deployed. It exists because a generator can read another one's files
+(`dependencies`, `$in/<generator>/<file>`) only if clan can decrypt them, and the
+documents are encrypted to the cluster's key or the owner's. `checks.zot-htpasswd-join`
+tests the join on fake lines. The zot pod mounts only `zot-auth`'s `htpasswd`.
+`zot-push-auth`'s own `htpasswd` key is left in its Secret, unused.
+
+**Access.** `**` lists only `ci` and `manjo`, and zot uses the longest pattern
+that matches. So `<p>-ci` can read, create and update `<p>/**` and nothing else:
+not `homelab/`, and not the pull-through cache every node trusts. Never give a
+product the `ci` login. A product with `public = true` is readable anonymously,
+as on Harbor, so the kubelet needs no pull secret. A product must not be named
+like one of zot's own prefixes (`homelab`, `docker.io`, `ghcr.io`); evaluation
+refuses it. zot applies `anonymousPolicy` only to requests with no login. So a
+product's CI logged in as `<p>-ci` gets 403 on `docker.io/**`; it must pull base
+images without logging in to zot.
+
+**Owner steps:**
+
+- **Adding a product:** add it to `_products.nix`, then `clan vars generate terra`.
+  Only `zot-product-<p>` is missing, so only it and its dependent `zot-auth`
+  run. Commit the vars, re-render, and sync zot. A changed config or htpasswd
+  restarts zot through its `checksum/config` and `checksum/htpasswd`
+  annotations. Then run tofunix for the repo's secrets.
+- **Rotating one:** `clan vars generate terra --regenerate --generator zot-product-<p>`
+  (or `zot-push-auth`). clan re-runs `zot-auth`, a dependent; the rest keep
+  their values.
+- **Removing one:** drop it from `_products.nix`, delete
+  `vars/shared/zot-product-<p>`, then
+  `clan vars generate terra --regenerate --generator zot-auth`. After a removal
+  nothing is missing, so clan would not re-run the combiner by itself.
+- **Never `clan vars generate --generator zot-push-auth`** unless you mean to
+  rotate ci and manjo. With `--generator`, clan always runs that generator
+  (full closure), `--regenerate` or not.
+
+**Seeding `zot-push-auth/htpasswd`.** `zot-push-auth` gained its `htpasswd`
+file after its passwords were minted. The file was seeded from the live Secret
+in the same change (HOM-121), so the change never reached master unseeded.
+
+While the file is missing, **anything that runs the generators regenerates
+`zot-push-auth` and rotates ci and manjo**. That includes `clan vars generate`,
+`clan machines update`, `clan machines build`, `clan machines install` and a
+flash: each runs every missing generator of every machine, whichever machine it
+targets.
+
+If the file is ever missing again (say, deleted by hand), seed it before running
+any of them. Run this in the checkout that will carry the commit:
+
+```sh
+h="$(kubectl --context default -n zot get secret zot-push-auth -o jsonpath='{.data.htpasswd}' | base64 -d)" \
+  && [ "$(printf '%s\n' "$h" | grep -cE '^(ci|manjo):\$2[aby]\$')" -eq 2 ] \
+  && printf '%s\n' "$h" | clan vars set terra zot-push-auth/htpasswd
+unset h
+```
+
+The count guard stops an empty or partial read from being stored.
+
+**Checking the seed.** `clan vars set` commits what it writes. So check the
+commit, not `git status`:
+- `git show --stat HEAD` should be `vars: update zot-push-auth/htpasswd for
+  machine terra`, touching only `vars/shared/zot-push-auth/htpasswd/`.
+- `git diff HEAD~1 -- vars/shared/zot-push-auth/zot-push-auth` should be empty:
+  the Secret did not change.
+- `clan vars get terra zot-push-auth/htpasswd | cut -d: -f1` should print `ci`
+  and `manjo`.
+
+If the `kubectl` half failed anyway and an empty value was stored, the combiner
+refuses it (no accepted line), so nothing reaches zot. **Re-run the seed**, which
+overwrites the file. Do not `--regenerate`: that rotates ci and manjo.
+
+**Retention (not on yet).** zot keeps every product tag for now. A retention
+policy is a later, time-boxed step:
+1. Add `storage.retention` for the product repositories only, with
+   `dryRun = true`.
+2. Read zot's `module=retention` decisions for a few days. Check them again
+   after a pod restart, because the metadata DB is rebuilt from S3.
+3. Turn `dryRun` off.
+
+Two v2.1.24 behaviours to know before starting:
+- **`retention.dryRun = true` stops ALL garbage collection**, in every
+  repository: no orphan blobs, untagged manifests or stale uploads are deleted
+  anywhere while it is set (`pkg/storage/gc/gc.go`). The Garage bucket only
+  grows. Keep the dry run short, and put its end date in the commit that starts
+  it.
+- **`pulledWithin` also keeps anything *pushed* within that window**
+  (`PullTimestamp` or `PushTimestamp` after the cut-off, `pkg/retention/rules.go`).
+  With `mostRecentlyPushedCount = 10` plus `pulledWithin = "720h"`, the cap of 10
+  only bites on tags older than 30 days.
+
+A repository that no policy matches keeps every tag (`homelab/`, the pull-through
+cache). A tag that matches no `keepTags` entry is deleted, but an empty
+`patterns` list matches every tag.
+
 ### Scheduler scoring (request headroom)
 
 RKE2 runs kube-scheduler with no `--config` (default profile). For **scoring**
@@ -7641,8 +7747,9 @@ current CI key.
 
 #### Trusted slot egress (HOM-32 PR 8, opt-in)
 
-Trusted jobs need Garage S3 (sccache, PR 10), Harbor and ntfy. Cerberus's
-Caddy answers 403 to all three for a slot's untrusted source (`ryza-eph`,
+Trusted jobs need Garage S3 (sccache, PR 10), Harbor, zot (product image
+pushes, moving off Harbor, HOM-121) and ntfy. Cerberus's Caddy answers 403
+to all of them for a slot's untrusted source (`ryza-eph`,
 `192.168.1.249`). Trust is known only after pickup, so a trusted run
 switches to a second source mid-job. Off by default:
 `hosts.<host>.egress.trusted = null` in `modules/rites/_ci-slots.nix` means
@@ -7683,7 +7790,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `ip monitor address` (re-checking every 5 s). If the address leaves the
   uplink, for example dropped on a conflict mid-run, the unit ends, the
   rule goes, and the run is back on the untrusted source: the forges and
-  ncps keep working, and S3, Harbor and ntfy get 403 again. Otherwise it
+  ncps keep working, and S3, Harbor, zot and ntfy get 403 again. Otherwise it
   stops with the VM (`BindsTo`). It restarts with the slot's firewall guard
   and follows its reloads, so it stays first.
 - **Fail closed.** `ExecStop` and `ExecStopPost` (which also runs after a
@@ -7713,10 +7820,10 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `s3.main.garage.noosphere.uk` so the S3 site below can apply its narrow
   read-only rule for untrusted sources. `@blockedEphemeralTrusted` (every
   trusted source) allows those plus `s3.main.garage.noosphere.uk`
-  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk` and
-  `ntfy.ugalabugala.org`. Guests pin all six to the guard. From the
-  untrusted source, Harbor, ntfy, and any unsigned/root/RW/write S3
-  request still get 403.
+  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk`,
+  `zot.noosphere.uk` and `ntfy.ugalabugala.org`. Guests pin all seven to
+  the guard. From the untrusted source, Harbor, zot, ntfy, and any
+  unsigned/root/RW/write S3 request still get 403.
 - **S3 site.** `*.noosphere.uk` covers one label only, so the guard gets
   its own site `s3.main.garage.noosphere.uk`. It relays to the Traefik VIP
   with Host and SNI preserved and uses a DNS-01 certificate, like the
@@ -7735,7 +7842,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   it exited with that code. A start that never ran it (a failed dependency,
   a start limit, a lost reply) is `egress-failed`. Conflict and missing
   hold for the rest of the run, which keeps its credentials: ncps uploads
-  still work, but S3, Harbor and ntfy don't. The dispatcher logs `trusted
+  still work, but S3, Harbor, zot and ntfy don't. The dispatcher logs `trusted
   egress refused for this run: …; it stays on the untrusted source` once.
   Other failures (`egress-failed`, `egress-not-delivered`, …) are retried
   at each busy poll and logged once per message as `trusted egress
@@ -7782,10 +7889,12 @@ router's DHCP pool**; do it as soon as someone has router access.
 5. From Ryza's host (not a slot), with trust still off:
 
    ```sh
-   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105)
+   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105 --resolve zot.noosphere.uk:443:192.168.1.105)
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://s3.main.garage.noosphere.uk/  # 403 (Caddy)
    curl -sS "${r[@]}" --interface 192.168.1.240 https://s3.main.garage.noosphere.uk/  # Garage S3 XML; AccessDenied means reachable
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://harbor.noosphere.uk/api/v2.0/ping  # 200
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://zot.noosphere.uk/v2/  # 401 (zot asks for a login: reachable)
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://zot.noosphere.uk/v2/  # 403 (Caddy)
    curl -sS -o /dev/null -w '%{http_code}\n' --resolve s3.main.garage.noosphere.uk:443:192.168.1.105 https://s3.main.garage.noosphere.uk/  # 403: Ryza's own .45 is not CI
    ```
 
@@ -7801,7 +7910,7 @@ router's DHCP pool**; do it as soon as someone has router access.
    (trusted step 4 above). After delivery, `curl -sS
    https://s3.main.garage.noosphere.uk/` must return S3 XML and `curl -sS -o
    /dev/null -w '%{http_code}\n' https://harbor.noosphere.uk/api/v2.0/ping`
-   must return 200. Cerberus's journal logs `trusted egress: the run now
+   must return 200 (`https://zot.noosphere.uk/v2/`: 401). Cerberus's journal logs `trusted egress: the run now
    leaves from the slot host's trusted source`. While the job runs,
    `sudo iptables -t nat -S POSTROUTING` on Ryza lists the trusted rule
    first. The same curls in a reviewed fork PR probe get Caddy's 403.
@@ -7843,7 +7952,7 @@ DNS/HTTPS exceptions and the trusted SNAT rule's destination. Moving
 it also means moving what that machine serves: the Caddy matchers and the
 S3 site (`machines/cerberus/proxy.nix`; evaluation fails if `guard` names
 another machine), the forge, the ncps relay, and the `*.noosphere.uk`
-relay to Harbor, plus ntfy. The slot SNAT addresses stay with their slot
+relay to Harbor and zot, plus ntfy. The slot SNAT addresses stay with their slot
 hosts. The dispatcher role (`dispatcher.host`, with the PAT vars, slotctl
 SSH key and access to the shared `sccache-ci-garage-key`) moves separately.
 

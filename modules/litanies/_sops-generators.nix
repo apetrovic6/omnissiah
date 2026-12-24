@@ -35,6 +35,14 @@
 #   recipient   The age recipient to encrypt to. Default: the cluster's key.
 #               A var only the owner's workstation decrypts can name a
 #               post-quantum key instead (HOM-248).
+#   dependencies  Other generators whose files `setup` reads, as clan puts
+#               them: `$in/<generator>/<file>`, secret files decrypted.
+#               Regenerating one of them re-runs this generator too.
+#   extraFiles  More clan files besides the document, by name (clan's file
+#               options, e.g. `{ secret = true; deploy = false; }`). `setup`
+#               writes each to `$out/<name>`. A secret one is how another
+#               generator can read a value through `dependencies`: the
+#               document itself is encrypted to a key clan does not hold.
 #
 # The document is assembled with jq, not a YAML heredoc, so a value may hold
 # quotes, backslashes or newlines without breaking the document.
@@ -70,6 +78,8 @@ let
       data,
       runtimeInputs ? [ ],
       recipient ? ageKey,
+      dependencies ? [ ],
+      extraFiles ? { },
     }:
     let
       isSopsSecret = namespace != null;
@@ -108,7 +118,14 @@ let
     {
       share = true;
 
-      files.${file}.secret = false;
+      files =
+        assert lib.assertMsg (
+          !(extraFiles ? ${file})
+        ) "mkSopsGenerators: ${name}'s extraFiles must not redefine its document file `${file}`";
+        {
+          ${file}.secret = false;
+        }
+        // extraFiles;
 
       prompts = mapAttrs (_: prompt: {
         inherit (prompt) description;
@@ -143,6 +160,8 @@ let
             --input-type json --output-type yaml \
             /dev/stdin > "$out/${file}"
       '';
-    };
+    }
+    # Only when asked, so every other generator's definition stays as it was.
+    // optionalAttrs (dependencies != [ ]) { inherit dependencies; };
 in
 mapAttrs mkGenerator

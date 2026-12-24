@@ -61,7 +61,7 @@ in
             }
             {
               assertion = !state.slotsEnabled || trusted || state.untrustedTakeover;
-              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), untrusted jobs stop after 90 min, and trusted endpoints including Harbor and ntfy are denied.";
+              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), untrusted jobs stop after 90 min, and trusted endpoints including Harbor, zot and ntfy are denied.";
             }
           ]
         ) nodes
@@ -187,7 +187,7 @@ in
             }
             {
               # The inventory decision (docs/manual.md "Ryza takeover"). A `nix` job
-              # breaks untrusted: pilot's master publish (Harbor is reachable
+              # breaks untrusted: pilot's master publish (Harbor and zot are reachable
               # from the trusted source only). Turning trust or trusted egress
               # off later needs only the acknowledgement, never a code edit.
               assertion =
@@ -196,7 +196,7 @@ in
                   fleet.trustedJobs
                   && lib.all (machine: (inventory.${machine}.egress.trusted or null) != null) takeoverHosts
                 );
-              message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor fails and slot-run master builds don't reach ncps (docs/manual.md \"Ryza takeover\").";
+              message = "forgejoEphemeral: taking `nix` requires dispatcher.trustedJobs with egress.trusted on every slot host (${lib.concatStringsSep ", " takeoverHosts}), or untrustedTakeover = true: untrusted, pilot's master publish to Harbor or zot fails and slot-run master builds don't reach ncps (docs/manual.md \"Ryza takeover\").";
             }
             {
               assertion = machinesYml != null && machinesUnreadable == [ ] && machinesOnSlots == [ ];
@@ -676,10 +676,12 @@ in
         ))
         && !(inVipPool addr);
       # Names only trusted runs may reach through the guard (docs/manual.md "Trusted
-      # slot egress"). Caddy on the guard lists the same six, proxy.nix.
+      # slot egress"). Caddy on the guard lists the same seven, proxy.nix.
       trustedEgressHosts = [
         s3Host
         "harbor.noosphere.uk"
+        # Product image pushes move here from Harbor (HOM-121).
+        "zot.noosphere.uk"
         "ntfy.ugalabugala.org"
       ];
       egressUnitFor = slot: "forgejo-ephemeral-trusted-egress@${slot}";

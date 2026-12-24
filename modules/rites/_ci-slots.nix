@@ -9,7 +9,7 @@
 #                     resolver and the HTTPS endpoint whose Caddy limits each
 #                     slot source to its allowed names
 #                     (machines/<guard>/proxy.nix). It also fronts the forge,
-#                     ncps, Garage S3, Harbor and ntfy names the guests pin.
+#                     ncps, Garage S3, Harbor, zot and ntfy names the guests pin.
 #                     Moves with cerberus, separately from the dispatcher.
 #
 #   uplink            the host interface slot traffic is source-NATed out of
@@ -31,8 +31,8 @@
 #   egress.trusted    null, or the chart name of a second SNAT address that
 #                     only trusted runs use, after their credentials were
 #                     delivered (forgejo-ephemeral-trusted-egress@<slot>). The
-#                     guard's Caddy lets it reach Garage S3, Harbor and ntfy
-#                     besides the forges and ncps (S3 through its own guard
+#                     guard's Caddy lets it reach Garage S3, Harbor, zot and
+#                     ntfy besides the forges and ncps (S3 through its own guard
 #                     site, for trusted sources only). null: no address,
 #                     units, rule, Caddy matcher or S3 site, or extra guest pins.
 #   legacyVMs         stopped microVMs whose state is still on this host. The

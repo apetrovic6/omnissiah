@@ -29,14 +29,15 @@ let
   roRequested = (fleet.sccacheCiRo or false) && (fleet.sccacheCi or false);
   roEnabled = roRequested && roKeyId != null && trustedSources != [ ];
   # Trusted runs only (docs/manual.md "Trusted slot egress"): the untrusted names
-  # plus Garage S3 (path style), Harbor and ntfy.
+  # plus Garage S3 (path style), Harbor, zot (product image pushes, HOM-121) and
+  # ntfy.
   # Empty without trusted sources, so the snippet stays byte-identical.
   trustedMatcher = lib.optionalString (trustedSources != [ ]) (
     lib.concatMapStrings (line: "\n" + line) [
       ""
       "  @blockedEphemeralTrusted {"
       "    remote_ip ${lib.concatStringsSep " " trustedSources}"
-      "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} harbor.${config.noosphere.domain} ${mkDomain "ntfy"}"
+      "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} harbor.${config.noosphere.domain} zot.${config.noosphere.domain} ${mkDomain "ntfy"}"
       "  }"
       "  respond @blockedEphemeralTrusted 403"
     ]
