@@ -3813,6 +3813,21 @@ curl -sI -H "Authorization: Bearer $T" \
   https://ghcr.io/v2/remvze/moodist/manifests/<tag> | grep -i docker-content-digest
 ```
 
+### Bazarr behind Pocket ID (HOM-262)
+
+Bazarr runs with its own authentication off, and its page embeds its API key,
+which gives full API access, including the Sonarr and Radarr keys it stores.
+So `bazarr.noosphere.uk` has Pocket ID SSO in front (`sso.groups = [ "admin" ]`
+in `apps/munitorum/yarr/default.nix`; apps/pharos/sso/README.md). Nothing
+calls Bazarr through the hostname: it calls Sonarr and Radarr, by Service.
+
+- **Break glass** (SSO or Pocket ID down):
+  `kubectl --context default -n yarr port-forward svc/bazarr 6767:80`, then
+  `http://localhost:6767`.
+- **Phone apps** (nzb360, LunaSea) can't use Bazarr's API through the hostname
+  behind SSO; a key-only `/api` Ingress without SSO would be the option if one
+  is wanted later.
+
 ### yarr API key rotation (HOM-220)
 
 `arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.

@@ -81,7 +81,11 @@
           name = "bazarr";
           port = 6767;
           description = "Subtitle manager";
-          auth.public = "no login yet (HOM-76)";
+          # Bazarr runs without a login of its own and its page embeds its API
+          # key (full API access, the Sonarr/Radarr keys it stores included),
+          # so Pocket ID is in front (HOM-262, docs/manual.md "Bazarr behind
+          # Pocket ID (HOM-262)").
+          sso.groups = [ "admin" ];
           dbEnv = "bazarr";
           # Python, not .NET: no GC tuning (HOM-139).
           dotnetGcTuning = false;
