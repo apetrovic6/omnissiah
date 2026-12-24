@@ -7641,8 +7641,9 @@ current CI key.
 
 #### Trusted slot egress (HOM-32 PR 8, opt-in)
 
-Trusted jobs need Garage S3 (sccache, PR 10), Harbor and ntfy. Cerberus's
-Caddy answers 403 to all three for a slot's untrusted source (`ryza-eph`,
+Trusted jobs need Garage S3 (sccache, PR 10), Harbor, zot (product image
+pushes, moving off Harbor, HOM-121) and ntfy. Cerberus's Caddy answers 403
+to all of them for a slot's untrusted source (`ryza-eph`,
 `192.168.1.249`). Trust is known only after pickup, so a trusted run
 switches to a second source mid-job. Off by default:
 `hosts.<host>.egress.trusted = null` in `modules/rites/_ci-slots.nix` means
@@ -7683,7 +7684,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `ip monitor address` (re-checking every 5 s). If the address leaves the
   uplink, for example dropped on a conflict mid-run, the unit ends, the
   rule goes, and the run is back on the untrusted source: the forges and
-  ncps keep working, and S3, Harbor and ntfy get 403 again. Otherwise it
+  ncps keep working, and S3, Harbor, zot and ntfy get 403 again. Otherwise it
   stops with the VM (`BindsTo`). It restarts with the slot's firewall guard
   and follows its reloads, so it stays first.
 - **Fail closed.** `ExecStop` and `ExecStopPost` (which also runs after a
@@ -7713,10 +7714,10 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `s3.main.garage.noosphere.uk` so the S3 site below can apply its narrow
   read-only rule for untrusted sources. `@blockedEphemeralTrusted` (every
   trusted source) allows those plus `s3.main.garage.noosphere.uk`
-  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk` and
-  `ntfy.ugalabugala.org`. Guests pin all six to the guard. From the
-  untrusted source, Harbor, ntfy, and any unsigned/root/RW/write S3
-  request still get 403.
+  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk`,
+  `zot.noosphere.uk` and `ntfy.ugalabugala.org`. Guests pin all seven to
+  the guard. From the untrusted source, Harbor, zot, ntfy, and any
+  unsigned/root/RW/write S3 request still get 403.
 - **S3 site.** `*.noosphere.uk` covers one label only, so the guard gets
   its own site `s3.main.garage.noosphere.uk`. It relays to the Traefik VIP
   with Host and SNI preserved and uses a DNS-01 certificate, like the
@@ -7735,7 +7736,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   it exited with that code. A start that never ran it (a failed dependency,
   a start limit, a lost reply) is `egress-failed`. Conflict and missing
   hold for the rest of the run, which keeps its credentials: ncps uploads
-  still work, but S3, Harbor and ntfy don't. The dispatcher logs `trusted
+  still work, but S3, Harbor, zot and ntfy don't. The dispatcher logs `trusted
   egress refused for this run: …; it stays on the untrusted source` once.
   Other failures (`egress-failed`, `egress-not-delivered`, …) are retried
   at each busy poll and logged once per message as `trusted egress
@@ -7782,10 +7783,12 @@ router's DHCP pool**; do it as soon as someone has router access.
 5. From Ryza's host (not a slot), with trust still off:
 
    ```sh
-   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105)
+   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105 --resolve zot.noosphere.uk:443:192.168.1.105)
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://s3.main.garage.noosphere.uk/  # 403 (Caddy)
    curl -sS "${r[@]}" --interface 192.168.1.240 https://s3.main.garage.noosphere.uk/  # Garage S3 XML; AccessDenied means reachable
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://harbor.noosphere.uk/api/v2.0/ping  # 200
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://zot.noosphere.uk/v2/  # 401 (zot asks for a login: reachable)
+   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://zot.noosphere.uk/v2/  # 403 (Caddy)
    curl -sS -o /dev/null -w '%{http_code}\n' --resolve s3.main.garage.noosphere.uk:443:192.168.1.105 https://s3.main.garage.noosphere.uk/  # 403: Ryza's own .45 is not CI
    ```
 
@@ -7801,7 +7804,7 @@ router's DHCP pool**; do it as soon as someone has router access.
    (trusted step 4 above). After delivery, `curl -sS
    https://s3.main.garage.noosphere.uk/` must return S3 XML and `curl -sS -o
    /dev/null -w '%{http_code}\n' https://harbor.noosphere.uk/api/v2.0/ping`
-   must return 200. Cerberus's journal logs `trusted egress: the run now
+   must return 200 (`https://zot.noosphere.uk/v2/`: 401). Cerberus's journal logs `trusted egress: the run now
    leaves from the slot host's trusted source`. While the job runs,
    `sudo iptables -t nat -S POSTROUTING` on Ryza lists the trusted rule
    first. The same curls in a reviewed fork PR probe get Caddy's 403.
@@ -7843,7 +7846,7 @@ DNS/HTTPS exceptions and the trusted SNAT rule's destination. Moving
 it also means moving what that machine serves: the Caddy matchers and the
 S3 site (`machines/cerberus/proxy.nix`; evaluation fails if `guard` names
 another machine), the forge, the ncps relay, and the `*.noosphere.uk`
-relay to Harbor, plus ntfy. The slot SNAT addresses stay with their slot
+relay to Harbor and zot, plus ntfy. The slot SNAT addresses stay with their slot
 hosts. The dispatcher role (`dispatcher.host`, with the PAT vars, slotctl
 SSH key and access to the shared `sccache-ci-garage-key`) moves separately.
 

@@ -813,6 +813,7 @@ assert lib.all
       "ncps.noosphere.uk"
       "s3.main.garage.noosphere.uk"
       "harbor.noosphere.uk"
+      "zot.noosphere.uk"
       "ntfy.ugalabugala.org"
     ]
   )
