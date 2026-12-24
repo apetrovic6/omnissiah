@@ -15,6 +15,7 @@ spec:
     metadata:
       annotations:
         checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
+        checksum/sabnzbd-init: 197c6113b92e1af9b1f88b9238d19d8048317ade85a862191e964d76d63253ec
       labels:
         app: sabnzbd
     spec:
