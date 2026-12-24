@@ -359,18 +359,6 @@ let
           description = "ClusterRef references the GarageCluster this token belongs to";
           type = (submoduleOf "garage.rajsingh.info.v1beta1.GarageAdminTokenSpecClusterRef");
         };
-        "expiresAt" = mkOption {
-          description = "ExpiresAt is retained for compatibility but rejected because static\nconfigured tokens have no Garage-side expiry or revocation record.";
-          type = (types.nullOr types.str);
-        };
-        "name" = mkOption {
-          description = "Name is retained for compatibility but rejected because static bootstrap\nmaterial has no Garage-side friendly name.";
-          type = (types.nullOr types.str);
-        };
-        "neverExpires" = mkOption {
-          description = "NeverExpires is retained for compatibility. Static configured tokens are\nalways non-expiring, so this field is deprecated and has no effect.";
-          type = (types.nullOr types.bool);
-        };
         "secretTemplate" = mkOption {
           description = "SecretTemplate configures how the secret containing the token is generated";
           type = (
@@ -380,9 +368,6 @@ let
       };
 
       config = {
-        "expiresAt" = mkOverride 1002 null;
-        "name" = mkOverride 1002 null;
-        "neverExpires" = mkOverride 1002 null;
         "secretTemplate" = mkOverride 1002 null;
       };
 
@@ -390,14 +375,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageAdminTokenSpecClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageAdminTokenSpecClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -409,31 +386,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageAdminTokenSpecClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -487,10 +440,6 @@ let
             )
           );
         };
-        "expiresAt" = mkOption {
-          description = "ExpiresAt is deprecated and always cleared because static configured\ntokens have no Garage-side expiry record.";
-          type = (types.nullOr types.str);
-        };
         "observedGeneration" = mkOption {
           description = "ObservedGeneration is the last observed generation";
           type = (types.nullOr types.int);
@@ -527,7 +476,6 @@ let
 
       config = {
         "conditions" = mkOverride 1002 null;
-        "expiresAt" = mkOverride 1002 null;
         "observedGeneration" = mkOverride 1002 null;
         "phase" = mkOverride 1002 null;
         "secretRef" = mkOverride 1002 null;
@@ -704,14 +652,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageBucketSpecClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageBucketSpecClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -723,31 +663,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageBucketSpecClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -1548,6 +1464,30 @@ let
       };
 
     };
+    "garage.rajsingh.info.v1beta1.GarageCluster" = {
+
+      options = {
+        "apiVersion" = mkOption {
+          description = "\nAPIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources\n";
+          type = (types.nullOr types.str);
+        };
+        "kind" = mkOption {
+          description = "\nKind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds\n";
+          type = (types.nullOr types.str);
+        };
+        "metadata" = mkOption {
+          description = "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata";
+          type = (types.nullOr (globalSubmoduleOf "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"));
+        };
+      };
+
+      config = {
+        "apiVersion" = mkOverride 1002 null;
+        "kind" = mkOverride 1002 null;
+        "metadata" = mkOverride 1002 null;
+      };
+
+    };
     "garage.rajsingh.info.v1beta1.GarageKey" = {
 
       options = {
@@ -1724,12 +1664,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageKeySpecClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta1.GarageKeySpecClusterRefKubeConfigSecretRef")
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -1741,31 +1675,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageKeySpecClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -1972,14 +1882,6 @@ let
           description = "CreatedAt is when the key was created in Garage";
           type = (types.nullOr types.str);
         };
-        "effectivePermissions" = mkOption {
-          description = "EffectivePermissions is retained for API compatibility but is not currently\npopulated. Status.Buckets reports Garage's authoritative effective bucket access.\n\nDeprecated: never populated by the operator. It will be removed in the next API version.";
-          type = (
-            types.nullOr (
-              types.listOf (submoduleOf "garage.rajsingh.info.v1beta1.GarageKeyStatusEffectivePermissions")
-            )
-          );
-        };
         "expiresAt" = mkOption {
           description = "ExpiresAt is when this key expires (if set)";
           type = (types.nullOr types.str);
@@ -2028,7 +1930,6 @@ let
         "clusterWide" = mkOverride 1002 null;
         "conditions" = mkOverride 1002 null;
         "createdAt" = mkOverride 1002 null;
-        "effectivePermissions" = mkOverride 1002 null;
         "expiresAt" = mkOverride 1002 null;
         "keyId" = mkOverride 1002 null;
         "managedBucketGrants" = mkOverride 1002 null;
@@ -2047,7 +1948,7 @@ let
           type = (types.nullOr types.str);
         };
         "globalAlias" = mkOption {
-          description = "GlobalAlias is the bucket's global alias";
+          description = "GlobalAlias is the bucket's global alias (if set)";
           type = (types.nullOr types.str);
         };
         "localAlias" = mkOption {
@@ -2115,45 +2016,6 @@ let
 
       config = {
         "observedGeneration" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageKeyStatusEffectivePermissions" = {
-
-      options = {
-        "bucketAlias" = mkOption {
-          description = "BucketAlias is the bucket's global alias (if set)";
-          type = (types.nullOr types.str);
-        };
-        "bucketId" = mkOption {
-          description = "BucketID is the bucket ID";
-          type = (types.nullOr types.str);
-        };
-        "owner" = mkOption {
-          description = "Owner permission";
-          type = (types.nullOr types.bool);
-        };
-        "read" = mkOption {
-          description = "Read permission";
-          type = (types.nullOr types.bool);
-        };
-        "source" = mkOption {
-          description = "Source indicates where this permission was defined (\"bucket\", \"key\", or \"both\")";
-          type = (types.nullOr types.str);
-        };
-        "write" = mkOption {
-          description = "Write permission";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "bucketAlias" = mkOverride 1002 null;
-        "bucketId" = mkOverride 1002 null;
-        "owner" = mkOverride 1002 null;
-        "read" = mkOverride 1002 null;
-        "source" = mkOverride 1002 null;
-        "write" = mkOverride 1002 null;
       };
 
     };
@@ -3401,14 +3263,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageNodeSpecClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageNodeSpecClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -3420,31 +3274,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageNodeSpecClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -3922,14 +3752,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageNodeSpecExternalRemoteClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageNodeSpecExternalRemoteClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -3941,31 +3763,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageNodeSpecExternalRemoteClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -4074,20 +3872,14 @@ let
     "garage.rajsingh.info.v1beta1.GarageNodeSpecPublicEndpoint" = {
 
       options = {
-        "externalIP" = mkOption {
-          description = "ExternalIP is retained for API compatibility but is not supported.\nSetting it is rejected because the operator does not consume the explicit\naddress mapping or template.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta1.GarageNodeSpecPublicEndpointExternalIP")
-          );
-        };
         "loadBalancer" = mkOption {
-          description = "LoadBalancer configuration";
+          description = "LoadBalancer configuration (used when type is LoadBalancer)";
           type = (
             types.nullOr (submoduleOf "garage.rajsingh.info.v1beta1.GarageNodeSpecPublicEndpointLoadBalancer")
           );
         };
         "nodePort" = mkOption {
-          description = "NodePort configuration";
+          description = "NodePort configuration (used when type is NodePort)";
           type = (
             types.nullOr (submoduleOf "garage.rajsingh.info.v1beta1.GarageNodeSpecPublicEndpointNodePort")
           );
@@ -4098,36 +3890,14 @@ let
             types.enum [
               "LoadBalancer"
               "NodePort"
-              "ExternalIP"
-              "Headless"
             ]
           );
         };
       };
 
       config = {
-        "externalIP" = mkOverride 1002 null;
         "loadBalancer" = mkOverride 1002 null;
         "nodePort" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageNodeSpecPublicEndpointExternalIP" = {
-
-      options = {
-        "addressTemplate" = mkOption {
-          description = "AddressTemplate is retained for API compatibility but is unsupported.";
-          type = (types.nullOr types.str);
-        };
-        "addresses" = mkOption {
-          description = "Addresses is retained for API compatibility but is unsupported.";
-          type = (types.nullOr (types.attrsOf types.str));
-        };
-      };
-
-      config = {
-        "addressTemplate" = mkOverride 1002 null;
-        "addresses" = mkOverride 1002 null;
       };
 
     };
@@ -4535,6 +4305,10 @@ let
           description = "StorageClassName for the dynamically provisioned PVC.\nUses the cluster default if not specified.";
           type = (types.nullOr types.str);
         };
+        "subPath" = mkOption {
+          description = "SubPath mounts a subdirectory of the existingClaim PVC at this volume's\nGarage directory instead of the claim root. It is only valid together\nwith existingClaim. Pointing storage.metadata and storage.data (or\nstorage.dataPaths[] entries) at the same existingClaim with distinct,\nnon-nested subPaths keeps a node's metadata and data on one PVC, so one\nordinary volume snapshot covers both. Every volume that shares a claim\nwith another volume of the same node must set a subPath. The pod then\ndeclares that claim once. Immutable like the rest of the volume source.";
+          type = (types.nullOr (types.withMaxLength 253 types.str));
+        };
         "type" = mkOption {
           description = "Type specifies the volume type. Defaults to PersistentVolumeClaim.\nUse EmptyDir for ephemeral storage (e.g. testing).";
           type = (
@@ -4563,6 +4337,7 @@ let
         "selector" = mkOverride 1002 null;
         "size" = mkOverride 1002 null;
         "storageClassName" = mkOverride 1002 null;
+        "subPath" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
         "volumeAttributesClassName" = mkOverride 1002 null;
       };
@@ -4644,6 +4419,10 @@ let
           description = "StorageClassName for the dynamically provisioned PVC.\nUses the cluster default if not specified.";
           type = (types.nullOr types.str);
         };
+        "subPath" = mkOption {
+          description = "SubPath mounts a subdirectory of the existingClaim PVC at this volume's\nGarage directory instead of the claim root. It is only valid together\nwith existingClaim. Pointing storage.metadata and storage.data (or\nstorage.dataPaths[] entries) at the same existingClaim with distinct,\nnon-nested subPaths keeps a node's metadata and data on one PVC, so one\nordinary volume snapshot covers both. Every volume that shares a claim\nwith another volume of the same node must set a subPath. The pod then\ndeclares that claim once. Immutable like the rest of the volume source.";
+          type = (types.nullOr (types.withMaxLength 253 types.str));
+        };
         "type" = mkOption {
           description = "Type specifies the volume type. Defaults to PersistentVolumeClaim.\nUse EmptyDir for ephemeral storage (e.g. testing).";
           type = (
@@ -4672,6 +4451,7 @@ let
         "selector" = mkOverride 1002 null;
         "size" = mkOverride 1002 null;
         "storageClassName" = mkOverride 1002 null;
+        "subPath" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
         "volumeAttributesClassName" = mkOverride 1002 null;
       };
@@ -4845,6 +4625,10 @@ let
           description = "StorageClassName for the dynamically provisioned PVC.\nUses the cluster default if not specified.";
           type = (types.nullOr types.str);
         };
+        "subPath" = mkOption {
+          description = "SubPath mounts a subdirectory of the existingClaim PVC at this volume's\nGarage directory instead of the claim root. It is only valid together\nwith existingClaim. Pointing storage.metadata and storage.data (or\nstorage.dataPaths[] entries) at the same existingClaim with distinct,\nnon-nested subPaths keeps a node's metadata and data on one PVC, so one\nordinary volume snapshot covers both. Every volume that shares a claim\nwith another volume of the same node must set a subPath. The pod then\ndeclares that claim once. Immutable like the rest of the volume source.";
+          type = (types.nullOr (types.withMaxLength 253 types.str));
+        };
         "type" = mkOption {
           description = "Type specifies the volume type. Defaults to PersistentVolumeClaim.\nUse EmptyDir for ephemeral storage (e.g. testing).";
           type = (
@@ -4873,6 +4657,7 @@ let
         "selector" = mkOverride 1002 null;
         "size" = mkOverride 1002 null;
         "storageClassName" = mkOverride 1002 null;
+        "subPath" = mkOverride 1002 null;
         "type" = mkOverride 1002 null;
         "volumeAttributesClassName" = mkOverride 1002 null;
       };
@@ -5489,12 +5274,11 @@ let
 
       options = {
         "kind" = mkOption {
-          description = "Kind is the resource kind allowed to make cross-namespace references.\nGarageAdminToken remains in the schema for compatibility, but the static\ncredential path is namespace-local and does not accept cross-namespace grants.\nGarageReplication may reference a GarageCluster in another namespace.";
+          description = "Kind is the resource kind allowed to make cross-namespace references.\nGarageReplication may reference a GarageCluster in another namespace.";
           type = (
             types.enum [
               "GarageKey"
               "GarageBucket"
-              "GarageAdminToken"
               "GarageReplication"
             ]
           );
@@ -5624,11 +5408,16 @@ let
           );
           apply = attrsToList;
         };
+        "observedGeneration" = mkOption {
+          description = "ObservedGeneration is the last generation observed by the controller.";
+          type = (types.nullOr types.int);
+        };
       };
 
       config = {
         "conditions" = mkOverride 1002 null;
         "inUseBy" = mkOverride 1002 null;
+        "observedGeneration" = mkOverride 1002 null;
       };
 
     };
@@ -5867,14 +5656,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageReplicationSpecDestinationClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageReplicationSpecDestinationClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -5886,31 +5667,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageReplicationSpecDestinationClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -6013,6 +5770,10 @@ let
           description = "Annotations added to the Pods.";
           type = (types.nullOr (types.attrsOf types.str));
         };
+        "hostUsers" = mkOption {
+          description = "HostUsers sets spec.hostUsers on the replication Pods. false runs them in\na per-pod user namespace, so root in the container maps to an unprivileged\nuser on the node. Unset leaves the Kubernetes default (true). Requires\nuser namespaces on the cluster (stable since Kubernetes 1.33).";
+          type = (types.nullOr types.bool);
+        };
         "labels" = mkOption {
           description = "Labels added to the Pods.";
           type = (types.nullOr (types.attrsOf types.str));
@@ -6040,6 +5801,7 @@ let
       config = {
         "affinity" = mkOverride 1002 null;
         "annotations" = mkOverride 1002 null;
+        "hostUsers" = mkOverride 1002 null;
         "labels" = mkOverride 1002 null;
         "nodeSelector" = mkOverride 1002 null;
         "priorityClassName" = mkOverride 1002 null;
@@ -7117,14 +6879,6 @@ let
     "garage.rajsingh.info.v1beta1.GarageReplicationSpecSourceClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta1.GarageReplicationSpecSourceClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
           type = (types.withMaxLength 253 types.str);
@@ -7136,31 +6890,7 @@ let
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta1.GarageReplicationSpecSourceClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -7762,6 +7492,10 @@ let
           description = "Gateway configures the gateway tier. Auto unified clusters generate one\nGarageNode-owned StatefulSet per replica; Manual unified clusters use\nordinary user-owned GarageNodes. Edge clusters use one cluster-level\nStatefulSet. Gateway pods store no object blocks. Metadata uses a small PVC\nby default to persist identity across restarts; callers may explicitly\nchoose EmptyDir metadata and accept identity churn.\nMay be combined with `storage` (unified cluster) or `connectTo` (edge\ncluster), but never both.";
           type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGateway"));
         };
+        "hostUsers" = mkOption {
+          description = "HostUsers sets spec.hostUsers on every pod the operator builds for this\ncluster: storage and gateway StatefulSets, node-local pool DaemonSets and\nthe node-local capability probes. false runs them in a per-pod user\nnamespace, so root in the container maps to an unprivileged user on the\nnode. Unset leaves the Kubernetes default (true). Requires user\nnamespaces on the cluster (stable since Kubernetes 1.33). Changing it\nrolls the affected pods.";
+          type = (types.nullOr types.bool);
+        };
         "image" = mkOption {
           description = "Image specifies the Garage container image to use.\nTakes precedence over imageRepository if both are set.";
           type = (types.nullOr types.str);
@@ -7841,6 +7575,19 @@ let
           description = "Replication configures data replication settings.\nIf omitted, defaults to factor: 3 and consistencyMode: consistent.";
           type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecReplication"));
         };
+        "role" = mkOption {
+          description = "Role explicitly declares the cluster topology shape (Storage, Unified,\nEdgeGateway, or ManagementHandle). When omitted on create, the mutating\nwebhook defaults it from which of spec.storage, spec.gateway, and\nspec.connectTo are set. Once set it may only change between Storage and\nUnified, which is how a storage cluster adds or removes spec.gateway.\nEdgeGateway and ManagementHandle are immutable, and spec.role cannot be\ncleared once set.";
+          type = (
+            types.nullOr (
+              types.enum [
+                "Storage"
+                "Unified"
+                "EdgeGateway"
+                "ManagementHandle"
+              ]
+            )
+          );
+        };
         "s3Api" = mkOption {
           description = "S3API configures the S3-compatible API endpoint";
           type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecS3Api"));
@@ -7884,6 +7631,7 @@ let
         "deletionPolicy" = mkOverride 1002 null;
         "discovery" = mkOverride 1002 null;
         "gateway" = mkOverride 1002 null;
+        "hostUsers" = mkOverride 1002 null;
         "image" = mkOverride 1002 null;
         "imagePullPolicy" = mkOverride 1002 null;
         "imagePullSecrets" = mkOverride 1002 null;
@@ -7898,6 +7646,7 @@ let
         "publicEndpoint" = mkOverride 1002 null;
         "remoteClusters" = mkOverride 1002 null;
         "replication" = mkOverride 1002 null;
+        "role" = mkOverride 1002 null;
         "s3Api" = mkOverride 1002 null;
         "security" = mkOverride 1002 null;
         "serviceAccountName" = mkOverride 1002 null;
@@ -8252,50 +8001,18 @@ let
     "garage.rajsingh.info.v1beta2.GarageClusterSpecConnectToClusterRef" = {
 
       options = {
-        "kubeConfigSecretRef" = mkOption {
-          description = "KubeConfigSecretRef is reserved for a future remote Kubernetes client integration.\nIt is currently rejected by admission because the operator does not use it.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecConnectToClusterRefKubeConfigSecretRef"
-            )
-          );
-        };
         "name" = mkOption {
           description = "Name of the GarageCluster resource.";
-          type = types.str;
+          type = (types.withMaxLength 253 types.str);
         };
         "namespace" = mkOption {
           description = "Namespace of the GarageCluster. Defaults to the referencing resource's namespace.\nCross-namespace references require a GarageReferenceGrant in the target namespace.";
-          type = (types.nullOr types.str);
+          type = (types.nullOr (types.withMaxLength 63 types.str));
         };
       };
 
       config = {
-        "kubeConfigSecretRef" = mkOverride 1002 null;
         "namespace" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecConnectToClusterRefKubeConfigSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -8389,10 +8106,6 @@ let
             )
           );
         };
-        "caCert" = mkOption {
-          description = "CACert is the CA certificate for TLS connection.";
-          type = (types.nullOr types.str);
-        };
         "caCertSecretRef" = mkOption {
           description = "CACertSecretRef references a secret containing the CA certificate.";
           type = (
@@ -8457,7 +8170,6 @@ let
 
       config = {
         "api" = mkOverride 1002 null;
-        "caCert" = mkOverride 1002 null;
         "caCertSecretRef" = mkOverride 1002 null;
         "clientCertSecretRef" = mkOverride 1002 null;
         "clientKeySecretRef" = mkOverride 1002 null;
@@ -8598,15 +8310,11 @@ let
       options = {
         "affinity" = mkOption {
           description = "Affinity for pod scheduling.";
-          type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinity"));
+          type = (types.nullOr types.attrs);
         };
         "containerSecurityContext" = mkOption {
           description = "ContainerSecurityContext for the Garage container.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContext"
-            )
-          );
+          type = (types.nullOr types.attrs);
         };
         "env" = mkOption {
           description = "Env is a list of additional environment variables to set on the Garage\ncontainer. Garage config-path and RPC/Admin/metrics credential variables are\noperator-reserved. Typical use: setting GARAGE_ALLOW_WORLD_READABLE_SECRETS\nor another non-identity Garage startup option.";
@@ -8718,9 +8426,7 @@ let
         };
         "securityContext" = mkOption {
           description = "SecurityContext for the pod.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContext")
-          );
+          type = (types.nullOr types.attrs);
         };
         "tolerations" = mkOption {
           description = "Tolerations for pod scheduling.";
@@ -8732,13 +8438,7 @@ let
         };
         "topologySpreadConstraints" = mkOption {
           description = "TopologySpreadConstraints for pod scheduling.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraints"
-              )
-            )
-          );
+          type = (types.nullOr types.unspecified);
         };
       };
 
@@ -8763,1145 +8463,6 @@ let
         "securityContext" = mkOverride 1002 null;
         "tolerations" = mkOverride 1002 null;
         "topologySpreadConstraints" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinity" = {
-
-      options = {
-        "nodeAffinity" = mkOption {
-          description = "Describes node affinity scheduling rules for the pod.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinity"
-            )
-          );
-        };
-        "podAffinity" = mkOption {
-          description = "Describes pod affinity scheduling rules (e.g. co-locate this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinity"
-            )
-          );
-        };
-        "podAntiAffinity" = mkOption {
-          description = "Describes pod anti-affinity scheduling rules (e.g. avoid putting this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinity"
-            )
-          );
-        };
-      };
-
-      config = {
-        "nodeAffinity" = mkOverride 1002 null;
-        "podAffinity" = mkOverride 1002 null;
-        "podAntiAffinity" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node matches the corresponding matchExpressions; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to an update), the system\nmay or may not try to eventually evict the pod from its node.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "preference" = mkOption {
-            description = "A node selector term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
-            );
-          };
-          "weight" = mkOption {
-            description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "nodeSelectorTerms" = mkOption {
-            description = "Required. A list of node selector terms. The terms are ORed.";
-            type = (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
-              )
-            );
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe anti-affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling anti-affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and subtracting\n\"weight\" from the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the anti-affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the anti-affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContext" = {
-
-      options = {
-        "allowPrivilegeEscalation" = mkOption {
-          description = "AllowPrivilegeEscalation controls whether a process can gain more\nprivileges than its parent process. This bool directly controls if\nthe no_new_privs flag will be set on the container process.\nAllowPrivilegeEscalation is true always when the container is:\n1) run as Privileged\n2) has CAP_SYS_ADMIN\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "appArmorProfile" = mkOption {
-          description = "appArmorProfile is the AppArmor options to use by this container. If set, this profile\noverrides the pod's appArmorProfile.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextAppArmorProfile"
-            )
-          );
-        };
-        "capabilities" = mkOption {
-          description = "The capabilities to add/drop when running containers.\nDefaults to the default set of capabilities granted by the container runtime.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextCapabilities"
-            )
-          );
-        };
-        "privileged" = mkOption {
-          description = "Run container in privileged mode.\nProcesses in privileged containers are essentially equivalent to root on the host.\nDefaults to false.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "procMount" = mkOption {
-          description = "procMount denotes the type of proc mount to use for the containers.\nThe default value is Default which uses the container runtime defaults for\nreadonly paths and masked paths.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "readOnlyRootFilesystem" = mkOption {
-          description = "Whether this container has a read-only root filesystem.\nDefault is false.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsGroup" = mkOption {
-          description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "runAsNonRoot" = mkOption {
-          description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUser" = mkOption {
-          description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "seLinuxOptions" = mkOption {
-          description = "The SELinux context to be applied to the container.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextSeLinuxOptions"
-            )
-          );
-        };
-        "seccompProfile" = mkOption {
-          description = "The seccomp options to use by this container. If seccomp options are\nprovided at both the pod & container level, the container options\noverride the pod options.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextSeccompProfile"
-            )
-          );
-        };
-        "windowsOptions" = mkOption {
-          description = "The Windows specific settings applied to all containers.\nIf unspecified, the options from the PodSecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextWindowsOptions"
-            )
-          );
-        };
-      };
-
-      config = {
-        "allowPrivilegeEscalation" = mkOverride 1002 null;
-        "appArmorProfile" = mkOverride 1002 null;
-        "capabilities" = mkOverride 1002 null;
-        "privileged" = mkOverride 1002 null;
-        "procMount" = mkOverride 1002 null;
-        "readOnlyRootFilesystem" = mkOverride 1002 null;
-        "runAsGroup" = mkOverride 1002 null;
-        "runAsNonRoot" = mkOverride 1002 null;
-        "runAsUser" = mkOverride 1002 null;
-        "seLinuxOptions" = mkOverride 1002 null;
-        "seccompProfile" = mkOverride 1002 null;
-        "windowsOptions" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextAppArmorProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextCapabilities" = {
-
-      options = {
-        "add" = mkOption {
-          description = "Added capabilities";
-          type = (types.nullOr (types.listOf types.str));
-        };
-        "drop" = mkOption {
-          description = "Removed capabilities";
-          type = (types.nullOr (types.listOf types.str));
-        };
-      };
-
-      config = {
-        "add" = mkOverride 1002 null;
-        "drop" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextSeLinuxOptions" = {
-
-      options = {
-        "level" = mkOption {
-          description = "Level is SELinux level label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "role" = mkOption {
-          description = "Role is a SELinux role label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "Type is a SELinux type label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "user" = mkOption {
-          description = "User is a SELinux user label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "level" = mkOverride 1002 null;
-        "role" = mkOverride 1002 null;
-        "type" = mkOverride 1002 null;
-        "user" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextSeccompProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayContainerSecurityContextWindowsOptions" = {
-
-      options = {
-        "gmsaCredentialSpec" = mkOption {
-          description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-          type = (types.nullOr types.str);
-        };
-        "gmsaCredentialSpecName" = mkOption {
-          description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-          type = (types.nullOr types.str);
-        };
-        "hostProcess" = mkOption {
-          description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUserName" = mkOption {
-          description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "gmsaCredentialSpec" = mkOverride 1002 null;
-        "gmsaCredentialSpecName" = mkOverride 1002 null;
-        "hostProcess" = mkOverride 1002 null;
-        "runAsUserName" = mkOverride 1002 null;
       };
 
     };
@@ -11218,214 +9779,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContext" = {
-
-      options = {
-        "appArmorProfile" = mkOption {
-          description = "appArmorProfile is the AppArmor options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextAppArmorProfile"
-            )
-          );
-        };
-        "fsGroup" = mkOption {
-          description = "A special supplemental group that applies to all containers in a pod.\nSome volume types allow the Kubelet to change the ownership of that volume\nto be owned by the pod:\n\n1. The owning GID will be the FSGroup\n2. The setgid bit is set (new files created in the volume will be owned by FSGroup)\n3. The permission bits are OR'd with rw-rw----\n\nIf unset, the Kubelet will not modify the ownership and permissions of any volume.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "fsGroupChangePolicy" = mkOption {
-          description = "fsGroupChangePolicy defines behavior of changing ownership and permission of the volume\nbefore being exposed inside Pod. This field will only apply to\nvolume types which support fsGroup based ownership(and permissions).\nIt will have no effect on ephemeral volume types such as: secret, configmaps\nand emptydir.\nValid values are \"OnRootMismatch\" and \"Always\". If not specified, \"Always\" is used.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "runAsGroup" = mkOption {
-          description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "runAsNonRoot" = mkOption {
-          description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUser" = mkOption {
-          description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "seLinuxChangePolicy" = mkOption {
-          description = "seLinuxChangePolicy defines how the container's SELinux label is applied to all volumes used by the Pod.\nIt has no effect on nodes that do not support SELinux or to volumes does not support SELinux.\nValid values are \"MountOption\" and \"Recursive\".\n\n\"Recursive\" means relabeling of all files on all Pod volumes by the container runtime.\nThis may be slow for large volumes, but allows mixing privileged and unprivileged Pods sharing the same volume on the same node.\n\n\"MountOption\" mounts all eligible Pod volumes with `-o context` mount option.\nThis requires all Pods that share the same volume to use the same SELinux label.\nIt is not possible to share the same volume among privileged and unprivileged Pods.\nEligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes\nwhose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their\nCSIDriver instance. Other volumes are always re-labelled recursively.\n\nIf not specified, \"MountOption\" is used.\n\nThis field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.\n\nAll Pods that use the same volume should use the same seLinuxChangePolicy, otherwise some pods can get stuck in ContainerCreating state.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "seLinuxOptions" = mkOption {
-          description = "The SELinux context to be applied to all containers.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in SecurityContext.  If set in\nboth SecurityContext and PodSecurityContext, the value specified in SecurityContext\ntakes precedence for that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSeLinuxOptions"
-            )
-          );
-        };
-        "seccompProfile" = mkOption {
-          description = "The seccomp options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSeccompProfile"
-            )
-          );
-        };
-        "supplementalGroups" = mkOption {
-          description = "A list of groups applied to the first process run in each container, in\naddition to the container's primary GID and fsGroup (if specified).  If\nthe SupplementalGroupsPolicy feature is enabled, the\nsupplementalGroupsPolicy field determines whether these are in addition\nto or instead of any group memberships defined in the container image.\nIf unspecified, no additional groups are added, though group memberships\ndefined in the container image may still be used, depending on the\nsupplementalGroupsPolicy field.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr (types.listOf types.int));
-        };
-        "supplementalGroupsPolicy" = mkOption {
-          description = "Defines how supplemental groups of the first container processes are calculated.\nValid values are \"Merge\" and \"Strict\". If not specified, \"Merge\" is used.\n(Alpha) Using the field requires the SupplementalGroupsPolicy feature gate to be enabled\nand the container runtime must implement support for this feature.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "sysctls" = mkOption {
-          description = "Sysctls hold a list of namespaced sysctls used for the pod. Pods with unsupported\nsysctls (by the container runtime) might fail to launch.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey
-                "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSysctls"
-                "name"
-                [ ]
-            )
-          );
-          apply = attrsToList;
-        };
-        "windowsOptions" = mkOption {
-          description = "The Windows specific settings applied to all containers.\nIf unspecified, the options within a container's SecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextWindowsOptions"
-            )
-          );
-        };
-      };
-
-      config = {
-        "appArmorProfile" = mkOverride 1002 null;
-        "fsGroup" = mkOverride 1002 null;
-        "fsGroupChangePolicy" = mkOverride 1002 null;
-        "runAsGroup" = mkOverride 1002 null;
-        "runAsNonRoot" = mkOverride 1002 null;
-        "runAsUser" = mkOverride 1002 null;
-        "seLinuxChangePolicy" = mkOverride 1002 null;
-        "seLinuxOptions" = mkOverride 1002 null;
-        "seccompProfile" = mkOverride 1002 null;
-        "supplementalGroups" = mkOverride 1002 null;
-        "supplementalGroupsPolicy" = mkOverride 1002 null;
-        "sysctls" = mkOverride 1002 null;
-        "windowsOptions" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextAppArmorProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSeLinuxOptions" = {
-
-      options = {
-        "level" = mkOption {
-          description = "Level is SELinux level label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "role" = mkOption {
-          description = "Role is a SELinux role label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "Type is a SELinux type label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "user" = mkOption {
-          description = "User is a SELinux user label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "level" = mkOverride 1002 null;
-        "role" = mkOverride 1002 null;
-        "type" = mkOverride 1002 null;
-        "user" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSeccompProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextSysctls" = {
-
-      options = {
-        "name" = mkOption {
-          description = "Name of a property to set";
-          type = types.str;
-        };
-        "value" = mkOption {
-          description = "Value of a property to set";
-          type = types.str;
-        };
-      };
-
-      config = { };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewaySecurityContextWindowsOptions" = {
-
-      options = {
-        "gmsaCredentialSpec" = mkOption {
-          description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-          type = (types.nullOr types.str);
-        };
-        "gmsaCredentialSpecName" = mkOption {
-          description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-          type = (types.nullOr types.str);
-        };
-        "hostProcess" = mkOption {
-          description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUserName" = mkOption {
-          description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "gmsaCredentialSpec" = mkOverride 1002 null;
-        "gmsaCredentialSpecName" = mkOverride 1002 null;
-        "hostProcess" = mkOverride 1002 null;
-        "runAsUserName" = mkOverride 1002 null;
-      };
-
-    };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTolerations" = {
 
       options = {
@@ -11460,104 +9813,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraints" = {
-
-      options = {
-        "labelSelector" = mkOption {
-          description = "LabelSelector is used to find matching pods.\nPods that match this label selector are counted to determine the number of pods\nin their corresponding topology domain.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraintsLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select the pods over which\nspreading will be calculated. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are ANDed with labelSelector\nto select the group of existing pods over which spreading will be calculated\nfor the incoming pod. The same key is forbidden to exist in both MatchLabelKeys and LabelSelector.\nMatchLabelKeys cannot be set when LabelSelector isn't set.\nKeys that don't exist in the incoming pod labels will\nbe ignored. A null or empty list means only match against labelSelector.\n\nThis is a beta field and requires the MatchLabelKeysInPodTopologySpread feature gate to be enabled (enabled by default).";
-          type = (types.nullOr (types.listOf types.str));
-        };
-        "maxSkew" = mkOption {
-          description = "MaxSkew describes the degree to which pods may be unevenly distributed.\nWhen `whenUnsatisfiable=DoNotSchedule`, it is the maximum permitted difference\nbetween the number of matching pods in the target topology and the global minimum.\nThe global minimum is the minimum number of matching pods in an eligible domain\nor zero if the number of eligible domains is less than MinDomains.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 2/2/1:\nIn this case, the global minimum is 1.\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |   P   |\n- if MaxSkew is 1, incoming pod can only be scheduled to zone3 to become 2/2/2;\nscheduling it onto zone1(zone2) would make the ActualSkew(3-1) on zone1(zone2)\nviolate MaxSkew(1).\n- if MaxSkew is 2, incoming pod can be scheduled onto any zone.\nWhen `whenUnsatisfiable=ScheduleAnyway`, it is used to give higher precedence\nto topologies that satisfy it.\nIt's a required field. Default value is 1 and 0 is not allowed.";
-          type = types.int;
-        };
-        "minDomains" = mkOption {
-          description = "MinDomains indicates a minimum number of eligible domains.\nWhen the number of eligible domains with matching topology keys is less than minDomains,\nPod Topology Spread treats \"global minimum\" as 0, and then the calculation of Skew is performed.\nAnd when the number of eligible domains with matching topology keys equals or greater than minDomains,\nthis value has no effect on scheduling.\nAs a result, when the number of eligible domains is less than minDomains,\nscheduler won't schedule more than maxSkew Pods to those domains.\nIf value is nil, the constraint behaves as if MinDomains is equal to 1.\nValid values are integers greater than 0.\nWhen value is not nil, WhenUnsatisfiable must be DoNotSchedule.\n\nFor example, in a 3-zone cluster, MaxSkew is set to 2, MinDomains is set to 5 and pods with the same\nlabelSelector spread as 2/2/2:\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |  P P  |\nThe number of domains is less than 5(MinDomains), so \"global minimum\" is treated as 0.\nIn this situation, new pod with the same labelSelector cannot be scheduled,\nbecause computed skew will be 3(3 - 0) if new Pod is scheduled to any of the three zones,\nit will violate MaxSkew.";
-          type = (types.nullOr types.int);
-        };
-        "nodeAffinityPolicy" = mkOption {
-          description = "NodeAffinityPolicy indicates how we will treat Pod's nodeAffinity/nodeSelector\nwhen calculating pod topology spread skew. Options are:\n- Honor: only nodes matching nodeAffinity/nodeSelector are included in the calculations.\n- Ignore: nodeAffinity/nodeSelector are ignored. All nodes are included in the calculations.\n\nIf this value is nil, the behavior is equivalent to the Honor policy.";
-          type = (types.nullOr types.str);
-        };
-        "nodeTaintsPolicy" = mkOption {
-          description = "NodeTaintsPolicy indicates how we will treat node taints when calculating\npod topology spread skew. Options are:\n- Honor: nodes without taints, along with tainted nodes for which the incoming pod\nhas a toleration, are included.\n- Ignore: node taints are ignored. All nodes are included.\n\nIf this value is nil, the behavior is equivalent to the Ignore policy.";
-          type = (types.nullOr types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "TopologyKey is the key of node labels. Nodes that have a label with this key\nand identical values are considered to be in the same topology.\nWe consider each <key, value> as a \"bucket\", and try to put balanced number\nof pods into each bucket.\nWe define a domain as a particular instance of a topology.\nAlso, we define an eligible domain as a domain whose nodes meet the requirements of\nnodeAffinityPolicy and nodeTaintsPolicy.\ne.g. If TopologyKey is \"kubernetes.io/hostname\", each Node is a domain of that topology.\nAnd, if TopologyKey is \"topology.kubernetes.io/zone\", each zone is a domain of that topology.\nIt's a required field.";
-          type = types.str;
-        };
-        "whenUnsatisfiable" = mkOption {
-          description = "WhenUnsatisfiable indicates how to deal with a pod if it doesn't satisfy\nthe spread constraint.\n- DoNotSchedule (default) tells the scheduler not to schedule it.\n- ScheduleAnyway tells the scheduler to schedule the pod in any location,\n  but giving higher precedence to topologies that would help reduce the\n  skew.\nA constraint is considered \"Unsatisfiable\" for an incoming pod\nif and only if every possible node assignment for that pod would violate\n\"MaxSkew\" on some topology.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 3/1/1:\n| zone1 | zone2 | zone3 |\n| P P P |   P   |   P   |\nIf WhenUnsatisfiable is set to DoNotSchedule, incoming pod can only be scheduled\nto zone2(zone3) to become 3/2/1(3/1/2) as ActualSkew(2-1) on zone2(zone3) satisfies\nMaxSkew(1). In other words, the cluster can still be imbalanced, but scheduler\nwon't make it *more* imbalanced.\nIt's a required field.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "minDomains" = mkOverride 1002 null;
-        "nodeAffinityPolicy" = mkOverride 1002 null;
-        "nodeTaintsPolicy" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraintsLabelSelector" = {
-
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraintsLabelSelectorMatchExpressions"
-              )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = (types.nullOr (types.attrsOf types.str));
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecGatewayTopologySpreadConstraintsLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecImagePullSecrets" = {
 
       options = {
@@ -11609,10 +9864,6 @@ let
             types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecLayoutManagementDrain")
           );
         };
-        "minNodesHealthy" = mkOption {
-          description = "MinNodesHealthy is the minimum healthy nodes required before applying layout changes.\n\nDeprecated: MinNodesHealthy is currently a no-op and is ignored by the\ncontroller; it will be removed in the next API version.";
-          type = (types.nullOr types.int);
-        };
         "redundancyVerification" = mkOption {
           description = "RedundancyVerification configures the FullyReplicated proof (#474).";
           type = (
@@ -11637,7 +9888,6 @@ let
       config = {
         "autoApply" = mkOverride 1002 null;
         "drain" = mkOverride 1002 null;
-        "minNodesHealthy" = mkOverride 1002 null;
         "redundancyVerification" = mkOverride 1002 null;
         "siteRole" = mkOverride 1002 null;
       };
@@ -11915,7 +10165,14 @@ let
         };
         "externalTrafficPolicy" = mkOption {
           description = "ExternalTrafficPolicy for LoadBalancer/NodePort.";
-          type = (types.nullOr types.str);
+          type = (
+            types.nullOr (
+              types.enum [
+                "Cluster"
+                "Local"
+              ]
+            )
+          );
         };
         "ipFamilies" = mkOption {
           description = "IPFamilies for every operator-managed Service, primary family first.\nUnset keeps the Kubernetes default (on create) or the last applied live\nvalue (on update). The primary family is immutable on an existing\nService (enforced by the Kubernetes API server); a rejected update\nsurfaces as a reconcile error.";
@@ -11983,12 +10240,6 @@ let
     "garage.rajsingh.info.v1beta2.GarageClusterSpecPublicEndpoint" = {
 
       options = {
-        "externalIP" = mkOption {
-          description = "ExternalIP is retained for API compatibility but is not supported.\nSetting it is rejected because the operator does not consume the explicit\naddress mapping or template.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecPublicEndpointExternalIP")
-          );
-        };
         "loadBalancer" = mkOption {
           description = "LoadBalancer configuration.";
           type = (
@@ -12009,36 +10260,14 @@ let
             types.enum [
               "LoadBalancer"
               "NodePort"
-              "ExternalIP"
-              "Headless"
             ]
           );
         };
       };
 
       config = {
-        "externalIP" = mkOverride 1002 null;
         "loadBalancer" = mkOverride 1002 null;
         "nodePort" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecPublicEndpointExternalIP" = {
-
-      options = {
-        "addressTemplate" = mkOption {
-          description = "AddressTemplate is retained for API compatibility but is unsupported.";
-          type = (types.nullOr types.str);
-        };
-        "addresses" = mkOption {
-          description = "Addresses is retained for API compatibility but is unsupported.";
-          type = (types.nullOr (types.attrsOf types.str));
-        };
-      };
-
-      config = {
-        "addressTemplate" = mkOverride 1002 null;
-        "addresses" = mkOverride 1002 null;
       };
 
     };
@@ -12267,120 +10496,11 @@ let
           description = "AllowPunycode allows punycode in bucket names.";
           type = (types.nullOr types.bool);
         };
-        "tls" = mkOption {
-          description = "TLS configures TLS settings.";
-          type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTls"));
-        };
       };
 
       config = {
         "allowInsecureSecretPermissions" = mkOverride 1002 null;
         "allowPunycode" = mkOverride 1002 null;
-        "tls" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTls" = {
-
-      options = {
-        "caSecretRef" = mkOption {
-          description = "CASecretRef references a secret containing the CA certificate.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsCaSecretRef")
-          );
-        };
-        "certSecretRef" = mkOption {
-          description = "CertSecretRef references a secret containing the TLS certificate for RPC.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsCertSecretRef")
-          );
-        };
-        "enabled" = mkOption {
-          description = "Enabled enables TLS for inter-node RPC communication.";
-          type = (types.nullOr types.bool);
-        };
-        "keySecretRef" = mkOption {
-          description = "KeySecretRef references a secret containing the TLS private key for RPC.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsKeySecretRef")
-          );
-        };
-      };
-
-      config = {
-        "caSecretRef" = mkOverride 1002 null;
-        "certSecretRef" = mkOverride 1002 null;
-        "enabled" = mkOverride 1002 null;
-        "keySecretRef" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsCaSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsCertSecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecSecurityTlsKeySecretRef" = {
-
-      options = {
-        "key" = mkOption {
-          description = "The key of the secret to select from.  Must be a valid secret key.";
-          type = types.str;
-        };
-        "name" = mkOption {
-          description = "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names";
-          type = (types.nullOr types.str);
-        };
-        "optional" = mkOption {
-          description = "Specify whether the Secret or its key must be defined";
-          type = (types.nullOr types.bool);
-        };
-      };
-
-      config = {
-        "name" = mkOverride 1002 null;
-        "optional" = mkOverride 1002 null;
       };
 
     };
@@ -12389,7 +10509,7 @@ let
       options = {
         "affinity" = mkOption {
           description = "Affinity for pod scheduling.";
-          type = (types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinity"));
+          type = (types.nullOr types.attrs);
         };
         "capacityReservePercent" = mkOption {
           description = "CapacityReservePercent reserves a percentage of PVC capacity for overhead.\nOnly meaningful when LayoutPolicy is \"Auto\".";
@@ -12397,11 +10517,7 @@ let
         };
         "containerSecurityContext" = mkOption {
           description = "ContainerSecurityContext for the Garage container.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContext"
-            )
-          );
+          type = (types.nullOr types.attrs);
         };
         "data" = mkOption {
           description = "Data configures object-block storage for the default StatefulSet/PVC group.\nIt may be omitted together with metadata when replicas is 0.";
@@ -12410,6 +10526,17 @@ let
         "dataFsync" = mkOption {
           description = "DataFsync enables fsync for data block writes.";
           type = (types.nullOr types.bool);
+        };
+        "defaultGroupLayoutPolicy" = mkOption {
+          description = "DefaultGroupLayoutPolicy overrides the cluster-level spec.layoutPolicy for\nthe STORAGE default StatefulSet/PVC group only. This lets a cluster\nhand-manage SMB/PVC GarageNodes (Manual) while node-local pools remain\noperator-managed and while the gateway tier follows the cluster policy.\nDefaults to spec.layoutPolicy when empty. Auto->Manual is one-way for the\ndefault group.";
+          type = (
+            types.nullOr (
+              types.enum [
+                "Auto"
+                "Manual"
+              ]
+            )
+          );
         };
         "env" = mkOption {
           description = "Env is a list of additional environment variables to set on the Garage\ncontainer. Garage config-path and RPC/Admin/metrics credential variables are\noperator-reserved. Typical use: setting GARAGE_ALLOW_WORLD_READABLE_SECRETS\nor another non-identity Garage startup option.";
@@ -12466,7 +10593,7 @@ let
           apply = attrsToList;
         };
         "layoutPolicy" = mkOption {
-          description = "LayoutPolicy overrides the cluster-level spec.layoutPolicy for the STORAGE\ndefault StatefulSet/PVC group only. This lets a cluster hand-manage SMB/PVC\nGarageNodes (Manual) while node-local pools remain operator-managed and\nwhile the gateway tier follows the cluster policy. Defaults to\nspec.layoutPolicy when empty. Auto->Manual is one-way for the default group.";
+          description = "LayoutPolicy is the deprecated v0.9.x name of DefaultGroupLayoutPolicy.\nIt is retained, deprecated, so that objects and manifests written before\nv0.10.0 keep their storage default-group policy across the upgrade\ninstead of being pruned by the CRD schema. It is honored only when\nDefaultGroupLayoutPolicy is empty; setting both to different values is\nrejected. Use DefaultGroupLayoutPolicy for new manifests.\n\nDeprecated: use spec.storage.defaultGroupLayoutPolicy.";
           type = (
             types.nullOr (
               types.enum [
@@ -12493,7 +10620,7 @@ let
           type = (types.nullOr types.str);
         };
         "nodeLocalPools" = mkOption {
-          description = "NodeLocalPools adds named node-local storage member sets.\n\nEach entry is currently realized as one operator-managed DaemonSet. One\nGarage Pod and one generated GarageNode identity run on every Kubernetes\nNode selected by the entry. Metadata and block data remain tied to that\nNode's HostPaths.\n\nThe DaemonSet is an implementation of the node-local contract, not a\nselectable workload mode. The operator coordinates activation, rollout,\nGarage layout membership, draining, and retirement.\n\nMultiple entries produce multiple DaemonSets; one entry is the normal\nsingle-DaemonSet deployment. Entries remain operator-managed even when\nstorage.layoutPolicy is Manual and are independent of the optional default\nStatefulSet/PVC group. Across all entries, at most 255 Kubernetes Nodes may\nbe selected. Garage's global layout accepts at most 256 positive-capacity\nroles across node-local, PVC, SMB, manual, external, and federated members;\nthose other members consume the same headroom and can make activation fail\nbelow the selector ceiling. At 255 live roles, a new node-local activation\nis eligible only for a locally proven retiring generated member. This is not\na reservation against independently operated federated sites.";
+          description = "NodeLocalPools adds named node-local storage member sets.\n\nEach entry is currently realized as one operator-managed DaemonSet. One\nGarage Pod and one generated GarageNode identity run on every Kubernetes\nNode selected by the entry. Metadata and block data remain tied to that\nNode's HostPaths.\n\nThe DaemonSet is an implementation of the node-local contract, not a\nselectable workload mode. The operator coordinates activation, rollout,\nGarage layout membership, draining, and retirement.\n\nMultiple entries produce multiple DaemonSets; one entry is the normal\nsingle-DaemonSet deployment. Entries remain operator-managed even when\nstorage.defaultGroupLayoutPolicy is Manual and are independent of the optional default\nStatefulSet/PVC group. Across all entries, at most 255 Kubernetes Nodes may\nbe selected. Garage's global layout accepts at most 256 positive-capacity\nroles across node-local, PVC, SMB, manual, external, and federated members;\nthose other members consume the same headroom and can make activation fail\nbelow the selector ceiling. At 255 live roles, a new node-local activation\nis eligible only for a locally proven retiring generated member. This is not\na reservation against independently operated federated sites.";
           type = (
             types.nullOr (
               coerceAttrsOfSubmodulesToListByKey
@@ -12550,9 +10677,7 @@ let
         };
         "securityContext" = mkOption {
           description = "SecurityContext for the pod.";
-          type = (
-            types.nullOr (submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContext")
-          );
+          type = (types.nullOr types.attrs);
         };
         "tolerations" = mkOption {
           description = "Tolerations for pod scheduling.";
@@ -12564,13 +10689,7 @@ let
         };
         "topologySpreadConstraints" = mkOption {
           description = "TopologySpreadConstraints for pod scheduling.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraints"
-              )
-            )
-          );
+          type = (types.nullOr types.unspecified);
         };
       };
 
@@ -12580,6 +10699,7 @@ let
         "containerSecurityContext" = mkOverride 1002 null;
         "data" = mkOverride 1002 null;
         "dataFsync" = mkOverride 1002 null;
+        "defaultGroupLayoutPolicy" = mkOverride 1002 null;
         "env" = mkOverride 1002 null;
         "envFrom" = mkOverride 1002 null;
         "extraContainers" = mkOverride 1002 null;
@@ -12602,1145 +10722,6 @@ let
         "securityContext" = mkOverride 1002 null;
         "tolerations" = mkOverride 1002 null;
         "topologySpreadConstraints" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinity" = {
-
-      options = {
-        "nodeAffinity" = mkOption {
-          description = "Describes node affinity scheduling rules for the pod.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinity"
-            )
-          );
-        };
-        "podAffinity" = mkOption {
-          description = "Describes pod affinity scheduling rules (e.g. co-locate this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinity"
-            )
-          );
-        };
-        "podAntiAffinity" = mkOption {
-          description = "Describes pod anti-affinity scheduling rules (e.g. avoid putting this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinity"
-            )
-          );
-        };
-      };
-
-      config = {
-        "nodeAffinity" = mkOverride 1002 null;
-        "podAffinity" = mkOverride 1002 null;
-        "podAntiAffinity" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node matches the corresponding matchExpressions; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to an update), the system\nmay or may not try to eventually evict the pod from its node.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "preference" = mkOption {
-            description = "A node selector term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
-            );
-          };
-          "weight" = mkOption {
-            description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "nodeSelectorTerms" = mkOption {
-            description = "Required. A list of node selector terms. The terms are ORed.";
-            type = (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
-              )
-            );
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinity" = {
-
-      options = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe anti-affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling anti-affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and subtracting\n\"weight\" from the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-          description = "If the anti-affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the anti-affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-              )
-            )
-          );
-        };
-      };
-
-      config = {
-        "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContext" = {
-
-      options = {
-        "allowPrivilegeEscalation" = mkOption {
-          description = "AllowPrivilegeEscalation controls whether a process can gain more\nprivileges than its parent process. This bool directly controls if\nthe no_new_privs flag will be set on the container process.\nAllowPrivilegeEscalation is true always when the container is:\n1) run as Privileged\n2) has CAP_SYS_ADMIN\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "appArmorProfile" = mkOption {
-          description = "appArmorProfile is the AppArmor options to use by this container. If set, this profile\noverrides the pod's appArmorProfile.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextAppArmorProfile"
-            )
-          );
-        };
-        "capabilities" = mkOption {
-          description = "The capabilities to add/drop when running containers.\nDefaults to the default set of capabilities granted by the container runtime.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextCapabilities"
-            )
-          );
-        };
-        "privileged" = mkOption {
-          description = "Run container in privileged mode.\nProcesses in privileged containers are essentially equivalent to root on the host.\nDefaults to false.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "procMount" = mkOption {
-          description = "procMount denotes the type of proc mount to use for the containers.\nThe default value is Default which uses the container runtime defaults for\nreadonly paths and masked paths.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "readOnlyRootFilesystem" = mkOption {
-          description = "Whether this container has a read-only root filesystem.\nDefault is false.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsGroup" = mkOption {
-          description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "runAsNonRoot" = mkOption {
-          description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUser" = mkOption {
-          description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "seLinuxOptions" = mkOption {
-          description = "The SELinux context to be applied to the container.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextSeLinuxOptions"
-            )
-          );
-        };
-        "seccompProfile" = mkOption {
-          description = "The seccomp options to use by this container. If seccomp options are\nprovided at both the pod & container level, the container options\noverride the pod options.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextSeccompProfile"
-            )
-          );
-        };
-        "windowsOptions" = mkOption {
-          description = "The Windows specific settings applied to all containers.\nIf unspecified, the options from the PodSecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextWindowsOptions"
-            )
-          );
-        };
-      };
-
-      config = {
-        "allowPrivilegeEscalation" = mkOverride 1002 null;
-        "appArmorProfile" = mkOverride 1002 null;
-        "capabilities" = mkOverride 1002 null;
-        "privileged" = mkOverride 1002 null;
-        "procMount" = mkOverride 1002 null;
-        "readOnlyRootFilesystem" = mkOverride 1002 null;
-        "runAsGroup" = mkOverride 1002 null;
-        "runAsNonRoot" = mkOverride 1002 null;
-        "runAsUser" = mkOverride 1002 null;
-        "seLinuxOptions" = mkOverride 1002 null;
-        "seccompProfile" = mkOverride 1002 null;
-        "windowsOptions" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextAppArmorProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextCapabilities" = {
-
-      options = {
-        "add" = mkOption {
-          description = "Added capabilities";
-          type = (types.nullOr (types.listOf types.str));
-        };
-        "drop" = mkOption {
-          description = "Removed capabilities";
-          type = (types.nullOr (types.listOf types.str));
-        };
-      };
-
-      config = {
-        "add" = mkOverride 1002 null;
-        "drop" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextSeLinuxOptions" = {
-
-      options = {
-        "level" = mkOption {
-          description = "Level is SELinux level label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "role" = mkOption {
-          description = "Role is a SELinux role label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "Type is a SELinux type label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "user" = mkOption {
-          description = "User is a SELinux user label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "level" = mkOverride 1002 null;
-        "role" = mkOverride 1002 null;
-        "type" = mkOverride 1002 null;
-        "user" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextSeccompProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageContainerSecurityContextWindowsOptions" = {
-
-      options = {
-        "gmsaCredentialSpec" = mkOption {
-          description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-          type = (types.nullOr types.str);
-        };
-        "gmsaCredentialSpecName" = mkOption {
-          description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-          type = (types.nullOr types.str);
-        };
-        "hostProcess" = mkOption {
-          description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUserName" = mkOption {
-          description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "gmsaCredentialSpec" = mkOverride 1002 null;
-        "gmsaCredentialSpecName" = mkOverride 1002 null;
-        "hostProcess" = mkOverride 1002 null;
-        "runAsUserName" = mkOverride 1002 null;
       };
 
     };
@@ -15646,19 +12627,11 @@ let
       options = {
         "affinity" = mkOption {
           description = "Affinity for pod scheduling. Required node affinity is rejected because\nit would create a second, hidden membership selector.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinity"
-            )
-          );
+          type = (types.nullOr types.attrs);
         };
         "containerSecurityContext" = mkOption {
           description = "ContainerSecurityContext for the Garage container.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContext"
-            )
-          );
+          type = (types.nullOr types.attrs);
         };
         "env" = mkOption {
           description = "Env contains additional environment variables for the Garage container.\nGarage config-path and RPC/Admin/metrics credential variables are\noperator-reserved because storage-drain safety and mesh identity rely on the\nrendered config and pinned immutable Secrets.";
@@ -15740,11 +12713,7 @@ let
         };
         "securityContext" = mkOption {
           description = "SecurityContext for the pod.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContext"
-            )
-          );
+          type = (types.nullOr types.attrs);
         };
         "tolerations" = mkOption {
           description = "Tolerations for pod scheduling.";
@@ -15758,13 +12727,7 @@ let
         };
         "topologySpreadConstraints" = mkOption {
           description = "TopologySpreadConstraints for pod scheduling.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraints"
-              )
-            )
-          );
+          type = (types.nullOr types.unspecified);
         };
       };
 
@@ -15786,1154 +12749,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinity" = {
-
-      options = {
-        "nodeAffinity" = mkOption {
-          description = "Describes node affinity scheduling rules for the pod.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinity"
-            )
-          );
-        };
-        "podAffinity" = mkOption {
-          description = "Describes pod affinity scheduling rules (e.g. co-locate this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinity"
-            )
-          );
-        };
-        "podAntiAffinity" = mkOption {
-          description = "Describes pod anti-affinity scheduling rules (e.g. avoid putting this pod in the same node, zone, etc. as some other pod(s)).";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinity"
-            )
-          );
-        };
-      };
-
-      config = {
-        "nodeAffinity" = mkOverride 1002 null;
-        "podAffinity" = mkOverride 1002 null;
-        "podAntiAffinity" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinity" =
-      {
-
-        options = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node matches the corresponding matchExpressions; the\nnode(s) with the highest sum are the most preferred.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-                )
-              )
-            );
-          };
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to an update), the system\nmay or may not try to eventually evict the pod from its node.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-              )
-            );
-          };
-        };
-
-        config = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "preference" = mkOption {
-            description = "A node selector term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference"
-            );
-          };
-          "weight" = mkOption {
-            description = "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "nodeSelectorTerms" = mkOption {
-            description = "Required. A list of node selector terms. The terms are ORed.";
-            type = (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms"
-              )
-            );
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "A list of node selector requirements by node's labels.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchFields" = mkOption {
-            description = "A list of node selector requirements by node's fields.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchFields" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchFields" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "The label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "Represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "An array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. If the operator is Gt or Lt, the values\narray must have a single element, which will be interpreted as an integer.\nThis array is replaced during a strategic merge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinity" =
-      {
-
-        options = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and adding\n\"weight\" to the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-                )
-              )
-            );
-          };
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "If the affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinity" =
-      {
-
-        options = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "The scheduler will prefer to schedule pods to nodes that satisfy\nthe anti-affinity expressions specified by this field, but it may choose\na node that violates one or more of the expressions. The node that is\nmost preferred is the one with the greatest sum of weights, i.e.\nfor each node that meets all of the scheduling requirements (resource\nrequest, requiredDuringScheduling anti-affinity expressions, etc.),\ncompute a sum by iterating through the elements of this field and subtracting\n\"weight\" from the sum if the node has pods which matches the corresponding podAffinityTerm; the\nnode(s) with the highest sum are the most preferred.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution"
-                )
-              )
-            );
-          };
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOption {
-            description = "If the anti-affinity requirements specified by this field are not met at\nscheduling time, the pod will not be scheduled onto the node.\nIf the anti-affinity requirements specified by this field cease to be met\nat some point during pod execution (e.g. due to a pod label update), the\nsystem may or may not try to eventually evict the pod from its node.\nWhen there are multiple elements, the lists of nodes corresponding to each\npodAffinityTerm are intersected, i.e. all terms must be satisfied.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution"
-                )
-              )
-            );
-          };
-        };
-
-        config = {
-          "preferredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-          "requiredDuringSchedulingIgnoredDuringExecution" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "podAffinityTerm" = mkOption {
-            description = "Required. A pod affinity term, associated with the corresponding weight.";
-            type = (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm"
-            );
-          };
-          "weight" = mkOption {
-            description = "weight associated with matching the corresponding podAffinityTerm,\nin the range 1-100.";
-            type = types.int;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTerm" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityPreferredDuringSchedulingIgnoredDuringExecutionPodAffinityTermNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "A label query over a set of resources, in this case pods.\nIf it's null, this PodAffinityTerm matches with no Pods.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both matchLabelKeys and labelSelector.\nAlso, matchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "mismatchLabelKeys" = mkOption {
-            description = "MismatchLabelKeys is a set of pod label keys to select which pods will\nbe taken into consideration. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)`\nto select the group of existing pods which pods will be taken into consideration\nfor the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming\npod labels will be ignored. The default value is empty.\nThe same key is forbidden to exist in both mismatchLabelKeys and labelSelector.\nAlso, mismatchLabelKeys cannot be set when labelSelector isn't set.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "namespaceSelector" = mkOption {
-            description = "A label query over the set of namespaces that the term applies to.\nThe term is applied to the union of the namespaces selected by this field\nand the ones listed in the namespaces field.\nnull selector and null or empty namespaces list means \"this pod's namespace\".\nAn empty selector ({}) matches all namespaces.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector"
-              )
-            );
-          };
-          "namespaces" = mkOption {
-            description = "namespaces specifies a static list of namespace names that the term applies to.\nThe term is applied to the union of the namespaces listed in this field\nand the ones selected by namespaceSelector.\nnull or empty namespaces list and null namespaceSelector means \"this pod's namespace\".";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "topologyKey" = mkOption {
-            description = "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching\nthe labelSelector in the specified namespaces, where co-located is defined as running on a node\nwhose value of the label with key topologyKey matches that of any node on which any of the\nselected pods is running.\nEmpty topologyKey is not allowed.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "mismatchLabelKeys" = mkOverride 1002 null;
-          "namespaceSelector" = mkOverride 1002 null;
-          "namespaces" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionNamespaceSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContext" =
-      {
-
-        options = {
-          "allowPrivilegeEscalation" = mkOption {
-            description = "AllowPrivilegeEscalation controls whether a process can gain more\nprivileges than its parent process. This bool directly controls if\nthe no_new_privs flag will be set on the container process.\nAllowPrivilegeEscalation is true always when the container is:\n1) run as Privileged\n2) has CAP_SYS_ADMIN\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.bool);
-          };
-          "appArmorProfile" = mkOption {
-            description = "appArmorProfile is the AppArmor options to use by this container. If set, this profile\noverrides the pod's appArmorProfile.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextAppArmorProfile"
-              )
-            );
-          };
-          "capabilities" = mkOption {
-            description = "The capabilities to add/drop when running containers.\nDefaults to the default set of capabilities granted by the container runtime.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextCapabilities"
-              )
-            );
-          };
-          "privileged" = mkOption {
-            description = "Run container in privileged mode.\nProcesses in privileged containers are essentially equivalent to root on the host.\nDefaults to false.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.bool);
-          };
-          "procMount" = mkOption {
-            description = "procMount denotes the type of proc mount to use for the containers.\nThe default value is Default which uses the container runtime defaults for\nreadonly paths and masked paths.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.str);
-          };
-          "readOnlyRootFilesystem" = mkOption {
-            description = "Whether this container has a read-only root filesystem.\nDefault is false.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.bool);
-          };
-          "runAsGroup" = mkOption {
-            description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.int);
-          };
-          "runAsNonRoot" = mkOption {
-            description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-            type = (types.nullOr types.bool);
-          };
-          "runAsUser" = mkOption {
-            description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (types.nullOr types.int);
-          };
-          "seLinuxOptions" = mkOption {
-            description = "The SELinux context to be applied to the container.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in PodSecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextSeLinuxOptions"
-              )
-            );
-          };
-          "seccompProfile" = mkOption {
-            description = "The seccomp options to use by this container. If seccomp options are\nprovided at both the pod & container level, the container options\noverride the pod options.\nNote that this field cannot be set when spec.os.name is windows.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextSeccompProfile"
-              )
-            );
-          };
-          "windowsOptions" = mkOption {
-            description = "The Windows specific settings applied to all containers.\nIf unspecified, the options from the PodSecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextWindowsOptions"
-              )
-            );
-          };
-        };
-
-        config = {
-          "allowPrivilegeEscalation" = mkOverride 1002 null;
-          "appArmorProfile" = mkOverride 1002 null;
-          "capabilities" = mkOverride 1002 null;
-          "privileged" = mkOverride 1002 null;
-          "procMount" = mkOverride 1002 null;
-          "readOnlyRootFilesystem" = mkOverride 1002 null;
-          "runAsGroup" = mkOverride 1002 null;
-          "runAsNonRoot" = mkOverride 1002 null;
-          "runAsUser" = mkOverride 1002 null;
-          "seLinuxOptions" = mkOverride 1002 null;
-          "seccompProfile" = mkOverride 1002 null;
-          "windowsOptions" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextAppArmorProfile" =
-      {
-
-        options = {
-          "localhostProfile" = mkOption {
-            description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "localhostProfile" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextCapabilities" =
-      {
-
-        options = {
-          "add" = mkOption {
-            description = "Added capabilities";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "drop" = mkOption {
-            description = "Removed capabilities";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "add" = mkOverride 1002 null;
-          "drop" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextSeLinuxOptions" =
-      {
-
-        options = {
-          "level" = mkOption {
-            description = "Level is SELinux level label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "role" = mkOption {
-            description = "Role is a SELinux role label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "Type is a SELinux type label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "user" = mkOption {
-            description = "User is a SELinux user label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-        };
-
-        config = {
-          "level" = mkOverride 1002 null;
-          "role" = mkOverride 1002 null;
-          "type" = mkOverride 1002 null;
-          "user" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextSeccompProfile" =
-      {
-
-        options = {
-          "localhostProfile" = mkOption {
-            description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "localhostProfile" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateContainerSecurityContextWindowsOptions" =
-      {
-
-        options = {
-          "gmsaCredentialSpec" = mkOption {
-            description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-            type = (types.nullOr types.str);
-          };
-          "gmsaCredentialSpecName" = mkOption {
-            description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-            type = (types.nullOr types.str);
-          };
-          "hostProcess" = mkOption {
-            description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-            type = (types.nullOr types.bool);
-          };
-          "runAsUserName" = mkOption {
-            description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-            type = (types.nullOr types.str);
-          };
-        };
-
-        config = {
-          "gmsaCredentialSpec" = mkOverride 1002 null;
-          "gmsaCredentialSpecName" = mkOverride 1002 null;
-          "hostProcess" = mkOverride 1002 null;
-          "runAsUserName" = mkOverride 1002 null;
-        };
-
-      };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateEnv" = {
 
       options = {
@@ -17290,219 +13105,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContext" = {
-
-      options = {
-        "appArmorProfile" = mkOption {
-          description = "appArmorProfile is the AppArmor options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextAppArmorProfile"
-            )
-          );
-        };
-        "fsGroup" = mkOption {
-          description = "A special supplemental group that applies to all containers in a pod.\nSome volume types allow the Kubelet to change the ownership of that volume\nto be owned by the pod:\n\n1. The owning GID will be the FSGroup\n2. The setgid bit is set (new files created in the volume will be owned by FSGroup)\n3. The permission bits are OR'd with rw-rw----\n\nIf unset, the Kubelet will not modify the ownership and permissions of any volume.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "fsGroupChangePolicy" = mkOption {
-          description = "fsGroupChangePolicy defines behavior of changing ownership and permission of the volume\nbefore being exposed inside Pod. This field will only apply to\nvolume types which support fsGroup based ownership(and permissions).\nIt will have no effect on ephemeral volume types such as: secret, configmaps\nand emptydir.\nValid values are \"OnRootMismatch\" and \"Always\". If not specified, \"Always\" is used.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "runAsGroup" = mkOption {
-          description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "runAsNonRoot" = mkOption {
-          description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUser" = mkOption {
-          description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "seLinuxChangePolicy" = mkOption {
-          description = "seLinuxChangePolicy defines how the container's SELinux label is applied to all volumes used by the Pod.\nIt has no effect on nodes that do not support SELinux or to volumes does not support SELinux.\nValid values are \"MountOption\" and \"Recursive\".\n\n\"Recursive\" means relabeling of all files on all Pod volumes by the container runtime.\nThis may be slow for large volumes, but allows mixing privileged and unprivileged Pods sharing the same volume on the same node.\n\n\"MountOption\" mounts all eligible Pod volumes with `-o context` mount option.\nThis requires all Pods that share the same volume to use the same SELinux label.\nIt is not possible to share the same volume among privileged and unprivileged Pods.\nEligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes\nwhose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their\nCSIDriver instance. Other volumes are always re-labelled recursively.\n\nIf not specified, \"MountOption\" is used.\n\nThis field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.\n\nAll Pods that use the same volume should use the same seLinuxChangePolicy, otherwise some pods can get stuck in ContainerCreating state.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "seLinuxOptions" = mkOption {
-          description = "The SELinux context to be applied to all containers.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in SecurityContext.  If set in\nboth SecurityContext and PodSecurityContext, the value specified in SecurityContext\ntakes precedence for that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSeLinuxOptions"
-            )
-          );
-        };
-        "seccompProfile" = mkOption {
-          description = "The seccomp options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSeccompProfile"
-            )
-          );
-        };
-        "supplementalGroups" = mkOption {
-          description = "A list of groups applied to the first process run in each container, in\naddition to the container's primary GID and fsGroup (if specified).  If\nthe SupplementalGroupsPolicy feature is enabled, the\nsupplementalGroupsPolicy field determines whether these are in addition\nto or instead of any group memberships defined in the container image.\nIf unspecified, no additional groups are added, though group memberships\ndefined in the container image may still be used, depending on the\nsupplementalGroupsPolicy field.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr (types.listOf types.int));
-        };
-        "supplementalGroupsPolicy" = mkOption {
-          description = "Defines how supplemental groups of the first container processes are calculated.\nValid values are \"Merge\" and \"Strict\". If not specified, \"Merge\" is used.\n(Alpha) Using the field requires the SupplementalGroupsPolicy feature gate to be enabled\nand the container runtime must implement support for this feature.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "sysctls" = mkOption {
-          description = "Sysctls hold a list of namespaced sysctls used for the pod. Pods with unsupported\nsysctls (by the container runtime) might fail to launch.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey
-                "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSysctls"
-                "name"
-                [ ]
-            )
-          );
-          apply = attrsToList;
-        };
-        "windowsOptions" = mkOption {
-          description = "The Windows specific settings applied to all containers.\nIf unspecified, the options within a container's SecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextWindowsOptions"
-            )
-          );
-        };
-      };
-
-      config = {
-        "appArmorProfile" = mkOverride 1002 null;
-        "fsGroup" = mkOverride 1002 null;
-        "fsGroupChangePolicy" = mkOverride 1002 null;
-        "runAsGroup" = mkOverride 1002 null;
-        "runAsNonRoot" = mkOverride 1002 null;
-        "runAsUser" = mkOverride 1002 null;
-        "seLinuxChangePolicy" = mkOverride 1002 null;
-        "seLinuxOptions" = mkOverride 1002 null;
-        "seccompProfile" = mkOverride 1002 null;
-        "supplementalGroups" = mkOverride 1002 null;
-        "supplementalGroupsPolicy" = mkOverride 1002 null;
-        "sysctls" = mkOverride 1002 null;
-        "windowsOptions" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextAppArmorProfile" =
-      {
-
-        options = {
-          "localhostProfile" = mkOption {
-            description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "localhostProfile" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSeLinuxOptions" =
-      {
-
-        options = {
-          "level" = mkOption {
-            description = "Level is SELinux level label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "role" = mkOption {
-            description = "Role is a SELinux role label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "Type is a SELinux type label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-          "user" = mkOption {
-            description = "User is a SELinux user label that applies to the container.";
-            type = (types.nullOr types.str);
-          };
-        };
-
-        config = {
-          "level" = mkOverride 1002 null;
-          "role" = mkOverride 1002 null;
-          "type" = mkOverride 1002 null;
-          "user" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSeccompProfile" =
-      {
-
-        options = {
-          "localhostProfile" = mkOption {
-            description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-            type = (types.nullOr types.str);
-          };
-          "type" = mkOption {
-            description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "localhostProfile" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextSysctls" =
-      {
-
-        options = {
-          "name" = mkOption {
-            description = "Name of a property to set";
-            type = types.str;
-          };
-          "value" = mkOption {
-            description = "Value of a property to set";
-            type = types.str;
-          };
-        };
-
-        config = { };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateSecurityContextWindowsOptions" =
-      {
-
-        options = {
-          "gmsaCredentialSpec" = mkOption {
-            description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-            type = (types.nullOr types.str);
-          };
-          "gmsaCredentialSpecName" = mkOption {
-            description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-            type = (types.nullOr types.str);
-          };
-          "hostProcess" = mkOption {
-            description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-            type = (types.nullOr types.bool);
-          };
-          "runAsUserName" = mkOption {
-            description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-            type = (types.nullOr types.str);
-          };
-        };
-
-        config = {
-          "gmsaCredentialSpec" = mkOverride 1002 null;
-          "gmsaCredentialSpecName" = mkOverride 1002 null;
-          "hostProcess" = mkOverride 1002 null;
-          "runAsUserName" = mkOverride 1002 null;
-        };
-
-      };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTolerations" = {
 
       options = {
@@ -17537,106 +13139,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraints" =
-      {
-
-        options = {
-          "labelSelector" = mkOption {
-            description = "LabelSelector is used to find matching pods.\nPods that match this label selector are counted to determine the number of pods\nin their corresponding topology domain.";
-            type = (
-              types.nullOr (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraintsLabelSelector"
-              )
-            );
-          };
-          "matchLabelKeys" = mkOption {
-            description = "MatchLabelKeys is a set of pod label keys to select the pods over which\nspreading will be calculated. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are ANDed with labelSelector\nto select the group of existing pods over which spreading will be calculated\nfor the incoming pod. The same key is forbidden to exist in both MatchLabelKeys and LabelSelector.\nMatchLabelKeys cannot be set when LabelSelector isn't set.\nKeys that don't exist in the incoming pod labels will\nbe ignored. A null or empty list means only match against labelSelector.\n\nThis is a beta field and requires the MatchLabelKeysInPodTopologySpread feature gate to be enabled (enabled by default).";
-            type = (types.nullOr (types.listOf types.str));
-          };
-          "maxSkew" = mkOption {
-            description = "MaxSkew describes the degree to which pods may be unevenly distributed.\nWhen `whenUnsatisfiable=DoNotSchedule`, it is the maximum permitted difference\nbetween the number of matching pods in the target topology and the global minimum.\nThe global minimum is the minimum number of matching pods in an eligible domain\nor zero if the number of eligible domains is less than MinDomains.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 2/2/1:\nIn this case, the global minimum is 1.\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |   P   |\n- if MaxSkew is 1, incoming pod can only be scheduled to zone3 to become 2/2/2;\nscheduling it onto zone1(zone2) would make the ActualSkew(3-1) on zone1(zone2)\nviolate MaxSkew(1).\n- if MaxSkew is 2, incoming pod can be scheduled onto any zone.\nWhen `whenUnsatisfiable=ScheduleAnyway`, it is used to give higher precedence\nto topologies that satisfy it.\nIt's a required field. Default value is 1 and 0 is not allowed.";
-            type = types.int;
-          };
-          "minDomains" = mkOption {
-            description = "MinDomains indicates a minimum number of eligible domains.\nWhen the number of eligible domains with matching topology keys is less than minDomains,\nPod Topology Spread treats \"global minimum\" as 0, and then the calculation of Skew is performed.\nAnd when the number of eligible domains with matching topology keys equals or greater than minDomains,\nthis value has no effect on scheduling.\nAs a result, when the number of eligible domains is less than minDomains,\nscheduler won't schedule more than maxSkew Pods to those domains.\nIf value is nil, the constraint behaves as if MinDomains is equal to 1.\nValid values are integers greater than 0.\nWhen value is not nil, WhenUnsatisfiable must be DoNotSchedule.\n\nFor example, in a 3-zone cluster, MaxSkew is set to 2, MinDomains is set to 5 and pods with the same\nlabelSelector spread as 2/2/2:\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |  P P  |\nThe number of domains is less than 5(MinDomains), so \"global minimum\" is treated as 0.\nIn this situation, new pod with the same labelSelector cannot be scheduled,\nbecause computed skew will be 3(3 - 0) if new Pod is scheduled to any of the three zones,\nit will violate MaxSkew.";
-            type = (types.nullOr types.int);
-          };
-          "nodeAffinityPolicy" = mkOption {
-            description = "NodeAffinityPolicy indicates how we will treat Pod's nodeAffinity/nodeSelector\nwhen calculating pod topology spread skew. Options are:\n- Honor: only nodes matching nodeAffinity/nodeSelector are included in the calculations.\n- Ignore: nodeAffinity/nodeSelector are ignored. All nodes are included in the calculations.\n\nIf this value is nil, the behavior is equivalent to the Honor policy.";
-            type = (types.nullOr types.str);
-          };
-          "nodeTaintsPolicy" = mkOption {
-            description = "NodeTaintsPolicy indicates how we will treat node taints when calculating\npod topology spread skew. Options are:\n- Honor: nodes without taints, along with tainted nodes for which the incoming pod\nhas a toleration, are included.\n- Ignore: node taints are ignored. All nodes are included.\n\nIf this value is nil, the behavior is equivalent to the Ignore policy.";
-            type = (types.nullOr types.str);
-          };
-          "topologyKey" = mkOption {
-            description = "TopologyKey is the key of node labels. Nodes that have a label with this key\nand identical values are considered to be in the same topology.\nWe consider each <key, value> as a \"bucket\", and try to put balanced number\nof pods into each bucket.\nWe define a domain as a particular instance of a topology.\nAlso, we define an eligible domain as a domain whose nodes meet the requirements of\nnodeAffinityPolicy and nodeTaintsPolicy.\ne.g. If TopologyKey is \"kubernetes.io/hostname\", each Node is a domain of that topology.\nAnd, if TopologyKey is \"topology.kubernetes.io/zone\", each zone is a domain of that topology.\nIt's a required field.";
-            type = types.str;
-          };
-          "whenUnsatisfiable" = mkOption {
-            description = "WhenUnsatisfiable indicates how to deal with a pod if it doesn't satisfy\nthe spread constraint.\n- DoNotSchedule (default) tells the scheduler not to schedule it.\n- ScheduleAnyway tells the scheduler to schedule the pod in any location,\n  but giving higher precedence to topologies that would help reduce the\n  skew.\nA constraint is considered \"Unsatisfiable\" for an incoming pod\nif and only if every possible node assignment for that pod would violate\n\"MaxSkew\" on some topology.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 3/1/1:\n| zone1 | zone2 | zone3 |\n| P P P |   P   |   P   |\nIf WhenUnsatisfiable is set to DoNotSchedule, incoming pod can only be scheduled\nto zone2(zone3) to become 3/2/1(3/1/2) as ActualSkew(2-1) on zone2(zone3) satisfies\nMaxSkew(1). In other words, the cluster can still be imbalanced, but scheduler\nwon't make it *more* imbalanced.\nIt's a required field.";
-            type = types.str;
-          };
-        };
-
-        config = {
-          "labelSelector" = mkOverride 1002 null;
-          "matchLabelKeys" = mkOverride 1002 null;
-          "minDomains" = mkOverride 1002 null;
-          "nodeAffinityPolicy" = mkOverride 1002 null;
-          "nodeTaintsPolicy" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraintsLabelSelector" =
-      {
-
-        options = {
-          "matchExpressions" = mkOption {
-            description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-            type = (
-              types.nullOr (
-                types.listOf (
-                  submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraintsLabelSelectorMatchExpressions"
-                )
-              )
-            );
-          };
-          "matchLabels" = mkOption {
-            description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-            type = (types.nullOr (types.attrsOf types.str));
-          };
-        };
-
-        config = {
-          "matchExpressions" = mkOverride 1002 null;
-          "matchLabels" = mkOverride 1002 null;
-        };
-
-      };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsPodTemplateTopologySpreadConstraintsLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageNodeLocalPoolsSelector" = {
 
       options = {
@@ -17791,214 +13293,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContext" = {
-
-      options = {
-        "appArmorProfile" = mkOption {
-          description = "appArmorProfile is the AppArmor options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextAppArmorProfile"
-            )
-          );
-        };
-        "fsGroup" = mkOption {
-          description = "A special supplemental group that applies to all containers in a pod.\nSome volume types allow the Kubelet to change the ownership of that volume\nto be owned by the pod:\n\n1. The owning GID will be the FSGroup\n2. The setgid bit is set (new files created in the volume will be owned by FSGroup)\n3. The permission bits are OR'd with rw-rw----\n\nIf unset, the Kubelet will not modify the ownership and permissions of any volume.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "fsGroupChangePolicy" = mkOption {
-          description = "fsGroupChangePolicy defines behavior of changing ownership and permission of the volume\nbefore being exposed inside Pod. This field will only apply to\nvolume types which support fsGroup based ownership(and permissions).\nIt will have no effect on ephemeral volume types such as: secret, configmaps\nand emptydir.\nValid values are \"OnRootMismatch\" and \"Always\". If not specified, \"Always\" is used.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "runAsGroup" = mkOption {
-          description = "The GID to run the entrypoint of the container process.\nUses runtime default if unset.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "runAsNonRoot" = mkOption {
-          description = "Indicates that the container must run as a non-root user.\nIf true, the Kubelet will validate the image at runtime to ensure that it\ndoes not run as UID 0 (root) and fail to start the container if it does.\nIf unset or false, no such validation will be performed.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUser" = mkOption {
-          description = "The UID to run the entrypoint of the container process.\nDefaults to user specified in image metadata if unspecified.\nMay also be set in SecurityContext.  If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence\nfor that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.int);
-        };
-        "seLinuxChangePolicy" = mkOption {
-          description = "seLinuxChangePolicy defines how the container's SELinux label is applied to all volumes used by the Pod.\nIt has no effect on nodes that do not support SELinux or to volumes does not support SELinux.\nValid values are \"MountOption\" and \"Recursive\".\n\n\"Recursive\" means relabeling of all files on all Pod volumes by the container runtime.\nThis may be slow for large volumes, but allows mixing privileged and unprivileged Pods sharing the same volume on the same node.\n\n\"MountOption\" mounts all eligible Pod volumes with `-o context` mount option.\nThis requires all Pods that share the same volume to use the same SELinux label.\nIt is not possible to share the same volume among privileged and unprivileged Pods.\nEligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes\nwhose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their\nCSIDriver instance. Other volumes are always re-labelled recursively.\n\nIf not specified, \"MountOption\" is used.\n\nThis field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.\n\nAll Pods that use the same volume should use the same seLinuxChangePolicy, otherwise some pods can get stuck in ContainerCreating state.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "seLinuxOptions" = mkOption {
-          description = "The SELinux context to be applied to all containers.\nIf unspecified, the container runtime will allocate a random SELinux context for each\ncontainer.  May also be set in SecurityContext.  If set in\nboth SecurityContext and PodSecurityContext, the value specified in SecurityContext\ntakes precedence for that container.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSeLinuxOptions"
-            )
-          );
-        };
-        "seccompProfile" = mkOption {
-          description = "The seccomp options to use by the containers in this pod.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSeccompProfile"
-            )
-          );
-        };
-        "supplementalGroups" = mkOption {
-          description = "A list of groups applied to the first process run in each container, in\naddition to the container's primary GID and fsGroup (if specified).  If\nthe SupplementalGroupsPolicy feature is enabled, the\nsupplementalGroupsPolicy field determines whether these are in addition\nto or instead of any group memberships defined in the container image.\nIf unspecified, no additional groups are added, though group memberships\ndefined in the container image may still be used, depending on the\nsupplementalGroupsPolicy field.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr (types.listOf types.int));
-        };
-        "supplementalGroupsPolicy" = mkOption {
-          description = "Defines how supplemental groups of the first container processes are calculated.\nValid values are \"Merge\" and \"Strict\". If not specified, \"Merge\" is used.\n(Alpha) Using the field requires the SupplementalGroupsPolicy feature gate to be enabled\nand the container runtime must implement support for this feature.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (types.nullOr types.str);
-        };
-        "sysctls" = mkOption {
-          description = "Sysctls hold a list of namespaced sysctls used for the pod. Pods with unsupported\nsysctls (by the container runtime) might fail to launch.\nNote that this field cannot be set when spec.os.name is windows.";
-          type = (
-            types.nullOr (
-              coerceAttrsOfSubmodulesToListByKey
-                "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSysctls"
-                "name"
-                [ ]
-            )
-          );
-          apply = attrsToList;
-        };
-        "windowsOptions" = mkOption {
-          description = "The Windows specific settings applied to all containers.\nIf unspecified, the options within a container's SecurityContext will be used.\nIf set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.\nNote that this field cannot be set when spec.os.name is linux.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextWindowsOptions"
-            )
-          );
-        };
-      };
-
-      config = {
-        "appArmorProfile" = mkOverride 1002 null;
-        "fsGroup" = mkOverride 1002 null;
-        "fsGroupChangePolicy" = mkOverride 1002 null;
-        "runAsGroup" = mkOverride 1002 null;
-        "runAsNonRoot" = mkOverride 1002 null;
-        "runAsUser" = mkOverride 1002 null;
-        "seLinuxChangePolicy" = mkOverride 1002 null;
-        "seLinuxOptions" = mkOverride 1002 null;
-        "seccompProfile" = mkOverride 1002 null;
-        "supplementalGroups" = mkOverride 1002 null;
-        "supplementalGroupsPolicy" = mkOverride 1002 null;
-        "sysctls" = mkOverride 1002 null;
-        "windowsOptions" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextAppArmorProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile loaded on the node that should be used.\nThe profile must be preconfigured on the node to work.\nMust match the loaded name of the profile.\nMust be set if and only if type is \"Localhost\".";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of AppArmor profile will be applied.\nValid options are:\n  Localhost - a profile pre-loaded on the node.\n  RuntimeDefault - the container runtime's default profile.\n  Unconfined - no AppArmor enforcement.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSeLinuxOptions" = {
-
-      options = {
-        "level" = mkOption {
-          description = "Level is SELinux level label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "role" = mkOption {
-          description = "Role is a SELinux role label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "Type is a SELinux type label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-        "user" = mkOption {
-          description = "User is a SELinux user label that applies to the container.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "level" = mkOverride 1002 null;
-        "role" = mkOverride 1002 null;
-        "type" = mkOverride 1002 null;
-        "user" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSeccompProfile" = {
-
-      options = {
-        "localhostProfile" = mkOption {
-          description = "localhostProfile indicates a profile defined in a file on the node should be used.\nThe profile must be preconfigured on the node to work.\nMust be a descending path, relative to the kubelet's configured seccomp profile location.\nMust be set if type is \"Localhost\". Must NOT be set for any other type.";
-          type = (types.nullOr types.str);
-        };
-        "type" = mkOption {
-          description = "type indicates which kind of seccomp profile will be applied.\nValid options are:\n\nLocalhost - a profile defined in a file on the node should be used.\nRuntimeDefault - the container runtime default profile should be used.\nUnconfined - no profile should be applied.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "localhostProfile" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextSysctls" = {
-
-      options = {
-        "name" = mkOption {
-          description = "Name of a property to set";
-          type = types.str;
-        };
-        "value" = mkOption {
-          description = "Value of a property to set";
-          type = types.str;
-        };
-      };
-
-      config = { };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageSecurityContextWindowsOptions" = {
-
-      options = {
-        "gmsaCredentialSpec" = mkOption {
-          description = "GMSACredentialSpec is where the GMSA admission webhook\n(https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the\nGMSA credential spec named by the GMSACredentialSpecName field.";
-          type = (types.nullOr types.str);
-        };
-        "gmsaCredentialSpecName" = mkOption {
-          description = "GMSACredentialSpecName is the name of the GMSA credential spec to use.";
-          type = (types.nullOr types.str);
-        };
-        "hostProcess" = mkOption {
-          description = "HostProcess determines if a container should be run as a 'Host Process' container.\nAll of a Pod's containers must have the same effective HostProcess value\n(it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).\nIn addition, if HostProcess is true then HostNetwork must also be set to true.";
-          type = (types.nullOr types.bool);
-        };
-        "runAsUserName" = mkOption {
-          description = "The UserName in Windows to run the entrypoint of the container process.\nDefaults to the user specified in image metadata if unspecified.\nMay also be set in PodSecurityContext. If set in both SecurityContext and\nPodSecurityContext, the value specified in SecurityContext takes precedence.";
-          type = (types.nullOr types.str);
-        };
-      };
-
-      config = {
-        "gmsaCredentialSpec" = mkOverride 1002 null;
-        "gmsaCredentialSpecName" = mkOverride 1002 null;
-        "hostProcess" = mkOverride 1002 null;
-        "runAsUserName" = mkOverride 1002 null;
-      };
-
-    };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTolerations" = {
 
       options = {
@@ -18033,104 +13327,6 @@ let
       };
 
     };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraints" = {
-
-      options = {
-        "labelSelector" = mkOption {
-          description = "LabelSelector is used to find matching pods.\nPods that match this label selector are counted to determine the number of pods\nin their corresponding topology domain.";
-          type = (
-            types.nullOr (
-              submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraintsLabelSelector"
-            )
-          );
-        };
-        "matchLabelKeys" = mkOption {
-          description = "MatchLabelKeys is a set of pod label keys to select the pods over which\nspreading will be calculated. The keys are used to lookup values from the\nincoming pod labels, those key-value labels are ANDed with labelSelector\nto select the group of existing pods over which spreading will be calculated\nfor the incoming pod. The same key is forbidden to exist in both MatchLabelKeys and LabelSelector.\nMatchLabelKeys cannot be set when LabelSelector isn't set.\nKeys that don't exist in the incoming pod labels will\nbe ignored. A null or empty list means only match against labelSelector.\n\nThis is a beta field and requires the MatchLabelKeysInPodTopologySpread feature gate to be enabled (enabled by default).";
-          type = (types.nullOr (types.listOf types.str));
-        };
-        "maxSkew" = mkOption {
-          description = "MaxSkew describes the degree to which pods may be unevenly distributed.\nWhen `whenUnsatisfiable=DoNotSchedule`, it is the maximum permitted difference\nbetween the number of matching pods in the target topology and the global minimum.\nThe global minimum is the minimum number of matching pods in an eligible domain\nor zero if the number of eligible domains is less than MinDomains.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 2/2/1:\nIn this case, the global minimum is 1.\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |   P   |\n- if MaxSkew is 1, incoming pod can only be scheduled to zone3 to become 2/2/2;\nscheduling it onto zone1(zone2) would make the ActualSkew(3-1) on zone1(zone2)\nviolate MaxSkew(1).\n- if MaxSkew is 2, incoming pod can be scheduled onto any zone.\nWhen `whenUnsatisfiable=ScheduleAnyway`, it is used to give higher precedence\nto topologies that satisfy it.\nIt's a required field. Default value is 1 and 0 is not allowed.";
-          type = types.int;
-        };
-        "minDomains" = mkOption {
-          description = "MinDomains indicates a minimum number of eligible domains.\nWhen the number of eligible domains with matching topology keys is less than minDomains,\nPod Topology Spread treats \"global minimum\" as 0, and then the calculation of Skew is performed.\nAnd when the number of eligible domains with matching topology keys equals or greater than minDomains,\nthis value has no effect on scheduling.\nAs a result, when the number of eligible domains is less than minDomains,\nscheduler won't schedule more than maxSkew Pods to those domains.\nIf value is nil, the constraint behaves as if MinDomains is equal to 1.\nValid values are integers greater than 0.\nWhen value is not nil, WhenUnsatisfiable must be DoNotSchedule.\n\nFor example, in a 3-zone cluster, MaxSkew is set to 2, MinDomains is set to 5 and pods with the same\nlabelSelector spread as 2/2/2:\n| zone1 | zone2 | zone3 |\n|  P P  |  P P  |  P P  |\nThe number of domains is less than 5(MinDomains), so \"global minimum\" is treated as 0.\nIn this situation, new pod with the same labelSelector cannot be scheduled,\nbecause computed skew will be 3(3 - 0) if new Pod is scheduled to any of the three zones,\nit will violate MaxSkew.";
-          type = (types.nullOr types.int);
-        };
-        "nodeAffinityPolicy" = mkOption {
-          description = "NodeAffinityPolicy indicates how we will treat Pod's nodeAffinity/nodeSelector\nwhen calculating pod topology spread skew. Options are:\n- Honor: only nodes matching nodeAffinity/nodeSelector are included in the calculations.\n- Ignore: nodeAffinity/nodeSelector are ignored. All nodes are included in the calculations.\n\nIf this value is nil, the behavior is equivalent to the Honor policy.";
-          type = (types.nullOr types.str);
-        };
-        "nodeTaintsPolicy" = mkOption {
-          description = "NodeTaintsPolicy indicates how we will treat node taints when calculating\npod topology spread skew. Options are:\n- Honor: nodes without taints, along with tainted nodes for which the incoming pod\nhas a toleration, are included.\n- Ignore: node taints are ignored. All nodes are included.\n\nIf this value is nil, the behavior is equivalent to the Ignore policy.";
-          type = (types.nullOr types.str);
-        };
-        "topologyKey" = mkOption {
-          description = "TopologyKey is the key of node labels. Nodes that have a label with this key\nand identical values are considered to be in the same topology.\nWe consider each <key, value> as a \"bucket\", and try to put balanced number\nof pods into each bucket.\nWe define a domain as a particular instance of a topology.\nAlso, we define an eligible domain as a domain whose nodes meet the requirements of\nnodeAffinityPolicy and nodeTaintsPolicy.\ne.g. If TopologyKey is \"kubernetes.io/hostname\", each Node is a domain of that topology.\nAnd, if TopologyKey is \"topology.kubernetes.io/zone\", each zone is a domain of that topology.\nIt's a required field.";
-          type = types.str;
-        };
-        "whenUnsatisfiable" = mkOption {
-          description = "WhenUnsatisfiable indicates how to deal with a pod if it doesn't satisfy\nthe spread constraint.\n- DoNotSchedule (default) tells the scheduler not to schedule it.\n- ScheduleAnyway tells the scheduler to schedule the pod in any location,\n  but giving higher precedence to topologies that would help reduce the\n  skew.\nA constraint is considered \"Unsatisfiable\" for an incoming pod\nif and only if every possible node assignment for that pod would violate\n\"MaxSkew\" on some topology.\nFor example, in a 3-zone cluster, MaxSkew is set to 1, and pods with the same\nlabelSelector spread as 3/1/1:\n| zone1 | zone2 | zone3 |\n| P P P |   P   |   P   |\nIf WhenUnsatisfiable is set to DoNotSchedule, incoming pod can only be scheduled\nto zone2(zone3) to become 3/2/1(3/1/2) as ActualSkew(2-1) on zone2(zone3) satisfies\nMaxSkew(1). In other words, the cluster can still be imbalanced, but scheduler\nwon't make it *more* imbalanced.\nIt's a required field.";
-          type = types.str;
-        };
-      };
-
-      config = {
-        "labelSelector" = mkOverride 1002 null;
-        "matchLabelKeys" = mkOverride 1002 null;
-        "minDomains" = mkOverride 1002 null;
-        "nodeAffinityPolicy" = mkOverride 1002 null;
-        "nodeTaintsPolicy" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraintsLabelSelector" = {
-
-      options = {
-        "matchExpressions" = mkOption {
-          description = "matchExpressions is a list of label selector requirements. The requirements are ANDed.";
-          type = (
-            types.nullOr (
-              types.listOf (
-                submoduleOf "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraintsLabelSelectorMatchExpressions"
-              )
-            )
-          );
-        };
-        "matchLabels" = mkOption {
-          description = "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.";
-          type = (types.nullOr (types.attrsOf types.str));
-        };
-      };
-
-      config = {
-        "matchExpressions" = mkOverride 1002 null;
-        "matchLabels" = mkOverride 1002 null;
-      };
-
-    };
-    "garage.rajsingh.info.v1beta2.GarageClusterSpecStorageTopologySpreadConstraintsLabelSelectorMatchExpressions" =
-      {
-
-        options = {
-          "key" = mkOption {
-            description = "key is the label key that the selector applies to.";
-            type = types.str;
-          };
-          "operator" = mkOption {
-            description = "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.";
-            type = types.str;
-          };
-          "values" = mkOption {
-            description = "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.";
-            type = (types.nullOr (types.listOf types.str));
-          };
-        };
-
-        config = {
-          "values" = mkOverride 1002 null;
-        };
-
-      };
     "garage.rajsingh.info.v1beta2.GarageClusterSpecWebApi" = {
 
       options = {
@@ -18273,7 +13469,7 @@ let
           );
         };
         "gatewayNodesNotInLayout" = mkOption {
-          description = "GatewayNodesNotInLayout lists operator-owned gateway GarageNodes that report\nstatus.inLayout == false — they have lost the capacity:nil layout role that\nkeeps S3 sig-auth data replicated locally (#209), so signed requests can\nfail with \"No such key\".\nDrives the GatewayLayoutDegraded condition. Empty when every gateway node\nholds its role.";
+          description = "GatewayNodesNotInLayout lists managed gateway identities without a role in\nthe current layout: operator-owned gateway GarageNodes of a unified cluster\nthat report status.inLayout == false, and running edge-gateway pods (as\n\"<pod> (<shortNodeId>)\") whose self-reported node ID has no role (#732).\nSuch a gateway has lost the capacity:nil layout role that keeps S3 sig-auth\ndata replicated locally (#209), so signed requests can fail with\n\"No such key\".\nDrives the GatewayLayoutDegraded condition. Empty when every gateway node\nholds its role.";
           type = (types.nullOr (types.listOf types.str));
         };
         "gatewayReadyReplicas" = mkOption {
@@ -20050,6 +15246,17 @@ in
         );
         default = { };
       };
+      "garage.rajsingh.info"."v1beta1"."GarageCluster" = mkOption {
+        description = "";
+        type = (
+          types.attrsOf (
+            submoduleForDefinition "garage.rajsingh.info.v1beta1.GarageCluster" "garageclusters" "GarageCluster"
+              "garage.rajsingh.info"
+              "v1beta1"
+          )
+        );
+        default = { };
+      };
       "garage.rajsingh.info"."v1beta1"."GarageKey" = mkOption {
         description = "GarageKey is the Schema for the garagekeys API";
         type = (
@@ -20073,7 +15280,7 @@ in
         default = { };
       };
       "garage.rajsingh.info"."v1beta1"."GarageReferenceGrant" = mkOption {
-        description = "GarageReferenceGrant grants permission for resources in other namespaces to\nreference GarageCluster, GarageBucket, or GarageKey resources in this namespace.\nGarageAdminToken remains a listed source kind for schema/status compatibility,\nbut its static credential path is namespace-local and does not accept a grant.\n\nThis resource must be created in the destination namespace (where the\nreferenced GarageCluster, GarageBucket, or GarageKey lives). Only admins of that namespace can\ncreate it, so tenants cannot self-grant cross-namespace access.\n\nExample: allow GarageKey objects in namespace \"team-b\" to reference\nGarageCluster \"my-cluster\" in namespace \"storage-admin\":\n\n\tapiVersion: garage.rajsingh.info/v1beta1\n\tkind: GarageReferenceGrant\n\tmetadata:\n\t  namespace: storage-admin\n\tspec:\n\t  from:\n\t    - kind: GarageKey\n\t      namespace: team-b\n\t  to:\n\t    - kind: GarageCluster\n\t      name: my-cluster\n\nNamespace selectors provide the same authorization using labels. Namespace\nlabels are part of this authorization decision: namespaces that gain a\nmatching label gain access, and namespaces that lose it no longer match.";
+        description = "GarageReferenceGrant grants permission for resources in other namespaces to\nreference GarageCluster, GarageBucket, or GarageKey resources in this namespace.\n\nThis resource must be created in the destination namespace (where the\nreferenced GarageCluster, GarageBucket, or GarageKey lives). Only admins of that namespace can\ncreate it, so tenants cannot self-grant cross-namespace access.\n\nExample: allow GarageKey objects in namespace \"team-b\" to reference\nGarageCluster \"my-cluster\" in namespace \"storage-admin\":\n\n\tapiVersion: garage.rajsingh.info/v1beta1\n\tkind: GarageReferenceGrant\n\tmetadata:\n\t  namespace: storage-admin\n\tspec:\n\t  from:\n\t    - kind: GarageKey\n\t      namespace: team-b\n\t  to:\n\t    - kind: GarageCluster\n\t      name: my-cluster\n\nNamespace selectors provide the same authorization using labels. Namespace\nlabels are part of this authorization decision: namespaces that gain a\nmatching label gain access, and namespaces that lose it no longer match.";
         type = (
           types.attrsOf (
             submoduleForDefinition "garage.rajsingh.info.v1beta1.GarageReferenceGrant" "garagereferencegrants"
@@ -20167,7 +15374,7 @@ in
         default = { };
       };
       "garageReferenceGrants" = mkOption {
-        description = "GarageReferenceGrant grants permission for resources in other namespaces to\nreference GarageCluster, GarageBucket, or GarageKey resources in this namespace.\nGarageAdminToken remains a listed source kind for schema/status compatibility,\nbut its static credential path is namespace-local and does not accept a grant.\n\nThis resource must be created in the destination namespace (where the\nreferenced GarageCluster, GarageBucket, or GarageKey lives). Only admins of that namespace can\ncreate it, so tenants cannot self-grant cross-namespace access.\n\nExample: allow GarageKey objects in namespace \"team-b\" to reference\nGarageCluster \"my-cluster\" in namespace \"storage-admin\":\n\n\tapiVersion: garage.rajsingh.info/v1beta1\n\tkind: GarageReferenceGrant\n\tmetadata:\n\t  namespace: storage-admin\n\tspec:\n\t  from:\n\t    - kind: GarageKey\n\t      namespace: team-b\n\t  to:\n\t    - kind: GarageCluster\n\t      name: my-cluster\n\nNamespace selectors provide the same authorization using labels. Namespace\nlabels are part of this authorization decision: namespaces that gain a\nmatching label gain access, and namespaces that lose it no longer match.";
+        description = "GarageReferenceGrant grants permission for resources in other namespaces to\nreference GarageCluster, GarageBucket, or GarageKey resources in this namespace.\n\nThis resource must be created in the destination namespace (where the\nreferenced GarageCluster, GarageBucket, or GarageKey lives). Only admins of that namespace can\ncreate it, so tenants cannot self-grant cross-namespace access.\n\nExample: allow GarageKey objects in namespace \"team-b\" to reference\nGarageCluster \"my-cluster\" in namespace \"storage-admin\":\n\n\tapiVersion: garage.rajsingh.info/v1beta1\n\tkind: GarageReferenceGrant\n\tmetadata:\n\t  namespace: storage-admin\n\tspec:\n\t  from:\n\t    - kind: GarageKey\n\t      namespace: team-b\n\t  to:\n\t    - kind: GarageCluster\n\t      name: my-cluster\n\nNamespace selectors provide the same authorization using labels. Namespace\nlabels are part of this authorization decision: namespaces that gain a\nmatching label gain access, and namespaces that lose it no longer match.";
         type = (
           types.attrsOf (
             submoduleForDefinition "garage.rajsingh.info.v1beta1.GarageReferenceGrant" "garagereferencegrants"
@@ -20241,6 +15448,13 @@ in
         version = "v1beta1";
         kind = "GarageBucket";
         attrName = "garageBuckets";
+      }
+      {
+        name = "garageclusters";
+        group = "garage.rajsingh.info";
+        version = "v1beta1";
+        kind = "GarageCluster";
+        attrName = "garageClusters";
       }
       {
         name = "garagekeys";
@@ -20337,6 +15551,12 @@ in
         group = "garage.rajsingh.info";
         version = "v1beta1";
         kind = "GarageBucket";
+        default.metadata.namespace = lib.mkDefault config.namespace;
+      }
+      {
+        group = "garage.rajsingh.info";
+        version = "v1beta1";
+        kind = "GarageCluster";
         default.metadata.namespace = lib.mkDefault config.namespace;
       }
       {
