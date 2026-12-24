@@ -5,9 +5,13 @@
     {
       pkgs,
       lib,
+      self',
       ...
     }:
     {
+      # The network configuration's DHCP against cartographa (networkCheck).
+      checks.tofunix-network = self'.packages.tofunix.network.check;
+
       packages.tofunix =
         let
           # Mirror fetchurl's proxy passthrough for upstream provider
@@ -143,9 +147,15 @@
               moduleConfig = {
                 imports = [ root ];
                 # Plain data the configuration reads, so no file in it has to count
-                # `../` to reach cartographa.
+                # `../` to reach cartographa. `lan` and `dhcpLeases` are for the
+                # network configuration's DHCP (./_tofunix/network/dhcp.nix).
                 _module.args = {
-                  inherit (import ../cartographa/_cartographa.nix) noosphere vars;
+                  inherit (import ../cartographa/_cartographa.nix)
+                    noosphere
+                    vars
+                    lan
+                    dhcpLeases
+                    ;
                   products = import ./_products.nix;
                 };
               };
@@ -195,6 +205,75 @@
           # This is the same invocation used inside mkCliAio, without its
           # wrapper's state and lock-file symlinks or our S3 credential lookup.
           pinnedTofu = pkgs.opentofu.withPlugins (_: plugins);
+
+          # `checks.<system>.tofunix-network`: the network configuration's DHCP
+          # (./_tofunix/network/dhcp.nix) says what cartographa says, and the
+          # whole configuration validates against the pinned providers. Offline:
+          # `validate` neither configures a provider nor reads a data source, so
+          # it needs no router and no secret.
+          networkCheck =
+            let
+              inherit (import ../cartographa/_cartographa.nix) lan dhcpLeases;
+              expected = pkgs.writeText "network-dhcp-expected.json" (
+                builtins.toJSON {
+                  leases = lib.listToAttrs (
+                    map (l: {
+                      inherit (l) name;
+                      value = {
+                        address = l.ip;
+                        mac_address = l.mac;
+                        server = "\${routeros_ip_dhcp_server.lan.name}";
+                      };
+                    }) dhcpLeases
+                  );
+                  servers = [ "lan" ];
+                  pool = {
+                    name = "lan";
+                    ranges = [ lan.dhcp.pool ];
+                  };
+                  network = {
+                    address = lan.cidr;
+                    inherit (lan) gateway domain;
+                    dns_server = lan.resolvers;
+                  };
+                }
+              );
+            in
+            pkgs.runCommand "tofunix-network-check"
+              {
+                nativeBuildInputs = [
+                  pkgs.jq
+                  pkgs.diffutils
+                ];
+              }
+              ''
+                json=${networkCli.tfjson}
+                # Resources are lists of one-key objects; `add` merges them.
+                jq -S '.resource | {
+                  leases: (.routeros_ip_dhcp_server_lease // [] | add // {}
+                    | map_values({address, mac_address, server})),
+                  servers: (.routeros_ip_dhcp_server // [] | add // {} | keys),
+                  pool: (.routeros_ip_pool | add | .lan | {name, ranges}),
+                  network: (.routeros_ip_dhcp_server_network | add | .lan
+                    | {address, gateway, domain, dns_server})
+                }' "$json" > found.json
+                jq -S . ${expected} > expected.json
+                if ! diff -u expected.json found.json; then
+                  echo "tofunix-network: the router's DHCP disagrees with cartographa (- cartographa, + generated)" >&2
+                  exit 1
+                fi
+                # The switch is a plain boolean, never a reference or unset.
+                jq -e '.resource.routeros_ip_dhcp_server | add | .lan.disabled | type == "boolean"' "$json" > /dev/null \
+                  || { echo "tofunix-network: routeros_ip_dhcp_server.lan.disabled is not a boolean" >&2; exit 1; }
+
+                # Validation needs neither the backend nor the state key.
+                mkdir work
+                jq 'del(.terraform.backend, .terraform.encryption)' "$json" > work/main.tf.json
+                export HOME=$PWD TMPDIR=$PWD
+                ${lib.getExe pinnedTofu} -chdir=work init -backend=false -get=false -input=false -no-color
+                ${lib.getExe pinnedTofu} -chdir=work validate -no-color
+                cp found.json $out
+              '';
           offlineCli = pkgs.writeShellApplication {
             name = "tofunix-offline";
             runtimeInputs = [
@@ -327,6 +406,7 @@
           yarrForward = withYarrForward;
           network = networkWrapper // {
             inherit (networkCli) tfjson;
+            check = networkCheck;
           };
           offline = offlineCli // {
             # The exact fixed-output input used by mkOpentofuProvider; expose it

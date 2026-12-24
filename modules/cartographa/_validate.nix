@@ -110,6 +110,13 @@ let
     ++ optional (
       !ip.isAddress lan.gateway
     ) "lan.gateway: '${toString lan.gateway}' is not an IPv4 address"
+    # Blocky's names and the router's DHCP domain option.
+    ++ optional (
+      !(
+        builtins.isString (lan.domain or null)
+        && match "[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+" lan.domain != null
+      )
+    ) "lan.domain: '${toString (lan.domain or "")}' is not a lowercase DNS name with a dot"
     ++ concatMap (
       e: optional (!ip.isAddress e.address) "${e.label}: '${toString e.address}' is not an IPv4 address"
     ) addressEntries

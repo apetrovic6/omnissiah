@@ -36,6 +36,11 @@
           chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.150-192.168.1.240"; };
           expect = "lan.ryza-eph-trusted (192.168.1.240) is inside lan.dhcp.pool";
         };
+        domain-not-a-name = {
+          chart = lib.recursiveUpdate chart { lan.domain = "Omnissiah.internal."; };
+          expect = "lan.domain: 'Omnissiah.internal.' is not a lowercase DNS name";
+          only = true;
+        };
         pool-has-gateway = {
           chart = lib.recursiveUpdate chart { lan.dhcp.pool = "192.168.1.1-192.168.1.199"; };
           expect = "includes the gateway address 192.168.1.1";

@@ -23,6 +23,13 @@ rec {
   lan = {
     cidr = "192.168.1.0/24";
     gateway = "192.168.1.1";
+    # The LAN's DNS domain: Blocky answers `<host>.${domain}` for every host
+    # (modules/rites/blocky.nix), and the router's DHCP hands it out
+    # (modules/taghmata/_tofunix/network/dhcp.nix). Still spelled out in the
+    # cluster's CoreDNS (nixidy apps/enginarium/rke2-config), the API
+    # certificate's SAN (modules/stc/_taghmata.nix) and the kubeconfig
+    # (modules/rites/kube-access.nix): change those with it.
+    domain = "omnissiah.internal";
     ryza-eph = "192.168.1.249"; # Dedicated CI SNAT address, not a DNS host; keep free of DHCP leases.
     # Ryza's second CI SNAT address, for trusted nix-eph runs only (HOM-32;
     # `egress.trusted` in modules/rites/_ci-slots.nix). Not a DNS host. From

@@ -1,5 +1,5 @@
-# The hAP ax3. Only its identity so far, the first harmless resource; DHCP,
-# VLANs, the WAN side, Wi-Fi and the firewall come later.
+# The hAP ax3's identity, the first harmless resource. Its LAN DHCP is in
+# ./dhcp.nix; VLANs, the WAN side, Wi-Fi and the firewall come later.
 {
   resource.routeros_system_identity.hap.name = "hap";
 }

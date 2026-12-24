@@ -3843,8 +3843,10 @@ port (ether1), so for the first run the workstation is on ether2:
    nix run .#tofunix.network -- plan
    ```
 
-   The plan shows one create: `routeros_system_identity.hap`, which sets the
-   identity to `hap`. Stop on anything else. Generate
+   Do the defconf DHCP removal in [LAN DHCP (HOM-95)](#lan-dhcp-hom-95)
+   first. The plan then shows `routeros_system_identity.hap` (it sets the
+   identity to `hap`) and the DHCP creates listed there, and nothing else.
+   Stop on anything else. Generate
    both vars before the next deploy of terra, mars or phobos, or the deploy
    will prompt for the credential. After the first apply, check that the
    stored object is ciphertext. `state pull` would decrypt it, so read the
@@ -3863,6 +3865,69 @@ port (ether1), so for the first run the workstation is on ether2:
    as `network/hap-ax3-ca.crt`, set `ca_certificate` and remove `insecure`.
    When the router's address changes, reissue `hap-www` for it and regenerate
    the var with the new `hosturl`.
+
+#### LAN DHCP (HOM-95)
+
+`network/dhcp.nix` holds the hAP's LAN DHCP. All of it comes from cartographa
+(`modules/cartographa/_chart.nix`), and none of it is typed in:
+
+| Resource | From |
+|---|---|
+| `routeros_ip_pool.lan` (pool `lan`) | `lan.dhcp.pool` |
+| `routeros_ip_dhcp_server_network.lan` | `lan.cidr` (address and netmask), `lan.gateway`, `lan.resolvers` (the Blocky resolvers, as DNS), `lan.domain` |
+| `routeros_ip_dhcp_server.lan` (server `lan` on `bridge`) | pool `lan`; `disabled` from the switch below |
+| `routeros_ip_dhcp_server_lease.<host>` | one per `dhcpLeases` entry: every host with a `mac`, not in `pendingCutover` |
+
+To reserve an address, give the host its `mac` in the chart. Leases are keyed
+by host name, so changing a host's address or MAC updates its lease in place.
+Removing the `mac` destroys only that host's lease. The provider ignores
+case in MACs, so the chart's lowercase MACs match RouterOS's uppercase ones.
+`nix build .#checks.x86_64-linux.tofunix-network` fails when the generated
+leases, pool or network differ from cartographa, or when more than one
+server is declared. It also runs `tofu validate` offline against the pinned
+provider.
+
+**The server is disabled** until the cutover: `dhcpActive = false;` at the
+top of `dhcp.nix`. The HT router on the same LAN runs a DHCP server that
+can't be turned off, and two live servers would hand out conflicting leases.
+A static lease on a disabled server is never offered, so the leases need no
+switch of their own. While staging, the bridge is still 192.168.88.1/24, so
+the 192.168.1.0/24 objects answer nobody.
+
+Before the first plan that includes `dhcp.nix`, remove defconf's DHCP by
+hand. The configuration must be the only DHCP server on `bridge`, and none
+of defconf's DHCP should survive to the cutover:
+
+1. Give the staging workstation (on ether2) a static address, for example
+   192.168.88.10/24 with gateway 192.168.88.1. Without it, your REST access
+   to the router breaks when its lease runs out.
+2. On the router:
+
+   ```
+   /ip dhcp-server remove [find name=dhcp1]
+   /ip dhcp-server network remove [find address=192.168.88.0/24]
+   /ip pool remove [find name=default-dhcp]
+   ```
+
+   The router's own address (192.168.88.1/24 on `bridge`) stays.
+3. `nix run .#tofunix.network -- plan` must show only creates: pool `lan`,
+   the 192.168.1.0/24 network, server `lan` with `disabled = true`, and one
+   lease per `dhcpLeases` host (plus the identity on a first run).
+
+Cutover, when the hAP becomes the LAN's gateway:
+
+1. Move the HT box off the LAN, onto the hAP's ether1 only.
+2. Set the hAP's LAN address to `lan.gateway`/24 on `bridge`, then reissue
+   `hap-www` and the `hosturl` as in step 6 above.
+3. Set `dhcpActive = true;` and run `plan`. It must show exactly one change:
+   `disabled` true -> false on `routeros_ip_dhcp_server.lan`. Apply.
+4. Later, once cerberus, terra and enginseer are renumbered, widen
+   `lan.dhcp.pool` to `layout.ranges.dhcp`. That's an in-place pool update.
+
+Lease time, `authoritative`, `add-arp` and conflict detection are RouterOS's
+defaults. `lan.domain` (`omnissiah.internal`) is also Blocky's
+(`internalMappings`). The cluster's CoreDNS, the API certificate's SAN and
+the kubeconfig still spell it out; comments there point at the chart.
 
 ### Incus hypervisor (titan) & disk limits
 
