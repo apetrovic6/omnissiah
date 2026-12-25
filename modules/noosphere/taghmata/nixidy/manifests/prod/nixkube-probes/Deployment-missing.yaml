@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: missing
+  name: missing
+  namespace: nixkube-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: missing
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: missing
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - /nix/store/w81jg4gzr2dp0jiqchrais6qfl9a8kg9-busybox-1.37.0/bin/sleep
+            - infinity
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
+          name: probe
+          resources:
+            limits:
+              memory: 16Mi
+            requests:
+              cpu: 1m
+              memory: 4Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /nix
+              name: nix
+              readOnly: true
+              subPath: nix
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: luna
+      securityContext:
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - csi:
+            driver: nixkube
+            readOnly: true
+            volumeAttributes:
+              x86_64-linux: /nix/store/8w5sr428f6y93nxk21swrh6f5x7gqf6g-nixkube-spike-missing-2026-12-24
+          name: nix
