@@ -3322,6 +3322,23 @@
         "type": "github"
       }
     },
+    "nixkube": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798123481,
+        "narHash": "sha256-KmwvuyDKtNfVtCCa6deA3skNnmAOZGcz93gS7pTTxtE=",
+        "owner": "nixidae",
+        "repo": "nixkube",
+        "rev": "ebc0d97ca459e1b46dc09b6ed1dab9c01eff3107",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixidae",
+        "repo": "nixkube",
+        "rev": "ebc0d97ca459e1b46dc09b6ed1dab9c01eff3107",
+        "type": "github"
+      }
+    },
     "nixos-hardware": {
       "inputs": {
         "nixpkgs": [
@@ -4164,6 +4181,7 @@
         "nix-jetbrains-plugins": "nix-jetbrains-plugins",
         "nixhelm": "nixhelm",
         "nixidy": "nixidy",
+        "nixkube": "nixkube",
         "nixos-hardware": "nixos-hardware_2",
         "nixos-rocksmith": "nixos-rocksmith",
         "nixpkgs": [

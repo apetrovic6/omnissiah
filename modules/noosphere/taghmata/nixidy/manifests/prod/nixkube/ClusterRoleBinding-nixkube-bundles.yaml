@@ -1,0 +1,20 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  annotations:
+    ekn.dev/manifest-hash: sha256:ad5341907587d53afafd3aa0e04d104782fcd2130857bd7ad6a1bbfbee2ca707
+  labels:
+    app.kubernetes.io/component: bundles
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: nixkube-bundles
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nixkube-bundles
+subjects:
+  - kind: ServiceAccount
+    name: nixkube-bundles
+    namespace: nixkube

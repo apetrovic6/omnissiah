@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    ekn.dev/manifest-hash: sha256:8586cce4e84af40d154c7287651cf46c194e7aed36938ab751375ae437f5acaf
+  labels:
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: nixkube

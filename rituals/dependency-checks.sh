@@ -17,6 +17,7 @@ git diff --no-renames --name-only -z "$base" HEAD -- flake.lock "$nixidy" "$mani
 drift=0
 lock=0
 tofu=0
+nixkube=0
 changed_yaml=0
 images=()
 while IFS= read -r -d '' path; do
@@ -27,6 +28,7 @@ while IFS= read -r -d '' path; do
       [[ "$path" != *.yml && "$path" != *.yaml ]] || changed_yaml=1
       ;;
     "$nixidy"/*.md) ;;
+    "$nixidy"/apps/enginarium/nixkube/*) drift=1; nixkube=1 ;;
     "$nixidy"/*) drift=1 ;;
     machines/phalanx/vllm.nix) images+=(--host phalanx) ;;
     machines/cerberus/nopresh.nix) images+=(--host cerberus) ;;
@@ -46,6 +48,12 @@ if (( lock )); then
 elif (( drift )); then
   echo 'Checking the committed production manifests against the Nixidy render'
   nix build --no-update-lock-file --no-link .#nixidyChecks.x86_64-linux.prod
+fi
+
+# nixidy reads the committed nixkube.yaml as it is; this is what keeps it on
+# luna with NRI off. docs/manual.md "nixkube (HOM-229)".
+if (( nixkube )); then
+  nix build --no-update-lock-file --no-link .#checks.x86_64-linux.nixkube-vendored
 fi
 
 if (( ${#images[@]} )); then

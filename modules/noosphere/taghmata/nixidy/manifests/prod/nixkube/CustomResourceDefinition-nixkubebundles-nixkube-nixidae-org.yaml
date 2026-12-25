@@ -1,0 +1,141 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    ekn.dev/manifest-hash: sha256:e370508397e71d7dcea33838302164a0aba1bcc3142ba62d84b639fc1ca19a0e
+  labels:
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: nixkubebundles.nixkube.nixidae.org
+spec:
+  group: nixkube.nixidae.org
+  names:
+    kind: NixKubeBundle
+    listKind: NixKubeBundleList
+    plural: nixkubebundles
+    shortNames:
+      - nkb
+    singular: nixkubebundle
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                config:
+                  properties:
+                    cmd:
+                      items:
+                        type: string
+                      type: array
+                    entrypoint:
+                      items:
+                        type: string
+                      type: array
+                    env:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    user:
+                      properties:
+                        gid:
+                          format: int64
+                          maximum: 4294967294
+                          minimum: 0
+                          type: integer
+                        uid:
+                          format: int64
+                          maximum: 4294967294
+                          minimum: 0
+                          type: integer
+                      required:
+                        - uid
+                        - gid
+                      type: object
+                    workingDir:
+                      pattern: ^/
+                      type: string
+                  type: object
+                init:
+                  additionalProperties:
+                    properties:
+                      copies:
+                        additionalProperties:
+                          properties:
+                            gid:
+                              format: int64
+                              maximum: 4294967294
+                              minimum: 0
+                              type: integer
+                            mode:
+                              pattern: ^[0-7]{3,4}$
+                              type: string
+                            source:
+                              pattern: ^/nix/store/[0-9a-z]{32}-[^/]+(/.*)?$
+                              type: string
+                            uid:
+                              format: int64
+                              maximum: 4294967294
+                              minimum: 0
+                              type: integer
+                          required:
+                            - source
+                          type: object
+                        type: object
+                      dirs:
+                        additionalProperties:
+                          properties:
+                            gid:
+                              format: int64
+                              maximum: 4294967294
+                              minimum: 0
+                              type: integer
+                            mode:
+                              pattern: ^[0-7]{3,4}$
+                              type: string
+                            uid:
+                              format: int64
+                              maximum: 4294967294
+                              minimum: 0
+                              type: integer
+                          required:
+                            - mode
+                          type: object
+                        type: object
+                      links:
+                        additionalProperties:
+                          minLength: 1
+                          type: string
+                        type: object
+                      mustExist:
+                        additionalProperties:
+                          properties:
+                            kind:
+                              enum:
+                                - any
+                                - dir
+                                - file
+                              type: string
+                          type: object
+                        type: object
+                    type: object
+                  type: object
+                systems:
+                  additionalProperties:
+                    additionalProperties:
+                      pattern: ^/nix/store/[0-9a-z]{32}-[^/]+(/.*)?$
+                      type: string
+                    type: object
+                  type: object
+              required:
+                - systems
+              type: object
+          required:
+            - spec
+          type: object
+      served: true
+      storage: true

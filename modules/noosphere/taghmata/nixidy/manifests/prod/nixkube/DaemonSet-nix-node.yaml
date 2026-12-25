@@ -1,0 +1,295 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  annotations:
+    ekn.dev/manifest-hash: sha256:b32a88180194c55bd10b3344f6dad434be67067b4bcb975fb96a428e5a8247af
+    nixkube/discard: "true"
+  labels:
+    app.kubernetes.io/component: node
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: nix-node
+  namespace: nixkube
+spec:
+  minReadySeconds: 60
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: node
+      app.kubernetes.io/managed-by: nix
+      app.kubernetes.io/name: nixkube
+      app.kubernetes.io/part-of: nixkube
+  template:
+    metadata:
+      annotations:
+        configHash: 3d08bdf371e27f696db21275be7bbacd
+        kubectl.kubernetes.io/default-container: nix-node
+        nixkube/appstarter-init-exclude: "true"
+      labels:
+        app.kubernetes.io/component: node
+        app.kubernetes.io/managed-by: nix
+        app.kubernetes.io/name: nixkube
+        app.kubernetes.io/part-of: nixkube
+        app.kubernetes.io/version: 0.5.0
+    spec:
+      containers:
+        - args:
+            - --v=5
+            - --csi-address=/csi/nixkube/csi.sock
+            - --kubelet-registration-path=/var/lib/kubelet/plugins/nixkube/csi.sock
+          env:
+            - name: KUBE_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.1
+          name: csi-node-driver-registrar-nixkube
+          resources:
+            requests:
+              cpu: 10m
+              memory: 10Mi
+          volumeMounts:
+            - mountPath: /csi
+              name: csi-socket
+            - mountPath: /var/lib/kubelet
+              name: kubelet
+            - mountPath: /registration
+              name: registration
+        - args:
+            - --csi-address=/csi/nixkube/csi.sock
+            - --health-port=9808
+          image: registry.k8s.io/sig-storage/livenessprobe:v2.20.1
+          name: livenessprobe-nixkube
+          ports:
+            - containerPort: 9808
+              name: healthz
+          resources:
+            requests:
+              cpu: 10m
+              memory: 10Mi
+          volumeMounts:
+            - mountPath: /csi
+              name: csi-socket
+            - mountPath: /registration
+              name: registration
+        - command:
+            - tini
+            - --
+            - appstarter
+            - run
+            - nixkube
+          env:
+            - name: APPSTARTER_WANTED
+              value: '{"x86_64-linux":"/nix/store/5lhm3n6bxzvypdpdqr7f671wpyd4isrl-nodeEnv"}'
+            - name: BUILD_PODS_ENABLED
+              value: "false"
+            - name: CSI_COMPOSEFS
+              value: "true"
+            - name: HOME
+              value: /nix/var/nixkube/root
+            - name: HOST_MOUNT_PATH
+              value: /var/lib/nixkube
+            - name: KUBE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: KUBE_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: KUBE_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: KUBE_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: KUBE_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: METRICS_ENABLED
+              value: "true"
+            - name: METRICS_PORT
+              value: "9099"
+            - name: NIXKUBE_REGISTRY_PORT
+              value: "13337"
+            - name: NIXPKGS_ALLOW_UNFREE
+              value: "1"
+            - name: NIX_BUILD_TIMEOUT
+              value: "300"
+            - name: NRI_COMPOSEFS
+              value: "true"
+            - name: NRI_ENABLED
+              value: "false"
+            - name: NRI_EXCLUDE_RUNTIME_HANDLERS
+              value: contrast-*,kata-*snp*,kata-*tdx*,kata-*coco*
+            - name: NRI_IMAGE_ANNOTATIONS
+              value: io.kubernetes.cri.image-name,io.kubernetes.cri-o.ImageName
+            - name: NRI_REGISTRY_ENABLED
+              value: "false"
+            - name: NRI_STORE_REQUEST_MAX_BYTES
+              value: "68719476736"
+            - name: NRI_STORE_REQUEST_MAX_PATHS
+              value: "20000"
+            - name: NRI_SWEEP_INTERVAL_SECONDS
+              value: "30"
+            - name: NRI_VM_RUNTIME_HANDLERS
+              value: kata
+            - name: PYNIXD_CONFIG
+              value: /etc/nix/pynixd.json
+            - name: PYNIXD_ENABLED
+              value: "false"
+            - name: PYNIXD_UNIX_PATH
+              value: /nix/var/nix/daemon-socket/socket
+            - name: READINESS_PORT
+              value: "9810"
+            - name: STORE_SERVER
+              value: pynixd-daemonless
+            - name: USER
+              value: root
+            - name: VERIFY_STORE_PATHS
+              value: "false"
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
+          livenessProbe:
+            failureThreshold: 5
+            httpGet:
+              path: /healthz
+              port: 9808
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          name: nix-node
+          ports:
+            - containerPort: 9099
+              name: metrics
+            - containerPort: 9810
+              name: readiness
+          readinessProbe:
+            failureThreshold: 2
+            httpGet:
+              path: /readyz
+              port: 9810
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - mountPath: /csi
+              name: csi-socket
+            - mountPath: /host
+              mountPropagation: HostToContainer
+              name: host-root
+            - mountPath: /var/lib/kubelet
+              mountPropagation: Bidirectional
+              name: kubelet
+            - mountPath: /etc/nix
+              name: nix-config
+            - mountPath: /etc/nix-key
+              name: nix-key
+            - mountPath: /nix
+              mountPropagation: Bidirectional
+              name: nix-root
+            - mountPath: /var/run/nri
+              name: nri-socket
+            - mountPath: /registration
+              name: registration
+            - mountPath: /etc/ssh
+              name: ssh-config
+            - mountPath: /etc/ssh-dynauth
+              name: ssh-dynauth
+            - mountPath: /etc/ssh-key
+              name: ssh-key
+      initContainers:
+        - command:
+            - appstarter
+            - init
+          env:
+            - name: APPSTARTER_ROLE
+              value: node
+            - name: APPSTARTER_WANTED
+              value: '{"x86_64-linux":"/nix/store/5lhm3n6bxzvypdpdqr7f671wpyd4isrl-nodeEnv"}'
+            - name: PYNIXD_ENABLED
+              value: "false"
+          image: ghcr.io/nixidae/nixkube/nix:0g8zl22042281sdr6ap44m85dpmvsgmb
+          imagePullPolicy: Always
+          name: appstarter-init
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - mountPath: /etc/nix
+              name: nix-config
+            - mountPath: /nix-volume
+              name: nix-store
+            - mountPath: /etc/ssh
+              name: ssh-config
+            - mountPath: /etc/ssh-dynauth
+              name: ssh-dynauth
+            - mountPath: /etc/ssh-key
+              name: ssh-key
+      nodeSelector:
+        kubernetes.io/hostname: luna
+      priorityClassName: system-node-critical
+      serviceAccountName: nixkube
+      volumes:
+        - hostPath:
+            path: /var/lib/kubelet/plugins/
+            type: DirectoryOrCreate
+          name: csi-socket
+        - hostPath:
+            path: /
+            type: Directory
+          name: host-root
+        - hostPath:
+            path: /var/lib/kubelet
+            type: Directory
+          name: kubelet
+        - configMap:
+            name: nix-node
+          name: nix-config
+        - name: nix-key
+          secret:
+            defaultMode: 256
+            secretName: nix-key
+        - hostPath:
+            path: /var/lib/nixkube/nix
+            type: DirectoryOrCreate
+          name: nix-root
+        - hostPath:
+            path: /var/lib/nixkube
+            type: DirectoryOrCreate
+          name: nix-store
+        - hostPath:
+            path: /var/run/nri
+            type: DirectoryOrCreate
+          name: nri-socket
+        - hostPath:
+            path: /var/lib/kubelet/plugins_registry
+          name: registration
+        - configMap:
+            defaultMode: 292
+            name: ssh-config
+          name: ssh-config
+        - configMap:
+            defaultMode: 292
+            name: ssh-dynauth
+          name: ssh-dynauth
+        - name: ssh-key
+          secret:
+            defaultMode: 256
+            secretName: ssh-key
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
