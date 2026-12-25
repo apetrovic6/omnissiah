@@ -1,0 +1,57 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  annotations:
+    ekn.dev/manifest-hash: sha256:2ed2ca1f6ca68f51484464594781d54c57640d41d079284e92ffce1704292057
+  labels:
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: nixkube
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - nixkube.nixidae.org
+    resources:
+      - nixkubebundles
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - nodes/proxy
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - get
+      - list
+      - watch
+      - patch
+  - apiGroups:
+      - storage.k8s.io
+    resources:
+      - csinodes
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - events.k8s.io
+    resources:
+      - events
+    verbs:
+      - get
+      - list
+      - create
+      - patch

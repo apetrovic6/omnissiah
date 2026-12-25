@@ -238,6 +238,23 @@
       url = "git+https://forge.ugalabugala.org/manjo/pilot";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # nixkube (HOM-229): a Nix store in pods, through a CSI volume. Only
+    # `packages.nixkube-manifest` reads it, to vendor the render that
+    # apps/enginarium/nixkube commits; nothing else evaluates it.
+    #
+    # A commit of upstream's `tested` branch, pinned in the URL so that
+    # `nix flake update` (the Machines cron) cannot move it. There is no usable
+    # release: v0.4.3 predates the rename. To bump, read the changelog's "Not
+    # released" section first (it lists manual steps), change the rev, then
+    # `nix run .#nixkube-vendor`. docs/manual.md "nixkube (HOM-229)".
+    #
+    # Not a flake: its default.nix takes every source from the nixidae monorepo
+    # that its own flake.lock pins, and its flake.nix exposes no manifest.
+    nixkube = {
+      url = "github:nixidae/nixkube/ebc0d97ca459e1b46dc09b6ed1dab9c01eff3107";
+      flake = false;
+    };
   };
 
   outputs =

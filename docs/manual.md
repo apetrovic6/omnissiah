@@ -4233,6 +4233,118 @@ rebuild, push the new tag, update the pinned `digest` in
 `apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
 time.
 
+### nixkube (HOM-229)
+
+[nixkube](https://github.com/nixidae/nixkube) gives a pod a Nix store. A pod
+names a store path in a CSI volume, and the node mounts that closure,
+read-only, at `/nix`, under the `scratch` image. A spike for now: **luna
+only**, and nothing that ncps depends on (CNPG, Longhorn, Garage, Traefik)
+may ever run from it, because ncps is where its paths come from.
+
+- **App:** `apps/enginarium/nixkube`, namespace `nixkube`. The objects are
+  nixkube's own easykubenix render, committed as `nixkube.yaml`. A render
+  inside nixidy would be import-from-derivation. The settings are in
+  `_settings.nix`; each line says why. `checks.x86_64-linux.nixkube-vendored`
+  asserts on the committed file that every pod template is pinned to luna and
+  that NRI is off. The PR dependency checks build it whenever the app's
+  directory changes, since nixidy reads the file as it is.
+- **Shape:**
+  - CSI only: NRI is forced off.
+  - nixkube's own store at `/var/lib/nixkube` on luna, not luna's `/nix`.
+  - No pynixd.
+  - Substitutes from ncps (and nixkube.cachix.org, cache.nixos.org).
+  - `storeServer = "pynixd-daemonless"`, so the node environment the manifest
+    names is the copy the `nix` image carries, and `nix-node` is Ready from the
+    image alone. `nixkube-bundles` is not: its CSI volume names its own
+    closure and the node environment, which only nixkube.cachix.org has (ncps
+    and cache.nixos.org answer 404). Until they are in ncps, a cachix outage
+    or eviction leaves it in ContainerCreating and the app never Healthy.
+- **Why not NRI:** the plugin would see every container created on luna. It
+  mounts the closure of any store path in a container's command, args or
+  *env* over the container's `/nix`. Our dockerTools images (davical, pilot)
+  carry `SSL_CERT_FILE=/nix/store/…` in their image env, so their own
+  binaries would disappear.
+- **What runs, all pinned to luna:**
+  - DaemonSet `nix-node`: privileged, hostPaths `/` (writable, at `/host`),
+    `/var/lib/kubelet` and `/var/lib/nixkube`. No hostNetwork.
+  - Deployment `nixkube-bundles`.
+  - The Sync-hook Job `init`. It makes the SSH and cache keys as Secrets in
+    the cluster; they are never rendered.
+- **What is cluster-wide:** the CSIDriver `nixkube`, the NixKubeBundle CRD,
+  and ClusterRoles. The `nixkube` role may patch every node and GET
+  `nodes/proxy`.
+- **Pin:** the flake input `nixkube`, a commit of upstream's `tested` branch,
+  pinned in the URL so the Machines cron never moves it. There is no usable
+  release.
+
+**Copy the two closures into ncps** (owner, once before the first sync, and
+after every bump). ncps takes an upload only signed with the CI key, so run
+it on the CI dispatcher host (`nix eval --raw .#lib.ciDispatcher.host`), as
+root. The key and netrc are the clan vars `modules/rites/ci-credentials.nix`
+deploys there; the copy is what a trusted slot's post-build hook does
+(`modules/rites/_forgejo-ephemeral-trusted.nix`).
+
+```sh
+paths='/nix/store/5lhm3n6bxzvypdpdqr7f671wpyd4isrl-nodeEnv /nix/store/1i7qn7rj2ixyjcjkjnm5d2qd25qjaz3i-nixkube-bundles-env'
+key=/run/secrets/vars/shared/nix-ci-signing-key/key
+netrc=/run/secrets/vars/shared/ncps-upload-auth/netrc
+ls -l "$key" "$netrc"
+nix build --no-link $paths \
+  --option extra-substituters https://nixkube.cachix.org \
+  --option extra-trusted-public-keys nixkube.cachix.org-1:H8UE0jlI9pxHexK/NhDmEoLDarJXp1WTymQrsajlh7M=
+nix copy --option netrc-file "$netrc" \
+  --to "https://ncps.noosphere.uk/upload?compression=zstd&parallel-compression=true&secret-key=$key" $paths
+for p in $paths; do
+  h=${p#/nix/store/}; h=${h%%-*}
+  curl -sS -o /dev/null -w "$h %{http_code}\n" "https://ncps.noosphere.uk/$h.narinfo"   # 200
+done
+```
+
+After a bump the paths change: they are
+`grep -oE '/nix/store/[a-z0-9]{32}-(nodeEnv|nixkube-bundles-env)' nixkube.yaml | sort -u`.
+
+**Check after a sync** (read-only):
+
+```sh
+export KUBECONFIG=/etc/kube/omnissiah.yaml
+kubectl --context taghmata-ro -n nixkube get ds,deploy,pods -o wide   # luna only; nix-node 3/3 Ready
+kubectl --context taghmata-ro get csinode luna -o jsonpath='{.spec.drivers[*].name}'   # lists nixkube
+kubectl --context taghmata-ro -n nixkube logs ds/nix-node -c nix-node | grep -E 'store holds|behind|error'
+```
+
+`appstarter-init` logs `store holds <path>`. "this node will be behind"
+means the manifest names a node environment it could not fetch.
+
+**Bump:**
+1. Read the changelog's "Not released" section between the two commits. It
+   lists manual steps, such as replacing pods before an update.
+2. Change the rev in `flake.nix` and run `nix flake lock`.
+3. Run `nix run .#nixkube-vendor`, then `nix run .#render-prod`.
+4. Run `nix run .#nixkube-vendor -- --check` to confirm the committed file
+   is the render, and
+   `nix build .#checks.x86_64-linux.nixkube-vendored`.
+5. Copy the new node environment and bundles closures into ncps (above)
+   before the merge.
+6. The ArgoCD diff of `DaemonSet-nix-node.yaml` is the review.
+
+**Remove**, in this order. Removing the Argo app orphans its objects, and
+nixkube's own `undeploy` mode is an unpinned cleanup DaemonSet: do not use it.
+1. No pod uses the driver:
+   `kubectl --context taghmata-ro get pods -A -o json | jq -r '.items[] | select(any(.spec.volumes[]?; .csi.driver == "nixkube")) | .metadata.namespace + "/" + .metadata.name'`
+   is empty.
+2. Remove the app and the vendored file, then re-render.
+3. As the owner, with `--context default`: delete namespace `nixkube`, which
+   also takes the Job-made Secrets that Argo never tracked. Then delete
+   CSIDriver `nixkube`, CRD `nixkubebundles.nixkube.nixidae.org`, and the
+   ClusterRoles and ClusterRoleBindings `nixkube` and `nixkube-bundles`.
+4. On luna:
+   - `findmnt -l | grep -E 'nixkube|composefs'` is empty; `umount` anything
+     left.
+   - `rm -rf /var/lib/nixkube /var/lib/kubelet/plugins/nixkube /var/lib/kubelet/plugins_registry/nixkube*`
+   - Remove any `nixkube/*` labels from the Node.
+5. NRI was never on, so there is nothing to deregister from containerd.
+6. Remove the flake input.
+
 ### Moodist (HOM-156)
 
 Moodist is an ambient-sound web app (rain, café, white noise, timers) that

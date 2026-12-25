@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    ekn.dev/manifest-hash: sha256:ef10c0802f81063c8bc4313e00f48c3ba3d69c36ecf3836cef6119e49ff438ef
+    kappy.dev/recreate: "true"
+    kluctl.io/hook: pre-deploy
+    kluctl.io/hook-delete-policy: hook-succeeded
+    kluctl.io/hook-wait: "false"
+  labels:
+    app.kubernetes.io/component: init
+    app.kubernetes.io/managed-by: nix
+    app.kubernetes.io/name: nixkube
+    app.kubernetes.io/part-of: nixkube
+    app.kubernetes.io/version: 0.5.0
+  name: init
+  namespace: nixkube
+spec:
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: init
+        app.kubernetes.io/managed-by: nix
+        app.kubernetes.io/name: nixkube
+        app.kubernetes.io/part-of: nixkube
+        app.kubernetes.io/version: 0.5.0
+    spec:
+      containers:
+        - command:
+            - init-secrets
+          image: ghcr.io/nixidae/nixkube/nix:0g8zl22042281sdr6ap44m85dpmvsgmb
+          imagePullPolicy: Always
+          name: init
+          volumeMounts:
+            - mountPath: /opt/bin
+              name: init-scripts
+            - mountPath: /etc/nix
+              name: nix-config
+      nodeSelector:
+        kubernetes.io/hostname: luna
+      restartPolicy: OnFailure
+      serviceAccountName: nixkube
+      volumes:
+        - configMap:
+            name: init-scripts
+          name: init-scripts
+        - configMap:
+            name: nix-node
+          name: nix-config
