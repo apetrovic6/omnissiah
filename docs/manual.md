@@ -4661,8 +4661,9 @@ To rotate it:
    ID onto the new key; the old one stops working with it.
 3. `nix run .#tofunix -- plan`: no changes.
 
-`tofunix-pocketid-secret` (the personal key of the v2 days) is no longer
-used; delete the key named "tofu" in Settings → Administration → API Keys.
+The personal key of the v2 days (`tofunix-pocketid-secret`, the "tofu" key
+in Settings → Administration → API Keys) is deleted, and so are its generator
+and var (2026-12-25).
 
 ### Adopting existing Synology NFS exports
 
