@@ -17,6 +17,8 @@ spec:
       app.kubernetes.io/name: pocket-id
   template:
     metadata:
+      annotations:
+        checksum/static-api-key: c1ecba880e9a994afece1cf9e21d013f5c47767a8274351cb94daa480b01d488
       labels:
         app.kubernetes.io/instance: pocket-id
         app.kubernetes.io/name: pocket-id
@@ -54,6 +56,11 @@ spec:
                 secretKeyRef:
                   key: encryption-key
                   name: pocket-id-encryption-key
+            - name: STATIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: STATIC_API_KEY
+                  name: pocket-id-static-api-key
           image: ghcr.io/pocket-id/pocket-id@sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d
           imagePullPolicy: IfNotPresent
           livenessProbe:

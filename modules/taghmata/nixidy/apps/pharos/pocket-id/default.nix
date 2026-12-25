@@ -28,7 +28,11 @@ in
         inherit namespace;
         createNamespace = true;
 
-        sopsSecrets = [ "pocket-id-encryption-key" ];
+        sopsSecrets = [
+          "pocket-id-encryption-key"
+          # STATIC_API_KEY for tofunix (reliquary/pocket-id, HOM-230).
+          "pocket-id-static-api-key"
+        ];
 
         templates.garageObjectStore."${objectStoreName}" = {
           inherit namespace;
@@ -86,12 +90,28 @@ in
                   key = "encryption-key";
                 };
               }
+              # tofunix's credential: an admin key of no user that never
+              # expires (_tofunix/conduits.nix reads the same var).
+              {
+                name = "STATIC_API_KEY";
+                valueFrom.secretKeyRef = {
+                  name = "pocket-id-static-api-key";
+                  key = "STATIC_API_KEY";
+                };
+              }
             ];
 
             resources.requests = {
               cpu = "5m";
               memory = "48Mi";
             };
+
+            # Env from a Secret is read once at start: a regenerated static
+            # key must restart Pocket ID. The sops-encrypted var changes
+            # exactly when the generator is regenerated.
+            podAnnotations."checksum/static-api-key" = builtins.hashFile "sha256" (
+              vars.shared "pocket-id-static-api-key" "pocket-id-static-api-key"
+            );
 
             ingress = {
               enabled = true;
