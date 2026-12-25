@@ -32,15 +32,15 @@ var (
 	}
 
 	// These are direct local publishes, not mirrored upstream refs. The untrusted
-	// runner cannot reach Harbor or zot (both behind the Traefik VIP) or verify
+	// runner cannot reach zot (behind the Traefik VIP) or verify
 	// Forgejo's first-party publisher. Keep checking their render/host config, but
 	// leave image availability to the owner.
 	firstParty = map[string]bool{
 		"forge.ugalabugala.org/manjo/nopresh":         true,
-		"harbor.noosphere.uk/pilot/api":               true,
 		"zot.noosphere.uk/homelab/cnpg-backup-pruner": true,
 		"zot.noosphere.uk/homelab/davical-go":         true,
 		"zot.noosphere.uk/homelab/figcraft-server":    true,
+		"zot.noosphere.uk/pilot/api":                  true,
 	}
 
 	allowedHosts = map[string]bool{

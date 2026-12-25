@@ -236,7 +236,7 @@ func TestInspectImage(t *testing.T) {
 	t.Run("skips first-party image", func(t *testing.T) {
 		var out bytes.Buffer
 		called := false
-		err := inspectImage(&out, "harbor.noosphere.uk/pilot/api:1.0", []platform{{OS: "linux", Arch: "amd64"}}, t.TempDir(), func(string, []string, string, string) ([]byte, error) {
+		err := inspectImage(&out, "zot.noosphere.uk/pilot/api:1.0", []platform{{OS: "linux", Arch: "amd64"}}, t.TempDir(), func(string, []string, string, string) ([]byte, error) {
 			called = true
 			return nil, nil
 		})
