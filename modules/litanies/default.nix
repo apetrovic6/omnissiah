@@ -41,6 +41,7 @@ in
       obsidian
       backup
       disks
+      eol
       ;
 
     # The nix-eph fleet settings and slot inventory.

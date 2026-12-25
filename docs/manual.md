@@ -864,8 +864,9 @@ their runbooks.prometheus-operator.dev links. Rule sets with a home elsewhere
 point there: the backup alerts at [Monitoring](#monitoring) under Backups
 (the garage-backup metadata ones at
 [Garage-backup metadata restore](#garage-backup-metadata-restore-hom-251)),
-SMART at [Disk health](#disk-health-smart-hom-70), and the titan Incus and
-ZFS alerts at
+SMART at [Disk health](#disk-health-smart-hom-70), end of life at
+[End-of-life tracking](#end-of-life-tracking-hom-191), and the titan Incus
+and ZFS alerts at
 [Incus hypervisor (titan) & disk limits](#incus-hypervisor-titan-disk-limits).
 The sections below cover the rest. The `victoria-metrics-shadow` check fails
 when a critical alert has no `runbook_url`, or when a link or a
@@ -1114,6 +1115,88 @@ most 3 per node.
 
 The kill switch is
 `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.
+
+## End-of-life tracking (HOM-191)
+
+When a version we run reaches its end of life, it stops getting security fixes. The `vm-end-of-life` VMRule warns 90 days before that date and turns critical 30 days before. The dates come from [endoflife.date](https://endoflife.date). They are fetched by hand into a committed file, and the rules are rendered with fixed dates. Nothing in the cluster fetches anything.
+
+**The pieces:**
+
+- `modules/cartographa/_eol.nix` holds what the repo cannot derive. It also lists the products, with each one's endoflife.date slug and what to do when it runs out.
+- `modules/cartographa/_eol-dates.json` holds every release of every product, as fetched. `nix run .#eol-dates` writes it (`rituals/eol-dates`, stdlib Go).
+- `modules/taghmata/nixidy/apps/augur/victoria-metrics/_end-of-life.nix` builds the inventory and the rules.
+- `modules/rites/end-of-life.nix` holds the NixOS assertions. The `base` role imports it.
+
+**Where each version comes from:**
+
+| Product | Version from |
+|---|---|
+| Kubernetes, for RKE2 | `modules/taghmata/rke2/_version.nix`. endoflife.date has no RKE2, so the upstream Kubernetes dates of the same minor stand in |
+| NixOS | `flake.lock`: the ref of the `nixpkgs` input. `nixos-unstable` is rolling, with no date. A `nixos-YY.MM` branch is tracked |
+| PostgreSQL, CNPG | The `imageName` tag of every `postgresql.cnpg.io` Cluster in the render, so a new Cluster is covered without being listed |
+| PostgreSQL and Forgejo on hosts | `hosts` in `_eol.nix`. The assertion fails the host's eval when this is wrong |
+| Longhorn, cert-manager, Forgejo (cluster) | The chart's `app.kubernetes.io/version` label in the render, for the charts named in `charts` |
+| Argo CD | `argo-cd` in `_eol.nix`. RKE2 installs it, so it is not in the render. The assertion checks `chart` against `services.rke2.autoDeployCharts.argo-cd`. `cycle` is the minor of that chart's appVersion |
+| Calico, Traefik | `rke2Bundled` in `_eol.nix`, recorded from the live cluster for the RKE2 minor in `rke2` |
+
+**Not tracked** (`untracked` in `_eol.nix`, each with its reason): the
+CloudNativePG operator, Home Assistant and Immich are not on endoflife.date.
+Proxmox VE, Proxmox Backup Server and Synology DSM are versions that are not in
+the repo. To track one of these, record its version by hand: add a product and
+an entry, and remove it from `untracked`.
+
+**Alerts:**
+
+| Alert | Severity | Meaning |
+|---|---|---|
+| `EndOfLifeApproaching` | warning (phone) | The end-of-life date is 30 to 90 days away |
+| `EndOfLifeImminent` | critical | The date is under 30 days away, or past. It also fires for a cycle endoflife.date marks as ended without a date |
+| `EndOfLifeDateMissing` | warning (phone) | A running cycle has no entry in the dates file. CI fails on this before it can reach the cluster |
+| `EndOfLifeDatesStale` | warning (phone) | The dates file is over 60 days old (`staleAfterDays`) |
+
+Each alert names the product, the cycle, where it runs, the date, the newest release in the cycle and what to do. Every alert of a name goes out as one ntfy notification, grouped by `alertname`. It is sent again when the list changes, and otherwise every 24 hours for critical and every 7 days for warnings. Many current cycles have no date yet (`"eol": null`). endoflife.date adds one when the next release ships, so those cycles alert only after a later fetch picks the date up. That is what `EndOfLifeDatesStale` is for.
+
+**Refreshing the dates**, after a bump or when `EndOfLifeDatesStale` fires:
+
+```sh
+nix run .#eol-dates        # every slug in _eol.nix, into _eol-dates.json
+nix run .#render-prod
+git add modules/cartographa/_eol-dates.json modules/noosphere/taghmata/nixidy/manifests/prod/victoria-metrics/VMRule-vm-end-of-life.yaml
+```
+
+The fetch writes nothing if any product fails.
+
+**When a check fails:**
+
+- `checks.end-of-life-coverage` lists each cycle with no date and the reason. Usually the fix is to refetch. A cycle endoflife.date does not list yet stays missing until it does.
+- A host stops evaluating with `end-of-life: <host> runs <product> <version>` after a version moves: a Postgres major, a `pkgs.forgejo` minor (a flake bump can do this), or the Argo CD chart. The message names the one line to change in `_eol.nix`. Then refetch, render and commit.
+- After an RKE2 minor bump, Calico and Traefik are missing until they are re-recorded. Read the bundled versions and set `rke2Bundled` to the new minor and versions:
+
+```sh
+KUBECONFIG=/etc/kube/omnissiah.yaml kubectl --context taghmata-ro get pods -A \
+  -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' \
+  | sort -u | grep -E 'calico-node|traefik'
+```
+
+**When an alert fires**, upgrade to a supported cycle using the product's own runbook:
+
+- **RKE2:** one minor per step, control plane first, node by node (`_version.nix`).
+- **Postgres:** a major upgrade is a planned migration with a fresh backup, never a routine deploy.
+- **Forgejo:** prefer an LTS. The cluster chart and cerberus's `pkgs.forgejo` move separately.
+
+**Tests.** `checks.end-of-life-coverage`
+(`modules/manufactorum/end-of-life-checks.nix`) runs the guard on the committed
+render, then on mutants that must fail:
+
+- a product never fetched;
+- the running cycle removed;
+- bundled versions recorded for another RKE2 minor;
+- a new Postgres major;
+- a Cluster without an image;
+- a new host cycle;
+- a new chart cycle.
+
+It also checks the inputs the inventory must refuse: an empty untracked reason, a chart rendered nowhere, a chart with two app versions, and an unknown nixpkgs ref. `victoria-metrics-shadow` runs a vmalert-tool unit test of the generator on fixture dates around its 2000-01-01 clock (`modules/manufactorum/_end-of-life-fixture.nix`), and the amtool tests of the two routes.
 
 ## Working with it
 

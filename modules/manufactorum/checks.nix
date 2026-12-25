@@ -4413,6 +4413,11 @@
                               summary: "luna's disks are not being scraped at all"
                               description: "No target for job=smartctl, host=luna exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md \"Disk health (SMART, HOM-70)\"."
               '';
+              # vm-end-of-life (HOM-191): the generator on fixture dates around the
+              # vmalert-tool clock (./_end-of-life-fixture.nix).
+              endOfLifeFixture = import ./_end-of-life-fixture.nix { inherit lib; };
+              endOfLifeRules = pkgs.writeText "eol-rules.yaml" endOfLifeFixture.rulesFile;
+              endOfLifeUnittest = pkgs.writeText "eol-unittest.yaml" endOfLifeFixture.unittest;
             in
             pkgs.runCommand "victoria-metrics-shadow"
               {
@@ -4509,6 +4514,10 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=breakglass-unittest.yaml
                 cp ${diskHealthUnittest} disk-health-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=disk-health-unittest.yaml
+                cp ${endOfLifeRules} eol-rules.yaml
+                vmalert -dryRun -rule.validateTemplates=true -rule.validateExpressions=true -rule=eol-rules.yaml
+                cp ${endOfLifeUnittest} eol-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=eol-unittest.yaml
 
                 # Run the production writer on a kubeconfig with a synthetic
                 # 10-day cert. A bad read must not refresh the published check.
@@ -4572,6 +4581,13 @@
                 route ntfy-warning severity=warning garage_cluster=garage-main
                 route ntfy-warning severity=warning notify=phone
                 route null severity=warning alertname=OrdinaryWarning
+                # End-of-life (HOM-191): its own routes, daily for critical, weekly else.
+                route ntfy-critical alertname=EndOfLifeImminent severity=critical product=forgejo cycle=17.0
+                route ntfy-warning alertname=EndOfLifeApproaching severity=warning notify=phone product=forgejo cycle=17.0
+                route ntfy-warning alertname=EndOfLifeDateMissing severity=warning notify=phone
+                route ntfy-warning alertname=EndOfLifeDatesStale severity=warning notify=phone
+                eolRoutes=$(yq '.route.routes[] | select(.matchers[0] == "alertname =~ \"EndOfLife.+\"") | .receiver + " " + .repeat_interval + " " + (.group_by | join(","))' am.yaml)
+                test "$eolRoutes" = "$(printf 'ntfy-critical 24h alertname\nntfy-warning 168h alertname')"
 
                 # 5. Manifest safety invariants (no plaintext Secrets, webhook/auth/scrape guards).
                 ! find ${manifestsDir} -name 'Secret-*.yaml' | grep -q .

@@ -203,7 +203,25 @@
       # Our rule sets get runbook_url (HOM-85). `cnpg` is ours but generated
       # into _upstream-rules.json with the kube-prometheus sets, which keep
       # their own upstream runbook URLs.
-      ownRules = customRules // vmHealthRules // { inherit (upstreamRules) cnpg; };
+      ownRules = customRules // vmHealthRules // endOfLifeRules // { inherit (upstreamRules) cnpg; };
+      # End-of-life tracking (HOM-191): its own file, apart from _custom-rules.nix.
+      endOfLife = import ./_end-of-life.nix { inherit lib; };
+      endOfLifeRules.vm-end-of-life = endOfLife.vmRule {
+        inherit (cartographa) eol;
+        dates = cartographa.eolDates;
+        meta = {
+          inherit namespace;
+          labels = partOfLabels;
+        };
+        # Every other app's objects: this one renders no tracked product,
+        # and reading its own would recurse.
+        entries = endOfLife.inventory {
+          inherit (cartographa) eol;
+          applications = builtins.removeAttrs config.applications [ "victoria-metrics" ];
+          rke2Version = import ../../../../rke2/_version.nix;
+          flakeLock = builtins.fromJSON (builtins.readFile ../../../../../../flake.lock);
+        };
+      };
 
       # HOM-137 N1 / B-M1: stamp `alert_source = "vmalert"` on alerting rules
       # only. Never use VMAlert `externalLabels`, which vmalert also merges into
@@ -284,6 +302,26 @@
               - receiver: ntfy-warning
                 matchers:
                   - alertname = "TrivyRunningImageFixableCritical"
+                group_by:
+                  - alertname
+                group_wait: 5m
+                group_interval: 1h
+                repeat_interval: 168h
+              # End-of-life (HOM-191, _end-of-life.nix): one notification per
+              # alert name listing every product; re-sent when the list changes,
+              # else daily (critical) or weekly. These fire for weeks or months.
+              - receiver: ntfy-critical
+                matchers:
+                  - alertname =~ "EndOfLife.+"
+                  - severity = "critical"
+                group_by:
+                  - alertname
+                group_wait: 5m
+                group_interval: 1h
+                repeat_interval: 24h
+              - receiver: ntfy-warning
+                matchers:
+                  - alertname =~ "EndOfLife.+"
                 group_by:
                   - alertname
                 group_wait: 5m

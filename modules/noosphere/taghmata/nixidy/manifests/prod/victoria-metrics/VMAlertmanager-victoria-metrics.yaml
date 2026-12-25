@@ -47,6 +47,26 @@ spec:
           group_wait: 5m
           group_interval: 1h
           repeat_interval: 168h
+        # End-of-life (HOM-191, _end-of-life.nix): one notification per
+        # alert name listing every product; re-sent when the list changes,
+        # else daily (critical) or weekly. These fire for weeks or months.
+        - receiver: ntfy-critical
+          matchers:
+            - alertname =~ "EndOfLife.+"
+            - severity = "critical"
+          group_by:
+            - alertname
+          group_wait: 5m
+          group_interval: 1h
+          repeat_interval: 24h
+        - receiver: ntfy-warning
+          matchers:
+            - alertname =~ "EndOfLife.+"
+          group_by:
+            - alertname
+          group_wait: 5m
+          group_interval: 1h
+          repeat_interval: 168h
         - receiver: ntfy-critical
           matchers:
             - severity = "critical"

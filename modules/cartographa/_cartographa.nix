@@ -12,6 +12,10 @@ chart
   lab = import ./_lab.nix;
   # The disks SMART monitoring reads, see ./_disks.nix.
   disks = import ./_disks.nix;
+  # End-of-life tracking (HOM-191): what we run, see ./_eol.nix, and the
+  # endoflife.date dates `nix run .#eol-dates` fetches.
+  eol = import ./_eol.nix;
+  eolDates = builtins.fromJSON (builtins.readFile ./_eol-dates.json);
   obsidian = import ./_obsidian.nix;
   vars = import ./_vars.nix;
   ownerAgePq = import ./_owner-age-pq.nix;
