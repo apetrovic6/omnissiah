@@ -7,6 +7,10 @@
 #   - a project-scoped robot, `<product>-ci`, that pushes and pulls;
 #   - HARBOR_USERNAME/HARBOR_PASSWORD as REPO action secrets, which the template's publish step
 #     maps into `just publish::push`. Never user-level: those would reach the template repo.
+#   - REGISTRY_USERNAME/REGISTRY_PASSWORD, the same kind of REPO action secrets for zot: the
+#     product's zot push user `<product>-ci`, from the zot-product-<product> var
+#     (../reliquary/zot). HARBOR_* stay until the product publishes to zot (docs/manual.md
+#     "Zot push users").
 #   - for a product with `auth`, a public Pocket ID client named after the product.
 {
   config,
@@ -20,6 +24,7 @@ let
   inherit (config.scriptorium) owner;
   inherit (import ../../cartographa/_cartographa.nix) lab;
   sops = name: "robot_${name}";
+  zot = name: "zot_${name}";
   robot = name: "${name}-ci";
 
   # { <key name> = <value name product>; } for every product.
@@ -41,8 +46,11 @@ let
     );
 in
 {
-  # One generated secret per product (../reliquary/tofunix/product-robot-secrets.nix).
-  reliquary = each sops (name: _: { generator = "tofunix-harbor-robot-${name}"; });
+  # Per product: the Harbor robot secret (../reliquary/tofunix/product-robot-secrets.nix) and
+  # the zot push user (../reliquary/zot).
+  reliquary =
+    each sops (name: _: { generator = "tofunix-harbor-robot-${name}"; })
+    // each zot (name: _: { generator = "zot-product-${name}"; });
 
   scriptorium.repos = byName (
     _: product: {
@@ -73,7 +81,9 @@ in
     actionSecret "harbor-username" "HARBOR_USERNAME" (
       name: ref.harbor_robot_account.${robot name}.full_name
     )
-    // actionSecret "harbor-password" "HARBOR_PASSWORD" (name: relic (sops name) "robot_secret");
+    // actionSecret "harbor-password" "HARBOR_PASSWORD" (name: relic (sops name) "robot_secret")
+    // actionSecret "registry-username" "REGISTRY_USERNAME" (name: relic (zot name) "username")
+    // actionSecret "registry-password" "REGISTRY_PASSWORD" (name: relic (zot name) "password");
 
   # A public OIDC client for each product with `auth`, client_id = the product name, so there is
   # no secret to keep: the service checks access tokens (aud = client_id) and the clients log in
