@@ -17,7 +17,16 @@
 #
 # The CNPG cluster itself comes from database-template.nix, its backups from
 # garage-object-store.nix, and the bucket/key from garage-operator's cluster-backup.
-{ lib, ... }:
+#
+# With `nixkube.package` set (HOM-229), the pod runs that package from the Nix store instead of
+# the image: nixkube's `scratch` image (nothing but an empty root), and the package's closure
+# mounted read-only at /nix by a nixkube CSI volume, on the one node that runs nixkube. What the
+# image bakes in, the template then supplies: the base config from a ConfigMap at
+# /etc/<name>/<binary>.toml, the passwd/group entries for the uid, CA roots and zoneinfo as store
+# paths in the environment (the volume carries every store path the pod names), the 0.0.0.0 bind
+# host and the web bundle's directory. `image`/`tag` stay as the rollback: unset `nixkube.package`
+# and the pod is the image again. docs/manual.md "nixkube (HOM-229)".
+{ lib, pkgs, ... }:
 let
   inherit (lib)
     mkOption
@@ -134,6 +143,50 @@ in
         '';
       };
 
+      nixkube = {
+        package = mkOption {
+          type = types.nullOr types.package;
+          default = null;
+          example = lib.literalExpression "self.inputs.pilot.packages.x86_64-linux.api";
+          description = ''
+            Run this package from the Nix store through nixkube instead of the image. Its
+            `bin/<binary>` is the command. Only its store path reaches the render (string context
+            discarded): the closure must already be in ncps, where nixkube's node fetches it.
+          '';
+        };
+
+        node = mkOption {
+          type = types.str;
+          default = "luna";
+          description = "The node that runs nixkube (`apps/enginarium/nixkube`); the pod is pinned to it.";
+        };
+
+        image = mkOption {
+          type = types.str;
+          # scratch 1.0.2, the digest the vendored nixkube render pins (apps/enginarium/nixkube).
+          default = "ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf";
+          description = "nixkube's scratch image: an empty root with /etc, /tmp, /proc and the like.";
+        };
+
+        baseConfig = mkOption {
+          type = types.nullOr types.path;
+          default = null;
+          example = lib.literalExpression ''"''${self.inputs.pilot}/services/api/config/api.toml"'';
+          description = ''
+            The service's committed base config, the file the image bakes at
+            /etc/<name>/<binary>.toml. Read at evaluation, from the same source revision as the
+            package.
+          '';
+        };
+
+        webDir = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "share/api/web";
+          description = "The web bundle inside the package, as `APP__WEB__DIR`. Null for none.";
+        };
+      };
+
       resources = mkOption {
         type = types.attrs;
         default = {
@@ -159,7 +212,65 @@ in
           "app.kubernetes.io/component" = "server";
         };
         hasDatabase = cfg.database.cluster != null;
-        image = "${cfg.image}:${cfg.tag}";
+
+        # nixkube (HOM-229): the package from the store, under the scratch image.
+        nk = cfg.nixkube;
+        onNixkube = nk.package != null;
+        # The path only: a render must not build or fetch the package. nixkube's node fetches it
+        # from ncps when the pod starts.
+        storePath = drv: builtins.unsafeDiscardStringContext (toString drv);
+        package = storePath nk.package;
+        program = if onNixkube then "${package}/bin/${cfg.binary}" else "/bin/${cfg.binary}";
+        configDir = "/etc/${name}";
+        etcConfigMap = "${name}-nixkube-etc";
+        # What the image's own config and extraCommands provide (rust-app-template
+        # nix/pipeline/pipeline.nix `serviceImage`): the same uid entries, the same base config.
+        etcData = {
+          passwd = "app:x:${toString uid}:${toString uid}:app:/nonexistent:/sbin/nologin\n";
+          group = "app:x:${toString uid}:\n";
+          "${cfg.binary}.toml" = builtins.readFile nk.baseConfig;
+        };
+        nixMount = {
+          name = "nix";
+          mountPath = "/nix";
+          # The volume has the store in its `nix` directory (nixkube docs/guides/csi.md).
+          subPath = "nix";
+          readOnly = true;
+        };
+        etcMounts = [
+          {
+            name = "nixkube-etc";
+            mountPath = "/etc/passwd";
+            subPath = "passwd";
+            readOnly = true;
+          }
+          {
+            name = "nixkube-etc";
+            mountPath = "/etc/group";
+            subPath = "group";
+            readOnly = true;
+          }
+          {
+            name = "nixkube-etc";
+            mountPath = "${configDir}/${cfg.binary}.toml";
+            subPath = "${cfg.binary}.toml";
+            readOnly = true;
+          }
+        ];
+        nixkubeMounts = optional onNixkube nixMount ++ lib.optionals onNixkube etcMounts;
+        nixkubeEnv = optionalAttrs onNixkube (
+          {
+            APP_CONFIG_DIR = configDir;
+            APP__APPLICATION__HOST = "0.0.0.0";
+            SSL_CERT_FILE = "${storePath pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+            TZDIR = "${storePath pkgs.tzdata}/share/zoneinfo";
+          }
+          // optionalAttrs (nk.webDir != null) {
+            APP__WEB__DIR = "${package}/${nk.webDir}";
+          }
+        );
+
+        image = if onNixkube then nk.image else "${cfg.image}:${cfg.tag}";
 
         dbMount = {
           name = "database";
@@ -208,6 +319,7 @@ in
           // lib.mapAttrs' (
             var: s: lib.nameValuePair "${var}_FILE" "/run/secrets/${secretVolumeName var}/${s.key}"
           ) cfg.secretFiles
+          // nixkubeEnv
           // cfg.env
         );
 
@@ -230,8 +342,15 @@ in
             inherit (cfg) replicas;
             selector.matchLabels = labels;
             template = {
-              metadata.labels = labels;
+              metadata = {
+                inherit labels;
+              }
+              // optionalAttrs onNixkube {
+                # subPath mounts of a ConfigMap never update: a changed base config rolls the pod.
+                annotations."checksum/nixkube-etc" = builtins.hashString "sha256" (builtins.toJSON etcData);
+              };
               spec = {
+                nodeSelector = lib.mkIf onNixkube { "kubernetes.io/hostname" = nk.node; };
                 securityContext = {
                   runAsNonRoot = true;
                   runAsUser = uid;
@@ -245,14 +364,15 @@ in
                   inherit image env;
                   # The entrypoint is `/bin/<bin> serve`; migrate is the same binary.
                   command = [
-                    "/bin/${cfg.binary}"
+                    program
                     "migrate"
                   ];
                   volumeMounts = [
                     dbMount
                     tmpMount
                   ]
-                  ++ secretMounts;
+                  ++ secretMounts
+                  ++ nixkubeMounts;
                   securityContext = containerSecurity;
                 };
 
@@ -260,6 +380,11 @@ in
                   {
                     name = "server";
                     inherit image env;
+                    # The image's entrypoint, spelled out: scratch has none.
+                    command = lib.mkIf onNixkube [
+                      program
+                      "serve"
+                    ];
                     ports = [
                       {
                         name = "http";
@@ -273,7 +398,7 @@ in
                     };
                     livenessProbe = probe "/healthz";
                     readinessProbe = probe "/readyz";
-                    volumeMounts = optional hasDatabase dbMount ++ [ tmpMount ] ++ secretMounts;
+                    volumeMounts = optional hasDatabase dbMount ++ [ tmpMount ] ++ secretMounts ++ nixkubeMounts;
                     securityContext = containerSecurity;
                     inherit (cfg) resources;
                   }
@@ -299,9 +424,36 @@ in
                       emptyDir.sizeLimit = "64Mi";
                     }
                   ]
-                  ++ secretVolumes;
+                  ++ secretVolumes
+                  ++ lib.optionals onNixkube [
+                    {
+                      name = "nix";
+                      csi = {
+                        driver = "nixkube";
+                        readOnly = true;
+                        volumeAttributes.x86_64-linux = package;
+                      };
+                    }
+                    {
+                      name = "nixkube-etc";
+                      configMap = {
+                        name = etcConfigMap;
+                        defaultMode = 292; # 0444
+                      };
+                    }
+                  ];
               };
             };
+          };
+        };
+
+        configMaps = optionalAttrs onNixkube {
+          ${etcConfigMap} = {
+            metadata = {
+              inherit (cfg) namespace;
+              inherit labels;
+            };
+            data = etcData;
           };
         };
 

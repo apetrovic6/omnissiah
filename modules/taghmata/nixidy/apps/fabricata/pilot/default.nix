@@ -1,9 +1,31 @@
-# The M1 pilot: a rust-app-template product (forge.ugalabugala.org/manjo/pilot), run from its
-# image in zot. It is the canary for template bumps, and holds no real data.
+# The M1 pilot: a rust-app-template product (forge.ugalabugala.org/manjo/pilot). It is the
+# canary for template bumps, and holds no real data.
 #
-# A rollout is a change to `tag` (the product's git revision, which its CI tags the image
-# with), then a re-render from a clean worktree.
-{ ... }: {
+# It runs from the Nix store through nixkube, on luna (HOM-229 spike): the `api` package of the
+# `pilot` flake input, the same one cerberus runs (machines/cerberus/pilot.nix). Its store paths
+# move whenever the build does, and so roll pilot (with its migrations) when the render changes:
+#   - `nix flake update pilot`, and
+#   - any move of pilot's other inputs (crane, rust-overlay, template) or of the root `nixpkgs`,
+#     which pilot follows and which also gives SSL_CERT_FILE and TZDIR (pkgs.cacert, pkgs.tzdata).
+# So every Machines cron lock PR that moves nixpkgs rolls pilot, as it rolls cerberus; the owner
+# accepted that. The render and nixidyChecks now evaluate the pilot flake (fetching it from
+# forge.ugalabugala.org and its inputs from GitHub), without import-from-derivation: no build.
+#
+# The closure must be in ncps when Argo syncs; cerberus's toplevel carries it, and the Machines
+# run of a master push uploads it. Until it is there, the new pod waits in ContainerCreating and
+# the old one keeps serving.
+#
+# One instance, the real one, on pg-pilot. `serve` itself runs the migrations (the service's
+# main.rs: `Command::Serve` migrates before it binds) and nothing turns that off, so a second
+# instance on this database would be a second migrator.
+#
+# The zot image (zot.${domain}/pilot/api, HOM-121) is the rollback: delete the `nixkube` block
+# and the pod is `<image>:<tag>` again, with `tag` the input's revision. That image exists for a
+# newer revision only once pilot's CI publishes to zot (HOM-121 phase 2); until then, a rollback
+# past 8ef09ad means setting `tag` by hand to a tag that exists in zot.
+# docs/manual.md "nixkube (HOM-229)".
+{ self, ... }:
+{
   nixidy.envs.prod.apps.pilot =
     {
       config,
@@ -14,6 +36,7 @@
       namespace = "pilot";
       domain = config.noosphere.domain;
       objectStoreName = "pilot-object-store";
+      pilot = self.inputs.pilot;
     in
     {
       imports = [
@@ -100,8 +123,17 @@
 
         templates.rust-service.pilot = {
           inherit namespace;
+          # The rollback image, unused while `nixkube` is set.
           image = "zot.${domain}/pilot/api";
-          tag = "8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322";
+          tag = pilot.rev;
+          # From the store, on luna (HOM-229). The base config is the file the image bakes, from
+          # the same revision; the web bundle is where the image's APP__WEB__DIR points into the
+          # package.
+          nixkube = {
+            package = pilot.packages.x86_64-linux.api;
+            baseConfig = "${pilot}/services/api/config/api.toml";
+            webDir = "share/api/web";
+          };
           database.cluster = "pg-pilot";
           host = "pilot.${domain}";
           # The OIDC provider the service checks access tokens against (crates/oidc, ADR 0027);

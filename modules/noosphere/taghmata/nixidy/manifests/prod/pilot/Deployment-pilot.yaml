@@ -14,12 +14,21 @@ spec:
       app.kubernetes.io/name: pilot
   template:
     metadata:
+      annotations:
+        checksum/nixkube-etc: a4c1f8c328e49987f886effc7a84c2102d82dd69173025c7698bcdb4188c2ba9
       labels:
         app.kubernetes.io/component: server
         app.kubernetes.io/name: pilot
     spec:
       containers:
-        - env:
+        - command:
+            - /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/bin/api
+            - serve
+          env:
+            - name: APP_CONFIG_DIR
+              value: /etc/pilot
+            - name: APP__APPLICATION__HOST
+              value: 0.0.0.0
             - name: APP__AUTH__COOKIE_KEY_FILE
               value: /run/secrets/secret-app--auth--cookie-key/cookie-key
             - name: APP__AUTH__ISSUER
@@ -28,7 +37,13 @@ spec:
               value: https://pilot.noosphere.uk
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
-          image: zot.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
+            - name: APP__WEB__DIR
+              value: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/share/api/web
+            - name: SSL_CERT_FILE
+              value: /nix/store/nr953iiq928zxvrxf7p5zijjza5gvimi-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
+            - name: TZDIR
+              value: /nix/store/iwd7kh1qhwy4zchb8bgf8kv1jhhgl62c-tzdata-2026f/share/zoneinfo
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           livenessProbe:
             httpGet:
               path: /healthz
@@ -76,11 +91,31 @@ spec:
             - mountPath: /run/secrets/secret-app--auth--cookie-key
               name: secret-app--auth--cookie-key
               readOnly: true
+            - mountPath: /nix
+              name: nix
+              readOnly: true
+              subPath: nix
+            - mountPath: /etc/passwd
+              name: nixkube-etc
+              readOnly: true
+              subPath: passwd
+            - mountPath: /etc/group
+              name: nixkube-etc
+              readOnly: true
+              subPath: group
+            - mountPath: /etc/pilot/api.toml
+              name: nixkube-etc
+              readOnly: true
+              subPath: api.toml
       initContainers:
         - command:
-            - /bin/api
+            - /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/bin/api
             - migrate
           env:
+            - name: APP_CONFIG_DIR
+              value: /etc/pilot
+            - name: APP__APPLICATION__HOST
+              value: 0.0.0.0
             - name: APP__AUTH__COOKIE_KEY_FILE
               value: /run/secrets/secret-app--auth--cookie-key/cookie-key
             - name: APP__AUTH__ISSUER
@@ -89,7 +124,13 @@ spec:
               value: https://pilot.noosphere.uk
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
-          image: zot.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
+            - name: APP__WEB__DIR
+              value: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/share/api/web
+            - name: SSL_CERT_FILE
+              value: /nix/store/nr953iiq928zxvrxf7p5zijjza5gvimi-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
+            - name: TZDIR
+              value: /nix/store/iwd7kh1qhwy4zchb8bgf8kv1jhhgl62c-tzdata-2026f/share/zoneinfo
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           name: migrate
           securityContext:
             allowPrivilegeEscalation: false
@@ -109,6 +150,24 @@ spec:
             - mountPath: /run/secrets/secret-app--auth--cookie-key
               name: secret-app--auth--cookie-key
               readOnly: true
+            - mountPath: /nix
+              name: nix
+              readOnly: true
+              subPath: nix
+            - mountPath: /etc/passwd
+              name: nixkube-etc
+              readOnly: true
+              subPath: passwd
+            - mountPath: /etc/group
+              name: nixkube-etc
+              readOnly: true
+              subPath: group
+            - mountPath: /etc/pilot/api.toml
+              name: nixkube-etc
+              readOnly: true
+              subPath: api.toml
+      nodeSelector:
+        kubernetes.io/hostname: luna
       securityContext:
         fsGroup: 10001
         runAsGroup: 10001
@@ -134,3 +193,13 @@ spec:
               - key: cookie-key
                 path: cookie-key
             secretName: pilot-cookie-key
+        - csi:
+            driver: nixkube
+            readOnly: true
+            volumeAttributes:
+              x86_64-linux: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1
+          name: nix
+        - configMap:
+            defaultMode: 292
+            name: pilot-nixkube-etc
+          name: nixkube-etc

@@ -4315,6 +4315,49 @@ kubectl --context taghmata-ro -n nixkube logs ds/nix-node -c nix-node | grep -E 
 `appstarter-init` logs `store holds <path>`. "this node will be behind"
 means the manifest names a node environment it could not fetch.
 
+**pilot runs from it.** `templates.rust-service.<name>.nixkube.package` runs
+that package under the scratch image. The pod is pinned to luna, and a
+nixkube CSI volume carries the closure. The template supplies what the image
+used to bake in:
+- a ConfigMap `<name>-nixkube-etc` with the base config, `passwd` and
+  `group`
+- `SSL_CERT_FILE` and `TZDIR` as store paths
+- `APP__APPLICATION__HOST` and `APP__WEB__DIR`
+
+What this changes for pilot:
+- **Rollout:** pilot's package is `self.inputs.pilot.packages.x86_64-linux.api`,
+  the same as cerberus runs. The pod rolls, and `serve` migrates, whenever
+  its store paths move in the render:
+  - `nix flake update pilot`;
+  - any move of pilot's other inputs (crane, rust-overlay, template);
+  - any move of the root `nixpkgs`. pilot follows it, and it also gives
+    `SSL_CERT_FILE` and `TZDIR` (`pkgs.cacert`, `pkgs.tzdata`).
+
+  So every Machines cron lock PR that moves nixpkgs rolls pilot, as it rolls
+  cerberus. The owner accepted that. The render and `nixidyChecks` evaluate
+  the pilot flake, fetching it from forge.ugalabugala.org and its inputs from
+  GitHub, but build nothing (no import-from-derivation).
+- **ncps first:** the closure must be in ncps when Argo syncs. The Machines
+  run of a master push uploads it, with cerberus's toplevel. Until then the
+  new pod waits in ContainerCreating with a nixkube event, and the old pod
+  keeps serving.
+- **Rollback:** remove the `nixkube` block in `apps/fabricata/pilot`, and the
+  pod is the zot image `zot.<domain>/pilot/api` (HOM-121) at `tag` again,
+  which is the input's revision. That image exists for a revision after
+  8ef09ad only once pilot's CI publishes to zot (HOM-121 phase 2). Until
+  then, a rollback past 8ef09ad means setting `tag` by hand to a tag that
+  exists in zot.
+- **No second instance:** `serve` migrates at start and cannot be told not
+  to, so a second pilot on pg-pilot would be a second migrator.
+
+Check after a sync (read-only):
+
+```sh
+kubectl --context taghmata-ro -n pilot get pods -o wide        # on luna, 1/1
+kubectl --context taghmata-ro -n pilot get events --sort-by=.lastTimestamp | tail
+curl -fsS https://pilot.noosphere.uk/readyz
+```
+
 **Bump:**
 1. Read the changelog's "Not released" section between the two commits. It
    lists manual steps, such as replacing pods before an update.

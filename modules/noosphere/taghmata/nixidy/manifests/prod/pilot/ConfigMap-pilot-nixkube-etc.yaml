@@ -1,0 +1,73 @@
+apiVersion: v1
+data:
+  api.toml: |
+    # Committed defaults. Anything environment-specific belongs in api.<profile>.toml or in an
+    # APP__ environment variable; anything secret belongs only in the environment.
+
+    [application]
+    host = "127.0.0.1"
+    port = 5000
+
+    [database]
+    # NO DATABASE LOCATION HERE, deliberately. The base file is what the image bakes and what a
+    # deployment starts from, and a deployment supplies the location in one of two shapes: the
+    # structured fields (`host`, `port`, `username`, `database_name`, plus a password from
+    # `APP__DATABASE__PASSWORD`/`_FILE`) or one `url` (`APP__DATABASE__URL`/`_FILE` — CloudNativePG's
+    # `<cluster>-app` secret carries the whole thing under `uri`, and a NixOS host whose Postgres
+    # roles it manages itself can use a peer-auth socket URL such as
+    # `postgres:///counter?host=/run/postgresql`). The service refuses a configuration that sets
+    # both shapes, so a location committed here would make every URL deployment impossible.
+    #
+    # The local development location lives in `api.local.toml`, which devenv reads and the image
+    # does not bake. Only the pool size belongs here: it is a property of the process, not of
+    # which database it reaches.
+    max_connections = 10
+
+    [telemetry]
+    format = "pretty"
+    filter = "info,api=debug"
+
+    # Reflection answers with every service, method, message and field name in the schema, and
+    # asks for no credential. A development affordance: off here, on in api.local.toml only.
+    #
+    # Stated although the field already defaults to false — a reader should not have to know what
+    # serde does with an absent section to find out whether the schema is public. docs/adr/0019.
+    [reflection]
+    enabled = false
+
+    [auth]
+    # What a token's `aud` must contain: the OIDC client id the provider mints tokens for.
+    # Defaults to the product's name (versions.toml [publish].project); change it to match the
+    # client you registered.
+    #
+    # No `issuer` here, deliberately. It names a deployment, this file is baked into the
+    # image, and a service that starts without one refuses to (`AuthSettings::validate`),
+    # where a committed issuer would be one more value every environment inherits by accident.
+    # It arrives as APP__AUTH__ISSUER or APP__AUTH__ISSUER_FILE; `config/<name>.local.toml`
+    # carries the development one (`add-auth-oidc --issuer`).
+    audience = "pilot"
+
+    # OAuth2 scopes requested when a browser logs in. openid and profile are needed
+    # for the display name; offline_access keeps the session alive past the browser
+    # session (the refresh token is in an HttpOnly cookie).
+    scopes = ["openid", "profile", "email"]
+    # Optional `audience` parameter sent to the authorization endpoint.
+    # login_audience = "https://api.example.com"
+    # Required public browser origin, without a path, query or fragment.
+    # http is allowed only for localhost or 127.0.0.1 development origins.
+    # public_url = "https://app.example.com"
+    # Secret cookie encryption key: standard padded base64 of 32 random bytes.
+    # Generate with: openssl rand -base64 32
+    # Never commit the key. Supply APP__AUTH__COOKIE_KEY, or set
+    # APP__AUTH__COOKIE_KEY_FILE=/run/secrets/cookie-key to read its base64 text.
+  group: |
+    app:x:10001:
+  passwd: |
+    app:x:10001:10001:app:/nonexistent:/sbin/nologin
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/name: pilot
+  name: pilot-nixkube-etc
+  namespace: pilot
