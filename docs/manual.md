@@ -382,7 +382,8 @@ images without logging in to zot.
   annotations. Then run tofunix for the repo's secrets.
 - **Rotating one:** `clan vars generate terra --regenerate --generator zot-product-<p>`
   (or `zot-push-auth`). clan re-runs `zot-auth`, a dependent; the rest keep
-  their values.
+  their values. Commit, re-render, sync zot, then run tofunix: a product's
+  password is also its repo's `REGISTRY_PASSWORD`.
 - **Removing one:** drop it from `_products.nix`, delete
   `vars/shared/zot-product-<p>`, then
   `clan vars generate terra --regenerate --generator zot-auth`. After a removal
@@ -7805,6 +7806,9 @@ before you start the next.
      `tofunix-harbor-robot-<product>`, bump that robot's `secretVersion`
      (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
      keeps the old secret), then plan and apply.
+   - **zot product users** (`REGISTRY_PASSWORD`): regenerate
+     `zot-product-<product>`, then render, sync zot and apply
+     ([Zot push users](#zot-push-users)).
    - **`CI_PUSH_TOKEN`**:
      `nix run .#tofunix -- apply -replace=gitea_token.ci-bot-omnissiah`.
    - **`ADVISORY_PR_TOKEN`**:
