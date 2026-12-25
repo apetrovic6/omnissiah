@@ -4370,20 +4370,12 @@ curl -fsS https://pilot.noosphere.uk/readyz
    before the merge.
 6. The ArgoCD diff of `DaemonSet-nix-node.yaml` is the review.
 
-**Spike probes** (`apps/enginarium/nixkube-probes`, namespace `nixkube-test`,
-temporary). There are four Deployments on luna, with no database and no
-token:
-- `missing`: a store path no cache has. Expect ContainerCreating with a
-  nixkube event, and the other pods unaffected. Then build
-  `.#nixkube-probe-missing`, push it to ncps, and time the start.
-- `malformed`: not a store path.
-- `userns`: `hostUsers: false` on scratch.
-- `closure`: pilot's closure plus busybox. Check that
-  `kubectl -n nixkube-test exec deploy/closure -- ls /nix/store` lists only
-  those paths, and that writing there fails.
-
-To remove them, revert the app and re-render. Then the owner deletes
-namespace `nixkube-test`, because Argo orphans it.
+**Spike probes** (removed 2026-12-25, HOM-229). Four Deployments on luna in
+namespace `nixkube-test` checked a store path no cache has (ContainerCreating
+with a nixkube event, other pods unaffected), a malformed path,
+`hostUsers: false` on scratch, and that a closure pod sees only its own paths.
+All passed. To run them again, restore `apps/enginarium/nixkube-probes` from
+git history.
 
 **Remove**, in this order. Removing the Argo app orphans its objects, and
 nixkube's own `undeploy` mode is an unpinned cleanup DaemonSet: do not use it.
