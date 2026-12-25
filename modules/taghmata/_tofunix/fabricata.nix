@@ -4,13 +4,13 @@
 # Per product:
 #   - the repo on forge.ugalabugala.org (the cerberus Forgejo, where the template lives);
 #   - a Harbor project of the same name;
-#   - a project-scoped robot, `<product>-ci`, that pushes and pulls;
-#   - HARBOR_USERNAME/HARBOR_PASSWORD as REPO action secrets, which the template's publish step
-#     maps into `just publish::push`. Never user-level: those would reach the template repo.
-#   - REGISTRY_USERNAME/REGISTRY_PASSWORD, the same kind of REPO action secrets for zot: the
-#     product's zot push user `<product>-ci`, from the zot-product-<product> var
-#     (../reliquary/zot). HARBOR_* stay until the product publishes to zot (docs/manual.md
-#     "Zot push users").
+#   - a project-scoped robot, `<product>-ci`, that pushes and pulls. Nothing uses it since the
+#     products publish to zot; it and the project stay, read-only, until Harbor is retired
+#     (HOM-121 phase 2).
+#   - REGISTRY_USERNAME/REGISTRY_PASSWORD as REPO action secrets, which the template's publish
+#     step maps into `just publish::push`: the product's zot push user `<product>-ci`, from the
+#     zot-product-<product> var (../reliquary/zot; docs/manual.md "Zot push users"). Never
+#     user-level: those would reach the template repo.
 #   - for a product with `auth`, a public Pocket ID client named after the product.
 {
   config,
@@ -78,11 +78,7 @@ in
   );
 
   resource.forgejo_repository_actions_secret =
-    actionSecret "harbor-username" "HARBOR_USERNAME" (
-      name: ref.harbor_robot_account.${robot name}.full_name
-    )
-    // actionSecret "harbor-password" "HARBOR_PASSWORD" (name: relic (sops name) "robot_secret")
-    // actionSecret "registry-username" "REGISTRY_USERNAME" (name: relic (zot name) "username")
+    actionSecret "registry-username" "REGISTRY_USERNAME" (name: relic (zot name) "username")
     // actionSecret "registry-password" "REGISTRY_PASSWORD" (name: relic (zot name) "password");
 
   # A public OIDC client for each product with `auth`, client_id = the product name, so there is

@@ -4,8 +4,8 @@
 #   - reliquary/tofunix/product-robot-secrets.nix: one generated Harbor robot secret per product
 #   - reliquary/zot: one zot push user per product, `<product>-ci`, and its `<product>/**`
 #     repositories in zot (apps/scriptorium/zot)
-#   - _tofunix/fabricata.nix: the Forgejo repo on forge.ugalabugala.org, the Harbor project, the
-#     project-scoped robot, the repo's HARBOR_USERNAME/HARBOR_PASSWORD action secrets, its
+#   - _tofunix/fabricata.nix: the Forgejo repo on forge.ugalabugala.org, the Harbor project and
+#     project-scoped robot (unused, until Harbor is retired), the repo's
 #     REGISTRY_USERNAME/REGISTRY_PASSWORD action secrets (the zot user), and, for a product with
 #     `auth`, a public Pocket ID client
 #
