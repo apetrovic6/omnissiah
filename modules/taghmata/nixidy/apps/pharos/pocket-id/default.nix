@@ -58,7 +58,13 @@ in
           chart = charts.pocket-id.pocket-id;
           values = {
             appUrl = "https://id.${domain}";
-            replicaCount = 1;
+            # HA (HOM-230): every app's login goes through Pocket ID. Two
+            # replicas on different nodes (the chart spreads them by hostname)
+            # share the database and reach each other on UDP 1414 with mTLS
+            # keyed from ENCRYPTION_KEY. With more than one, the chart adds a
+            # PodDisruptionBudget of maxUnavailable 1. Up to 3 need no
+            # coordinator.
+            replicaCount = 2;
             image.tag = "v3.4.0";
 
             env = {
@@ -138,6 +144,49 @@ in
         # this digest alongside it when bumping Pocket ID.
         resources.deployments.pocket-id.spec.template.spec.containers.pocket-id.image =
           lib.mkForce "ghcr.io/pocket-id/pocket-id@sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d";
+
+        # Only Traefik reaches the HTTP port, so no other pod can hand Pocket
+        # ID a forged X-Forwarded-For (TRUST_PROXY is the whole pod network),
+        # and only the replicas reach each other's cluster port. Ingress
+        # only: egress stays open for Postgres, the upgrade tool and FIDO
+        # metadata downloads. Kubelet probes come from the node, which Calico
+        # lets through, as for kanidm's policy of the same shape.
+        resources.networkPolicies.pocket-id.spec =
+          let
+            pocketIdPods.matchLabels = {
+              "app.kubernetes.io/name" = "pocket-id";
+              "app.kubernetes.io/instance" = "pocket-id";
+            };
+          in
+          {
+            podSelector = pocketIdPods;
+            policyTypes = [ "Ingress" ];
+            ingress = [
+              {
+                from = [
+                  {
+                    namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "kube-system";
+                    podSelector.matchLabels."app.kubernetes.io/name" = "rke2-traefik";
+                  }
+                ];
+                ports = [
+                  {
+                    protocol = "TCP";
+                    port = 1411;
+                  }
+                ];
+              }
+              {
+                from = [ { podSelector = pocketIdPods; } ];
+                ports = [
+                  {
+                    protocol = "UDP";
+                    port = 1414;
+                  }
+                ];
+              }
+            ];
+          };
 
         # HOM-138: never both instances on one node (the template has no affinity option).
         resources.clusters.pg-pocket-id.spec.affinity.podAntiAffinityType = "required";
