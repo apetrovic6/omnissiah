@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - command:
-            - /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/bin/api
+            - /nix/store/757kmp7s0qnxjybsf2ymslj5c4gqj7xc-api-0.0.1/bin/api
             - serve
           env:
             - name: APP_CONFIG_DIR
@@ -38,11 +38,11 @@ spec:
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
             - name: APP__WEB__DIR
-              value: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/share/api/web
+              value: /nix/store/757kmp7s0qnxjybsf2ymslj5c4gqj7xc-api-0.0.1/share/api/web
             - name: SSL_CERT_FILE
-              value: /nix/store/nr953iiq928zxvrxf7p5zijjza5gvimi-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
+              value: /nix/store/26pphw33qzvs6yxxk4n85d61np4l5lxd-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
             - name: TZDIR
-              value: /nix/store/iwd7kh1qhwy4zchb8bgf8kv1jhhgl62c-tzdata-2026f/share/zoneinfo
+              value: /nix/store/8pqag725p81b3s3px1mds8nbpgl0b72c-tzdata-2026f/share/zoneinfo
           image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           livenessProbe:
             httpGet:
@@ -109,7 +109,7 @@ spec:
               subPath: api.toml
       initContainers:
         - command:
-            - /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/bin/api
+            - /nix/store/757kmp7s0qnxjybsf2ymslj5c4gqj7xc-api-0.0.1/bin/api
             - migrate
           env:
             - name: APP_CONFIG_DIR
@@ -125,11 +125,11 @@ spec:
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
             - name: APP__WEB__DIR
-              value: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1/share/api/web
+              value: /nix/store/757kmp7s0qnxjybsf2ymslj5c4gqj7xc-api-0.0.1/share/api/web
             - name: SSL_CERT_FILE
-              value: /nix/store/nr953iiq928zxvrxf7p5zijjza5gvimi-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
+              value: /nix/store/26pphw33qzvs6yxxk4n85d61np4l5lxd-nss-cacert-3.131.1/etc/ssl/certs/ca-bundle.crt
             - name: TZDIR
-              value: /nix/store/iwd7kh1qhwy4zchb8bgf8kv1jhhgl62c-tzdata-2026f/share/zoneinfo
+              value: /nix/store/8pqag725p81b3s3px1mds8nbpgl0b72c-tzdata-2026f/share/zoneinfo
           image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           name: migrate
           securityContext:
@@ -197,7 +197,7 @@ spec:
             driver: nixkube
             readOnly: true
             volumeAttributes:
-              x86_64-linux: /nix/store/fgkxrs7fkzbzpys1czm4qwppn07d6xr3-api-0.0.1
+              x86_64-linux: /nix/store/757kmp7s0qnxjybsf2ymslj5c4gqj7xc-api-0.0.1
           name: nix
         - configMap:
             defaultMode: 292

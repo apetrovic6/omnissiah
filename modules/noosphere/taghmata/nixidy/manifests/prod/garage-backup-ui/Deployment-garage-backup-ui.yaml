@@ -5,8 +5,8 @@ metadata:
     app.kubernetes.io/instance: garage-backup-ui
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: garage-ui
-    app.kubernetes.io/version: v0.15.0
-    helm.sh/chart: garage-ui-0.15.0
+    app.kubernetes.io/version: v0.15.1
+    helm.sh/chart: garage-ui-0.15.1
   name: garage-backup-ui
   namespace: garage-operator
 spec:
@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 3338892d8060532095cdc73a362af3be8ab8b13d9487786829453004e7fa0ebe
+        checksum/config: fa16568f89ea08e607ca94eff4aeffbc6b5b99cd540f20c03bf1cf25f0adc7e9
       labels:
         app.kubernetes.io/instance: garage-backup-ui
         app.kubernetes.io/name: garage-ui
@@ -55,7 +55,7 @@ spec:
                 secretKeyRef:
                   key: client-secret
                   name: garage-backup-ui-oidc-secret
-          image: noooste/garage-ui:v0.15.0
+          image: noooste/garage-ui:v0.15.1
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3

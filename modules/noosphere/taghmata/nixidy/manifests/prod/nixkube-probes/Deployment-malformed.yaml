@@ -20,7 +20,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - command:
-            - /nix/store/w81jg4gzr2dp0jiqchrais6qfl9a8kg9-busybox-1.37.0/bin/sleep
+            - /nix/store/shk3f3kjy4072i704127dnzi1gx18ihz-busybox-1.37.0/bin/sleep
             - infinity
           image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           name: probe
