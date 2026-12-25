@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: pocket-id
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: pocket-id
+    app.kubernetes.io/version: 3.4.0
+    helm.sh/chart: pocket-id-3.4.0
+  name: pocket-id
+  namespace: pocket-id
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: pocket-id
+      app.kubernetes.io/name: pocket-id
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: pocket-id
+        app.kubernetes.io/name: pocket-id
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: APP_URL
+              value: https://id.noosphere.uk
+            - name: HA_ENABLED
+              value: "true"
+            - name: CLUSTER_ADDRESS
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: ANALYTICS_DISABLED
+              value: "true"
+            - name: AUDIT_LOG_RETENTION_DAYS
+              value: "7"
+            - name: FILE_BACKEND
+              value: database
+            - name: TRUST_PROXY
+              value: 10.42.0.0/16
+            - name: TZ
+              value: Europe/Zagreb
+            - name: VERSION_CHECK_DISABLED
+              value: "true"
+            - name: DB_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: pg-pocket-id-app
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: encryption-key
+                  name: pocket-id-encryption-key
+          image: ghcr.io/pocket-id/pocket-id@sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+          name: pocket-id
+          ports:
+            - containerPort: 1411
+              name: http
+              protocol: TCP
+            - containerPort: 1414
+              name: cluster
+              protocol: UDP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 5m
+              memory: 48Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /app/data
+              name: data
+            - mountPath: /app/cache
+              name: cache
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: pocket-id
+              app.kubernetes.io/name: pocket-id
+          maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      volumes:
+        - emptyDir: {}
+          name: data
+        - emptyDir: {}
+          name: cache
+        - emptyDir: {}
+          name: tmp

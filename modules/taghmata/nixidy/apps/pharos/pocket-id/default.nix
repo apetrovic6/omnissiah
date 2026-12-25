@@ -1,8 +1,13 @@
-{ ... }: {
+{ self, ... }:
+let
+  nixidy = self.inputs.nixidy;
+in
+{
   nixidy.envs.prod.apps.pocket-id =
     {
       charts,
       config,
+      lib,
       vars,
       ingressAnnotations,
       ...
@@ -46,40 +51,52 @@
         };
 
         helm.releases.pocket-id = {
-          chart = charts.anza-labs.pocket-id;
+          chart = charts.pocket-id.pocket-id;
           values = {
+            appUrl = "https://id.${domain}";
             replicaCount = 1;
-            host = "id.${domain}";
+            image.tag = "v3.4.0";
 
-            pocketID.image = {
-              tag = "v2.19.3";
+            env = {
+              # Read the client IP from X-Forwarded-For only on requests from
+              # the pod network, where the rke2-traefik pods are (they are not
+              # hostNetwork). Traefik trusts no forwarded headers itself, so it
+              # replaces whatever a client sends. "true" would trust any peer,
+              # which the v3.4.0 chart and docs advise against.
+              TRUST_PROXY = "10.42.0.0/16";
+              FILE_BACKEND = "database";
+              AUDIT_LOG_RETENTION_DAYS = "7";
+              VERSION_CHECK_DISABLED = "true";
+              ANALYTICS_DISABLED = "true";
+              TZ = "Europe/Zagreb";
             };
 
-            # 7-day usage: memory p95 34.4 Mi / max 46.9 Mi, CPU p90 0.0011
-            # cores. Request keeps it out of BestEffort; no CPU limit.
-            pocketID.resources.requests = {
+            extraEnv = [
+              {
+                name = "DB_CONNECTION_STRING";
+                valueFrom.secretKeyRef = {
+                  name = "${db-cluster-name}-app";
+                  key = "uri";
+                };
+              }
+              {
+                name = "ENCRYPTION_KEY";
+                valueFrom.secretKeyRef = {
+                  name = "pocket-id-encryption-key";
+                  key = "encryption-key";
+                };
+              }
+            ];
+
+            resources.requests = {
               cpu = "5m";
               memory = "48Mi";
             };
 
-            config = {
-              create = true;
-              ui = {
-                settings = {
-                  app = {
-                    emailsVerified = true;
-                  };
-                };
-              };
-            };
-
-            secret = {
-              create = false;
-              name = "${db-cluster-name}-app";
-            };
-
             ingress = {
               enabled = true;
+              className = "traefik";
+              tlsSecretName = "pocket-id-tls";
               annotations = ingressAnnotations {
                 entrypoints = "web,websecure";
                 protect = true;
@@ -93,38 +110,14 @@
                   category = "platform";
                 };
               };
-
-              className = "traefik";
-              host = "id.${domain}";
-              paths = [
-                {
-                  path = "/";
-                  pathType = "Prefix";
-                }
-              ];
-              tls = [
-                {
-                  secretName = "pocket-id-tls";
-                  hosts = [ "id.${domain}" ];
-                }
-              ];
             };
-
-            timeZone = "Europe/Zagreb";
           };
         };
 
-        resources.statefulSets.pocket-id.spec.template.spec.containers.pocket-id.env = {
-          DB_CONNECTION_STRING.valueFrom.secretKeyRef = {
-            name = "${db-cluster-name}-app";
-            key = "uri";
-          };
-          ENCRYPTION_KEY.valueFrom.secretKeyRef = {
-            name = "pocket-id-encryption-key";
-            key = "encryption-key";
-          };
-          AUDIT_LOG_RETENTION_DAYS.value = "7";
-        };
+        # The chart cannot pin a digest. Keep image.tag for Renovate and update
+        # this digest alongside it when bumping Pocket ID.
+        resources.deployments.pocket-id.spec.template.spec.containers.pocket-id.image =
+          lib.mkForce "ghcr.io/pocket-id/pocket-id@sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d";
 
         # HOM-138: never both instances on one node (the template has no affinity option).
         resources.clusters.pg-pocket-id.spec.affinity.podAntiAffinityType = "required";
@@ -208,6 +201,24 @@
         cluster = "backup";
         accessKeyId = "GK19ff07aa5a331260156e67d7";
         secret.namespace = "pocket-id";
+      };
+    };
+
+  perSystem =
+    { pkgs, ... }:
+    let
+      nixidyLib = import "${nixidy}/lib" {
+        inherit pkgs;
+        kubelib = nixidy.inputs.nix-kube-generators;
+      };
+    in
+    {
+      nixidy.charts."pocket-id/pocket-id" = nixidyLib.helm.downloadHelmChart {
+        repo = "oci://ghcr.io/pocket-id/charts";
+        chart = "pocket-id";
+        version = "3.4.0";
+        # Recursive Nix hash of the unpacked chart, not the OCI layer digest.
+        chartHash = "sha256-YDi/KTrcdzs5zoQLvShmTJ3AIoZEx7IKgMHz0Dt7/lI=";
       };
     };
 }

@@ -16,7 +16,8 @@ metadata:
     app.kubernetes.io/instance: pocket-id
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: pocket-id
-    helm.sh/chart: pocket-id-2.3.1
+    app.kubernetes.io/version: 3.4.0
+    helm.sh/chart: pocket-id-3.4.0
   name: pocket-id
   namespace: pocket-id
 spec:
@@ -29,7 +30,7 @@ spec:
               service:
                 name: pocket-id
                 port:
-                  number: 80
+                  name: http
             path: /
             pathType: Prefix
   tls:
