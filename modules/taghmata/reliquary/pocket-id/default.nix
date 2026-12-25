@@ -9,7 +9,7 @@
 
       # Pocket ID's STATIC_API_KEY (HOM-230): an admin API key that belongs
       # to no user and never expires, for tofunix. Unlike the personal key it
-      # replaces (tofunix-pocketid-secret), it can't expire into 401s on
+      # replaced (tofunix-pocketid-secret, removed), it can't expire into 401s on
       # every pocketid_* resource. It holds every admin permission and skips
       # the passkey check, so treat it like a root password.
       #

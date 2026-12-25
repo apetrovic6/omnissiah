@@ -17,9 +17,6 @@ in
     forgejo_nix_secrets.generator = "tofunix-forgejo-nix-secret";
     github_secrets.generator = "tofunix-github-secret";
     secrets.generator = "tofunix-harbor-secrets";
-    # The personal key tofu used on Pocket ID v2. Unused since the static
-    # key below; kept for one cycle as a fallback, then removed (HOM-230).
-    pocket_api_key.generator = "tofunix-pocketid-secret";
     # Pocket ID's STATIC_API_KEY, the SopsSecret the pod also reads.
     pocket_static_key.generator = "pocket-id-static-api-key";
     synology_secrets = {
