@@ -1164,6 +1164,10 @@ let
           description = "ClientConfig configures the HTTP client used to fetch the JWKS from the JWKS URL or the trusted issuers.";
           type = (types.nullOr (submoduleOf "hub.traefik.io.v1alpha1.APIAuthSpecJwtClientConfig"));
         };
+        "forwardContextKeys" = mkOption {
+          description = "ForwardContextKeys specifies request context keys to fill with claim values, for the middlewares that follow.";
+          type = (types.nullOr (types.attrsOf types.str));
+        };
         "forwardHeaders" = mkOption {
           description = "ForwardHeaders specifies additional headers to forward with the request.";
           type = (types.nullOr (types.attrsOf types.str));
@@ -1202,10 +1206,15 @@ let
             types.nullOr (types.listOf (submoduleOf "hub.traefik.io.v1alpha1.APIAuthSpecJwtTrustedIssuers"))
           );
         };
+        "userIdClaim" = mkOption {
+          description = "UserIDClaim is the name of the claim holding the identifier of the user.\nThis identifier, if provided, will be used in the metrics.";
+          type = (types.nullOr types.str);
+        };
       };
 
       config = {
         "clientConfig" = mkOverride 1002 null;
+        "forwardContextKeys" = mkOverride 1002 null;
         "forwardHeaders" = mkOverride 1002 null;
         "jwksFile" = mkOverride 1002 null;
         "jwksUrl" = mkOverride 1002 null;
@@ -1215,6 +1224,7 @@ let
         "tokenNameClaim" = mkOverride 1002 null;
         "tokenQueryKey" = mkOverride 1002 null;
         "trustedIssuers" = mkOverride 1002 null;
+        "userIdClaim" = mkOverride 1002 null;
       };
 
     };
