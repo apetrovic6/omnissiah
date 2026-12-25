@@ -52,6 +52,9 @@
     # would stop matching the account.
     display_name = "${relic "pocket_owner_user" "first_name"} ${relic "pocket_owner_user" "last_name"}";
     email_verified = true;
+    # The UI language. Left unset, the provider clears it (v3 plan, 2026-12-25)
+    # and the UI follows the browser instead.
+    locale = "en";
     is_admin = true;
     disabled = false;
     groups = [
