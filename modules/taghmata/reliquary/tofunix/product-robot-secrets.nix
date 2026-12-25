@@ -1,6 +1,6 @@
-# One generated secret per Harbor push robot. Fabricata also wires each
-# product's robot into its repo's HARBOR_PASSWORD action secret. DAViCal has
-# no forge wiring: its image is pushed by the cutover operator.
+# One generated secret per Harbor push robot. No repo gets it any more: the
+# products publish to zot (HOM-121), and the robots stay until Harbor is
+# retired. DAViCal has no forge wiring: its image is pushed by the cutover operator.
 #
 # A sops-encrypted YAML file that the tofunix sops provider decrypts, so the var file itself
 # is not a clan secret.

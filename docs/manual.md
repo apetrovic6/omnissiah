@@ -7999,8 +7999,9 @@ before you start the next.
    7-day lifecycle: wait 7 days, or empty the bucket.
 9. **Repository Actions secrets** (plan D10). Jobs on the persistent
    runners could read these too. Rotate the write-capable ones:
-   - **Harbor robots** (`HARBOR_PASSWORD`): regenerate
-     `tofunix-harbor-robot-<product>`, bump that robot's `secretVersion`
+   - **Harbor robots**: no repository holds them any more (HOM-121 O6).
+     If one is ever rotated: regenerate `tofunix-harbor-robot-<product>`,
+     bump that robot's `secretVersion`
      (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
      keeps the old secret), then plan and apply.
    - **zot product users** (`REGISTRY_PASSWORD`): regenerate
@@ -8619,10 +8620,10 @@ get 3 h on Cerberus (6 h after PR 11) and 6 h on noosphere. A slot allows
 | Repo (id) | Workflow / job | Label | Trigger | Host credentials or egress it uses | In a slot, untrusted |
 |---|---|---|---|---|---|
 | uga rust-app-template (9) | ci `ci-pure`, `ci-android` | `nix` | push master, PR | ncps upload | degrades: no upload |
-| | ci `ci-impure` | `nix-vm` | push master, PR | sccache (round trips), ncps upload; `publish` skips (no HARBOR_* here) | degrades: compiles uncached, no upload |
+| | ci `ci-impure` | `nix-vm` | push master, PR | sccache (round trips), ncps upload; `publish` skips (no REGISTRY_* here) | degrades: compiles uncached, no upload |
 | | advisories | `nix` | cron 06:17, dispatch | `ADVISORY_PR_TOKEN` (repo secret, push to the forge), sccache | degrades: full template compile uncached (≈11 min measured) |
 | uga pilot (30) | ci `ci-pure`, `ci-android` | `nix` | push master, PR | ncps upload | degrades |
-| | ci `ci-impure` | `nix` | push master, PR | **Harbor**: `publish` with HARBOR_* (set by tofunix, `_tofunix/fabricata.nix`), ncps upload | **breaks on master**: Caddy's 403 for `harbor.noosphere.uk` |
+| | ci `ci-impure` | `nix` | push master, PR | **zot**: `publish` with REGISTRY_* (set by tofunix, `_tofunix/fabricata.nix`), ncps upload | **breaks on master**: Caddy's 403 for `zot.noosphere.uk` |
 | | advisories | `nix` | cron, dispatch | `ADVISORY_PR_TOKEN` | degrades |
 | uga fishing (8) | ci | `nix` | push master, PR | `REGISTRY_TOKEN` to `vars.REGISTRY` (the forge registry), ncps upload | degrades; breaks if `REGISTRY` is not a forge |
 | uga nopresh (7) | build-and-push | `nix` | push master | `REGISTRY_TOKEN` to the forge registry, ncps upload | degrades |
@@ -8630,7 +8631,7 @@ get 3 h on Cerberus (6 h after PR 11) and 6 h on noosphere. A slot allows
 | uga omnissiah (1) | machines `update` | `nix-planner` (HOM-215) | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 120 min | must not land on a std `nix` slot: **asserted** |
 | | machines `manifests`/`build` | `nix-machines` (PR 11) | cron, dispatch | AGit PRs as ci-bot (`CI_PUSH_TOKEN`), ntfy, ncps; 60/350 min | must not land: **asserted** |
 | noo auspex (221) | ci `ci-pure` | `nix` | push master, PR | ncps upload | degrades |
-| | ci `ci-impure` | `nix` | push master, PR | ncps upload; `publish` skips unless HARBOR_* are set by hand (auspex is not in `_products.nix`) | degrades |
+| | ci `ci-impure` | `nix` | push master, PR | ncps upload; `publish` skips unless REGISTRY_* are set by hand (auspex is not in `_products.nix`) | degrades |
 | | advisories | `nix` | cron, dispatch | `ADVISORY_PR_TOKEN` (forge.noosphere.uk) | degrades |
 | noo mushroom-farmer (188) | ci | `nix` | push master, PR | ncps upload (its comment relies on it), artifacts to the forge | degrades: Godot exports rebuilt each run |
 
