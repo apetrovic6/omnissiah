@@ -231,6 +231,9 @@ in
         oidc_verify_cert   = true
         oidc_auto_onboard  = true
         oidc_user_claim    = "preferred_username"
+        # Pushes, deletes and GC refused; pulls still work. Harbor is being
+        # retired: everything publishes to zot (HOM-121).
+        read_only          = true
       })}'';
   };
 }
