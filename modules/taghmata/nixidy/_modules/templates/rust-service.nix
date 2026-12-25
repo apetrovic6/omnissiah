@@ -1,4 +1,4 @@
-# A service built by rust-app-template, run from its Harbor image.
+# A service built by rust-app-template, run from its image in zot.
 #
 # The image contract is fixed by the template's pipeline (and checked there by
 # `<svc>-image-validate`): entrypoint `/bin/<bin> serve`, uid/gid 10001, the base config baked
@@ -37,7 +37,7 @@ in
 
       image = mkOption {
         type = types.str;
-        example = "harbor.noosphere.uk/pilot/api";
+        example = "zot.noosphere.uk/pilot/api";
         description = "Image repository, without a tag.";
       };
 

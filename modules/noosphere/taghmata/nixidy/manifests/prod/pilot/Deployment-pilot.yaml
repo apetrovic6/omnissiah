@@ -28,7 +28,7 @@ spec:
               value: https://pilot.noosphere.uk
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
-          image: harbor.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
+          image: zot.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
           livenessProbe:
             httpGet:
               path: /healthz
@@ -89,7 +89,7 @@ spec:
               value: https://pilot.noosphere.uk
             - name: APP__DATABASE__URL_FILE
               value: /run/secrets/database/uri
-          image: harbor.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
+          image: zot.noosphere.uk/pilot/api:8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322
           name: migrate
           securityContext:
             allowPrivilegeEscalation: false

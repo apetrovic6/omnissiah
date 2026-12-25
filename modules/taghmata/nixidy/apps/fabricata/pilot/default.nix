@@ -1,5 +1,5 @@
 # The M1 pilot: a rust-app-template product (forge.ugalabugala.org/manjo/pilot), run from its
-# Harbor image. It is the canary for template bumps, and holds no real data.
+# image in zot. It is the canary for template bumps, and holds no real data.
 #
 # A rollout is a change to `tag` (the product's git revision, which its CI tags the image
 # with), then a re-render from a clean worktree.
@@ -100,7 +100,7 @@
 
         templates.rust-service.pilot = {
           inherit namespace;
-          image = "harbor.${domain}/pilot/api";
+          image = "zot.${domain}/pilot/api";
           tag = "8ef09ad890c8fca6d8e8f443bb9f141bdf0d8322";
           database.cluster = "pg-pilot";
           host = "pilot.${domain}";
