@@ -4,6 +4,14 @@
 
     nixpkgs-stable.url = "github:nixos/nixpkgs?ref=nixos-26.05";
 
+    # devenv 2.4.0 doesn't build on nixpkgs cdaea04 (its Nix fork's
+    # git-utils.cc no longer compiles against nixpkgs' libgit2; still so on
+    # master, 2026-12-25). This is the last nixpkgs where it builds, and its
+    # devenv is on cache.nixos.org. Only overlays.devenv-pin reads it, and the
+    # rev in the URL keeps `nix flake update` from moving it. Drop the input and
+    # the overlay once nixpkgs' devenv builds again.
+    nixpkgs-devenv.url = "github:nixos/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
+
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";

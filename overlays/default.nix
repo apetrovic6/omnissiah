@@ -53,6 +53,12 @@
   # nixpkgs removed on 2026-09-15 (Go 1.25 EOL). Upstream has not bumped it
   # yet, and it comes in transitively via clan-core, so shim the alias back.
   # Drop this once sops-nix builds with a current Go.
+  # devenv from the pinned nixpkgs-devenv input, until nixpkgs' own builds again
+  # (flake.nix, `nixpkgs-devenv`).
+  flake.overlays.devenv-pin = final: _prev: {
+    devenv = self.inputs.nixpkgs-devenv.legacyPackages.${final.stdenv.hostPlatform.system}.devenv;
+  };
+
   flake.overlays.go125-shim = final: _prev: {
     buildGo125Module = final.buildGo126Module;
   };

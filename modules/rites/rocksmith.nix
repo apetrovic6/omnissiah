@@ -179,6 +179,9 @@
             })
           ];
         };
+      patchRocksmithMetadataFix = _final: prev: {
+        patch-rocksmith = prev.patch-rocksmith.overridePythonAttrs { dontCheckPythonMetadata = true; };
+      };
     in
     {
       imports = [
@@ -187,8 +190,25 @@
       ];
 
       config = lib.mkMerge [
+        # nixpkgs' new pythonMetadataCheckPhase (2026-12) fails patch-rocksmith:
+        # its pname doesn't match the project name in the upstream metadata.
+        # After the nixos-rocksmith overlay, which defines the package, on the
+        # NixOS pkgs and, as upstream does, on Home Manager's own pkgs when it
+        # doesn't use the global ones.
+        { nixpkgs.overlays = lib.mkAfter [ patchRocksmithMetadataFix ]; }
+
         (lib.optionalAttrs (options ? home-manager) {
-          home-manager.sharedModules = [ rocksmithHmModule ];
+          home-manager.sharedModules = [
+            rocksmithHmModule
+            (
+              { osConfig, ... }:
+              {
+                nixpkgs.overlays = lib.mkIf (!(osConfig.home-manager.useGlobalPkgs or false)) (
+                  lib.mkAfter [ patchRocksmithMetadataFix ]
+                );
+              }
+            )
+          ];
         })
 
         {

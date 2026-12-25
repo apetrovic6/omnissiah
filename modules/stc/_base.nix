@@ -32,6 +32,7 @@
 
       nixpkgs.overlays = [
         self.overlays.go125-shim
+        self.overlays.devenv-pin
       ];
 
       environment.systemPackages = with pkgs; [
