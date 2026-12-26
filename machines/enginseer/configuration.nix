@@ -136,6 +136,8 @@ in
       server =
         lib.concatMap (zone: map (resolver: "/${zone}/${resolver}") self.lib.lan.resolvers) [
           self.lib.lab.domain
+          # <host>.omnissiah.internal, k8s.… (the kubeconfigs' API server) among them.
+          self.lib.lan.domain
           "noosphere.uk"
           "keksic.xyz"
         ]
