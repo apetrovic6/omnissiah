@@ -5438,7 +5438,8 @@ the ruleset is built so that no apply can cut tofu off halfway:
 - DNS remote requests, IPv6, UPnP or MAC WinBox change.
 
 The check is `network/check-firewall.jq`. `network/check-lan.jq` checks the LAN
-address, ether1's DHCP client and the DHCP server ([Cutover plan
+address, ether1's DHCP client and the DHCP server, `network/check-wan.jq` the
+PPPoE connection ([Cutover plan
 (HOM-95)](#cutover-plan-hom-95)).
 
 **First apply, from the workstation on ether2:**
@@ -5593,37 +5594,61 @@ Longhorn by name. What it left for the cutover:
 
 **The switches,** in `modules/taghmata/_tofunix/network/`, all `false` today.
 The check refuses the LAN address together with ether1's DHCP client, and DHCP
-without the LAN address.
+or PPPoE without the LAN address.
 
 | Switch | File | Plan when turned on (the reverse when turned off) |
 |---|---|---|
 | `lanActive` | `lan.nix` | 2 to change: `routeros_ip_dhcp_client.ether1` `disabled` false -> true, `routeros_ip_address.lan` true -> false |
 | `dhcpActive` | `dhcp.nix` | 1 to change: `routeros_ip_dhcp_server.lan` `disabled` true -> false |
 | `wifiActive` | `wifi.nix` | 2 to change: `routeros_wifi.wifi1` and `wifi2` `disabled` true -> false |
-| `wanActive` | `wan.nix` | not written yet; its PR waits for HT's answers |
+| `wanActive` | `wan.nix` | 1 to change: `routeros_interface_pppoe_client.wan` `disabled` true -> false |
 
 Every plan also says 0 to add and 0 to destroy. **Stop on anything else.**
 192.168.88.1 stays on the hAP throughout: tofu works through it, forwards and
 back. It is removed only after the real cutover.
 
+##### PPPoE, applied while off
+
+As soon as HT has given the login, days before the cutover, so that a value the
+router rejects shows up early:
+
+1. In `wan.nix`, set `vlanId` and `mtu` to HT's answers. Null means no VLAN.
+   If the MTU isn't 1492, also change the ping test in step 7 of the cutover
+   day: its size is the MTU minus 28.
+2. Generate the var, before the merge: without it every `tofunix.network` plan
+   fails, and the next deploy of a fabricator prompts for it. Copy the login to
+   the offline kit.
+
+   ```sh
+   nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret
+   ```
+3. Plan. It must show 3 to add, 0 to change, 0 to destroy:
+   `routeros_ppp_profile.wan`, `routeros_interface_pppoe_client.wan`
+   (disabled) and `routeros_interface_list_member.wan_pppoe`. With a VLAN 4: also
+   `routeros_interface_vlan.wan`, which is on from the start, because the
+   cutover scans it before `wanActive`.
+4. Apply, then `plan` until "No changes".
+
+The router's clock comes from MikroTik's cloud (`update-time: yes` in
+`/ip cloud print`, the default, not in tofu), so it doesn't need the HT box.
+That works only while `/system ntp client` is disabled, as it is.
+
 ##### Before the rehearsal
 
-1. Settle the Wi-Fi coverage without the HT box and its extenders, with the
-   hAP where it will stay.
-2. List what is plugged into the HT box. The cluster machines share one
+1. List what is plugged into the HT box. The cluster machines share one
    switch, so only that switch's uplink moves (or the powerline adapter, if
    that is what connects it), and the nodes keep seeing each other. A node
    cabled straight to the box would lose the others while it moves: etcd can
    lose quorum, Longhorn and NFS stall. The hAP has four LAN ports, ether2 to
    ether5, and enginseer needs one.
-3. The hAP's ether1 is on the HT box's LAN (directly, or through the cluster
+2. The hAP's ether1 is on the HT box's LAN (directly, or through the cluster
    switch), enginseer in ether2.
    `nix run .#tofunix.network -- plan` must still say "No changes".
-4. Save the router's config off the router: `/export file=before-cutover`,
+3. Save the router's config off the router: `/export file=before-cutover`,
    then download it from Files in WebFig. Don't commit it: it leaves out
    passwords, but names the Wi-Fi. The `tofu` user and the certificates are
    not in it.
-5. On enginseer, build every state that will be applied, since there is no
+4. On enginseer, build every state that will be applied, since there is no
    internet later. In a clean checkout of master:
 
    ```sh
@@ -5637,7 +5662,7 @@ back. It is removed only after the real cutover.
 
    Don't collect garbage before the day. Without internet, use
    `nix run --offline .#tofunix.network -- …`.
-6. Have this page readable offline, on a device that needs no network.
+5. Have this page readable offline, on a device that needs no network.
 
 ##### Rehearsal: the home side, without HT
 
@@ -5694,6 +5719,12 @@ of the house keeps its internet, telephone and MAXtv.
     | `ls` in an NFS mount | answers |
     | `resolvectl query k8s.omnissiah.internal` on a Wi-Fi laptop | 192.168.1.12 |
     | `https://forge.ugalabugala.org` at home | opens |
+    | Wi-Fi in every room the HT box and the extenders reach today | good enough to use |
+
+    **The last row must pass, with the hAP where it will stay, before a cutover
+    day is set:** from then on, the
+    HT box's Wi-Fi and probably the extenders are gone. If it fails, add access
+    points and rehearse again.
 
     **Expected to fail without internet:** public names, everything through
     the VPS (newt, the Pangolin VPN, `id.ugalabugala.org`), access from
@@ -5746,13 +5777,25 @@ plan shows only that client; apply, and `plan` until "No changes".
 ##### Cutover day
 
 Only when the rehearsal went well, `wan.nix` is merged and applied while off,
-and its login is in the offline kit (docs/runbooks/bootstrap.md). Build the
-states with `wanActive` too, as above.
+and its login is in the offline kit (docs/runbooks/bootstrap.md). WAN comes on
+before Wi-Fi here, a state the rehearsal never builds. On enginseer, in a clean
+checkout of master:
+
+```sh
+cd modules/taghmata/_tofunix/network
+nix build --no-link .#tofunix.network
+sed -i 's/^  lanActive = false;/  lanActive = true;/' lan.nix && nix build --no-link .#tofunix.network
+sed -i 's/^  dhcpActive = false;/  dhcpActive = true;/' dhcp.nix && nix build --no-link .#tofunix.network
+sed -i 's/^  wanActive = false;/  wanActive = true;/' wan.nix && nix build --no-link .#tofunix.network
+sed -i 's/^  wifiActive = false;/  wifiActive = true;/' wifi.nix && nix build --no-link .#tofunix.network
+git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
+```
 
 1. Call HT first: can they switch today, when, and until when can they undo
    it? Keep a charged phone with mobile data and their number at hand.
-2. Repeat the rehearsal up to `dhcpActive`, checks included. **Leave
-   `wifiActive` off:** the HT box's Wi-Fi stays on until bridge mode.
+2. Repeat the rehearsal up to `dhcpActive`, with its checks except the two that
+   need Wi-Fi (the laptop, and the rooms). **Leave `wifiActive` off:** the HT
+   box's Wi-Fi stays on until bridge mode.
 3. **Nothing is plugged into the HT box's LAN ports** (MAXtv's box as HT says).
    Turn the extenders off. Have HT switch it to bridge mode.
 4. Only once HT confirms it: connect the bridged port to ether1. With the hAP
@@ -5767,11 +5810,20 @@ states with `wanActive` too, as above.
    ```
 
    One must appear. If none does, check bridge mode, the port and the VLAN
-   with HT before going on. If HT requires a VLAN, scan on the VLAN interface.
+   with HT before going on. If HT requires a VLAN, scan `vlan-wan` instead.
    For comparison: on 2026-12-26, with the box in router mode, the scan found
    nothing.
 6. `wanActive = true`, plan, apply. The PPPoE client must be connected with a
-   public address; 100.64.0.0/10 means carrier NAT.
+   public address; 100.64.0.0/10 means carrier NAT:
+
+   ```
+   /interface pppoe-client monitor pppoe-wan once
+   /log print where topics~"pppoe"
+   ```
+
+   If a server answers but the login fails, wait a few minutes and read the
+   log again before suspecting the login: HT may still hold the box's old
+   session.
 7. From phalanx: `ping 1.1.1.1`, `ping -M do -s 1464 1.1.1.1` (MTU 1492), and a
    large HTTPS download. If only small pings answer, the MTU is wrong.
    Then restart newt, as on the way back from the rehearsal.
@@ -5780,7 +5832,7 @@ states with `wanActive` too, as above.
 
    | Check | Expect |
    |---|---|
-   | the rehearsal's table | as before |
+   | the rehearsal's table, Wi-Fi checks included | as before |
    | `https://forge.ugalabugala.org` on a phone with mobile data | opens: newt reconnected |
    | Pangolin VPN on that phone | reaches a LAN service |
    | `wg show offsite-mon latest-handshakes` on servitor | recent; the watchdog needs up to 10 minutes |
@@ -5788,12 +5840,14 @@ states with `wanActive` too, as above.
    | `/log print where message~"wan-in-drop"` | lines within minutes: the hAP is on the open internet |
 10. Commit all four switches, open the PR and merge it. **An apply from a
     checkout without them undoes the cutover.** Remove the CI pause file.
+    Merge #588 (the dashboard's router tile over https); if the cutover is
+    undone later, revert it.
 
 *If PPPoE doesn't connect*, don't undo anything at once: the LAN and Wi-Fi work
 on the hAP without internet. Check the login, VLAN and port with HT. Only if
 they can't solve it in the agreed time: unplug ether1, have HT take the box out
 of bridge mode, and go back as in the rehearsal. `wanActive` goes to `false`
-in the same apply as the others.
+in the same apply as the others: 6 to change, or 4 if Wi-Fi was never on.
 
 ##### servitor on the cutover day
 
