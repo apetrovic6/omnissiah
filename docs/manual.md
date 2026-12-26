@@ -5075,6 +5075,36 @@ import blocks adopt the lists again, and tofu recreates its rules.
 
 MAXtv (VLAN 1500, IGMP proxy) waits for the HT call.
 
+#### Wi-Fi (HOM-95)
+
+`network/wifi.nix` declares the hAP's two radios, `wifi1` (5 GHz) and `wifi2`
+(2.4 GHz), as one network with WPA2/WPA3 and 802.11r. It is **staged off**
+(`wifiActive = false`): until the cutover the hAP's DHCP server is disabled,
+so a client that joined would get no address.
+
+The name and the passphrase are the `tofunix-wifi-secret` var, because the
+repository is public and home SSIDs are mapped to addresses. Use the current
+network's name and passphrase and every device moves over by itself when the HT
+box's Wi-Fi goes off. Generate the var before the merge: without it every
+`tofunix.network` plan fails, and the next deploy of a fabricator prompts for
+it.
+
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-wifi-secret
+```
+
+First plan: 2 imports (`routeros_wifi.wifi1` and `wifi2`), each with an
+in-place change, and 0 to add or destroy. It turns off defconf's `MikroTik-…`
+network.
+
+**At the cutover**, after the DHCP switch above: set `wifiActive = true;`. The
+plan must show only `disabled` true -> false on the two radios. Turn the HT
+box's Wi-Fi off first if both use the same name, or clients may stay on it.
+5 GHz can take a minute to appear while the radio checks for radar.
+
+Settings are inline on the radios, as defconf's are, because inline settings
+win over a `/interface/wifi` profile.
+
 ### Incus hypervisor (titan) & disk limits
 
 `titan` (`192.168.1.11`) hosts mars, ryza, stygies and lucius on `tank`.
