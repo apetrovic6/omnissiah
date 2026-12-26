@@ -5102,6 +5102,16 @@ plan must show only `disabled` true -> false on the two radios. Turn the HT
 box's Wi-Fi off first if both use the same name, or clients may stay on it.
 5 GHz can take a minute to appear while the radio checks for radar.
 
+**Pairing an HT extender (WPS)**, with the radios on: reset it so that it
+forgets the HT box, put it near the hAP, run the command below, and press the
+extender's WPS button within two minutes. Repeat with `wifi2` if it only takes
+2.4 GHz. `/interface/wifi/registration-table/print` then lists it. An extender
+that only works in a mesh with the HT box won't pair this way.
+
+```
+/interface/wifi/wps-push-button wifi1
+```
+
 Settings are inline on the radios, as defconf's are, because inline settings
 win over a `/interface/wifi` profile.
 

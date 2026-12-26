@@ -32,7 +32,10 @@ let
       # WPA3 where the client can, WPA2 for the rest.
       authentication_types = "wpa2-psk,wpa3-psk";
       passphrase = relic "wifi_secrets" "passphrase";
-      wps = "disable";
+      # For the HT extenders. The radio accepts WPS only for the two minutes
+      # after `/interface/wifi/wps-push-button <radio>`; never by PIN. Back to
+      # "disable" once MikroTik access points replace them.
+      wps = "push-button";
       # 802.11r: clients move between the two radios without a full login.
       ft = "true";
       ft_over_ds = "true";
