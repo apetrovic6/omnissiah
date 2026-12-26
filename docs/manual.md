@@ -4770,7 +4770,7 @@ port (ether1), so for the first run the workstation is on ether2:
    ```
    /certificate add name=hap-ca common-name=hap-ca key-usage=key-cert-sign,crl-sign days-valid=3650
    /certificate sign hap-ca
-   /certificate add name=hap-www-lan common-name=hap subject-alt-name=IP:192.168.88.1,IP:192.168.1.1 key-usage=digital-signature,key-encipherment,tls-server days-valid=825
+   /certificate add name=hap-www-lan common-name=hap subject-alt-name=IP:192.168.88.1,IP:192.168.1.1 key-usage=digital-signature,key-encipherment,tls-server days-valid=4000
    /certificate sign hap-www-lan ca=hap-ca
    /ip service set www-ssl certificate=hap-www-lan disabled=no
    ```
@@ -4826,10 +4826,11 @@ port (ether1), so for the first run the workstation is on ether2:
    with `x509: certificate signed by unknown authority`.
 
 `hap-www-lan` covers both the staging address and `lan.gateway`, so the
-cutover needs no new certificate. **It expires after 825 days; an expired
-certificate also stops every plan.** Then make a new one under another name
-with the two `/certificate` commands of step 3, set it on `www-ssl` by hand,
-and change the name in `network/services.nix`.
+cutover needs no new certificate. Its 4000 days end in December 2037, just
+before `hap-ca` itself (2038-01-18, the latest date RouterOS gave it). **An
+expired certificate stops every plan:** then make a new CA and certificate as
+in step 3, under new names, set the certificate on `www-ssl` by hand, and
+change `network/hap-ax3-ca.crt` and the name in `network/services.nix`.
 
 #### LAN DHCP (HOM-95)
 
