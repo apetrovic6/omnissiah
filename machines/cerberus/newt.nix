@@ -35,8 +35,9 @@
   # LAN clients (e.g. phalanx) were unaffected because they never traverse NAT,
   # which makes this look client-specific when it is not.
   #
-  # REQUIRES a matching static port-forward on the router:
-  #   UDP 51820 -> 192.168.1.105:51820
+  # No port-forward is needed or set (tested from the VPS, 2026-12-26): newt
+  # dials out. A forward of UDP 51820 to 192.168.1.105:51820 would only help
+  # remote clients connect directly instead of through the VPS.
   # Diagnose recurrence with:
   #   sqlite3 db.sqlite 'SELECT endpoint, listenPort FROM sites;'
   # and compare against the live source port gerbil sees:
