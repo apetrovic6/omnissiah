@@ -18,11 +18,10 @@
       hosturl = relic "routeros_secrets" "hosturl";
       username = relic "routeros_secrets" "username";
       password = relic "routeros_secrets" "password";
-      # TLS is NOT verified yet: the router starts with a self-signed
-      # certificate. Once that certificate is in the repository, set
-      #   ca_certificate = "${./hap-ax3-ca.crt}";
-      # and drop `insecure` (docs/manual.md "MikroTik routers").
-      insecure = true;
+      # The router's own CA (`hap-ca`; its key never leaves the router). The
+      # certificate it signed covers the staging address and `lan.gateway`
+      # (docs/manual.md "MikroTik routers").
+      ca_certificate = "${./hap-ax3-ca.crt}";
     };
   };
 }

@@ -4755,9 +4755,8 @@ workstation running `tofunix`.
 
 The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
 `username`, `password`), read from the checkout through `${path.cwd}` like
-Synology's, so the flake builds before the var exists. TLS isn't verified yet
-(`insecure = true` in `network/conduits.nix`) while the router has a
-self-signed certificate. Step 6 below replaces that with `ca_certificate`.
+Synology's, so the flake builds before the var exists. TLS is verified against
+the router's own CA, `network/hap-ax3-ca.crt` (step 6 below).
 
 Router side, RouterOS 7.25.3 from the factory config (LAN 192.168.88.0/24,
 router at 192.168.88.1). The default firewall drops input arriving on the WAN
@@ -4771,9 +4770,9 @@ port (ether1), so for the first run the workstation is on ether2:
    ```
    /certificate add name=hap-ca common-name=hap-ca key-usage=key-cert-sign,crl-sign days-valid=3650
    /certificate sign hap-ca
-   /certificate add name=hap-www common-name=192.168.88.1 subject-alt-name=IP:192.168.88.1 days-valid=825
-   /certificate sign hap-www ca=hap-ca
-   /ip service set www-ssl certificate=hap-www disabled=no
+   /certificate add name=hap-www-lan common-name=hap subject-alt-name=IP:192.168.88.1,IP:192.168.1.1 key-usage=digital-signature,key-encipherment,tls-server days-valid=825
+   /certificate sign hap-www-lan ca=hap-ca
+   /ip service set www-ssl certificate=hap-www-lan disabled=no
    ```
 
    `hosturl` is `https://192.168.88.1`. Plain `www` is turned off by
@@ -4821,10 +4820,16 @@ port (ether1), so for the first run the workstation is on ether2:
    ```
 
    It lists `encrypted_data` and no `resources`.
-6. Later, export the CA (`/certificate export-certificate hap-ca`), commit it
-   as `network/hap-ax3-ca.crt`, set `ca_certificate` and remove `insecure`.
-   When the router's address changes, reissue `hap-www` for it and regenerate
-   the var with the new `hosturl`.
+6. On a new or reset router the CA is new too: export it
+   (`/certificate export-certificate hap-ca`; the certificate only, never its
+   key) and commit it as `network/hap-ax3-ca.crt`. Until then every plan fails
+   with `x509: certificate signed by unknown authority`.
+
+`hap-www-lan` covers both the staging address and `lan.gateway`, so the
+cutover needs no new certificate. **It expires after 825 days; an expired
+certificate also stops every plan.** Then make a new one under another name
+with the two `/certificate` commands of step 3, set it on `www-ssl` by hand,
+and change the name in `network/services.nix`.
 
 #### LAN DHCP (HOM-95)
 
@@ -4940,13 +4945,12 @@ forward (newt, offsite-mon and Tailscale all dial out), no hairpin, and no
 LAN-to-LAN masquerade: Caddy keys on the CI slots' source addresses.
 
 **Services and settings:**
-- www-ssl (443, certificate `hap-www`), SSH and WinBox are on, with no
+- www-ssl (443, certificate `hap-www-lan`), SSH and WinBox are on, with no
   address restriction; the firewall's LAN rule decides who reaches them.
   telnet, ftp, www, api and api-ssl are off.
 - **WebFig is now `https://192.168.88.1`** (after the cutover, `lan.gateway`).
   Plain `http://` no longer answers. The browser warns about the self-signed
-  certificate until it trusts `hap-ca`: export it as in step 6 of
-  [MikroTik routers](#mikrotik-routers) and import it into the browser.
+  certificate until you import `network/hap-ax3-ca.crt` into it.
 - DNS `allow-remote-requests=no`: DHCP hands out Blocky. `servers` is unset,
   and the router resolves for itself through the uplink's peer DNS.
 - IPv6 is off (`disable-ipv6=yes`). HT gives none, and with it off there is
