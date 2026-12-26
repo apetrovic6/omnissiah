@@ -8,6 +8,7 @@
 #   dhcp.nix      its LAN DHCP from cartographa, staged disabled
 #   firewall.nix  its IPv4 firewall and NAT, on defconf's adopted WAN/LAN lists
 #   services.nix  its management services, DNS, IPv6 (off), MAC WinBox
+#   wan.nix       its internet connection over PPPoE, staged off
 #   wifi.nix      its two radios, staged off; name and passphrase from a var
 #
 # Its own state, not the estate's: the RouterOS provider calls the router
@@ -46,6 +47,7 @@ in
     ./firewall.nix
     ./services.nix
     ./wifi.nix
+    ./wan.nix
   ];
 
   # tofunix's module has no option for `terraform.encryption`, and its
