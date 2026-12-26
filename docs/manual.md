@@ -5187,9 +5187,11 @@ back on.
 
    ```sh
    kubectl --context taghmata-ro get nodes
-   kubectl --context taghmata-ro -n longhorn-system get volumes.longhorn.io
    kubectl --context taghmata-ro get pods -A | grep -vE 'Running|Completed'
    ```
+
+   And the volumes at `https://longhorn.noosphere.uk`: the read-only login can't
+   list them.
 3. Unplug the hAP's ether1. **Power off the HT box and both extenders:** its
    Wi-Fi can't be turned off and may have the hAP's network name, and an
    extender on a cable could bridge the two LANs.
