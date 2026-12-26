@@ -5,6 +5,8 @@
 #   conduits.nix  the RouterOS provider and the relic it logs in with
 #   router.nix    the hAP ax3's identity
 #   dhcp.nix      its LAN DHCP from cartographa, staged disabled
+#   firewall.nix  its IPv4 firewall and NAT, on defconf's adopted WAN/LAN lists
+#   services.nix  its management services, DNS, IPv6 (off), MAC WinBox
 #
 # Its own state, not the estate's: the RouterOS provider calls the router
 # while it is being configured, so with the router in the estate's state every
@@ -33,9 +35,13 @@ in
 {
   imports = [
     ../patterns/reliquary.nix
+    # `importBlocks`, the only writer of `final.import` (./firewall.nix).
+    ../patterns/imports.nix
     ./conduits.nix
     ./router.nix
     ./dhcp.nix
+    ./firewall.nix
+    ./services.nix
   ];
 
   # tofunix's module has no option for `terraform.encryption`, and its

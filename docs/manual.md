@@ -4776,10 +4776,14 @@ port (ether1), so for the first run the workstation is on ether2:
    /ip service set www-ssl certificate=hap-www disabled=no
    ```
 
-   For a first test only, plain `www` with `hosturl = http://192.168.88.1`
-   also works; it sends the password unencrypted.
+   `hosturl` is `https://192.168.88.1`. Plain `www` is turned off by
+   `network/services.nix` ([Firewall and NAT (HOM-95)](#firewall-and-nat-hom-95)),
+   since it sends the password unencrypted.
 4. Allow the API only from the workstation, at the service and in the
-   firewall, ahead of the default "drop all not coming from LAN" rule:
+   firewall, ahead of the default "drop all not coming from LAN" rule. Both
+   are temporary: the declared firewall replaces these rules, and
+   `network/services.nix` clears the service's address
+   ([Firewall and NAT (HOM-95)](#firewall-and-nat-hom-95)):
 
    ```
    /ip service set www-ssl address=<workstation-ip>/32
@@ -4798,9 +4802,11 @@ port (ether1), so for the first run the workstation is on ether2:
    ```
 
    Do the defconf DHCP removal in [LAN DHCP (HOM-95)](#lan-dhcp-hom-95)
-   first. The plan then shows `routeros_system_identity.hap` (it sets the
-   identity to `hap`) and the DHCP creates listed there, and nothing else.
-   Stop on anything else. Generate
+   and the filter removal in
+   [Firewall and NAT (HOM-95)](#firewall-and-nat-hom-95) first. The plan
+   then shows `routeros_system_identity.hap` (it sets the identity to
+   `hap`), the DHCP creates and the firewall's imports and creates listed
+   there, and nothing else. Stop on anything else. Generate
    both vars before the next deploy of terra, mars or phobos, or the deploy
    will prompt for the credential. After the first apply, check that the
    stored object is ciphertext. `state pull` would decrypt it, so read the
@@ -4888,6 +4894,186 @@ Lease time, `authoritative`, `add-arp` and conflict detection are RouterOS's
 defaults. `lan.domain` (`omnissiah.internal`) is also Blocky's
 (`internalMappings`). The cluster's CoreDNS, the API certificate's SAN and
 the kubeconfig still spell it out; comments there point at the chart.
+
+#### Firewall and NAT (HOM-95)
+
+`network/firewall.nix` declares the hAP's IPv4 firewall and NAT.
+`network/services.nix` declares its services and the settings the firewall
+relies on. Together they replace defconf's rules, which are removed by hand
+first (below).
+
+**Interface lists.** The rules name defconf's `WAN` and `LAN` lists, never a
+port, so they survive the PPPoE cutover and the VLANs (HOM-82), which only
+change list members. tofu adopts the lists and their members through
+`import` blocks in the config (`name=WAN`, `name=LAN`, `interface=ether1`,
+`interface=bridge`). Once in state the blocks do nothing; they stay so that a
+fresh state imports them again. `prevent_destroy` guards both lists and the
+bridge member, because a plan that replaced them would take bridge out of LAN
+mid-apply. If an import id fails at plan time, use the `*N` ids from
+`/interface list print show-ids` and `/interface list member print show-ids`.
+
+**Filter, in order:**
+
+| Key | Chain | Rule |
+|---|---|---|
+| `input_established` | input | accept established, related, untracked |
+| `input_invalid` | input | drop invalid |
+| `input_icmp` | input | accept ICMP |
+| `input_loopback` | input | accept to 127.0.0.1 (the router's own CAPsMAN) |
+| `input_management` | input | accept TCP 22, 443, 8291 from LAN (SSH, www-ssl/REST and WebFig, WinBox) |
+| `input_wan_log` | input | log WAN input, `limit=10/1m,20:packet`, prefix `wan-in-drop` |
+| `input_not_lan` | input | drop all not coming from LAN |
+| `forward_fasttrack` | forward | fasttrack established, related (hw-offload) |
+| `forward_established` | forward | accept established, related, untracked |
+| `forward_invalid` | forward | drop invalid |
+| `forward_not_lan` | forward | drop all not coming from LAN |
+
+The shape is defconf's, minus the IPsec and dst-nat rules (no IPsec, no port
+forwards). LAN input is not restricted until HOM-82, so `input_management`
+is redundant for now. It is there so that the final input drop can become
+unconditional later without management being forgotten. The log rule sees
+only new WAN input, so it logs exactly the WAN drops: `/log print where
+message~"wan-in-drop"`.
+
+**NAT:** one rule, srcnat masquerade out to WAN. There is no dst-nat, no port
+forward (newt, offsite-mon and Tailscale all dial out), no hairpin, and no
+LAN-to-LAN masquerade: Caddy keys on the CI slots' source addresses.
+
+**Services and settings:**
+- www-ssl (443, certificate `hap-www`), SSH and WinBox are on, with no
+  address restriction; the firewall's LAN rule decides who reaches them.
+  telnet, ftp, www, api and api-ssl are off.
+- **WebFig is now `https://192.168.88.1`** (after the cutover, `lan.gateway`).
+  Plain `http://` no longer answers. The browser warns about the self-signed
+  certificate until it trusts `hap-ca`: export it as in step 6 of
+  [MikroTik routers](#mikrotik-routers) and import it into the browser.
+- DNS `allow-remote-requests=no`: DHCP hands out Blocky. `servers` is unset,
+  and the router resolves for itself through the uplink's peer DNS.
+- IPv6 is off (`disable-ipv6=yes`). HT gives none, and with it off there is
+  no IPv6 ruleset to maintain. The check refuses to turn it on, so writing an
+  IPv6 firewall has to come first.
+- MAC WinBox is on LAN (the fallback below). MAC-Telnet is off. Neighbor
+  discovery runs on LAN only. UPnP and the bandwidth-test server are off.
+- Destroying any of these settings resources only drops it from the state,
+  except `routeros_ip_dns`, which resets DNS.
+
+**Order and the first apply.** RouterOS Safe Mode does not cover REST, so
+the ruleset is built so that no apply can cut tofu off halfway:
+- Every drop matches only `invalid` or traffic not coming from LAN. Nothing
+  valid that arrives on LAN is ever dropped, in any order. That covers the
+  REST session from the workstation and the workstation's traffic through the
+  router.
+- tofu's state traffic to Garage gets its replies in from WAN. Each rule
+  `depends_on` the one before, so tofu creates them one at a time, each
+  appended at the end, `forward_established` before `forward_not_lan`.
+- `routeros_move_items.filter` then pins the order. A rule added later is
+  appended after the final drops, where it is inert, until the move places
+  it. Rules are keyed by purpose, never by position, so inserting one never
+  recreates others.
+
+`nix build .#checks.x86_64-linux.tofunix-network` fails when:
+- a rule is missing from the pinned order, or the `depends_on` chain is
+  broken;
+- a drop, reject or tarpit can match valid LAN traffic, or any raw or mangle
+  rule exists;
+- a filter or NAT rule is disabled;
+- the first input rule isn't accept established,related, or has extra
+  matchers;
+- the management accept is missing or narrowed (extra matchers), or a drop
+  other than `invalid` precedes it;
+- no forward accept established,related comes before every drop other than
+  `invalid`;
+- a NAT rule isn't masquerade out to WAN;
+- bridge isn't an enabled member of `LAN` (an in-place edit, which
+  `prevent_destroy` doesn't catch);
+- www-ssl, SSH or WinBox is disabled, restricted by address, or moved off
+  443, 22 or 8291;
+- DNS remote requests, IPv6, UPnP or MAC WinBox change.
+
+The check is `network/check-firewall.jq`.
+
+**First apply, from the workstation on ether2:**
+
+1. Check first:
+   - The workstation's static DNS is the Blocky resolvers (`lan.resolvers`),
+     not 192.168.88.1 (`resolvectl status`). Otherwise turning off the
+     router's DNS mid-apply breaks the state bucket's name, and the state
+     write fails.
+   - `hosturl` is `https://…`.
+   - The HT box's DMZ does not point at the hAP. Between step 2 and the
+     apply in step 3 the router has no input filter.
+2. Remove every static filter rule: defconf's, and the hand-added `tofu REST`
+   and `REST from elsewhere`.
+
+   ```
+   /ip firewall filter remove [find dynamic=no]
+   ```
+
+   In WebFig/WinBox: IP → Firewall → Filter Rules, select every rule that
+   isn't dynamic (D), Remove. Afterwards `print` shows at most the dynamic
+   fasttrack counter. **Keep defconf's masquerade** (NAT tab) for now: tofu's
+   own state traffic to Garage goes through it.
+3. `nix run .#tofunix.network -- plan`. It must show:
+   - 4 imports (the lists and members, each with an in-place comment change);
+   - 11 filter rules, 1 NAT rule and `routeros_move_items.filter` to create;
+   - the settings as creates: 8 services, DNS, IPv6, MAC server, MAC WinBox,
+     neighbor discovery, UPnP, bandwidth server (a create shows no old
+     values, so www-ssl's /32 does not appear here);
+   - **0 to destroy**, and no replace (`-/+`).
+
+   Stop on anything else. Then apply.
+4. `plan` again. It must show exactly one change:
+   `routeros_ip_service.www_ssl` `address` from the workstation's /32 to "".
+   On a create, provider 1.99.1 does not send an optional string equal to
+   its default, so the first apply left the /32 in place. That is stricter,
+   not open: the /32 is the workstation. An import block can't avoid it,
+   because the service's importer is broken in 1.99.1 (`network/services.nix`).
+   Apply it, then `plan` must say "No changes". Any other diff means RouterOS
+   normalised a value, for example `limit` or `dst_port`; adjust the config to
+   the router's spelling.
+5. Check that IPv6 is really off before removing its firewall:
+   `/ipv6 address print` is empty. If link-local addresses remain, reboot
+   once and check again. Don't go on while any remain: with the IPv6 filter
+   gone and the services unrestricted, the router would answer on link-local
+   from the HT LAN.
+6. Now remove defconf's leftovers, then plan once more (no changes):
+
+   ```
+   /ip firewall nat remove [find comment="defconf: masquerade"]
+   /ipv6 firewall filter remove [find dynamic=no]
+   /ipv6 firewall address-list remove [find list=bad_ipv6]
+   ```
+
+   In WebFig: IP → Firewall → NAT, remove `defconf: masquerade`; IPv6 →
+   Firewall → Filter Rules and Address Lists, remove the defconf entries.
+   They are removed only now because IPv6 was open between their removal and
+   the apply that turned it off.
+7. Verify:
+   - from a host on the HT LAN, `nc -vz -w3 <hap-wan-ip> 22`, `443` and
+     `8291` time out, and `wan-in-drop` lines appear in the log;
+   - from the workstation, the internet and Garage work, and so do
+     REST/WebFig over https, SSH and WinBox;
+   - `/ip firewall filter print` is in the table's order.
+
+**Recovery if IP access to the router is lost:** from the workstation on
+ether2, run WinBox. It is unfree:
+`NIXPKGS_ALLOW_UNFREE=1 nix run --impure nixpkgs#winbox4`. On the Neighbors
+tab, connect by the router's **MAC address**. That's layer 2: the IP firewall
+doesn't see it, and MAC WinBox is allowed on LAN. Then
+`/ip firewall filter disable [find dynamic=no]`, find the cause, and
+re-enable the rules or run `apply` again (rules already created are in the
+state). If MAC WinBox fails too, hold the reset button for the defconf
+configuration. Then redo the staging steps above and rebuild the state: the
+import blocks adopt the lists again, and tofu recreates its rules.
+
+**Cutover:**
+- add the PPPoE interface to `WAN` as a new member in `firewall.nix`; ether1
+  stays;
+- the LAN address, `hap-www` and `hosturl` change as in
+  [LAN DHCP (HOM-95)](#lan-dhcp-hom-95);
+- the rules don't change.
+
+MAXtv (VLAN 1500, IGMP proxy) waits for the HT call.
 
 ### Incus hypervisor (titan) & disk limits
 
