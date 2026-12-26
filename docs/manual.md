@@ -4923,7 +4923,7 @@ mid-apply. If an import id fails at plan time, use the `*N` ids from
 | `input_management` | input | accept TCP 22, 443, 8291 from LAN (SSH, www-ssl/REST and WebFig, WinBox) |
 | `input_wan_log` | input | log WAN input, `limit=10/1m,20:packet`, prefix `wan-in-drop` |
 | `input_not_lan` | input | drop all not coming from LAN |
-| `forward_fasttrack` | forward | fasttrack established, related (hw-offload) |
+| `forward_fasttrack` | forward | fasttrack established, related |
 | `forward_established` | forward | accept established, related, untracked |
 | `forward_invalid` | forward | drop invalid |
 | `forward_not_lan` | forward | drop all not coming from LAN |
