@@ -4770,7 +4770,7 @@ port (ether1), so for the first run the workstation is on ether2:
    ```
    /certificate add name=hap-ca common-name=hap-ca key-usage=key-cert-sign,crl-sign days-valid=3650
    /certificate sign hap-ca
-   /certificate add name=hap-www-lan common-name=hap subject-alt-name=IP:192.168.88.1,IP:192.168.1.1 key-usage=digital-signature,key-encipherment,tls-server days-valid=825
+   /certificate add name=hap-www-lan common-name=hap subject-alt-name=IP:192.168.88.1,IP:192.168.1.1 key-usage=digital-signature,key-encipherment,tls-server days-valid=4000
    /certificate sign hap-www-lan ca=hap-ca
    /ip service set www-ssl certificate=hap-www-lan disabled=no
    ```
@@ -4826,10 +4826,11 @@ port (ether1), so for the first run the workstation is on ether2:
    with `x509: certificate signed by unknown authority`.
 
 `hap-www-lan` covers both the staging address and `lan.gateway`, so the
-cutover needs no new certificate. **It expires after 825 days; an expired
-certificate also stops every plan.** Then make a new one under another name
-with the two `/certificate` commands of step 3, set it on `www-ssl` by hand,
-and change the name in `network/services.nix`.
+cutover needs no new certificate. Its 4000 days end in December 2037, just
+before `hap-ca` itself (2038-01-18, the latest date RouterOS gave it). **An
+expired certificate stops every plan:** then make a new CA and certificate as
+in step 3, under new names, set the certificate on `www-ssl` by hand, and
+change `network/hap-ax3-ca.crt` and the name in `network/services.nix`.
 
 #### LAN DHCP (HOM-95)
 
@@ -4885,15 +4886,9 @@ of defconf's DHCP should survive to the cutover:
    lease per `dhcpLeases` host (plus the identity
    on a first run).
 
-Cutover, when the hAP becomes the LAN's gateway:
-
-1. Move the HT box off the LAN, onto the hAP's ether1 only.
-2. Set the hAP's LAN address to `lan.gateway`/24 on `bridge`, then reissue
-   `hap-www` and the `hosturl` as in step 6 above.
-3. Set `dhcpActive = true;` and run `plan`. It must show exactly one change:
-   `disabled` true -> false on `routeros_ip_dhcp_server.lan`. Apply.
-4. Later, once cerberus, terra and enginseer are renumbered, widen
-   `lan.dhcp.pool` to `layout.ranges.dhcp`. That's an in-place pool update.
+Turning it on is a step of the [cutover plan](#cutover-plan-hom-95). Later,
+once cerberus, terra and enginseer are renumbered, widen `lan.dhcp.pool` to
+`layout.ranges.dhcp`. That's an in-place pool update.
 
 Lease time, `authoritative`, `add-arp` and conflict detection are RouterOS's
 defaults. `lan.domain` (`omnissiah.internal`) is also Blocky's
@@ -5070,14 +5065,7 @@ state). If MAC WinBox fails too, hold the reset button for the defconf
 configuration. Then redo the staging steps above and rebuild the state: the
 import blocks adopt the lists again, and tofu recreates its rules.
 
-**Cutover:**
-- add the PPPoE interface to `WAN` as a new member in `firewall.nix`; ether1
-  stays;
-- the LAN address, `hap-www` and `hosturl` change as in
-  [LAN DHCP (HOM-95)](#lan-dhcp-hom-95);
-- the rules don't change.
-
-MAXtv (VLAN 1500, IGMP proxy) waits for the HT call.
+The rules don't change at the [cutover](#cutover-plan-hom-95).
 
 #### Wi-Fi (HOM-95)
 
@@ -5101,10 +5089,7 @@ First plan: 2 imports (`routeros_wifi.wifi1` and `wifi2`), each with an
 in-place change, and 0 to add or destroy. It turns off defconf's `MikroTik-…`
 network.
 
-**At the cutover**, after the DHCP switch above: set `wifiActive = true;`. The
-plan must show only `disabled` true -> false on the two radios. Turn the HT
-box's Wi-Fi off first if both use the same name, or clients may stay on it.
-5 GHz can take a minute to appear while the radio checks for radar.
+They are turned on in the [cutover plan](#cutover-plan-hom-95), after DHCP.
 
 **Pairing an HT extender (WPS)**, with the radios on: reset it so that it
 forgets the HT box, put it near the hAP, run the command below, and press the
@@ -5118,6 +5103,164 @@ that only works in a mesh with the HT box won't pair this way.
 
 Settings are inline on the radios, as defconf's are, because inline settings
 win over a `/interface/wifi` profile.
+
+#### Cutover plan (HOM-95)
+
+Two stages, on different days. **Stage 1** makes the hAP the LAN's router,
+with the HT box still in front of it doing its own NAT. It needs nothing from
+HT and can be undone in minutes. **Stage 2** puts the HT box in bridge mode
+and moves the internet connection (PPPoE) to the hAP.
+
+The rule for both: **never two devices with `192.168.1.1`, or two DHCP
+servers, on one LAN.** That is why the HT box gets another range first.
+
+**Unknown until HT or its web page answers:**
+
+| Question | Answer | Needed for |
+|---|---|---|
+| Can the HT box's LAN address be changed? | UNKNOWN | stage 1 |
+| Port forwards or DMZ set on it today | UNKNOWN (UDP 51820 to cerberus is not forwarded, tested 2026-12-26) | stage 1 |
+| Bridge mode: possible, and can the owner undo it? | UNKNOWN | stage 2 |
+| PPPoE login, VLAN, MTU | UNKNOWN | stage 2 |
+| MAXtv in bridge mode (VLAN 1500, IGMP proxy?) | UNKNOWN | stage 2 |
+
+##### Stage 1: the hAP becomes the LAN's router
+
+*Days before:*
+
+1. `nix run .#tofunix.network -- plan` says "No changes", and the router's
+   certificate covers 192.168.1.1 ([MikroTik routers](#mikrotik-routers)).
+2. Check on the HT box's web page that its LAN address can be changed. Write
+   down its login, its current LAN and Wi-Fi settings and any port forward.
+3. Count the cables in the HT box. The hAP has four LAN ports (ether2 to
+   ether5), and enginseer uses one. More than three others need a switch.
+4. Decide the Wi-Fi. The hAP takes over the home network's name. The HT box
+   and its extenders must then **not** use that name: rename theirs, or turn it
+   off. Under another name they still give internet, but not the LAN: their
+   clients are on the HT side.
+5. Save the router's config off the router: `/export file=before-cutover`,
+   then download it from Files in WebFig. Don't commit it: it leaves out
+   passwords, but names the Wi-Fi. The `tofu` user and the certificates are
+   not in it.
+6. Have this page open on a device that needs no network.
+
+*On the day.* The internet is down from step 2 to step 6. The LAN's static
+machines (cluster, cerberus, ryza, servitor) keep their addresses and
+gateway, so nothing is redeployed.
+
+1. Pause CI: `ssh root@192.168.1.105 'touch /run/forgejo-ephemeral/pause'`,
+   and wait for running jobs.
+2. From phalanx, on `http://192.168.1.1`: rename or turn off the HT Wi-Fi,
+   then change the box's LAN address to `192.168.100.1/24`. The page stops
+   answering; that is expected.
+3. Move every LAN cable, the powerline adapter's too, from the HT box to the
+   hAP's ether2 to ether5 (or the switch). The only cable left in the HT box
+   goes to the hAP's **ether1**.
+4. On enginseer, cabled to the hAP, `ssh admin@192.168.88.1`:
+
+   ```
+   /ip dhcp-client release [find interface=ether1]
+   /ip address print
+   ```
+
+   ether1 must now have a `192.168.100.x` address. **Don't go on while it has
+   `192.168.1.x`.** Then:
+
+   ```
+   /ip address add address=192.168.1.1/24 interface=bridge comment="LAN"
+   ```
+
+   `192.168.88.1` stays for now, so `hosturl` does not change today.
+5. Give enginseer a LAN address on the cable (the state bucket is on the
+   LAN), and turn its Wi-Fi off:
+
+   ```sh
+   nmcli radio wifi off
+   sudo nmcli con mod "Wired connection 1" +ipv4.addresses 192.168.1.148/24 ipv4.gateway 192.168.1.1 ipv4.never-default no
+   sudo nmcli con up "Wired connection 1"
+   ```
+6. From phalanx: `ping 192.168.1.1`, `ping 1.1.1.1`, then open a web page. If
+   a machine can't reach the gateway, it still has the HT box's MAC cached:
+   `sudo ip neigh flush to 192.168.1.1`.
+7. In `network/dhcp.nix` set `dhcpActive = true;`. The plan must show one
+   change, `disabled` true -> false on `routeros_ip_dhcp_server.lan`. Apply.
+   Reconnect one DHCP device and find it in `/ip dhcp-server lease print`.
+8. In `network/wifi.nix` set `wifiActive = true;`. The plan must show
+   `disabled` true -> false on the two radios and nothing else. Apply. 5 GHz
+   can take a minute to appear. Restart phones and other wireless devices, so
+   that they ask for a new address.
+9. Verify (below). Then remove the pause file and open a PR with the two
+   flags. **Don't apply from a checkout without them:** it would turn DHCP and
+   Wi-Fi off again.
+
+*Verify:*
+
+| Check | Expect |
+|---|---|
+| `resolvectl query k8s.omnissiah.internal` on a Wi-Fi laptop | 192.168.1.12: DHCP hands out Blocky |
+| `https://forge.ugalabugala.org`, `https://id.noosphere.uk` at home | open |
+| The same forge address on a phone with mobile data | opens: newt reconnected |
+| Pangolin VPN on that phone | reaches a LAN service |
+| `kubectl --context taghmata-ro get nodes` | all Ready |
+| `wg show offsite-mon latest-handshakes` on servitor | recent; the watchdog needs up to 10 minutes |
+| `/log print where message~"wan-in-drop"` | few or no lines: only the HT box is out there |
+| MAXtv | works, plugged into the HT box as before |
+
+*Afterwards:* take the staging addresses away. Regenerate
+`tofunix-routeros-secret` with `hosturl` `https://192.168.1.1` (it asks for
+the user and password again), check that `plan` works, then
+`/ip address remove [find address="192.168.88.1/24"]`. Put enginseer's cable
+back on DHCP:
+
+```sh
+nmcli radio wifi on
+sudo nmcli con mod "Wired connection 1" ipv4.method auto ipv4.gateway "" ipv4.addresses "" ipv4.never-default no ipv6.method auto
+sudo nmcli con up "Wired connection 1"
+```
+
+*Going back*, at any step:
+
+1. `/ip address remove [find comment="LAN"]` on the hAP, which also makes its
+   DHCP server answer nobody.
+2. Unplug the hAP from the LAN, except enginseer. Put the LAN cables back
+   into the HT box.
+3. On a machine set to 192.168.100.2/24, open `http://192.168.100.1` and
+   change the box's address back to `192.168.1.1/24`; restore its Wi-Fi name.
+   If it can't be reached, its reset button brings 192.168.1.1 back.
+4. Only then plug the hAP's ether1 in again. Set both flags back to `false`.
+   On enginseer, turn Wi-Fi on and take the LAN address off the cable:
+
+   ```sh
+   sudo nmcli con mod "Wired connection 1" ipv4.gateway "" ipv4.never-default yes -ipv4.addresses 192.168.1.148/24
+   sudo nmcli con up "Wired connection 1"
+   ```
+
+   Then apply.
+
+##### Stage 2: bridge mode and PPPoE
+
+Only after a few quiet days on stage 1, and with HT's answers in the table.
+
+*Before:* a PR adds the PPPoE login as a var, the PPPoE client on ether1 (or
+on its VLAN), staged `disabled`, and its interface as a member of `WAN` in
+`firewall.nix`. ether1 stays a member, and the rules don't change. Keep the
+login in the offline kit too (docs/runbooks/bootstrap.md).
+
+1. Pause CI, as above. Put the HT box in bridge mode, or have HT do it. Its
+   own Wi-Fi, extenders and DHCP are gone from here on.
+2. Enable the PPPoE client through tofu. The state bucket is on the LAN, so
+   this works without internet.
+3. `/interface pppoe-client monitor [find] once` says `connected`, with a
+   public address. An address in 100.64.0.0/10 means carrier NAT; ask HT.
+4. `ping -M do -s 1464 1.1.1.1` (MTU 1492) from phalanx answers. If only small
+   pings do, the MTU is wrong: large pages hang while small ones load.
+5. Verify as in stage 1. `wan-in-drop` lines now appear within minutes, since
+   the hAP is on the open internet. From mobile data without VPN, the public
+   address must not answer on 22, 443 or 8291.
+
+*Going back:* disable the PPPoE client and take the HT box out of bridge mode.
+**Set its LAN address to 192.168.100.1/24 before connecting it:** leaving
+bridge mode may reset it to 192.168.1.1. That returns to stage 1.
 
 ### Incus hypervisor (titan) & disk limits
 
