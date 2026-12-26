@@ -20,6 +20,20 @@ let
   ];
 in
 {
+  # pyipp (Home Assistant's IPP printer integration): its test helper aresponses
+  # still brings in pytest-asyncio 0.26, which doesn't load under pytest 9.2. Run
+  # the tests with pytest 9.1, as nixpkgs does for aresponses itself. Drop this
+  # once nixpkgs' pyipp builds again.
+  nixpkgs.overlays = [
+    (_final: prev: {
+      pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+        (pyFinal: pyPrev: {
+          pyipp = pyPrev.pyipp.override { pytestCheckHook = pyFinal.pytest9_1CheckHook; };
+        })
+      ];
+    })
+  ];
+
   # In the nightly borg backup (modules/stc/borgbackup.nix, docs/manual.md "Backups"). Its
   # .storage JSON is only consistent at rest, so `stopped-copy` stops Home
   # Assistant, copies /var/lib/hass into /var/lib/hass-backup-staging (seconds;
