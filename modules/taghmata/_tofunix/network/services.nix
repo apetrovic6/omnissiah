@@ -26,7 +26,8 @@ let
     www_ssl = {
       numbers = "www-ssl";
       port = 443;
-      certificate = "hap-www";
+      # Made by hand on the router; valid for 192.168.88.1 and 192.168.1.1.
+      certificate = "hap-www-lan";
     };
     ssh = {
       numbers = "ssh";
