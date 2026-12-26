@@ -4196,6 +4196,9 @@
               # 79, media errors flat at a non-zero 5), sol's power-on hours
               # rising every minute and the flat normalized value of
               # attribute 5, and every rising rule just before the rise.
+              # smartctl_devices and the status series carry the `prometheus`
+              # label VMAgent adds: SmartDeviceUnreadable must stay quiet for
+              # terra, luna and sol with it.
               diskHealthUnittest = pkgs.writeText "vm-disk-health-unittest.yaml" ''
                 evaluation_interval: 1m
                 rule_files:
@@ -4208,9 +4211,9 @@
                       # failing one. Both read, so smartctl_devices=2 matches.
                       - series: 'up{job="smartctl",host="terra",instance="terra"}'
                         values: '1+0x100'
-                      - series: 'smartctl_devices{job="smartctl",host="terra",instance="terra"}'
+                      - series: 'smartctl_devices{job="smartctl",prometheus="observability/victoria-metrics",host="terra",instance="terra"}'
                         values: '2+0x100'
-                      - series: 'smartctl_device_smart_status{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
+                      - series: 'smartctl_device_smart_status{job="smartctl",prometheus="observability/victoria-metrics",host="terra",instance="terra",device="nvme-good"}'
                         values: '1+0x100'
                       - series: 'smartctl_device_critical_warning{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
                         values: '0+0x100'
@@ -4218,13 +4221,13 @@
                         values: '5+0x100'
                       - series: 'smartctl_device_percentage_used{job="smartctl",host="terra",instance="terra",device="nvme-good"}'
                         values: '79+0x100'
-                      - series: 'smartctl_device_smart_status{job="smartctl",host="terra",instance="terra",device="nvme-bad"}'
+                      - series: 'smartctl_device_smart_status{job="smartctl",prometheus="observability/victoria-metrics",host="terra",instance="terra",device="nvme-bad"}'
                         values: '0+0x100'
                       # luna: one NVMe with a critical warning (2, temperature), wear 85, and
                       # media errors 3 -> 4 at 10m. No `up` series: luna is absent.
-                      - series: 'smartctl_devices{job="smartctl",host="luna",instance="luna"}'
+                      - series: 'smartctl_devices{job="smartctl",prometheus="observability/victoria-metrics",host="luna",instance="luna"}'
                         values: '1+0x100'
-                      - series: 'smartctl_device_smart_status{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
+                      - series: 'smartctl_device_smart_status{job="smartctl",prometheus="observability/victoria-metrics",host="luna",instance="luna",device="nvme-worn"}'
                         values: '1+0x100'
                       - series: 'smartctl_device_critical_warning{job="smartctl",host="luna",instance="luna",device="nvme-worn"}'
                         values: '2+0x100'
@@ -4237,9 +4240,9 @@
                       # value of 5 stays flat: neither may alert.
                       - series: 'up{job="smartctl",host="sol",instance="sol"}'
                         values: '1+0x100'
-                      - series: 'smartctl_devices{job="smartctl",host="sol",instance="sol"}'
+                      - series: 'smartctl_devices{job="smartctl",prometheus="observability/victoria-metrics",host="sol",instance="sol"}'
                         values: '1+0x100'
-                      - series: 'smartctl_device_smart_status{job="smartctl",host="sol",instance="sol",device="ata-disk"}'
+                      - series: 'smartctl_device_smart_status{job="smartctl",prometheus="observability/victoria-metrics",host="sol",instance="sol",device="ata-disk"}'
                         values: '1+0x100'
                       - series: 'smartctl_device_attribute{job="smartctl",host="sol",instance="sol",device="ata-disk",attribute_id="5",attribute_name="Reallocated_Sector_Ct",attribute_flags_short="PO--CK",attribute_flags_long="prefailure,updated_online,event_count,auto_keep",attribute_value_type="raw"}'
                         values: '0+0x9 1+0x90'
@@ -4253,9 +4256,9 @@
                       # but only one reported a status.
                       - series: 'up{job="smartctl",host="titan",instance="titan"}'
                         values: '0+0x100'
-                      - series: 'smartctl_devices{job="smartctl",host="titan",instance="titan"}'
+                      - series: 'smartctl_devices{job="smartctl",prometheus="observability/victoria-metrics",host="titan",instance="titan"}'
                         values: '2+0x100'
-                      - series: 'smartctl_device_smart_status{job="smartctl",host="titan",instance="titan",device="nvme-only"}'
+                      - series: 'smartctl_device_smart_status{job="smartctl",prometheus="observability/victoria-metrics",host="titan",instance="titan",device="nvme-only"}'
                         values: '1+0x100'
                     alert_rule_test:
                       - eval_time: 4m
@@ -4269,6 +4272,7 @@
                               host: terra
                               instance: terra
                               device: nvme-bad
+                              prometheus: observability/victoria-metrics
                               severity: critical
                               alert_source: vmalert
                             exp_annotations:

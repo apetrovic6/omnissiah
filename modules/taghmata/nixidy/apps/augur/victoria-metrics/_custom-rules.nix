@@ -1509,14 +1509,17 @@ in
             {
               alert = "SmartDeviceUnreadable";
               # Configured devices against those that report a status; a device
-              # that never read successfully has no series at all.
+              # that never read successfully has no series at all. Every side is
+              # aggregated to the same labels: VMAgent adds a `prometheus` label,
+              # and with it on the fallback, `or` kept the 0 next to the real
+              # count, so this fired for every healthy host.
               expr = ''
-                smartctl_devices{${sel}}
+                max by (job, instance, host) (smartctl_devices{${sel}})
                 >
                 (
                   count by (job, instance, host) (smartctl_device_smart_status{${sel}})
                   or
-                  0 * smartctl_devices{${sel}}
+                  0 * max by (job, instance, host) (smartctl_devices{${sel}})
                 )
               '';
               "for" = "30m";
