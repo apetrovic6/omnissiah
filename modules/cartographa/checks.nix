@@ -67,9 +67,9 @@
         };
         no-reservation = {
           chart = chart // {
-            pendingMac = lib.remove "terra" chart.pendingMac;
+            pendingMac = lib.remove "genetor" chart.pendingMac;
           };
-          expect = "hosts.terra (192.168.1.138) is on the LAN but has no mac, and is in neither pendingMac";
+          expect = "hosts.genetor (192.168.1.59) is on the LAN but has no mac, and is in neither pendingMac";
         };
         two-reservations = {
           chart = chart // {

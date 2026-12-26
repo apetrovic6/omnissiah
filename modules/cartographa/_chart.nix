@@ -64,7 +64,7 @@ rec {
     dhcp = {
       # The router's DHCP pool, clear of every address below. The target is
       # .100-.199 (layout.ranges.dhcp) once cerberus (.105), terra (.138) and
-      # enginseer (.146) are renumbered.
+      # enginseer (.147) are renumbered.
       pool = "192.168.1.150-192.168.1.199";
       # LAN hosts deliberately without a DHCP reservation: name -> reason.
       unreserved = { };
@@ -79,9 +79,11 @@ rec {
     # Machines of this clan, at the address they are deployed to.
     phalanx = {
       ip = "192.168.1.46";
+      mac = "fc:34:97:a7:76:2e"; # enp6s0, the Realtek 2.5G NIC.
     };
     enginseer = {
       ip = "192.168.1.147";
+      mac = "a0:02:a5:ab:e6:09"; # wlo1 (Wi-Fi); its USB Ethernet adapter gets a pool address.
     };
     genetor = {
       ip = "192.168.1.59";
@@ -92,12 +94,15 @@ rec {
     };
     servitor = {
       ip = "192.168.1.13";
+      mac = "22:05:45:91:f2:67"; # end0; locally administered, but permanent.
     };
     terra = {
       ip = "192.168.1.138";
+      mac = "78:55:36:05:33:d0"; # enp1s0, the LAN NIC (enp2s0 is storage).
     };
     luna = {
       ip = "192.168.1.232";
+      mac = "78:55:36:05:35:86"; # enp1s0, the LAN NIC (enp2s0 is storage).
     };
     sol = {
       ip = "192.168.1.42";
@@ -147,12 +152,15 @@ rec {
     # Devices this flake does not manage.
     manjaca = {
       ip = "192.168.1.61"; # Synology NAS
+      mac = "90:09:d0:38:c8:4b";
     };
     proxmox = {
       ip = "192.168.1.10";
+      mac = "78:55:36:01:64:f6";
     };
     keksic = {
       ip = "192.168.1.243";
+      mac = "bc:24:11:91:f5:38";
     };
   };
 
@@ -162,19 +170,10 @@ rec {
     k8s = "the Kubernetes API VIP (vips.k8sApi), published as a name like the machines";
   };
 
-  # LAN hosts whose MAC is not collected yet: `ip -br link` on the NixOS
-  # hosts (terra, luna: enp1s0, not the enp2s0 storage NIC; phalanx: the
-  # Realtek 2.5G NIC), DSM for the NAS. Give each its `mac` once known.
+  # LAN hosts whose MAC is not collected yet: `ip -br link` on the host. Give
+  # each its `mac` once known.
   pendingMac = [
-    "enginseer"
-    "genetor"
-    "keksic"
-    "luna"
-    "manjaca"
-    "phalanx"
-    "proxmox"
-    "servitor"
-    "terra"
+    "genetor" # Off the network on 2026-12-26.
   ];
 
   # Where addresses are meant to live in lan.cidr. Nothing has moved yet:

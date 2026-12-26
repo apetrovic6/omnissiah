@@ -4877,7 +4877,7 @@ of defconf's DHCP should survive to the cutover:
    IP → Addresses) stays.
 3. `nix run .#tofunix.network -- plan` must show only creates: pool `lan`,
    the 192.168.1.0/24 network, server `lan` with `disabled = true`, and one
-   lease per `dhcpLeases` host: 11 with today's 8 leases (plus the identity
+   lease per `dhcpLeases` host (plus the identity
    on a first run).
 
 Cutover, when the hAP becomes the LAN's gateway:
