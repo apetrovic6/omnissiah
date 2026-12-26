@@ -278,6 +278,15 @@
                   exit 1
                 fi
 
+                # The LAN address, ether1's DHCP client and the DHCP server:
+                # which may be on together.
+                jq -r --arg gateway ${lib.escapeShellArg "${lan.gateway}/${lib.last (lib.splitString "/" lan.cidr)}"} \
+                  -f ${./_tofunix/network/check-lan.jq} "$json" > lan-errors
+                if [[ -s lan-errors ]]; then
+                  sed 's/^/tofunix-network: /' lan-errors >&2
+                  exit 1
+                fi
+
                 # The Wi-Fi name and passphrase stay out of this public
                 # repository, on every radio.
                 jq -e '.resource.routeros_wifi | add | length > 0 and all(.[];
