@@ -305,7 +305,7 @@
                 containers = [
                   {
                     name = "glance";
-                    image = "glanceapp/glance:v0.8.8";
+                    image = "glanceapp/glance:v0.8.9";
                     ports = [
                       {
                         containerPort = 8080;
