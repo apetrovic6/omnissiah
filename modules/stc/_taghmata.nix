@@ -67,6 +67,7 @@ let
       imports = [
         self.nixosModules.noosphere
         self.nixosModules.taghmata
+        self.nixosModules.hardware-watchdog
       ];
 
       # The cluster's node-exporter DaemonSet reads textfile metrics from
@@ -79,16 +80,6 @@ let
       systemd.tmpfiles.rules = [
         "d ${config.services.imperium.nodeExporter.textfileDirectory} 0755 root root -"
       ];
-
-      # HOM-179: a frozen node reboots itself instead of waiting for a human
-      # (HOM-60: NIC hangs). systemd pings /dev/watchdog every 30s at runtime;
-      # if it stops, the hardware resets the machine. RebootWatchdogSec covers
-      # a shutdown that hangs. Bare metal gets /dev/watchdog from iTCO_wdt;
-      # the Proxmox VMs need a virtual i6300esb device.
-      systemd.settings.Manager = {
-        RuntimeWatchdogSec = "30s";
-        RebootWatchdogSec = "10min";
-      };
 
       nixpkgs.overlays = [ self.overlays.rke2 ];
 
