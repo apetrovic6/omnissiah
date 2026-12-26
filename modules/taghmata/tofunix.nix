@@ -278,6 +278,14 @@
                   exit 1
                 fi
 
+                # The Wi-Fi name and passphrase stay out of this public
+                # repository, on every radio.
+                jq -e '.resource.routeros_wifi | add | length > 0 and all(.[];
+                    (.disabled | type == "boolean")
+                    and all(.configuration.ssid, .security.passphrase;
+                      test("^\\$\\{data\\.sops_file\\.[^}]+\\}$")))' "$json" > /dev/null \
+                  || { echo "tofunix-network: a radio's ssid or passphrase is not read from the var, or disabled is not a boolean" >&2; exit 1; }
+
                 # Validation needs neither the backend nor the state key.
                 mkdir work
                 jq 'del(.terraform.backend, .terraform.encryption)' "$json" > work/main.tf.json
