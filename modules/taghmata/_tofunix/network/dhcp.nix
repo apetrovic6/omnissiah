@@ -24,8 +24,8 @@ let
   # false until the cutover. The ISP router's DHCP server on the same LAN
   # can't be turned off, and two live servers would hand out conflicting
   # leases. Flip this to true only once the hAP is the LAN's gateway
-  # (lan.gateway on lanInterface) and the HT box is off the LAN, on ether1
-  # only. The plan must then show exactly one change:
+  # (`lanActive` in ./lan.nix, applied) and the HT box is off the LAN; the
+  # check refuses it before. The plan must then show exactly one change:
   # routeros_ip_dhcp_server.lan `disabled` true -> false.
   dhcpActive = false;
 
