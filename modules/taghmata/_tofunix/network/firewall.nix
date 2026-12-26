@@ -93,7 +93,8 @@ let
       chain = "forward";
       action = "fasttrack-connection";
       connection_state = "established,related";
-      hw_offload = true;
+      # No hw_offload: this router's REST API rejects it ("unknown parameter
+      # hw-offload").
       comment = "forward: fasttrack established, related";
     }
     {

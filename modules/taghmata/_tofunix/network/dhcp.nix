@@ -60,6 +60,9 @@ in
       interface = lanInterface;
       address_pool = "\${routeros_ip_pool.lan.name}";
       disabled = !dhcpActive;
+      # RouterOS's default, spelled out: unset, the provider tries to clear it
+      # and the router refuses ("at least one dynamic lease identifier").
+      dynamic_lease_identifiers = "client-mac,client-id";
       comment = "LAN DHCP, staged disabled until the cutover (docs/manual.md \"MikroTik routers\")";
     };
 
