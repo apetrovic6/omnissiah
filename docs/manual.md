@@ -5793,7 +5793,11 @@ All of these, on an earlier day:
    kit (docs/runbooks/bootstrap.md).
 3. **servitor has a wired path to the homelab's side**, tested as in
    [servitor](#servitor-before-the-cutover).
-4. HT has said where both MAXtv boxes go.
+4. HT has said where both MAXtv boxes go, and with which settings. If they work
+   behind our router but need a VLAN, an IGMP proxy or multicast firewall rules,
+   those are merged and applied while off, in a PR of their own: nothing
+   configures them today. If that isn't ready, the owner either postpones the
+   day or accepts being without MAXtv for a while.
 5. **The patched provider works on the real router** (2026-12-27: yes, both
    applies went through). Repeat this if the provider changes before the day.
    With the hAP staged as before the rehearsal (ether1 on
@@ -5897,10 +5901,10 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
    | `wg show offsite-mon latest-handshakes` on servitor | recent; the watchdog needs up to 10 minutes |
    | 22, 443 and 8291 on the public address, from mobile data without VPN | no answer |
    | `/log print where message~"wan-in-drop"` | lines within minutes: the hAP is on the open internet |
-10. Commit all four switches, open the PR and merge it. **An apply from a
-    checkout without them undoes the cutover.** Remove the CI pause file.
-    Merge #588 (the dashboard's router tile over https); if the cutover is
-    undone later, revert it.
+10. Remove the CI pause file first, or the PR's checks never run. Then commit
+    all four switches, open the PR and merge it. **An apply from a checkout
+    without them undoes the cutover.** Then merge #588 (the dashboard's router
+    tile over https); if the cutover is undone later, revert it.
 
 *If PPPoE doesn't connect*, don't undo anything at once: the LAN and Wi-Fi work
 on the hAP without internet. Check the login, VLAN and port with HT. Only if
