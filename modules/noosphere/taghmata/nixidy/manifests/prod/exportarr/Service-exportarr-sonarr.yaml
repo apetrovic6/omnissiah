@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: exportarr-sonarr
+    app.kubernetes.io/component: sonarr
+    app.kubernetes.io/name: exportarr
+  name: exportarr-sonarr
+  namespace: yarr
+spec:
+  ports:
+    - name: metrics
+      port: 9707
+      protocol: TCP
+      targetPort: 9707
+  selector:
+    app: exportarr-sonarr
+  type: ClusterIP

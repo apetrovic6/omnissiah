@@ -4220,6 +4220,204 @@
                               summary: "Argo CD's application metrics are missing"
                               description: "VictoriaMetrics has had no argocd_app_info for over 15 minutes, so none of the other Argo CD alerts can fire. Check the application controller: `kubectl --context default -n argocd get pods`."
               '';
+              # vm-exportarr (HOM-268): every alert fires and does not fire.
+              # lidarr's exporter restarts for 5 minutes (up 0 at 0..4m): the
+              # 15m `for` must keep ExportarrDown quiet through it. Prowlarr's
+              # indexer-source health issue is excluded from ArrHealthIssues
+              # (it pages once via ProwlarrIndexerUnavailable); its application
+              # issue must still alert. sabnzbd controls: downloading normally,
+              # paused, empty queue — none may alert.
+              exportarrUnittest = pkgs.writeText "vm-exportarr-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-exportarr.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'up{job="exportarr",app="radarr",instance="10.42.0.10:9707"}'
+                        values: '0x45'
+                      - series: 'up{job="exportarr",app="sonarr",instance="10.42.0.11:9707"}'
+                        values: '1+0x45'
+                      - series: 'up{job="exportarr",app="lidarr",instance="10.42.0.12:9707"}'
+                        values: '0x5 1+0x40'
+                      - series: 'sonarr_system_health_issues{job="exportarr",app="sonarr",instance="10.42.0.11:9707",source="DownloadClientStatusCheck",type="warning",message="Download client unreachable",wikiurl="https://wiki.servarr.com/sonarr/system"}'
+                        values: '1+0x60'
+                      - series: 'radarr_system_health_issues{job="exportarr",app="radarr",instance="10.42.0.10:9707",source="",type="",message="",wikiurl=""}'
+                        values: '0+0x60'
+                      - series: 'prowlarr_system_health_issues{job="exportarr",app="prowlarr",instance="10.42.0.13:9707",source="IndexerLongTermStatusCheck",type="warning",message="Indexers unavailable due to failures for more than 6 hours: SomeIndexer",wikiurl="https://wiki.servarr.com/prowlarr/system"}'
+                        values: '1+0x60'
+                      - series: 'prowlarr_system_health_issues{job="exportarr",app="prowlarr",instance="10.42.0.13:9707",source="ApplicationStatusCheck",type="warning",message="Application sync failing",wikiurl="https://wiki.servarr.com/prowlarr/system"}'
+                        values: '1+0x60'
+                      - series: 'prowlarr_indexer_unavailable{job="exportarr",app="prowlarr",instance="10.42.0.13:9707",indexer="SomeIndexer",url="http://prowlarr.yarr.svc:80"}'
+                        values: '1+0x60'
+                      - series: 'sabnzbd_queue_length{job="exportarr",app="sabnzbd",instance="10.42.0.14:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '5+0x60'
+                      - series: 'sabnzbd_speed_bps{job="exportarr",app="sabnzbd",instance="10.42.0.14:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_paused{job="exportarr",app="sabnzbd",instance="10.42.0.14:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_queue_length{job="exportarr",app="sabnzbd",instance="10.42.0.15:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '3+0x60'
+                      - series: 'sabnzbd_speed_bps{job="exportarr",app="sabnzbd",instance="10.42.0.15:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '1000000+0x60'
+                      - series: 'sabnzbd_paused{job="exportarr",app="sabnzbd",instance="10.42.0.15:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_queue_length{job="exportarr",app="sabnzbd",instance="10.42.0.16:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '2+0x60'
+                      - series: 'sabnzbd_speed_bps{job="exportarr",app="sabnzbd",instance="10.42.0.16:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_paused{job="exportarr",app="sabnzbd",instance="10.42.0.16:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '1+0x60'
+                      - series: 'sabnzbd_queue_length{job="exportarr",app="sabnzbd",instance="10.42.0.17:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_speed_bps{job="exportarr",app="sabnzbd",instance="10.42.0.17:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'sabnzbd_paused{job="exportarr",app="sabnzbd",instance="10.42.0.17:9707",url="http://sabnzbd.yarr.svc:80"}'
+                        values: '0+0x60'
+                      - series: 'radarr_rootfolder_freespace_bytes{job="exportarr",app="radarr",instance="10.42.0.10:9707",path="/data/media/movies",url="http://radarr.yarr.svc:80"}'
+                        values: '400000000000+0x60'
+                      - series: 'sonarr_rootfolder_freespace_bytes{job="exportarr",app="sonarr",instance="10.42.0.11:9707",path="/data/media/tv",url="http://sonarr.yarr.svc:80"}'
+                        values: '600000000000+0x60'
+                    alert_rule_test:
+                      - eval_time: 10m
+                        alertname: ExportarrDown
+                        exp_alerts: []
+                      - eval_time: 14m
+                        alertname: ExportarrDown
+                        exp_alerts: []
+                      - eval_time: 16m
+                        alertname: ExportarrDown
+                        exp_alerts:
+                          - exp_labels:
+                              job: exportarr
+                              app: radarr
+                              instance: 10.42.0.10:9707
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ExportarrDown"}"
+                              summary: "radarr: exportarr scrape is failing"
+                              description: "The scrape of the radarr exporter (job=exportarr) has failed for over 15 minutes. Exportarr v2.3.0 returns HTTP 500 when it cannot reach the app, so either the exporter pod is down or the app itself is unreachable. Check `kubectl --context default -n yarr get pods -l app=exportarr-radarr` and the app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-radarr`; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      # lidarr's 5-minute restart never pages; radarr still down.
+                      - eval_time: 30m
+                        alertname: ExportarrDown
+                        exp_alerts:
+                          - exp_labels:
+                              job: exportarr
+                              app: radarr
+                              instance: 10.42.0.10:9707
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ExportarrDown"}"
+                              summary: "radarr: exportarr scrape is failing"
+                              description: "The scrape of the radarr exporter (job=exportarr) has failed for over 15 minutes. Exportarr v2.3.0 returns HTTP 500 when it cannot reach the app, so either the exporter pod is down or the app itself is unreachable. Check `kubectl --context default -n yarr get pods -l app=exportarr-radarr` and the app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-radarr`; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      - eval_time: 29m
+                        alertname: ArrHealthIssues
+                        exp_alerts: []
+                      - eval_time: 31m
+                        alertname: ArrHealthIssues
+                        exp_alerts:
+                          - exp_labels:
+                              app: sonarr
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ArrHealthIssues"}"
+                              summary: "sonarr: health checks are failing"
+                              description: "sonarr has reported 1 health issue(s) for over 30 minutes. Open the app's System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                          - exp_labels:
+                              app: prowlarr
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ArrHealthIssues"}"
+                              summary: "prowlarr: health checks are failing"
+                              description: "prowlarr has reported 1 health issue(s) for over 30 minutes. Open the app's System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      # radarr's healthy zero series and prowlarr's excluded
+                      # indexer source still must not alert.
+                      - eval_time: 60m
+                        alertname: ArrHealthIssues
+                        exp_alerts:
+                          - exp_labels:
+                              app: sonarr
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ArrHealthIssues"}"
+                              summary: "sonarr: health checks are failing"
+                              description: "sonarr has reported 1 health issue(s) for over 30 minutes. Open the app's System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                          - exp_labels:
+                              app: prowlarr
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ArrHealthIssues"}"
+                              summary: "prowlarr: health checks are failing"
+                              description: "prowlarr has reported 1 health issue(s) for over 30 minutes. Open the app's System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      - eval_time: 29m
+                        alertname: ProwlarrIndexerUnavailable
+                        exp_alerts: []
+                      - eval_time: 31m
+                        alertname: ProwlarrIndexerUnavailable
+                        exp_alerts:
+                          - exp_labels:
+                              job: exportarr
+                              app: prowlarr
+                              instance: 10.42.0.13:9707
+                              indexer: SomeIndexer
+                              url: "http://prowlarr.yarr.svc:80"
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ProwlarrIndexerUnavailable"}"
+                              summary: "prowlarr: indexer SomeIndexer is unavailable"
+                              description: "Prowlarr has marked indexer SomeIndexer unavailable after repeated errors, for over 30 minutes: searches through it fail. Check the indexer's site and credentials, and Prowlarr's System > Status page; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      - eval_time: 29m
+                        alertname: SabnzbdQueueStalled
+                        exp_alerts: []
+                      - eval_time: 31m
+                        alertname: SabnzbdQueueStalled
+                        exp_alerts:
+                          - exp_labels:
+                              job: exportarr
+                              app: sabnzbd
+                              instance: 10.42.0.14:9707
+                              url: "http://sabnzbd.yarr.svc:80"
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "SabnzbdQueueStalled"}"
+                              summary: "sabnzbd: queue is stalled"
+                              description: "SABnzbd has 5 item(s) in the queue but has downloaded at 0 B/s for over 30 minutes, and is not paused: the queue is stuck. Check the Usenet servers (Settings > Servers), the host's network, and `kubectl --context default -n yarr logs deploy/sabnzbd`; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+                      - eval_time: 29m
+                        alertname: ArrRootFolderLowSpace
+                        exp_alerts: []
+                      - eval_time: 31m
+                        alertname: ArrRootFolderLowSpace
+                        exp_alerts:
+                          - exp_labels:
+                              job: exportarr
+                              app: radarr
+                              instance: 10.42.0.10:9707
+                              path: /data/media/movies
+                              url: "http://radarr.yarr.svc:80"
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-exportarr" "ArrRootFolderLowSpace"}"
+                              summary: "radarr: root folder /data/media/movies is under 500 GiB free"
+                              description: "Root folder /data/media/movies has been under 500 GiB free for over 30 minutes. The root folders sit on the manjaca NFS share (/volume1/data), whose free space no other alert watches and every app shares. Clean up or grow the share before downloads fail; docs/manual.md \"Exportarr alerts (HOM-268)\"."
+              '';
               victoriaLogsUnittest = pkgs.writeText "vm-victoria-logs-unittest.yaml" ''
                 evaluation_interval: 1m
                 rule_files:
@@ -4625,6 +4823,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=capacity-unittest.yaml
                 cp ${argocdUnittest} argocd-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=argocd-unittest.yaml
+                cp ${exportarrUnittest} exportarr-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=exportarr-unittest.yaml
                 cp ${victoriaLogsUnittest} victoria-logs-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
                 cp ${breakglassUnittest} breakglass-unittest.yaml

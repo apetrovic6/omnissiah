@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: exportarr-lidarr
+    app.kubernetes.io/component: lidarr
+    app.kubernetes.io/name: exportarr
+  name: exportarr-lidarr
+  namespace: yarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: exportarr-lidarr
+  template:
+    metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
+      labels:
+        app: exportarr-lidarr
+        app.kubernetes.io/component: lidarr
+        app.kubernetes.io/name: exportarr
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - lidarr
+          env:
+            - name: URL
+              value: http://lidarr.yarr.svc:80
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: LIDARR_API_KEY
+                  name: arr-api-keys
+            - name: PORT
+              value: "9707"
+            - name: INTERFACE
+              value: 0.0.0.0
+            - name: GOMEMLIMIT
+              value: 100MiB
+          image: ghcr.io/onedr0p/exportarr:v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 30
+          name: exportarr
+          ports:
+            - containerPort: 9707
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 30
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault

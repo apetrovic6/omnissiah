@@ -1,0 +1,33 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: exportarr
+  namespace: observability
+spec:
+  endpoints:
+    - interval: 60s
+      metricRelabelConfigs:
+        - action: keep
+          regex: sonarr_system_status|radarr_system_status|lidarr_system_status|prowlarr_system_status|sonarr_system_health_issues|radarr_system_health_issues|lidarr_system_health_issues|prowlarr_system_health_issues|prowlarr_indexer_unavailable|sonarr_rootfolder_freespace_bytes|radarr_rootfolder_freespace_bytes|lidarr_rootfolder_freespace_bytes|sabnzbd_queue_length|sabnzbd_speed_bps|sabnzbd_paused
+          sourceLabels:
+            - __name__
+      path: /metrics
+      port: metrics
+      relabelConfigs:
+        - action: replace
+          replacement: exportarr
+          targetLabel: job
+        - action: replace
+          sourceLabels:
+            - __meta_kubernetes_service_label_app_kubernetes_io_component
+          targetLabel: app
+      scheme: http
+      scrapeTimeout: 55s
+  namespaceSelector:
+    matchNames:
+      - yarr
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: exportarr

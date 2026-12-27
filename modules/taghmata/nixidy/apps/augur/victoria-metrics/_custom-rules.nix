@@ -674,6 +674,109 @@ in
     ];
   };
 
+  # Exportarr (HOM-268): the yarr *arr stack, scraped as job=exportarr with an
+  # `app` label per exporter (_scrapes.nix). Native only, like Backups: no
+  # PrometheusRule twin. Exportarr v2.3.0 serves /metrics with
+  # promhttp.HandlerOpts{} (HTTPErrorOnError): an unreachable app makes a
+  # collector emit an InvalidMetric, the scrape returns 500 and up==0 — so
+  # ExportarrDown covers the exporter pod AND the app. A v3 bump changes this
+  # (200 plus per-collector error gauges) and needs these rules revisited.
+  # Bazarr is not exported (its key is in no Secret); the regexes simply match
+  # nothing for it until it is.
+  vm-exportarr =
+    let
+      sel = ''job="exportarr"'';
+      # Indexer failures page once, via ProwlarrIndexerUnavailable: exclude the
+      # two health sources that feed it (v2.3.0 prowlarr.go
+      # UnavailableIndexerEmitter). Sonarr/Radarr/Lidarr raise the same indexer
+      # sources; Prowlarr manages the stack's indexers, so exclude them there
+      # too rather than page per app for one bad indexer.
+      healthSel = ''{__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",${sel},source!~"IndexerStatusCheck|IndexerLongTermStatusCheck"}'';
+      rootfolderSel = ''{__name__=~"(sonarr|radarr|lidarr)_rootfolder_freespace_bytes",${sel}}'';
+      runbook = ''docs/manual.md "Exportarr alerts (HOM-268)"'';
+    in
+    {
+      metadata = meta;
+      spec.groups = [
+        {
+          name = "exportarr.availability";
+          rules = [
+            {
+              alert = "ExportarrDown";
+              expr = "up{${sel}} == 0";
+              "for" = "15m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.app }}: exportarr scrape is failing";
+                description = "The scrape of the {{ $labels.app }} exporter (job=exportarr) has failed for over 15 minutes. Exportarr v2.3.0 returns HTTP 500 when it cannot reach the app, so either the exporter pod is down or the app itself is unreachable. Check `kubectl --context default -n yarr get pods -l app=exportarr-{{ $labels.app }}` and the app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-{{ $labels.app }}`; ${runbook}.";
+              };
+            }
+          ];
+        }
+        {
+          name = "exportarr.health";
+          rules = [
+            {
+              alert = "ArrHealthIssues";
+              expr = "sum by (app) (${healthSel}) > 0";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.app }}: health checks are failing";
+                description = "{{ $labels.app }} has reported {{ $value }} health issue(s) for over 30 minutes. Open the app's System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; ${runbook}.";
+              };
+            }
+            {
+              alert = "ProwlarrIndexerUnavailable";
+              expr = "prowlarr_indexer_unavailable{${sel}} == 1";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "prowlarr: indexer {{ $labels.indexer }} is unavailable";
+                description = "Prowlarr has marked indexer {{ $labels.indexer }} unavailable after repeated errors, for over 30 minutes: searches through it fail. Check the indexer's site and credentials, and Prowlarr's System > Status page; ${runbook}.";
+              };
+            }
+          ];
+        }
+        {
+          name = "exportarr.queue";
+          rules = [
+            {
+              alert = "SabnzbdQueueStalled";
+              # The three gauges share one target's labels, so plain `and`
+              # matches them; `paused == 0` keeps an intentional pause quiet.
+              expr = "sabnzbd_queue_length{${sel}} > 0 and sabnzbd_speed_bps{${sel}} == 0 and sabnzbd_paused{${sel}} == 0";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "sabnzbd: queue is stalled";
+                description = "SABnzbd has {{ $value }} item(s) in the queue but has downloaded at 0 B/s for over 30 minutes, and is not paused: the queue is stuck. Check the Usenet servers (Settings > Servers), the host's network, and `kubectl --context default -n yarr logs deploy/sabnzbd`; ${runbook}.";
+              };
+            }
+          ];
+        }
+        {
+          name = "exportarr.storage";
+          rules = [
+            {
+              alert = "ArrRootFolderLowSpace";
+              # 500 GiB: the NAS has terabytes free and one download batch is
+              # large. v2.3.0 has no diskspace totals, so this is free bytes,
+              # not a ratio. The root folders sit on the manjaca NFS share,
+              # which no node-exporter or PVC alert covers.
+              expr = "${rootfolderSel} < 536870912000";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.app }}: root folder {{ $labels.path }} is under 500 GiB free";
+                description = "Root folder {{ $labels.path }} has been under 500 GiB free for over 30 minutes. The root folders sit on the manjaca NFS share (/volume1/data), whose free space no other alert watches and every app shares. Clean up or grow the share before downloads fail; ${runbook}.";
+              };
+            }
+          ];
+        }
+      ];
+    };
+
   vm-forge-collab-audit = {
     metadata = meta;
     spec.groups = [
