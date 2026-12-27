@@ -324,7 +324,7 @@ in
         ];
         tls = [
           {
-            secretName = "garage-operator-s3-tls";
+            secretName = "garage-backup-s3-tls";
             hosts = [
               "s3.backup.garage.${domain}"
               "*.s3.backup.garage.${domain}"
