@@ -606,6 +606,74 @@ in
     ];
   };
 
+  # Argo CD application state (HOM-85), from the application controller's own
+  # metrics. These go through vmalert and Alertmanager like every other alert
+  # instead of argocd-notifications, so grouping, silences, the ntfy route and
+  # runbook_url are shared, and there is no second notification config or token.
+  vm-argocd = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "argocd.apps";
+        rules = [
+          {
+            # The counter also counts Argo CD's own retries. The window keeps
+            # the alert up between them.
+            alert = "ArgoCDAppSyncFailed";
+            expr = ''sum by (name) (increase(argocd_app_sync_total{phase=~"Error|Failed"}[30m])) > 0'';
+            labels = phoneWarn;
+            annotations = {
+              summary = "Argo CD could not sync {{ $labels.name }}";
+              description = "A sync of the Argo CD application {{ $labels.name }} failed in the last 30 minutes, so what is merged is not, or only partly, applied. The reason: `kubectl --context default -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'`.";
+            };
+          }
+          {
+            alert = "ArgoCDAppUnhealthy";
+            expr = ''max by (name, health_status) (argocd_app_info{health_status=~"Degraded|Missing"}) == 1'';
+            "for" = "15m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Argo CD application {{ $labels.name }} is {{ $labels.health_status }}";
+              description = "{{ $labels.name }} has been {{ $labels.health_status }} for over 15 minutes. Degraded: a workload in it fails; Missing: a declared resource does not exist. Open the application in Argo CD to see which resource.";
+            };
+          }
+          {
+            alert = "ArgoCDAppOutOfSync";
+            expr = ''max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1'';
+            "for" = "1h";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Argo CD application {{ $labels.name }} has been out of sync for an hour";
+              description = "The cluster differs from the merged manifests of {{ $labels.name }}. Either its sync fails, it is a manual-sync application waiting for the owner, or something changed the resource in the cluster. The diff is in Argo CD.";
+            };
+          }
+          {
+            # One alert, not one per application: the usual cause (the repo is
+            # unreachable) puts all of them in Unknown together.
+            alert = "ArgoCDAppsSyncUnknown";
+            expr = ''count(argocd_app_info{sync_status="Unknown"}) > 0'';
+            "for" = "30m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Argo CD cannot compare {{ $value }} application(s) with git";
+              description = "{{ $value }} Argo CD applications have had an Unknown sync status for over 30 minutes, so merges are not applied. If it is all of them, the repo-server can't reach the git repository: `kubectl --context default -n argocd logs deploy/argo-cd-argocd-repo-server --since=1h`.";
+            };
+          }
+          {
+            alert = "ArgoCDMetricsAbsent";
+            expr = "absent(argocd_app_info)";
+            "for" = "15m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Argo CD's application metrics are missing";
+              description = "VictoriaMetrics has had no argocd_app_info for over 15 minutes, so none of the other Argo CD alerts can fire. Check the application controller: `kubectl --context default -n argocd get pods`.";
+            };
+          }
+        ];
+      }
+    ];
+  };
+
   vm-forge-collab-audit = {
     metadata = meta;
     spec.groups = [

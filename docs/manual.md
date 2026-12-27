@@ -1098,6 +1098,28 @@ proves nothing while they fire.
   fill it, and a full `/boot` makes `switch-to-configuration` fail. Run
   `bootctl list`, remove old generations, and keep at least two good ones.
 
+### Argo CD alerts
+
+From `argocd_app_info` and `argocd_app_sync_total`, scraped from the
+application controller (HOM-85). They replace argocd-notifications: the same
+phone route, silences and runbook links as every other alert.
+
+- `ArgoCDAppSyncFailed`: a sync failed in the last 30 minutes. Read why, fix the
+  manifest in the repo, merge, and check that the next sync succeeds:
+
+  ```sh
+  kubectl --context default -n argocd get application <app> -o jsonpath='{.status.operationState.message}'
+  ```
+- `ArgoCDAppUnhealthy`: Degraded or Missing for 15 minutes. Open the
+  application in Argo CD, find the red resource, and read its events.
+- `ArgoCDAppOutOfSync`: out of sync for an hour. An application with manual sync
+  waits for the owner's sync. An automatic one is either failing (see above) or
+  has `selfHeal: false` and was changed by hand.
+- `ArgoCDAppsSyncUnknown`: Argo CD can't compare with git for 30 minutes.
+  Usually the internet or the git host is down, and it clears by itself.
+- `ArgoCDMetricsAbsent`: the controller isn't scraped, so the alerts above can't
+  fire.
+
 ### Descheduler alerts
 
 The descheduler runs every 30 minutes. Each run evicts at most 5 pods, and at

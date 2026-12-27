@@ -1,0 +1,65 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-argocd
+  namespace: observability
+spec:
+  groups:
+    - name: argocd.apps
+      rules:
+        - alert: ArgoCDAppSyncFailed
+          annotations:
+            description: 'A sync of the Argo CD application {{ $labels.name }} failed in the last 30 minutes, so what is merged is not, or only partly, applied. The reason: `kubectl --context default -n argocd get application {{ $labels.name }} -o jsonpath=''{.status.operationState.message}''`.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#argo-cd-alerts
+            summary: Argo CD could not sync {{ $labels.name }}
+          expr: sum by (name) (increase(argocd_app_sync_total{phase=~"Error|Failed"}[30m])) > 0
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ArgoCDAppUnhealthy
+          annotations:
+            description: '{{ $labels.name }} has been {{ $labels.health_status }} for over 15 minutes. Degraded: a workload in it fails; Missing: a declared resource does not exist. Open the application in Argo CD to see which resource.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#argo-cd-alerts
+            summary: Argo CD application {{ $labels.name }} is {{ $labels.health_status }}
+          expr: max by (name, health_status) (argocd_app_info{health_status=~"Degraded|Missing"}) == 1
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ArgoCDAppOutOfSync
+          annotations:
+            description: The cluster differs from the merged manifests of {{ $labels.name }}. Either its sync fails, it is a manual-sync application waiting for the owner, or something changed the resource in the cluster. The diff is in Argo CD.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#argo-cd-alerts
+            summary: Argo CD application {{ $labels.name }} has been out of sync for an hour
+          expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ArgoCDAppsSyncUnknown
+          annotations:
+            description: '{{ $value }} Argo CD applications have had an Unknown sync status for over 30 minutes, so merges are not applied. If it is all of them, the repo-server can''t reach the git repository: `kubectl --context default -n argocd logs deploy/argo-cd-argocd-repo-server --since=1h`.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#argo-cd-alerts
+            summary: Argo CD cannot compare {{ $value }} application(s) with git
+          expr: count(argocd_app_info{sync_status="Unknown"}) > 0
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ArgoCDMetricsAbsent
+          annotations:
+            description: 'VictoriaMetrics has had no argocd_app_info for over 15 minutes, so none of the other Argo CD alerts can fire. Check the application controller: `kubectl --context default -n argocd get pods`.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#argo-cd-alerts
+            summary: Argo CD's application metrics are missing
+          expr: absent(argocd_app_info)
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

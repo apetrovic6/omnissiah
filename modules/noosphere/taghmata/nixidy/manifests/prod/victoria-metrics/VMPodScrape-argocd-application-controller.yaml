@@ -13,7 +13,7 @@ spec:
     - interval: 1m
       metricRelabelConfigs:
         - action: keep
-          regex: argocd_app_info
+          regex: argocd_app_info|argocd_app_sync_total
           sourceLabels:
             - __name__
       port: metrics
