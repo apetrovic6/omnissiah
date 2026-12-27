@@ -1,5 +1,6 @@
 # Strata -- local inference engines on GPU1, served through llama-swap
-# (./llama-swap.nix): Qwen4-35B-A3B, Inkling 2 Mini and Hy4-Flash.
+# (./llama-swap.nix): Qwen4-35B-A3B, Inkling 2 Mini, Hy4-Flash and
+# NemoChonk-Nano.
 #
 # Qwen3.8-Flash-Next was the first model here (2026-10-15, replacing
 # llama.cpp: 2x decode, ~10x prefill) and was removed on 2026-12-08 after
@@ -140,6 +141,28 @@
       enable = true;
       pack = "SQ-64";
       maxContext = 262144;
+    };
+
+    # MISTRAL 5 NEMOCHONK-NANO-95B-A7B, Ultra pack, on strata-nemochonk.
+    # Upstream's planner on GPU1: 3.1 of 42.2 GiB of experts on the card
+    # (1,170 hot slots), the rest pinned in RAM, pictures read on the CPU,
+    # DMTP5 drafting off. Re-test round on Strata 0.2.44 (engine 0.1.96),
+    # 2026-12-27, ~/.herdr/notes/strata-0244-retest, one pass of the coding
+    # benchmark (30K-token context) and the Rust set, against the others on
+    # the same engine and graders:
+    #
+    #                      coding        Rust          decode
+    #   NemoChonk Ultra    10/10 100%    9/10  90%     56-66 tok/s
+    #   Hy4-Flash SQ-64     9/10  96%   10/10 100%     17-22
+    #   Inkling SQ-15      19/20  96%   13/20  67%     ~17 (long context)
+    #   Qwen4 UD-IQ4_XS    16/20  87%   13/20  67%     ~180
+    #
+    # Ready after 40 s; the cold 30K-token prompt took ~18 s, later turns
+    # re-read ~1.5K tokens. Both sets in 17 min, against 70 for Hy4.
+    # The files are in ~/models/nemochonk-nano, not dataDir.
+    nemochonk = {
+      enable = true;
+      dir = "/models/nemochonk-nano";
     };
 
     # QWEN4-35B-A3B (Unsloth UD-IQ4_XS) on the Qwen4 build of the engine,
