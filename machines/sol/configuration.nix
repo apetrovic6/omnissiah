@@ -23,7 +23,7 @@
     linkConfig = {
       Name = "enp1s0";
       AutoNegotiation = true;
-      Advertise = [ "1000baseT-Full" ];
+      Advertise = [ "1000baset-full" ];
     };
   };
 }
