@@ -5791,8 +5791,8 @@ All of these, on an earlier day:
 1. The rehearsal went well (2026-12-27: yes).
 2. `wan.nix` is merged and applied while off, and its login is in the offline
    kit (docs/runbooks/bootstrap.md).
-3. **servitor has a wired path to the homelab's side**, tested as in
-   [servitor](#servitor-before-the-cutover).
+3. **servitor has a tested path to the hAP's LAN**: through the hallway access
+   point's wireless link, see [servitor](#servitor-before-the-cutover).
 4. HT has said where both MAXtv boxes go, and with which settings. If they work
    behind our router but need a VLAN, an IGMP proxy or multicast firewall rules,
    those are merged and applied while off, in a PR of their own: nothing
@@ -5888,7 +5888,8 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
 
    The time must be after PPPoE came up; give it a minute. If it still isn't, or
    the count is 0, restart newt as on the way back from the rehearsal.
-8. `wifiActive = true`, plan, apply.
+8. `wifiActive = true`, plan, apply. Then the repeater and
+   [servitor](#servitor-before-the-cutover).
 9. Verify:
 
    | Check | Expect |
@@ -5917,43 +5918,68 @@ Cables that moved go back too, or the hAP and the HT box end up on one LAN:
 - **Chillout room and the other MAXtv box:** out of the hAP together with the
   homelab's cable (step 2 of going back), and into the HT box once it is out of
   bridge mode.
-- **servitor:** if it hangs off the homelab's side (its cable or powerline
-  adapter), it stays there and comes back with it. If it was connected through
-  the hAP itself (options 3 and 4 below), plug it back into the Magenta access
-  point.
+- **servitor:** if it hangs off the hallway access point (option 1 below) or was
+  paired (option 4), plug it back into the Magenta access point, and turn the
+  hallway access point off. With a cable or powerline adapter (options 2 and 3)
+  it stays on the homelab's side and comes back with it.
 - The extenders go back on last.
 
 ##### servitor before the cutover
 
 servitor is the print server, so it stays beside the printer, plugged into a
 Magenta (HT) access point, which is on the HT side. The board has no Wi-Fi of
-its own. **The cutover waits for a wired path to the homelab's side** (option 1
-or 2). Without one these are down: printing, the third DNS
-server (cerberus and ryza remain; a client that asks servitor first waits a few
-seconds) and the monitoring of the VPSes. In order of preference:
+its own. **The cutover waits for a tested path to the hAP's LAN.** Without one
+these are down: printing, the third DNS server (cerberus and ryza remain; a
+client that asks servitor first waits a few seconds) and the monitoring of the
+VPSes.
 
-1. A cable across the upstairs hallway to the TP-Link switch, which the NAS and
-   cerberus are on: that is the homelab's side. The access point there will
-   later sit on the same cable.
-2. Another powerline adapter beside the printer, in the existing powerline
+1. **Chosen: the hallway access point as a wireless repeater.** A hAP ax² beside
+   servitor joins the hAP ax³'s Wi-Fi as `station-bridge`, with servitor in one
+   of its LAN ports. There is no power socket for it at the TP-Link switch, and
+   no cable across the hallway. Two MikroTik devices with `wifi-qcom` [pass the
+   frames of everything behind the
+   repeater](https://manual.mikrotik.com/docs/wireless/wifi/configuring-repeater/),
+   and the ax³ needs no setting for it. It is slower than a cabled access point.
+2. A cable across the hallway to the TP-Link switch, which the NAS and cerberus
+   are on. It would also feed the access point, at full speed.
+3. Another powerline adapter beside the printer, in the existing powerline
    network, which carries the hAP's LAN.
-3. Only if the cable fails on the day: pair that access point with the hAP
+4. Last resort on the day: pair the Magenta access point with the hAP
    ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT extender"). Whether it can is unknown.
-4. Likewise: a Wi-Fi client bridge beside the printer, such as a small MikroTik.
 
-Options 1 and 2 work with the HT box too, so move servitor's cable days before
-and leave it. Its address is static and doesn't change. **Never cable the
-Magenta access point to the homelab's side as well:** that makes a loop now, and
-joins the two networks later. To test, turn that access point off, so that
-nothing can go through it, and from phalanx:
+**The repeater must never have a cable to the homelab's side or to the HT side**
+(the TP-Link switch, the cluster switch, a Magenta access point): the first makes
+a loop, the second joins the two networks. The same goes for a cable between the
+Magenta access point and the homelab's side.
 
-```sh
-ping -c3 192.168.1.13
-dig +short @192.168.1.13 k8s.omnissiah.internal    # 192.168.1.12
-ssh root@192.168.1.13 wg show offsite-mon latest-handshakes
-```
+**Testing option 1 before the day.** The hAP ax³ stands downstairs in its final
+place, enginseer in ether2, switches all `false`. Not with the home network's
+name: phones would move to a network without DHCP. servitor is off the network
+for the length of the test.
 
-Print a page too, then turn the access point back on.
+1. Turn the radios on by hand under a test name, `hap-test`, on the ax³. The
+   repeater joins that name for the test.
+2. Move servitor's cable from the Magenta access point to the repeater.
+3. On enginseer, Wi-Fi off and the LAN address on, as in step 5 of the
+   rehearsal, without its two pings. Then:
+
+   ```sh
+   ping -c20 192.168.1.13                             # no losses
+   dig +short @192.168.1.13 k8s.omnissiah.internal    # 192.168.1.12
+   ```
+4. Restart the repeater, then the ax³. The ping must come back by itself both
+   times.
+5. Go back: servitor's cable into the Magenta access point, the repeater off,
+   enginseer as in "Going back" step 3, then `apply` (2 to change: the radios) and
+   `plan` until "No changes".
+
+servitor's address is static and doesn't change. Options 2 and 3 work with the HT
+box too, so there its cable moves days before and stays. Test them with the
+Magenta access point turned off: the ping and `dig` above from phalanx, and
+`ssh root@192.168.1.13 wg show offsite-mon latest-handshakes`.
+
+On the cutover day, with option 1: point the repeater at the home network's name
+and move servitor's cable right after `wifiActive`, before the checks.
 
 ##### A few days after the cutover
 
@@ -5972,10 +5998,11 @@ sudo nmcli con up "Wired connection 1"
 ##### Access points and MAXtv after the cutover
 
 Two access points, one in the chillout room on the existing cable from the
-router room, one in the upstairs hallway on the cable from the TP-Link switch.
-The model picked is MikroTik's hAP ax² (five ports, so no extra switch). Out of
+router room, one in the upstairs hallway as a
+[wireless repeater](#servitor-before-the-cutover), needed before the cutover. Both
+are MikroTik hAP ax² (five ports, so no extra switch), ordered 2026-12-27. Out of
 the box it is a router with its own DHCP server: **don't plug one into the
-network before it is set up.** In a PR of its own:
+network before it is set up.** The setup, in PRs of its own:
 
 - One small tofunix state per access point: identity, management address, users
   and TLS, bridge, DHCP server off. One that is offline then doesn't block the
@@ -5983,7 +6010,8 @@ network before it is set up.** In a PR of its own:
 - The Wi-Fi comes from CAPsMAN on the hAP ax³, so the name and passphrase stay
   only in the router's state. CAPsMAN [doesn't manage its own router's
   radios](https://manual.mikrotik.com/docs/wireless/wifi/capsman/): `wifi1` and
-  `wifi2` stay as `wifi.nix` has them.
+  `wifi2` stay as `wifi.nix` has them. The repeater's uplink is a station, which
+  needs the name and passphrase on the repeater itself: open point for its PR.
 
 If TV must stay on the HT box, a TV VLAN can share the chillout cable: HT box's
 TV port -> ether4 (untagged, TV VLAN) -> ether5 (LAN untagged, TV tagged) -> the
