@@ -14,6 +14,14 @@ let
   bot = "hermes";
   passwordCredential = "tofunix-hermes-noosphere-password";
   manageBot = builtins.pathExists (vars.shared passwordCredential passwordCredential);
+  # The checks a pull request into master must pass, by repo; none if not listed.
+  # Each is `<workflow> / <job> (<event>)`: renaming a job means changing it here
+  # too, or no pull request can be merged.
+  requiredChecks.auspex = [
+    "ci / ci-pure-check (pull_request)"
+    "ci / ci-pure-test (pull_request)"
+    "ci / ci-impure (pull_request)"
+  ];
   # Explicit upstream read grants, one repo each, listed in ./_hermes-repos.nix
   # (plain data, also read by the Glance Hermes card). Once the fork token
   # exists, each also gets its hermes/<repo> fork.
@@ -158,6 +166,8 @@ in
   # to its forks, so it needs no push rights.
   # A rule that already exists (made by hand) must be imported once:
   #   nix run .#tofunix -- import gitea_repository_branch_protection.<repo> manjo/<repo>/master
+  # Required checks gate pull request merges only, not the owner's pushes;
+  # see the omnissiah rule in ./forge-cerberus.nix.
   resource.gitea_repository_branch_protection =
     lib.genAttrs [ "auspex" "mushroom-farmer" "logios" ]
       (repo: {
@@ -171,7 +181,7 @@ in
         push_whitelist_users = [ owner ];
         merge_whitelist_users = [ owner ];
         required_approvals = 0;
-        status_check_patterns = [ ];
+        status_check_patterns = requiredChecks.${repo} or [ ];
         depends_on = lib.optional (config.scriptorium.repos ? ${repo}) "forgejo_repository.${repo}";
       });
 
