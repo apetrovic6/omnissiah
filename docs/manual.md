@@ -2957,19 +2957,63 @@ are regenerated on merge — the committed value stays until a deliberate
 | `forgejo-oidc` (cerberus) | prompted client id + secret | set from tofunix outputs (`forgejo_nix_client_id`, `forgejo_nix_client_secret`) via `clan vars set`. |
 | `openrig-<name>-forgejo-token` | prompted token | set from tofunix output `rig_<name>_forgejo_token` via `clan vars set`. |
 
-**`tofunix-s3-secrets` cut-over (deliberate, not at merge).** Today the
-`opentofu` GarageKey generates its own key deterministically and the operator
-typed the same pair into this var. Unifying them is a two-step owner action:
+**`tofunix-s3-secrets` cut-over and rotation (HOM-254; untested).** Run this
+cut-over with the HOM-248 rotation of `tofunix-s3-secrets` (last); HOM-254
+stays open until then.
 
-1. Have the `opentofu` GarageKey import the key instead of generating it:
-   generate a SopsSecret `opentofu-s3-import` in `garage-operator` holding the
-   *current* pair (`access-key-id`/`secret-access-key`), list it in the
-   garage-operator app's `sopsSecrets`, and set
-   `garage.keys.opentofu.importSecret = "opentofu-s3-import"`.
-2. Only then may `clan vars generate --regenerate --generator tofunix-s3-secrets`
-   mint a fresh pair: OpenTofu uses the fresh key and the GarageKey imports it,
-   so they stay in step. Regenerating before step 1 leaves OpenTofu on a key
-   Garage has not granted to the state bucket.
+- `spec.importKey` is immutable (CRD CEL + `vgaragekey.kb.io`), so adding
+  `importSecret` in place fails apply and ArgoCD sync.
+- Deleting an unfenced `GarageKey` destroys the key in Garage and leaves a
+  permanent tombstone (`409 KeyAlreadyExists`), so an old ID cannot be re-imported.
+- On creation, `garage-operator` snapshots `importKey.secretRef` into immutable
+  etcd Secret `opentofu-import-snapshot` and never rereads the source Secret.
+  Seed `opentofu-s3-import` imperatively (no X25519 `SopsSecret` in Git, which
+  would undo HOM-248 PQ encryption) and delete it once Ready; `garage-main`-only
+  rebuilds still re-import from etcd.
+
+Owner-only pre-flight check (untested; run on `master` with `--context default` —
+prints neither key ID nor secret; reads `Secret` via `kubectl get secret -o jsonpath`):
+
+```sh
+(
+  set -euo pipefail
+  secret=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value
+  test "$(kubectl --context default -n garage-operator get garagekey opentofu -o jsonpath='{.status.phase}')" = "Ready"
+  sec=$(kubectl --context default -n garage-operator get garagekey opentofu -o jsonpath='{.status.secretRef.name}')
+  test -n "$sec"
+  h() { local d; d=$(tr -d '\r\n'); test -n "$d"; printf '%s' "$d" | sha256sum | awk '{print $1}'; }
+  ak=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret" | h)
+  sk=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret" | h)
+  test "$ak" = "$(kubectl --context default -n garage-operator get garagekey opentofu -o jsonpath='{.status.accessKeyId}' | h)"
+  test "$ak" = "$(kubectl --context default -n garage-operator get secret "$sec" -o jsonpath='{.data.access-key-id}' | base64 -d | h)"
+  test "$sk" = "$(kubectl --context default -n garage-operator get secret "$sec" -o jsonpath='{.data.secret-access-key}' | base64 -d | h)"
+  AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret" | tr -d '\r\n')
+  AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret" | tr -d '\r\n')
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  nix shell nixpkgs#awscli2 -c aws --region main --endpoint-url https://s3.main.garage.noosphere.uk s3api head-object --bucket opentofu --key terraform.tfstate >/dev/null
+  nix shell nixpkgs#awscli2 -c aws --region main --endpoint-url https://s3.main.garage.noosphere.uk s3api head-object --bucket opentofu --key network.tfstate >/dev/null
+  echo "OK: tofunix-s3-secrets matches live GarageKey/opentofu and opens both states"
+)
+```
+
+Cut-over and rotation (untested, owner-only, `--context default` throughout; run
+all steps in one shell so `$old_id` stays set, and do not run `tofunix` or merge
+other PRs to `master` between steps 1 and 5):
+
+1. Run the pre-flight check above and record `old_id=$(kubectl --context default -n garage-operator get garagekey opentofu -o jsonpath='{.status.accessKeyId}')`. On a branch, regenerate `tofunix-s3-secrets` (`clan vars generate terra --generator tofunix-s3-secrets --regenerate`), set `garage.keys.opentofu.importSecret = "opentofu-s3-import"` (`_cluster-main/default.nix`), run `nix run .#render-prod`, verify `nixidyChecks` / `nix fmt` / `secret-scan`, commit both, and open the PR (server dry-run on `GarageKey-opentofu.yaml` fails until step 3 removes the old CR).
+2. Switch off auto-sync on `garage-operator` so no sync recreates `GarageKey/opentofu` without `importKey`:
+   `kubectl --context default -n argocd patch application garage-operator --type=json -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]'`
+3. Fence and delete the live CR so `$old_id` stays alive in Garage as rollback:
+   `kubectl --context default -n garage-operator annotate garagekey opentofu "garage.rajsingh.info/resolved-import-access-key-id=FENCED-$old_id"`
+   `kubectl --context default -n garage-operator delete garagekey opentofu --wait=false`
+   Wait for `status.phase=Deleting` ("refusing GarageKey finalization"), then strip finalizers:
+   `kubectl --context default -n garage-operator patch garagekey opentofu --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'`
+4. From the PR branch checkout, seed ephemeral `Secret/opentofu-s3-import` via stdin (never argv or disk):
+   `( set -euo pipefail; s=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value; AK=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$s" | tr -d '\r\n'); SK=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$s" | tr -d '\r\n'); test -n "$AK" && test -n "$SK"; AK=$AK SK=$SK jq -n '{apiVersion:"v1",kind:"Secret",metadata:{name:"opentofu-s3-import",namespace:"garage-operator"},type:"Opaque",stringData:{"access-key-id":env.AK,"secret-access-key":env.SK}}' | kubectl --context default create -f - )`
+   Merge the PR, sync `garage-operator` manually once ArgoCD sees the new commit, wait for `GarageKey/opentofu` `Ready` (`opentofu` bucket access and `Secret/opentofu-import-snapshot` present), then restore auto-sync:
+   `kubectl --context default -n argocd patch application garage-operator --type=merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":false}}}}'`
+5. Switch to updated `master`, verify `nix run .#tofunix -- plan` and `nix run .#tofunix.network -- plan`, then delete the ephemeral Secret (`kubectl --context default -n garage-operator delete secret opentofu-s3-import`).
+6. Only after both plans pass, delete the old key (`kubectl --context default -n garage-operator exec garage-main-storage-0-0 -- /garage key delete --yes "$old_id"`; if the shell closed, recover `$old_id` via `/garage key list` — the `opentofu` entry whose ID differs from current `GarageKey/opentofu` `.status.accessKeyId`). **Rollback before step 6:** `git revert` the PR, delete the new `GarageKey/opentofu` and ephemeral Secret, and restore auto-sync; `$old_id` still opens both states. Later rotations repeat steps 1–6 (a fresh key ID is mandatory; `opentofu-import-snapshot` never rereads the source Secret).
 
 ### Kaneo on the cluster
 
@@ -4774,9 +4818,10 @@ keep their committed ciphertext on merge (`validation` is unset, HOM-97), so
 each moved var needs regenerating once
 (`clan vars generate terra --generator <name> --regenerate`) together with
 rotating the underlying secret at its service — keep `tofunix-s3-secrets`
-for last and coordinate it with Garage ([Generated secrets
-(HOM-218)](#generated-secrets-hom-218)), and copy the PQ identity to any
-workstation running `tofunix`.
+for last and run its cut-over and rotation procedure ([Generated secrets
+(HOM-218)](#generated-secrets-hom-218); `spec.importKey` is immutable and
+snapshots on creation, so do not just `--regenerate`), and copy the PQ
+identity to any workstation running `tofunix`.
 
 The credential is the shared var `tofunix-routeros-secret` (`hosturl`,
 `username`, `password`), read from the checkout through `${path.cwd}` like

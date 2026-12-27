@@ -283,8 +283,10 @@ in
     secret.namespace = "memos";
   };
 
-  # The OpenTofu state bucket (taghmata/_tofunix). No Secret is requested: its
-  # credentials are entered as a clan var (reliquary/tofunix/s3-secrets.nix).
+  # The OpenTofu state bucket (taghmata/_tofunix). No importSecret yet:
+  # `spec.importKey` is immutable on the live CR (v0.10.0) and cut-over is
+  # deferred to the HOM-248 rotation of `tofunix-s3-secrets` (HOM-254; see
+  # docs/manual.md "Generated secrets (HOM-218)").
   garage.keys.opentofu = {
     cluster = "main";
   };
