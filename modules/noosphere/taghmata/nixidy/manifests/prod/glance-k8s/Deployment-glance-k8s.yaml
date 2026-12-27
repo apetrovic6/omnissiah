@@ -61,6 +61,7 @@ spec:
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 1000
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 2000
       serviceAccountName: glance-k8s

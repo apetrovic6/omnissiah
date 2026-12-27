@@ -137,6 +137,7 @@ spec:
               name: configmain
               subPath: oauth2_proxy.cfg
       enableServiceLinks: true
+      priorityClassName: best-effort-apps
       serviceAccountName: sso-kanidm
       tolerations:
         - effect: NoSchedule

@@ -88,6 +88,7 @@ spec:
             - mountPath: /app/config
               name: config
       hostUsers: true
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch

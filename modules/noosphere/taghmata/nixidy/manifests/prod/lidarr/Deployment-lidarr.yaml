@@ -65,6 +65,7 @@ spec:
               name: config
             - mountPath: /data
               name: data
+      priorityClassName: best-effort-apps
       volumes:
         - name: config
           persistentVolumeClaim:

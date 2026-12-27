@@ -94,6 +94,7 @@ spec:
             - mountPath: /scripts
               name: init-scripts
               readOnly: true
+      priorityClassName: best-effort-apps
       volumes:
         - name: config
           persistentVolumeClaim:

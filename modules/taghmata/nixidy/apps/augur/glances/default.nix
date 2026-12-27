@@ -291,6 +291,7 @@
               metadata.labels = labels;
               spec = {
                 inherit (import ../../_pve2-pool.nix) tolerations affinity;
+                priorityClassName = "best-effort-apps";
                 volumes = [
                   {
                     name = "glance-config";
@@ -368,6 +369,9 @@
 
       applications.glance-k8s = {
         inherit namespace;
+
+        # The chart has no priorityClassName value; patch the pod spec.
+        resources.deployments.glance-k8s.spec.template.spec.priorityClassName = "best-effort-apps";
 
         helm.releases.glance-k8s = {
           chart = charts.lukasdietrich.glance-k8s;

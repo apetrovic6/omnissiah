@@ -42,6 +42,7 @@
             template = {
               metadata = { inherit labels; };
               spec = {
+                priorityClassName = "best-effort-apps";
                 automountServiceAccountToken = false;
                 volumes = [
                   {

@@ -130,6 +130,10 @@
           };
         };
 
+        # Canary deployment (no real data); set directly on the Deployment so
+        # the shared rust-service template stays untouched (HOM-77).
+        resources.deployments.pilot.spec.template.spec.priorityClassName = "best-effort-apps";
+
         templates.rust-service.pilot = {
           inherit namespace;
           # Reloader (HOM-100): roll pilot when pilot-cookie-key / pg-pilot-app change data.

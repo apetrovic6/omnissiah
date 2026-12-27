@@ -34,6 +34,7 @@ spec:
               name: searxng
             - mountPath: /var/cache/searxng
               name: searxng
+      priorityClassName: best-effort-apps
       volumes:
         - name: searxng
           persistentVolumeClaim:

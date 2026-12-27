@@ -50,6 +50,7 @@ spec:
               name: glance-config
             - mountPath: /app/assets
               name: glance-assets
+      priorityClassName: best-effort-apps
       tolerations:
         - effect: NoSchedule
           key: taghmata.omnissiah.uk/node-pool

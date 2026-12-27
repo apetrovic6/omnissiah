@@ -73,6 +73,7 @@ spec:
                   name: state
                 - mountPath: /tmp
                   name: tmp
+          priorityClassName: best-effort-apps
           restartPolicy: Never
           securityContext:
             fsGroup: 1000

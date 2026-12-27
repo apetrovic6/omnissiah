@@ -47,7 +47,7 @@ data:
             extraEnabled:
             - PodsWithPVC
           priorityThreshold:
-            name: longhorn-critical
+            name: platform-critical
         name: DefaultEvictor
       - name: RemoveDuplicates
       - args:

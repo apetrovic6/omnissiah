@@ -106,6 +106,7 @@ in
             "checksum/sabnzbd-init" = builtins.hashString "sha256" initScript;
           };
         };
+        spec.priorityClassName = "best-effort-apps";
         spec.initContainers = [
           {
             name = "init-config";

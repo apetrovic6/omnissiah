@@ -70,6 +70,7 @@ spec:
           volumeMounts:
             - mountPath: /config
               name: config
+      priorityClassName: best-effort-apps
       volumes:
         - name: config
           persistentVolumeClaim:

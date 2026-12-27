@@ -36,6 +36,7 @@ spec:
             requests:
               cpu: 5m
               memory: 16Mi
+      priorityClassName: best-effort-apps
       tolerations:
         - effect: NoSchedule
           key: taghmata.omnissiah.uk/node-pool
