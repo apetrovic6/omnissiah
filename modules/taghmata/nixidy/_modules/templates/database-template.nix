@@ -2,7 +2,7 @@
 let
   inherit (lib) mkOption types;
   barmanPluginName = "barman-cloud.cloudnative-pg.io";
-  defaultStorageClass = "longhorn-cnpg-strict-local";
+  defaultStorageClass = "local-path-cnpg";
   defaultStorageSize = "1Gi";
 
   # Optional spec fields left out of the Cluster when null.
@@ -417,13 +417,13 @@ in
         description = "Namespace for the DB deployment";
       };
 
-      # HOM-138 moves clusters one at a time from longhorn-cnpg-strict-local to
-      # local-path-cnpg. One option for both volumes, so a cluster cannot end up
+      # HOM-138 moved every cluster except Harbor from longhorn-cnpg-strict-local
+      # to local-path-cnpg. One option for both volumes, so a cluster cannot end up
       # with its data on one class and its WAL on the other.
       storageClass = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "local-path-cnpg";
+        example = "longhorn-cnpg-strict-local";
         description = ''
           Storage class for both the data and the WAL volume. When set it
           overrides cluster.spec.storage.storageClass and

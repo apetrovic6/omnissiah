@@ -375,6 +375,9 @@
           templates.cnpg-database-cluster.harbor-rev2 = {
             inherit namespace;
             overrideObjectStore = objectStoreName;
+            # The one cluster HOM-138 did not move: Harbor is being retired
+            # (HOM-121).
+            storageClass = "longhorn-cnpg-strict-local";
 
             cluster = {
               annotations = {
