@@ -35,6 +35,7 @@ let
     optionalAttrs
     ;
   uid = 10001;
+  reloaderHelpers = import ../reloader.nix { inherit lib; };
 in
 {
   templates.rust-service = {
@@ -197,6 +198,18 @@ in
           limits.memory = "256Mi";
         };
       };
+
+      reloader = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Opt in to Reloader (HOM-100): put `reloader.stakater.com/auto: "true"` on the
+          Deployment's own metadata so Reloader rolls it when a Secret/ConfigMap it reads
+          changes data. Adding the annotation restarts nothing by itself. The application
+          must also ignore the reload annotation for ArgoCD (_modules/reloader.nix
+          `ignoreDifferences`); this template only renders resources, so it cannot set that.
+        '';
+      };
     };
 
     output =
@@ -337,6 +350,9 @@ in
           metadata = {
             inherit (cfg) namespace;
             inherit labels;
+          }
+          // optionalAttrs cfg.reloader {
+            annotations = reloaderHelpers.autoAnnotation;
           };
           spec = {
             inherit (cfg) replicas;

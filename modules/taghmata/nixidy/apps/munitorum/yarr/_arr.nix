@@ -29,6 +29,9 @@
   dotnetGcTuning ? true,
   # Container resources (requests/limits), or null to leave them unset.
   resources ? null,
+  # Opt in to Reloader (HOM-100): annotate the Deployment and ignore the reload
+  # annotation for ArgoCD. Off by default; bazarr stays off.
+  reloader ? false,
   lib,
 }:
 {
@@ -40,6 +43,7 @@
 let
   domain = config.noosphere.domain;
   image = "lscr.io/linuxserver/${name}:latest";
+  reloaderHelpers = import ../../../_modules/reloader.nix { inherit lib; };
   isBazarr = dbEnv == "bazarr";
   bazarrInitScript = builtins.readFile ./_patch-bazarr.py;
 
@@ -140,6 +144,9 @@ in
       metadata = {
         inherit (yarr) namespace;
         labels.app = "${name}";
+      }
+      // lib.optionalAttrs reloader {
+        annotations = reloaderHelpers.autoAnnotation;
       };
 
       spec = {
@@ -313,5 +320,8 @@ in
     };
 
     sopsSecrets = [ "pg-${name}-sopssecret" ];
+  }
+  // lib.optionalAttrs reloader {
+    ignoreDifferences = reloaderHelpers.ignoreDifferences;
   };
 }

@@ -4538,6 +4538,52 @@ nixkube's own `undeploy` mode is an unpinned cleanup DaemonSet: do not use it.
 5. NRI was never on, so there is nothing to deregister from containerd.
 6. Remove the flake input.
 
+### Reloader (HOM-100)
+
+[Reloader](https://github.com/stakater/Reloader) rolls a workload when a Secret or
+ConfigMap it reads changes data, so a sops-secrets-operator rotation (HOM-97) or a
+new clan var reaches the running pod instead of waiting for a chance restart.
+`apps/enginarium/reloader`, namespace `reloader`, chart `stakater/reloader` from
+nixhelm, image pinned by digest. Needed before HOM-97 rotation.
+
+- **Opt-in only.** Nothing restarts unless its workload carries
+  `reloader.stakater.com/auto: "true"` on its own metadata. `autoReloadAll` is off,
+  so operators' pods (CNPG, Longhorn, Garage) and every unannotated workload are
+  never touched. Adding the annotation restarts nothing by itself: a rollout happens
+  only when a referenced Secret/ConfigMap's data actually changes.
+- **Opted in now:** pilot, and radarr/sonarr/lidarr/prowlarr (the `*arr` apps that
+  read `arr-api-keys`). Bazarr is out. To opt in another app: set `reloader = true`
+  on its `rust-service` template or `_arr.nix` call, and give its Application
+  `ignoreDifferences = (import _modules/reloader.nix { inherit lib; }).ignoreDifferences;`
+  (the `_arr.nix` helper does both together).
+- **Scoped RBAC.** `watchGlobally=false` + `namespaces` renders a Role+RoleBinding
+  per watched namespace and no ClusterRole, so Reloader reads Secrets only in the
+  opted-in apps' namespaces (`pilot`, `yarr`, plus its own). **Opting in an app in a
+  new namespace means adding that namespace to `watchedNamespaces` in
+  `apps/enginarium/reloader/default.nix` and re-rendering**, or Reloader will not see
+  its Secrets.
+- **ArgoCD.** The `annotations` reload strategy writes
+  `reloader.stakater.com/last-reloaded-from` to the pod template; each opted-in
+  Application ignores that JSON pointer (`_modules/reloader.nix`) so a reload never
+  shows OutOfSync or fights selfHeal (HOM-85 `ArgoCDAppOutOfSync`). The default
+  `env-vars` strategy would inject a `STAKATER_*` env var ArgoCD counts as drift.
+- **No spurious restarts.** Reloader compares a SHA of the Secret/ConfigMap *data*
+  only, so a rewrite with unchanged data (a new resourceVersion) does not restart
+  pods. The sops-secrets-operator likewise only Updates a child Secret when its
+  content differs.
+- **SubPath / self-reload.** A subPath-mounted file never updates in place, and apps
+  read secret files only at startup, so the restart is what picks up the new value.
+  Apps with their own config-reloader sidecars (VictoriaMetrics, Prometheus) are not
+  opted in.
+
+For the yarr apps this removes the race in "yarr API key rotation (HOM-220)": Reloader
+rolls the pod when the operator actually updates `arr-api-keys`, not when auto-sync
+happens to run first.
+
+Read it with `kubectl --context default -n reloader logs deploy/reloader`; metrics are
+scraped by the `reloader` VMServiceScrape (`reloader_reloaded_total` and friends).
+**Kill switch:** scale the Deployment to 0.
+
 ### Moodist (HOM-156)
 
 Moodist is an ambient-sound web app (rain, café, white noise, timers) that
