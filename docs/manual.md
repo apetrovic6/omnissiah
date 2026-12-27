@@ -5585,7 +5585,7 @@ Longhorn by name. What it left for the cutover:
 - **newt needs a restart** once the internet is back: it reconnected with no
   routes, so nothing at home answered over the VPN.
 - `lanActive` failed with "unknown parameter vrf", a provider bug, now patched
-  (`routeros` in `modules/taghmata/tofunix.nix`). To be
+  (`routeros` in `modules/taghmata/tofunix.nix`) and
   [proven on the router](#before-a-cutover-day-is-set).
 
 **To ask HT:**
@@ -5794,8 +5794,9 @@ All of these, on an earlier day:
 3. **servitor has a wired path to the homelab's side**, tested as in
    [servitor](#servitor-before-the-cutover).
 4. HT has said where both MAXtv boxes go.
-5. **The patched provider works on the real router.** So far it has only run
-   against a fake one. With the hAP staged as before the rehearsal (ether1 on
+5. **The patched provider works on the real router** (2026-12-27: yes, both
+   applies went through). Repeat this if the provider changes before the day.
+   With the hAP staged as before the rehearsal (ether1 on
    the HT side, enginseer in ether2), on enginseer, in a clean checkout of
    master, at its root. `plan` must first say "No changes". Then change only the
    comment of the LAN address, which stays disabled:
