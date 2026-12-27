@@ -57,6 +57,7 @@ spec:
               name: config
             - mountPath: /scripts
               name: init-scripts
+      priorityClassName: best-effort-apps
       volumes:
         - name: config
           persistentVolumeClaim:

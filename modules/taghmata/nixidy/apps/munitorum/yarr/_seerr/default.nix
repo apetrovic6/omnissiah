@@ -71,6 +71,7 @@ in
 
         # seerr does not talk to the Kubernetes API.
         serviceAccount.automount = false;
+        priorityClassName = "best-effort-apps";
 
         config.persistence.existingClaim = "seerr-pvc";
 

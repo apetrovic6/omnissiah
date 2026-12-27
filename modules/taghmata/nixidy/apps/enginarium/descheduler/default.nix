@@ -31,7 +31,7 @@
 # - What is never evicted: kube-system and the other system namespaces below,
 #   CNPG instances (cnpg.io/cluster; the operator places them and their PVs pin
 #   them to a node), static pods, DaemonSet pods, pods at or above
-#   longhorn-critical priority, pods with an emptyDir or hostPath (the default
+#   platform-critical priority, pods with an emptyDir or hostPath (the default
 #   PodsWithLocalStorage protection, kept), and pods with a PVC on a node-local
 #   storage class. forgejo and ncps are excluded because the CI slots use them.
 # - Pods younger than an hour are left alone, so a pod moved by one pass is not
@@ -116,8 +116,10 @@
             };
 
             # The chart's default is system-cluster-critical, which on full
-            # nodes would preempt application pods to run a pass.
-            priorityClassName = "";
+            # nodes would preempt application pods to run a pass. `platform`
+            # has preemptionPolicy: Never, so it never preempts while staying
+            # above default/best-effort apps under memory pressure (HOM-77).
+            priorityClassName = "platform";
 
             # The chart asks for 500m/256Mi. It lists pods and nodes once per
             # run in a five-node cluster.
@@ -144,7 +146,7 @@
                         # Evict only if the pod fits on another node.
                         nodeFit = true;
                         minPodAge = "1h";
-                        priorityThreshold.name = "longhorn-critical";
+                        priorityThreshold.name = "platform-critical";
                         namespaceLabelSelector.matchExpressions = [
                           {
                             key = "kubernetes.io/metadata.name";

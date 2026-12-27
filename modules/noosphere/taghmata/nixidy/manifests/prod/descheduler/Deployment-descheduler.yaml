@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 6885bffeee0dde6caf7d15b1e04364198ab7b3696db1922d8c8d9bda4c9f861e
+        checksum/config: 79ef55212c5fa50c212dc0023f8770469cd585b76e443822f6be0ce291e2ef73
       labels:
         app.kubernetes.io/instance: descheduler
         app.kubernetes.io/name: descheduler
@@ -65,6 +65,7 @@ spec:
           volumeMounts:
             - mountPath: /policy-dir
               name: policy-volume
+      priorityClassName: platform
       serviceAccountName: descheduler
       volumes:
         - configMap:

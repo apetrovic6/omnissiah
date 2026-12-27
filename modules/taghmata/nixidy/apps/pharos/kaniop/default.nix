@@ -42,6 +42,7 @@ in
           includeCRDs = false;
           values = {
             inherit (import ../../_pve2-pool.nix) affinity tolerations;
+            priorityClassName = "best-effort-apps";
             crdApply.enabled = false;
             webhook.enabled = false;
             # 7-day usage: memory p95 53.4 Mi / max 53.6 Mi, CPU p90 0.0009

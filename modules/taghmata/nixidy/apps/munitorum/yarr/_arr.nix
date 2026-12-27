@@ -167,6 +167,7 @@ in
             "checksum/script" = lib.mkIf isBazarr (builtins.hashString "sha256" bazarrInitScript);
           };
         };
+        spec.priorityClassName = "best-effort-apps";
         spec.initContainers = lib.mkIf isBazarr [
           {
             name = "patch-api-keys";

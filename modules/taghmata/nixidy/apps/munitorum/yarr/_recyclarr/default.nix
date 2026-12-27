@@ -108,6 +108,7 @@ in
                 annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
               };
               spec = {
+                priorityClassName = "best-effort-apps";
                 restartPolicy = "Never";
                 automountServiceAccountToken = false;
                 securityContext = {

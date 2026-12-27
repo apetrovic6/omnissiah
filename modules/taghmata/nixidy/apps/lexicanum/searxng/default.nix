@@ -46,6 +46,7 @@
             template = {
               metadata = { inherit labels; };
               spec = {
+                priorityClassName = "best-effort-apps";
                 volumes = [
                   {
                     name = "searxng";

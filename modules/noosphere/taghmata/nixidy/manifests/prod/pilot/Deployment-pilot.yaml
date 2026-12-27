@@ -170,6 +170,7 @@ spec:
               subPath: api.toml
       nodeSelector:
         kubernetes.io/hostname: luna
+      priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 10001
         runAsGroup: 10001

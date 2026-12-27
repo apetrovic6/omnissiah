@@ -34,6 +34,7 @@
 
               spec = {
                 inherit (pve2Pool) tolerations affinity;
+                priorityClassName = "best-effort-apps";
                 automountServiceAccountToken = false;
                 securityContext = {
                   runAsNonRoot = true;

@@ -57,6 +57,7 @@ spec:
               readOnly: true
             - mountPath: /www
               name: www
+      priorityClassName: best-effort-apps
       securityContext:
         runAsGroup: 65534
         runAsNonRoot: true

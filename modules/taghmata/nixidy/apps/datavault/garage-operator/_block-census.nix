@@ -38,6 +38,7 @@ let
       volume,
     }:
     {
+      priorityClassName = "best-effort-apps";
       automountServiceAccountToken = false;
       securityContext = {
         # Block files are 0644 and their directories 0755 or wider on both the

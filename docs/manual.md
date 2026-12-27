@@ -2804,8 +2804,16 @@ plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`
 - `platform` (`100000`, `Never`): GitOps, CI, registries, alerting, cert-manager;
   schedules ahead of user apps and evicts after them without preempting pods.
 - Default (unset, `0`): stateful user apps.
-- `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps and expendable
-  workloads; evicted first under node memory pressure.
+- `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps, the `yarr` media
+  stack and expendable web apps (glance, searxng, tautulli, excalidraw, moodist,
+  the pilot canary, the Kanidm pilot and its operator, Garage block census);
+  evicted first under node memory pressure.
+
+The descheduler's `DefaultEvictor.priorityThreshold` is `platform-critical`
+(HOM-77): only pods strictly below `1000000` are evictable, so
+`platform-critical` and above are never evicted by it; `platform`, default and
+`best-effort-apps` stay evictable. The descheduler itself runs as `platform`
+(`Never`), so it never preempts app pods to get scheduled on a full node.
 
 **PDB ownership (never duplicate):** overlapping PDBs block eviction when either
 disallows disruption. Operators/charts already own PDBs for CNPG (`<cluster>-primary`

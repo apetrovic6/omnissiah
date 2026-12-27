@@ -26,6 +26,7 @@ in
     chart = charts.oauth2-proxy.oauth2-proxy;
     values = {
       inherit (pve2Pool) tolerations affinity;
+      priorityClassName = "best-effort-apps";
       fullnameOverride = proxy;
       resources.requests = {
         cpu = "10m";
@@ -89,6 +90,7 @@ in
       metadata.labels = whoamiLabels;
       spec = {
         inherit (pve2Pool) tolerations affinity;
+        priorityClassName = "best-effort-apps";
         automountServiceAccountToken = false;
         containers = [
           {
