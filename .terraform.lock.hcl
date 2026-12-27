@@ -109,6 +109,6 @@ provider "registry.opentofu.org/terraform-routeros/routeros" {
   version     = "1.99.1"
   constraints = "1.99.1"
   hashes = [
-    "h1:6WiwP91IL+f3R58Vfa5QtCoNt2wIgOgqe7Baj+RQ7/k=",
+    "h1:I1NWahCpV09Okx6g1K6txOAymZVCiJgGFxhTLaulwzk=",
   ]
 }
