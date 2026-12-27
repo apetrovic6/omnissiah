@@ -27,7 +27,7 @@ spec:
             description: '{{ $labels.app }} has reported {{ $value }} health issue(s) for over 30 minutes. Open the app''s System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md "Exportarr alerts (HOM-268)".'
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
             summary: '{{ $labels.app }}: health checks are failing'
-          expr: sum by (app) ({__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",job="exportarr",source!~"IndexerStatusCheck|IndexerLongTermStatusCheck"}) > 0
+          expr: sum by (app) ({__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",job="exportarr",source!~"IndexerStatusCheck|IndexerLongTermStatusCheck|AllowedHostsCheck"}) > 0
           for: 30m
           labels:
             alert_source: vmalert

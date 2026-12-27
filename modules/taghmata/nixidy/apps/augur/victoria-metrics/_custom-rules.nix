@@ -691,7 +691,8 @@ in
       # UnavailableIndexerEmitter). Sonarr/Radarr/Lidarr raise the same indexer
       # sources; Prowlarr manages the stack's indexers, so exclude them there
       # too rather than page per app for one bad indexer.
-      healthSel = ''{__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",${sel},source!~"IndexerStatusCheck|IndexerLongTermStatusCheck"}'';
+      # AllowedHostsCheck is a standing setup hint, not a fault: it would page for ever.
+      healthSel = ''{__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",${sel},source!~"IndexerStatusCheck|IndexerLongTermStatusCheck|AllowedHostsCheck"}'';
       rootfolderSel = ''{__name__=~"(sonarr|radarr|lidarr)_rootfolder_freespace_bytes",${sel}}'';
       runbook = ''docs/manual.md "Exportarr alerts (HOM-268)"'';
     in
