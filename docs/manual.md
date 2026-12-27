@@ -5572,8 +5572,13 @@ Longhorn by name. What it left for the cutover:
 
 - **servitor** and its printer were cut off: its cable is on the HT side, and
   it can't move to the cluster switch. See [servitor](#servitor-on-the-cutover-day).
-- **Wi-Fi coverage is not settled.** The hAP stood in the owner's room, not
-  where it will stay, and was "not great, not terrible".
+- **Wi-Fi coverage: good enough to start with.** Measured the same day with the
+  hAP beside the HT box, on a line that gives about 75 Mbit/s. Downstairs is
+  fine except the chillout room (16 to 27 Mbit/s, -70 to -86 dBm). Upstairs,
+  the hallway gets 35 to 47 (-64 to -80) and the owner's room 15 to 28 (-79 to
+  -86), where the powerline adapter's own Wi-Fi is the stopgap. The other
+  upstairs rooms were not measured. The better fix is an access point in the
+  upstairs hallway: with the hAP there, that room got -70 dBm.
 - **newt needs a restart** once the internet is back: it reconnected with no
   routes, so nothing at home answered over the VPN.
 - `lanActive` failed with "unknown parameter vrf", a provider bug, now patched
@@ -5857,12 +5862,14 @@ its own. Until it is on the hAP's LAN these are down: printing, the third DNS
 server (cerberus and ryza remain; a client that asks servitor first waits a few
 seconds) and the monitoring of the VPSes. In order of preference:
 
-1. Pair that access point with the hAP ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT
-   extender"). Whether it can is unknown: try it before the cutover, with the
-   other one, which nothing depends on.
+1. A cable across the upstairs hallway to the TP-Link switch, which the NAS and
+   cerberus are on: that is the homelab's side. It could also feed an access
+   point there.
 2. Another powerline adapter beside the printer, in the existing powerline
    network, which carries the hAP's LAN.
-3. A Wi-Fi client bridge beside the printer, such as a small MikroTik.
+3. Pair that access point with the hAP ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT
+   extender"). Whether it can is unknown.
+4. A Wi-Fi client bridge beside the printer, such as a small MikroTik.
 
 Then `ping 192.168.1.13`, print a page, and check the offsite tunnel as in
 step 9 of the cutover day. Its address is static and doesn't change.
