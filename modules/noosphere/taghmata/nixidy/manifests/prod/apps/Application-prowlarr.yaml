@@ -7,6 +7,11 @@ spec:
   destination:
     namespace: prowlarr
     server: https://kubernetes.default.svc
+  ignoreDifferences:
+    - group: apps
+      jsonPointers:
+        - /spec/template/metadata/annotations/reloader.stakater.com~1last-reloaded-from
+      kind: Deployment
   project: default
   source:
     path: ./modules/noosphere/taghmata/nixidy/manifests/prod/prowlarr

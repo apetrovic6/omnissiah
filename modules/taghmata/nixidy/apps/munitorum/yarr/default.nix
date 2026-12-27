@@ -31,6 +31,7 @@
         ./_recyclarr
         (arr {
           name = "radarr";
+          reloader = true;
           port = 7878;
           description = "Pvr";
           auth.native = servarrLogin;
@@ -45,6 +46,7 @@
         })
         (arr {
           name = "sonarr";
+          reloader = true;
           port = 8989;
           description = "Pvr";
           auth.native = servarrLogin;
@@ -56,6 +58,7 @@
         })
         (arr {
           name = "lidarr";
+          reloader = true;
           port = 8686;
           description = "Music collection manager";
           auth.native = servarrLogin;
@@ -67,6 +70,7 @@
         })
         (arr {
           name = "prowlarr";
+          reloader = true;
           port = 9696;
           description = "Indexer Management";
           auth.native = servarrLogin;

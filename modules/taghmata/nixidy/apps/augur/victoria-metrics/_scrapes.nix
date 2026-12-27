@@ -514,6 +514,34 @@ in
       };
     };
 
+    reloader = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "reloader" ];
+        selector.matchLabels = {
+          "app.kubernetes.io/name" = "reloader";
+          "app.kubernetes.io/instance" = "reloader";
+        };
+        endpoints = [
+          {
+            port = "http";
+            path = "/metrics";
+            # Reloader serves plain HTTP on 9090 (unlike descheduler's HTTPS).
+            scheme = "http";
+            interval = "30s";
+            scrapeTimeout = "10s";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "reloader";
+                targetLabel = "job";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
     descheduler = {
       metadata = meta;
       spec = {
