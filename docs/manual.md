@@ -5684,7 +5684,8 @@ of the house keeps its internet, telephone and MAXtv.
    the whole homelab is behind it. No other cable may lead from the HT box or
    an extender to the homelab. ether1 stays empty until the way back.
 4. Connect the homelab to one of ether2 to ether5: the powerline adapter's
-   cable, or a cable from the cluster switch if the hAP stands beside it.
+   cable, with the hAP in its final place beside the HT box. (On 2026-12-27 the
+   hAP stood upstairs, on a cable from the cluster switch.)
 5. On enginseer, turn Wi-Fi off and add a LAN address on the cable, so that it
    reaches the state bucket:
 
@@ -5798,10 +5799,9 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
    box's Wi-Fi stays on until bridge mode.
 3. **Nothing is plugged into the HT box's LAN ports** (MAXtv's box as HT says).
    Turn the extenders off. Have HT switch it to bridge mode.
-4. Only once HT confirms it: connect the bridged port to ether1. With the hAP
-   on the homelab's side of the powerline adapter, the line goes through it:
-   its far end must leave the cluster switch and go into ether1 alone, and the
-   switch into one of ether2 to ether5.
+4. Only once HT confirms it: connect the bridged port to ether1. The hAP stands
+   beside the HT box, downstairs, so this is a short cable, and the powerline
+   adapter stays in the hAP's LAN port.
    `/ip address print where interface=ether1` must still be empty.
 5. Look for a PPPoE server, for about 30 seconds:
 
@@ -5851,18 +5851,17 @@ in the same apply as the others: 6 to change, or 4 if Wi-Fi was never on.
 
 ##### servitor on the cutover day
 
-servitor is the print server, so it stays beside the printer, and its network
-cable is on the HT side. The board has no Wi-Fi of its own. Until it is on the
-hAP's LAN these are down: printing, the third DNS server (cerberus and ryza
-remain; a client that asks servitor first waits a few seconds) and the
-monitoring of the VPSes. In order of preference:
+servitor is the print server, so it stays beside the printer, plugged into a
+Magenta (HT) access point, which is on the HT side. The board has no Wi-Fi of
+its own. Until it is on the hAP's LAN these are down: printing, the third DNS
+server (cerberus and ryza remain; a client that asks servitor first waits a few
+seconds) and the monitoring of the VPSes. In order of preference:
 
-1. If it hangs off an HT extender: pair that extender with the hAP
-   ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT extender"). Try it first with the
-   other extender, which nothing depends on.
+1. Pair that access point with the hAP ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT
+   extender"). Whether it can is unknown: try it before the cutover, with the
+   other one, which nothing depends on.
 2. Another powerline adapter beside the printer, in the existing powerline
-   network. Only if that network carries the LAN, with the hAP beside the HT
-   box, not if it carries the internet line to a hAP upstairs.
+   network, which carries the hAP's LAN.
 3. A Wi-Fi client bridge beside the printer, such as a small MikroTik.
 
 Then `ping 192.168.1.13`, print a page, and check the offsite tunnel as in
