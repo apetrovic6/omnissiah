@@ -5578,7 +5578,8 @@ Longhorn by name. What it left for the cutover:
   the hallway gets 35 to 47 (-64 to -80) and the owner's room 15 to 28 (-79 to
   -86), where the powerline adapter's own Wi-Fi is the stopgap. The other
   upstairs rooms were not measured. The better fix is an access point in the
-  upstairs hallway: with the hAP there, that room got -70 dBm.
+  upstairs hallway. With the hAP there, a Pixel 9 Pro got 78 Mbit/s beside it,
+  41 (-70 dBm) in the owner's room and 70 (-69 dBm) in the chillout room.
 - **newt needs a restart** once the internet is back: it reconnected with no
   routes, so nothing at home answered over the VPN.
 - `lanActive` failed with "unknown parameter vrf", a provider bug, now patched
