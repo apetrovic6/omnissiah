@@ -665,6 +665,57 @@ in
         ];
       };
     };
+
+    # Exportarr (HOM-268): one exporter per *arr app in yarr; the `app` label
+    # names the app. 60s leaves headroom for a slow fan-out scrape. v2.3.0
+    # fails the whole scrape when the app is unreachable, so up==0 covers the
+    # exporter and the app alike (vm-exportarr rules in _custom-rules.nix).
+    # Whitelist only what the rules and their runbooks use.
+    exportarr = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "yarr" ];
+        selector.matchLabels."app.kubernetes.io/name" = "exportarr";
+        endpoints = [
+          {
+            port = "metrics";
+            path = "/metrics";
+            scheme = "http";
+            interval = "60s";
+            scrapeTimeout = "55s";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "exportarr";
+                targetLabel = "job";
+              }
+              {
+                action = "replace";
+                sourceLabels = [ "__meta_kubernetes_service_label_app_kubernetes_io_component" ];
+                targetLabel = "app";
+              }
+            ];
+            metricRelabelConfigs = keepMetrics [
+              "sonarr_system_status"
+              "radarr_system_status"
+              "lidarr_system_status"
+              "prowlarr_system_status"
+              "sonarr_system_health_issues"
+              "radarr_system_health_issues"
+              "lidarr_system_health_issues"
+              "prowlarr_system_health_issues"
+              "prowlarr_indexer_unavailable"
+              "sonarr_rootfolder_freespace_bytes"
+              "radarr_rootfolder_freespace_bytes"
+              "lidarr_rootfolder_freespace_bytes"
+              "sabnzbd_queue_length"
+              "sabnzbd_speed_bps"
+              "sabnzbd_paused"
+            ];
+          }
+        ];
+      };
+    };
   };
 
   vmPodScrapes = {

@@ -29,6 +29,7 @@
         ./_sabnzbd
         ./_aurral
         ./_recyclarr
+        ./_exportarr
         (arr {
           name = "radarr";
           port = 7878;

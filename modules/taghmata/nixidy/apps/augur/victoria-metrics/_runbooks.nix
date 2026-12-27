@@ -53,6 +53,7 @@ let
       alerts.ClanOffsiteScrapeProxyDown = "Off-site metrics (HOM-11)";
     };
     vm-descheduler = "Descheduler alerts";
+    vm-exportarr = "Exportarr alerts (HOM-268)";
     vm-disk-health = "Disk health (SMART, HOM-70)";
     vm-end-of-life = "End-of-life tracking (HOM-191)";
     vm-etcd = "etcd alerts";

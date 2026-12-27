@@ -1,0 +1,72 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-exportarr
+  namespace: observability
+spec:
+  groups:
+    - name: exportarr.availability
+      rules:
+        - alert: ExportarrDown
+          annotations:
+            description: The scrape of the {{ $labels.app }} exporter (job=exportarr) has failed for over 15 minutes. Exportarr v2.3.0 returns HTTP 500 when it cannot reach the app, so either the exporter pod is down or the app itself is unreachable. Check `kubectl --context default -n yarr get pods -l app=exportarr-{{ $labels.app }}` and the app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-{{ $labels.app }}`; docs/manual.md "Exportarr alerts (HOM-268)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
+            summary: '{{ $labels.app }}: exportarr scrape is failing'
+          expr: up{job="exportarr"} == 0
+          for: 15m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+    - name: exportarr.health
+      rules:
+        - alert: ArrHealthIssues
+          annotations:
+            description: '{{ $labels.app }} has reported {{ $value }} health issue(s) for over 30 minutes. Open the app''s System > Status page to read them (download client unreachable, failing connections, ...). Indexer health sources are excluded here: indexer failures page once via ProwlarrIndexerUnavailable; docs/manual.md "Exportarr alerts (HOM-268)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
+            summary: '{{ $labels.app }}: health checks are failing'
+          expr: sum by (app) ({__name__=~"(sonarr|radarr|lidarr|prowlarr)_system_health_issues",job="exportarr",source!~"IndexerStatusCheck|IndexerLongTermStatusCheck"}) > 0
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: ProwlarrIndexerUnavailable
+          annotations:
+            description: 'Prowlarr has marked indexer {{ $labels.indexer }} unavailable after repeated errors, for over 30 minutes: searches through it fail. Check the indexer''s site and credentials, and Prowlarr''s System > Status page; docs/manual.md "Exportarr alerts (HOM-268)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
+            summary: 'prowlarr: indexer {{ $labels.indexer }} is unavailable'
+          expr: prowlarr_indexer_unavailable{job="exportarr"} == 1
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+    - name: exportarr.queue
+      rules:
+        - alert: SabnzbdQueueStalled
+          annotations:
+            description: 'SABnzbd has {{ $value }} item(s) in the queue but has downloaded at 0 B/s for over 30 minutes, and is not paused: the queue is stuck. Check the Usenet servers (Settings > Servers), the host''s network, and `kubectl --context default -n yarr logs deploy/sabnzbd`; docs/manual.md "Exportarr alerts (HOM-268)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
+            summary: 'sabnzbd: queue is stalled'
+          expr: sabnzbd_queue_length{job="exportarr"} > 0 and sabnzbd_speed_bps{job="exportarr"} == 0 and sabnzbd_paused{job="exportarr"} == 0
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+    - name: exportarr.storage
+      rules:
+        - alert: ArrRootFolderLowSpace
+          annotations:
+            description: Root folder {{ $labels.path }} has been under 500 GiB free for over 30 minutes. The root folders sit on the manjaca NFS share (/volume1/data), whose free space no other alert watches and every app shares. Clean up or grow the share before downloads fail; docs/manual.md "Exportarr alerts (HOM-268)".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#exportarr-alerts-hom-268
+            summary: '{{ $labels.app }}: root folder {{ $labels.path }} is under 500 GiB free'
+          expr: '{__name__=~"(sonarr|radarr|lidarr)_rootfolder_freespace_bytes",job="exportarr"} < 536870912000'
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning

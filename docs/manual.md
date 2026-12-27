@@ -1139,6 +1139,36 @@ most 3 per node.
 The kill switch is
 `kubectl --context default -n descheduler scale deploy/descheduler --replicas=0`.
 
+### Exportarr alerts (HOM-268)
+
+Exportarr v2.3.0 (`ghcr.io/onedr0p/exportarr`, pinned by digest in
+`apps/munitorum/yarr/_exportarr`) runs as one small Deployment per app in
+`yarr`: `exportarr-sonarr`, `-radarr`, `-lidarr`, `-prowlarr`, `-sabnzbd`.
+`VMServiceScrape exportarr` in `observability` scrapes them every 60s as
+`job="exportarr"`, with `app` naming the app. The exporters read the same
+`arr-api-keys` Secret as the apps and roll on its checksum (HOM-220).
+Bazarr is not exported: its API key is in no Secret (it lives only in its
+config.yaml), so adding it takes a prompted clan var holding that key plus
+one more exporter.
+
+v2.3.0 returns HTTP 500 for the whole scrape when it cannot reach the app,
+so `up == 0` means the exporter pod is down **or** the app is unreachable.
+
+- `ExportarrDown`: the scrape has failed for 15 minutes. Check
+  `kubectl --context default -n yarr get pods -l app=exportarr-<app>` and the
+  app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-<app>`.
+- `ArrHealthIssues`: the app reports health issues. Open its System > Status
+  page to read them. Indexer health sources are excluded: those page once via
+  `ProwlarrIndexerUnavailable`.
+- `ProwlarrIndexerUnavailable`: Prowlarr marked an indexer unavailable after
+  repeated errors. Check the indexer's site and credentials.
+- `SabnzbdQueueStalled`: items queued, 0 B/s for 30 minutes, not paused. Check
+  the Usenet servers (Settings > Servers) and the host's network.
+- `ArrRootFolderLowSpace`: a root folder is under 500 GiB free. The root
+  folders sit on the manjaca NFS share (`/volume1/data`), which no
+  node-exporter or PVC alert covers; every app shares its free space. Clean up
+  or grow the share before downloads fail.
+
 ## End-of-life tracking (HOM-191)
 
 When a version we run reaches its end of life, it stops getting security fixes. The `vm-end-of-life` VMRule warns 90 days before that date and turns critical 30 days before. The dates come from [endoflife.date](https://endoflife.date). They are fetched by hand into a committed file, and the rules are rendered with fixed dates. Nothing in the cluster fetches anything.
