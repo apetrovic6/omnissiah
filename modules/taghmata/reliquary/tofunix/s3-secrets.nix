@@ -16,11 +16,11 @@ in
           secret_access_key="$(openssl rand -hex 32)"
         '';
         runtimeInputs = [ pkgs.openssl ];
-        # rotate: only once the `opentofu` GarageKey imports this key instead
-        # of generating its own (docs/manual.md "Generated secrets (HOM-218)").
-        # Do NOT `--regenerate` this var while the GarageKey still mints its own
-        # key, or tofunix would use a key Garage has not granted to the state
-        # bucket and `nix run .#tofunix` would fail.
+        # rotate: coordinate with GarageKey/opentofu via the combined cut-over
+        # and HOM-248 rotation runbook (docs/manual.md "Generated secrets
+        # (HOM-218)"). Do NOT `--regenerate` alone: `spec.importKey` is
+        # immutable on the live CR and snapshots once on creation, so tofunix
+        # would use a key Garage has not granted to `opentofu`.
         data = {
           access_key_id = "$access_key_id";
           secret_access_key = "$secret_access_key";
