@@ -322,6 +322,60 @@
         inherit (cfg) gpu;
         gpus_asked = true;
       };
+
+      # ---- Mistral 5 NemoChonk-Nano-95B-A7B (.strata pack), the `strata-nemochonk` engine ----
+      # A separate program (cuda-packages strata-engine-nemochonk, CMake target
+      # ncx) that speaks only `--serve`; serve/nemochonk_kind.py gives the API
+      # and, at each start, sizes the expert pool from the card and free RAM
+      # (it appends --ram-gib), so the arguments are only what setup.py
+      # install_nemochonk writes. Downloaded by hand into `dir`: the pack, the
+      # Vision shard and the tokenizer/ folder.
+      nc = cfg.nemochonk;
+      ncVision = "${nc.dir}/NemoChonk-Nano-95B-A7B-Vision.strata";
+      nemochonkConfig = {
+        exe = "${config.services.imperium.cuda.packages.strata-engine-nemochonk}/libexec/strata/strata-nemochonk";
+        # serve/nemochonk_kind.py routes by this.
+        arch = "nemochonk";
+        family = "nemochonk-nano";
+        args = [
+          "--model"
+          "${nc.dir}/NemoChonk-Nano-95B-A7B-${nc.pack}.strata"
+          "--ctx"
+          (toString nc.maxContext)
+        ]
+        ++ lib.optionals nc.vision [
+          "--vision"
+          ncVision
+          "--vision-mode"
+          "cpu"
+        ];
+        # DMTP5 drafting stays off: upstream drafts only on its BW_BIG / RDNA4
+        # cards, and on a 10 GB 3080 its planner leaves it off.
+        drafting = "off";
+        # The model card's sampling, as setup.py writes it.
+        sampling = {
+          temperature = 1.0;
+          top_p = 1.0;
+          min_p = 5.0e-3;
+        };
+        cwd = "${stateDir}/${nc.modelName}";
+        # Writable: the server converts tokenizer/ (next to the pack) into
+        # vocab.json and friends here. Beside the pack (tokenizer-serve/,
+        # upstream's default) is read-only for the service.
+        tokenizer = "${stateDir}/${nc.modelName}/tokenizer";
+        model_name = nc.modelName;
+        log = "${stateDir}/${nc.modelName}/engine.log";
+        lib_dirs = [ ];
+        inherit (cfg) gpu;
+        gpus_asked = true;
+      }
+      # The picture reader on the CPU, as upstream's planner puts it on a 10 GB
+      # card; the server counts its RAM (the shard's size) against the experts'.
+      // lib.optionalAttrs nc.vision {
+        nemochonk_vision = ncVision;
+        nemochonk_vision_device = "cpu";
+        nemochonk_vision_ram_gib = 1.62;
+      };
     in
     {
       imports = [ self.nixosModules.cuda ];
@@ -604,6 +658,44 @@
             description = "Idle seconds before llama-swap unloads the model.";
           };
         };
+
+        nemochonk = {
+          enable = mkEnableOption "Mistral 5 NemoChonk-Nano-95B-A7B on the strata-nemochonk engine";
+          pack = mkOption {
+            type = types.enum [
+              "Ultra"
+              "Compact"
+            ];
+            default = "Ultra";
+            description = "Strata's own .strata build (NemoChonk-Nano-95B-A7B-<pack>.strata in dir).";
+          };
+          dir = mkOption {
+            type = types.str;
+            default = "${cfg.dataDir}/models/nemochonk-nano";
+            defaultText = lib.literalExpression ''"''${dataDir}/models/nemochonk-nano"'';
+            description = "Folder with the pack, the Vision shard and tokenizer/, as the llama-swap service sees it.";
+          };
+          modelName = mkOption {
+            type = types.str;
+            default = "nemochonk-nano-${lib.toLower nc.pack}";
+            description = "Model ID, both the llama-swap entry and the API's.";
+          };
+          maxContext = mkOption {
+            type = types.ints.positive;
+            default = 131072;
+            description = "Maximum token context (upstream's default is 128K, the model's limit 1M).";
+          };
+          vision = mkOption {
+            type = types.bool;
+            default = true;
+            description = "Load NemoChonk-Nano-95B-A7B-Vision.strata for image input, read on the CPU.";
+          };
+          ttl = mkOption {
+            type = types.ints.unsigned;
+            default = 900;
+            description = "Idle seconds before llama-swap unloads the model.";
+          };
+        };
       };
 
       config = mkIf cfg.enable {
@@ -654,14 +746,22 @@
               runConfig = hy4Config;
               inherit (hy) ttl;
             };
+          }
+          // lib.optionalAttrs nc.enable {
+            ${nc.modelName} = mkEntry {
+              name = nc.modelName;
+              runConfig = nemochonkConfig;
+              inherit (nc) ttl;
+            };
           };
 
         systemd.services.llama-swap.serviceConfig = {
           StateDirectory = "llama-swap";
         }
         # strata-hy4 mlocks its ~56GB RAM expert store ("mlock=yes" in its
-        # log); the service default of 8MB would refuse that.
-        // lib.optionalAttrs hy.enable { LimitMEMLOCK = "infinity"; };
+        # log), and strata-nemochonk pins its ~42GB ("pinned RAM 42.21 GiB");
+        # the service default of 8MB would refuse that.
+        // lib.optionalAttrs (hy.enable || nc.enable) { LimitMEMLOCK = "infinity"; };
       };
     };
 }
