@@ -3156,6 +3156,9 @@ coordinate through the try-locks.
 
 ### CNPG on local-path (HOM-138)
 
+Done on 2026-12-21 for every cluster except Harbor, which is being retired
+(HOM-121). `local-path-cnpg` is now the database template's default.
+
 CNPG data and WAL volumes move, one cluster at a time, from Longhorn
 `longhorn-cnpg-strict-local` (one replica, strict-local) to `local-path-cnpg`:
 a plain directory under `/mnt/storage/cnpg` on the node's WD SN700. Instances
@@ -3402,7 +3405,7 @@ Pocket ID and Forgejo get a quiet hour; pause the CI slots before Forgejo.
   back (`kubectl cnpg promote "$C" <old> -n "$NS" --context default`), then
   revert PR a.
 - After PR b, or mid-roll: the same procedure in reverse, with
-  `storageClass = "longhorn-cnpg-strict-local"` (or the line removed).
+  `storageClass = "longhorn-cnpg-strict-local"`.
 - Disaster: barman recovery into a new cluster (the externalCluster's
   `serverName` is the old cluster name, and the new cluster archives under a
   different prefix). The Released Longhorn volumes are a last resort for 7
