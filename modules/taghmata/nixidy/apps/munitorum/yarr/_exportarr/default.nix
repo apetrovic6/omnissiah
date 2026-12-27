@@ -62,6 +62,9 @@ let
             automountServiceAccountToken = false;
             securityContext = {
               runAsNonRoot = true;
+              # The image's user is the name "nonroot", which the kubelet can't verify; this is its uid.
+              runAsUser = 65532;
+              runAsGroup = 65532;
               seccompProfile.type = "RuntimeDefault";
             };
             containers = [
