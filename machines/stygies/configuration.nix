@@ -38,6 +38,7 @@ in
   # (HOM-36); the hermes user and group are below.
   imports = [
     self.nixosModules.kube-access
+    self.nixosModules.hardware-watchdog
     ./backup.nix
     ./disko.nix
     ./network.nix

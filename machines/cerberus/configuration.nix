@@ -11,6 +11,7 @@
     self.nixosModules.pharos
     self.nixosModules.smb
     self.nixosModules.nfs
+    self.nixosModules.hardware-watchdog
     self.nixosModules.blocky
     self.nixosModules.reliquary-blocky-grafana
     # Keep the cache serving-key generator even after CI leaves this host.

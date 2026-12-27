@@ -11,6 +11,7 @@
 {
   imports = [
     self.nixosModules.kube-access
+    self.nixosModules.hardware-watchdog
     self.nixosModules.blocky
     self.nixosModules.impermanence
     ./network.nix
