@@ -2760,6 +2760,50 @@ with one render commit per application. Review the rendered diff before
 merging: merging is the deploy. `rituals/render-manifests-pr.sh` also runs by
 hand for a render-only PR; `--no-push` only makes the commits.
 
+### PriorityClasses, PodDisruptionBudgets and node drains (HOM-77)
+
+PriorityClass ladder, highest to lowest (`apps/enginarium/priority-classes`,
+plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`):
+
+- `system-node-critical` (`2000001000`) / `system-cluster-critical` (`2000000000`):
+  built-in; control plane, CoreDNS, Calico, `csi-nfs`, `metrics-server`, `rke2-multus`, `nix-node`.
+- `longhorn-critical` (`1000000000`): all Longhorn workloads.
+- `platform-critical` (`1000000`, `PreemptLowerPriority`): ingress, auth, secrets,
+  network, Garage and CNPG; lets node-pinned pods reclaim headroom after a reboot
+  without preempting Longhorn or `system-*`.
+- `platform` (`100000`, `Never`): GitOps, CI, registries, alerting, cert-manager;
+  schedules ahead of user apps and evicts after them without preempting pods.
+- Default (unset, `0`): stateful user apps.
+- `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps and expendable
+  workloads; evicted first under node memory pressure.
+
+**PDB ownership (never duplicate):** overlapping PDBs block eviction when either
+disallows disruption. Operators/charts already own PDBs for CNPG (`<cluster>-primary`
+on multi-instance clusters, `<cluster>` on 3-instance clusters; `enablePDB: false`
+on 1-instance `pg-memos` and `pg-pilot`), Longhorn (`csi-attacher`, `csi-provisioner`,
+per-node `instance-manager-*`, chart `longhorn-global-manager`), Garage
+(`spec.storage.podDisruptionBudget` on `garage-main`/`garage-backup`), Calico
+(`calico-typha`), `pocket-id`, `oauth2-proxy`, `cloudnative-pg`, and `rke2-coredns`
+(`HelmChartConfig`). Never add PDBs to single-replica workloads or DaemonSets
+(`rke2-traefik` is a DaemonSet skipped by `--ignore-daemonsets`; HA is rolling
+one node at a time).
+
+**Worker drain blockers (for HOM-75):** drain one worker at a time with
+`--ignore-daemonsets --delete-emptydir-data`.
+
+- `terra`: Longhorn `instance-manager` PDB (`ALLOWED: 0`) blocks while
+  `pg-harbor-rev2` (`longhorn-cnpg-strict-local`) or `searxng-pvc` (1-replica
+  `longhorn-rec-1`) keeps its only replica here. Four CNPG primaries switch over;
+  Garage storage stays `Pending` on `local-path` until return.
+- `luna`: `pg-memos`/`pg-pilot` no longer block once `enablePDB: false` syncs.
+  Longhorn `instance-manager` still blocks if any degraded or lingering
+  `longhorn-cnpg-strict-local` volume has its last replica here; all 6 Longhorn
+  `share-manager` pods sit on `luna`, and `vmalert`/`vmalertmanager`/`prober`
+  are pinned here (alerting goes dark during reboot).
+- `sol`: Longhorn `instance-manager` PDB blocks while `pg-harbor-rev2` stays on
+  `longhorn-cnpg-strict-local`. `argo-cd-application-controller-0` (2 GiB) stays
+  `Pending` while `sol` is down (`terra`/`luna` lack 2 GiB free).
+
 ### Bumping the flake by hand
 
 `nix run .#flake-bump -- [input ...]` (in the devshell: `flake-bump`) bumps

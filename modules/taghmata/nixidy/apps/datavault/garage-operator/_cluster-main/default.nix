@@ -112,6 +112,12 @@ in
             cpu = "200m";
             memory = "256Mi";
           };
+          # Protect 2/3 quorum during node drains (HOM-77). Reconciled as a
+          # separate PDB by garage-operator without touching StatefulSet templates.
+          podDisruptionBudget = {
+            enabled = true;
+            maxUnavailable = 1;
+          };
           # One storage node per machine, required. The nodes already sit on
           # luna, terra and sol, but only because their local-path volumes
           # happen to be pinned there. In Auto mode the operator-owned nodes

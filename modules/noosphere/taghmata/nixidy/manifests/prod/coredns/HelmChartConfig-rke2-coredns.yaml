@@ -5,6 +5,11 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |-
+    # Keep one of the two CoreDNS replicas up during drains (HOM-77).
+    # rke2-coredns 1.50.804 emits spec straight from this map
+    # (templates/poddisruptionbudget.yaml), so no `enabled` key.
+    podDisruptionBudget:
+      maxUnavailable: 1
     servers:
     - zones:
       - zone: .

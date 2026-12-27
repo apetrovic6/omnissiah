@@ -12,6 +12,7 @@ let
     "smartShutdownTimeout"
     "primaryUpdateMethod"
     "probes"
+    "enablePDB"
   ];
 
   # Byte counts for the eval-time version of CNPG's admission check, which
@@ -407,6 +408,17 @@ in
               };
             };
             description = "Probe overrides (spec.probes).";
+          };
+
+          enablePDB = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = ''
+              Whether CNPG creates PodDisruptionBudgets for the cluster. Null
+              omits the field (CNPG defaults to true). Set false on
+              single-instance clusters so their primary PDB does not block node
+              drains forever.
+            '';
           };
         };
       };

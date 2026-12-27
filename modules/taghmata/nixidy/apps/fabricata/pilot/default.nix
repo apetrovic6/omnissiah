@@ -82,6 +82,9 @@
             imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
             # A canary with no real data: one instance, small buffers.
             instances = 1;
+            # Single-instance cluster cannot switch over; CNPG's default
+            # primary PDB (minAvailable: 1) blocks draining luna forever (HOM-77).
+            enablePDB = false;
             # HOM-52: 7-day usage (VictoriaMetrics): memory p95 206 Mi / max
             # 211 Mi, CPU p90 0.016 cores. Request keeps it out of BestEffort
             # and is >= shared_buffers (128 MB); the 1Gi limit bounds a runaway

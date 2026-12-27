@@ -368,6 +368,9 @@
             # update: same data directory, CNPG rolls it in place.
             imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
             instances = 1;
+            # Single-instance cluster cannot switch over; CNPG's default
+            # primary PDB (minAvailable: 1) blocks draining luna forever (HOM-77).
+            enablePDB = false;
             storage.size = "2Gi";
             walStorage.size = "2Gi";
             postgresql.parameters = {
