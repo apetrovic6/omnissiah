@@ -94,14 +94,28 @@
               hash = "sha256-JCothBVu4Pu9fbZzlfTD4EWKU12UTC5RCGykVw34hOM=";
             };
             # Lidarr 1.13.0 cannot decode the live API's UsenetDownloadProtocol.
-            # MikroTik RouterOS, used only by the network configuration
-            # (./_tofunix/network). Every configuration requires every pinned
-            # provider, so the two share one lock file.
-            "terraform-routeros/routeros" = {
-              version = "1.99.1";
-              hash = "sha256-JH34oqdFSq1l7fdBlITOuILzCipFPrmae2Mk56aDG1Q=";
-            };
           };
+          # MikroTik RouterOS, used only by the network configuration
+          # (./_tofunix/network). Every configuration requires every pinned
+          # provider, so the two share one lock file.
+          #
+          # Built from source for one patch: 1.99.1 sends `vrf` back in every
+          # update of a routeros_ip_address, which RouterOS 7.21+ refuses with
+          # "unknown parameter vrf", so ./_tofunix/network/lan.nix could not be
+          # switched (seen in the 2026-12-27 rehearsal). Once a release has
+          # https://github.com/terraform-routeros/terraform-provider-routeros/pull/984,
+          # move it back to `providers` above. Renovate doesn't see it here. After
+          # any change: `nix run .#tofunix.offline -- lock .terraform.lock.hcl`.
+          routeros =
+            (pkgs.terraform-providers.terraform-routeros_routeros.override {
+              rev = "v1.99.1";
+              hash = "sha256-zi2/DVrUMlnnUV+P0KeIpHTkA73g6IKs/Yrsob4MoVM=";
+              vendorHash = "sha256-8pva3cc8ur/Ojufevdn64dtTxt/Hi+QL928ZRVTIFC4=";
+              provider-source-address = "${providerRegistry}/terraform-routeros/routeros";
+            }).overrideAttrs
+              (old: {
+                patches = (old.patches or [ ]) ++ [ ./_routeros-ip-address-vrf.patch ];
+              });
           providerRegistry = "registry.opentofu.org";
           providerArgs = lib.mapAttrs (
             source: pin:
@@ -140,6 +154,7 @@
             ) providerArgs
             ++ [
               (pkgs.callPackage (inputs.synology-provider + "/package.nix") { })
+              routeros
             ];
 
           mkConfigCli =

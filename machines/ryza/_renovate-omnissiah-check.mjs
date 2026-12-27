@@ -94,7 +94,6 @@ assert.deepEqual(providerDeps.map(({ depName }) => depName).sort(), [
   'adyxax/forgejo', 'carlpett/sops', 'devopsarr/prowlarr', 'devopsarr/radarr',
   'devopsarr/seerr', 'devopsarr/sonarr', 'go-gitea/gitea', 'goharbor/harbor',
   'hashicorp/kubernetes', 'hashicorp/local', 'integrations/github', 'pocket-id/pocketid',
-  'terraform-routeros/routeros',
 ]);
 for (const dep of providerDeps) {
   assert.equal(dep.packageFile, providerFile);
