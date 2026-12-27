@@ -40,6 +40,9 @@ spec:
       storageClassName: local-path
     metadataAutoSnapshotInterval: 6h
     metadataFsync: true
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
     replicas: 3
     resources:
       requests:

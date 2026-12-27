@@ -1,0 +1,10 @@
+apiVersion: scheduling.k8s.io/v1
+description: Critical ingress, auth, secrets, network, storage and database workloads. Below longhorn-critical and system-*; preempts lower-priority pods when a node recovers.
+globalDefault: false
+kind: PriorityClass
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  name: platform-critical
+preemptionPolicy: PreemptLowerPriority
+value: 1000000

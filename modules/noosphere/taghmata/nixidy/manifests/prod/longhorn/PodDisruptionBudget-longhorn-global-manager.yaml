@@ -1,0 +1,17 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  labels:
+    app: longhorn-global-manager
+    app.kubernetes.io/instance: longhorn
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: longhorn
+    app.kubernetes.io/version: v1.13.1
+    helm.sh/chart: longhorn-1.13.1
+  name: longhorn-global-manager
+  namespace: longhorn-system
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: longhorn-global-manager

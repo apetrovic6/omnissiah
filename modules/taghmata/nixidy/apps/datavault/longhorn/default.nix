@@ -145,9 +145,19 @@
                 cpu = "150m";
                 memory = "384Mi";
               };
-              longhornGlobalManager.resources.requests = {
-                cpu = "50m";
-                memory = "96Mi";
+              longhornGlobalManager = {
+                resources.requests = {
+                  cpu = "50m";
+                  memory = "96Mi";
+                };
+                # Keep at least two of the three replicas up during drains;
+                # clear the chart default minAvailable so only maxUnavailable
+                # renders (Kubernetes rejects PDBs setting both). HOM-77.
+                podDisruptionBudget = {
+                  enabled = true;
+                  minAvailable = null;
+                  maxUnavailable = 1;
+                };
               };
 
               # Replica counts, HA decision 2026-12-01 (chart default 3 each,

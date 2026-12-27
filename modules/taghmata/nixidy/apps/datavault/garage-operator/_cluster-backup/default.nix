@@ -83,6 +83,13 @@ in
             cpu = "50m";
             memory = "128Mi";
           };
+          # Protect 2/3 quorum during node drains (HOM-77). Reconciled as a
+          # separate PDB by garage-operator (including Manual layoutPolicy)
+          # without touching StatefulSet templates.
+          podDisruptionBudget = {
+            enabled = true;
+            maxUnavailable = 1;
+          };
         };
 
         database = {

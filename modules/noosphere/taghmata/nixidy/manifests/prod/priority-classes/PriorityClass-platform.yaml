@@ -1,0 +1,10 @@
+apiVersion: scheduling.k8s.io/v1
+description: Platform services (GitOps, CI, registries, alerting, cert-manager). Schedules ahead of user apps and is evicted after them, but never preempts running pods.
+globalDefault: false
+kind: PriorityClass
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  name: platform
+preemptionPolicy: Never
+value: 100000
