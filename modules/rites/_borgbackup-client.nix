@@ -39,6 +39,7 @@
   self,
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -46,6 +47,10 @@ let
   inherit (self.lib.backup) nas;
   textfileDir = config.services.imperium.nodeExporter.textfileDirectory;
   promFile = "${textfileDir}/borgbackup-${job}.prom";
+  # Per-repository stats (HOM-304), collected on the client right after a good
+  # backup: it holds the repokey (BORG_PASSCOMMAND) the keyless NAS never gets.
+  repoPromFile = "${textfileDir}/borgbackup-repo-${job}.prom";
+  jq = lib.getExe pkgs.jq;
   paths = lib.optionals (
     config.services.borgbackup.jobs.${job}.paths != null
   ) config.services.borgbackup.jobs.${job}.paths;
@@ -161,6 +166,70 @@ lib.mkIf (config.clan.core.state != { }) {
           echo "borgbackup_last_success_timestamp_seconds{borg_job=\"${job}\"} $lastSuccess"
         fi
       } > "$prom.tmp" && mv "$prom.tmp" "$prom" || echo "could not write $prom" >&2
+
+      # Repository stats (HOM-304). `borg info`/`borg list` need the repokey and
+      # take a shared lock; create/prune/compact have finished and released theirs.
+      # Bounded to 5 min together; on any failure (locked, error, bad values) the
+      # previous file stays and $exitStatus is untouched, so this can never fail or
+      # delay the backup. Written only after a successful collection, like
+      # etcd-snapshot-backup.prom. The textfile collector reads it; no new exporter.
+      if [ "$exitStatus" -eq 0 ]; then
+        # In a subshell with errexit off so nothing here can change the job's
+        # result: a timeout that kills borg mid-JSON, or jq failing on partial or
+        # broken output, only skips the write. Output is dropped on a non-zero
+        # exit and the jq calls are guarded too.
+        (
+          set +e
+          repoProm=${repoPromFile}
+          repoEnd=$(( now + 300 ))
+          infoJson=
+          listJson=
+          left=$(( repoEnd - $(date +%s) ))
+          if [ "$left" -gt 0 ]; then
+            infoJson=$(timeout -k 10 "$left" borg info --json --lock-wait 60 "$BORG_REPO" 2>/dev/null) || infoJson=
+          fi
+          left=$(( repoEnd - $(date +%s) ))
+          if [ -n "$infoJson" ] && [ "$left" -gt 0 ]; then
+            listJson=$(timeout -k 10 "$left" borg list --json --lock-wait 60 "$BORG_REPO" 2>/dev/null) || listJson=
+          fi
+          if [ -n "$infoJson" ] && [ -n "$listJson" ]; then
+            orig=$(printf '%s' "$infoJson" | ${jq} -r '.cache.stats.total_size // empty') || orig=
+            comp=$(printf '%s' "$infoJson" | ${jq} -r '.cache.stats.total_csize // empty') || comp=
+            dedup=$(printf '%s' "$infoJson" | ${jq} -r '.cache.stats.unique_csize // empty') || dedup=
+            uchunks=$(printf '%s' "$infoJson" | ${jq} -r '.cache.stats.total_unique_chunks // empty') || uchunks=
+            acount=$(printf '%s' "$listJson" | ${jq} -r '.archives | length') || acount=
+            astart=$(printf '%s' "$listJson" | ${jq} -r '.archives | max_by(.start) | .start // empty') || astart=
+            ats=
+            if [ -n "$astart" ]; then ats=$(date -d "$astart" +%s 2>/dev/null) || ats=; fi
+            if [[ "$orig" =~ ^[0-9]+$ && "$comp" =~ ^[0-9]+$ && "$dedup" =~ ^[0-9]+$ && "$uchunks" =~ ^[0-9]+$ && "$acount" =~ ^[0-9]+$ && "$ats" =~ ^[0-9]+$ ]]; then
+              {
+                echo '# HELP borgbackup_repo_original_size_bytes Original size of the archives borg lists (before compression and deduplication).'
+                echo '# TYPE borgbackup_repo_original_size_bytes gauge'
+                echo "borgbackup_repo_original_size_bytes{borg_job=\"${job}\"} $orig"
+                echo '# HELP borgbackup_repo_compressed_size_bytes Compressed size of the archives borg lists.'
+                echo '# TYPE borgbackup_repo_compressed_size_bytes gauge'
+                echo "borgbackup_repo_compressed_size_bytes{borg_job=\"${job}\"} $comp"
+                echo '# HELP borgbackup_repo_deduplicated_size_bytes Deduplicated compressed size of the archives borg lists; falls when prune removes archives (the repository on the NAS does not shrink until it is compacted).'
+                echo '# TYPE borgbackup_repo_deduplicated_size_bytes gauge'
+                echo "borgbackup_repo_deduplicated_size_bytes{borg_job=\"${job}\"} $dedup"
+                echo '# HELP borgbackup_repo_unique_chunks Unique chunks across the archives borg lists.'
+                echo '# TYPE borgbackup_repo_unique_chunks gauge'
+                echo "borgbackup_repo_unique_chunks{borg_job=\"${job}\"} $uchunks"
+                echo '# HELP borgbackup_repo_archives Archives borg lists in the repository.'
+                echo '# TYPE borgbackup_repo_archives gauge'
+                echo "borgbackup_repo_archives{borg_job=\"${job}\"} $acount"
+                echo '# HELP borgbackup_repo_last_archive_timestamp_seconds Start time of the newest archive borg lists.'
+                echo '# TYPE borgbackup_repo_last_archive_timestamp_seconds gauge'
+                echo "borgbackup_repo_last_archive_timestamp_seconds{borg_job=\"${job}\"} $ats"
+              } > "$repoProm.tmp" && chmod 0644 "$repoProm.tmp" && mv "$repoProm.tmp" "$repoProm" || echo "could not write $repoProm" >&2
+            else
+              echo "borg repo stats: unexpected values from borg info/list; keeping the previous file" >&2
+            fi
+          else
+            echo "borg repo stats: borg info/list failed or the repository is locked; keeping the previous file" >&2
+          fi
+        ) || true
+      fi
     '';
   };
 }

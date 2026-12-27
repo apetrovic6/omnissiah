@@ -11406,6 +11406,19 @@ from before the compaction is kept.
   `borgbackup_last_exit_status`, `borgbackup_last_duration_seconds` and
   `borgbackup_missing_paths` (state folders that did not exist) to
   `/var/lib/node-exporter-textfile/borgbackup-nas.prom` after every run.
+- **Clients** also write per-repository stats (HOM-304) to
+  `/var/lib/node-exporter-textfile/borgbackup-repo-nas.prom`, only after a run
+  that succeeded *and* whose `borg info`/`borg list` collection succeeded:
+  `borgbackup_repo_{original,compressed,deduplicated}_size_bytes`,
+  `borgbackup_repo_unique_chunks`, `borgbackup_repo_archives` and
+  `borgbackup_repo_last_archive_timestamp_seconds`, all `{borg_job="nas"}`. These
+  are the sizes of the archives borg lists: the deduplicated size falls when prune
+  removes archives, while the repository on the NAS does not shrink until it is
+  compacted. The collection runs in the job's postHook, where the client holds the
+  repokey (`BORG_PASSCOMMAND`) the keyless NAS never gets; it takes a shared lock,
+  is bounded to 5 minutes together, and on any failure keeps the previous file and
+  never changes the job's result. The **Borg backups** Grafana dashboard
+  (`apps/augur/grafana/backups.nix`) shows these per machine.
 - **Fabricators** also write `etcd_snapshot_backup_newest_timestamp_seconds`
   and `etcd_snapshot_backup_newest_size_bytes` to
   `/var/lib/node-exporter-textfile/etcd-snapshot-backup.prom`, only after a
@@ -11439,6 +11452,17 @@ from before the compaction is kept.
   - `BorgBackupPathMissing`: a state folder did not exist at the last run. borg
     only warns about that, and the job ignores warnings, so the run itself
     counts as a success
+  - `BorgRepoGrowingFast` / `BorgRepoShrinking`: per client, the deduplicated size
+    of the archives borg lists grew by more than 5 GiB in two days, or collapsed
+    (more than half of it gone, and more than 1 GiB) in two days (`offset 2d`; a
+    repository younger than two days does not page). The size falls as prune
+    removes archives, so routine retention does not trip the collapse; the
+    repository on the NAS does not shrink until compacted
+  - `BorgRepoArchiveCountFalling`: per client, more than 5 fewer archives than
+    two days ago, beyond normal retention churn
+  - `BorgRepoStatsStale`: per client, the newest archive in the repository
+    metrics is more than 2 days older than the last successful backup, so the
+    stats stopped being collected although backups still succeed
   - `EtcdSnapshotOffNodeStale`: per fabricator, the newest etcd snapshot in its
     last successful archive is older than 26 hours (two missed 12-hour
     cycles). The metric is written only after a successful run, so a job that
@@ -11497,6 +11521,28 @@ back.
    workstation.
 5. Only if no copy is intact: `--repair` on a copy of the repository first,
    never on the only one.
+
+### Browsing with Vorta
+
+Vorta (`pkgs.vorta`, the `workstation` role) is a Borg GUI for browsing archives
+and restoring files. It is packaged only: no repository, SSH key or passphrase is
+configured for it, and nothing here puts a backup passphrase on a desktop.
+
+The recommended path stays the ephemeral one (drill A below): extract the
+client's `borgbackup.ssh` key and `borgbackup.repokey` passphrase into a `0700`
+scratch directory, use them for `borg list` / `borg extract` / `borg mount`, and
+let the trap remove the directory on exit. The passphrase is then on the desktop
+only for the seconds of the restore.
+
+If you add a repository to Vorta anyway (Repository → Add, URL
+`ssh://borg@<nas>:2223/backups/<m>`, the client's SSH key, then the repokey
+passphrase), be aware: **Vorta keeps that passphrase in its own settings** (the
+desktop keyring or its database) so it can reconnect unattended — it is then on
+the desktop until you remove the repository. Reading is safe under append-only
+(`borg serve --append-only` allows `list`/`info`/`extract`/`mount`), but borg 1.4
+has no read-only serve mode, so **keep Vorta's scheduler off and never prune or
+compact from it**: a prune still hides archives (rollback: the NAS snapshots and
+the transactions log, "Growth and compaction").
 
 ### Restore drill
 

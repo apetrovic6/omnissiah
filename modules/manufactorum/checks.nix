@@ -3574,6 +3574,142 @@
                               summary: "The cerberus PostgreSQL dump for pilot failed its backup check"
                               description: "In the last successful borg run on cerberus, the newest scheduled dump for pilot was missing, at least 26 hours old, or unreadable by pg_restore --list. Borg still ran. Check `systemctl status postgresqlBackup-pilot` and `journalctl -u borgbackup-job-nas` on cerberus. See docs/manual.md \"Backups\"."
               '';
+              # vm-backups' per-repository rules (HOM-304). The textfile is scraped
+              # continuously, so the input series are dense (1m) like production;
+              # `offset 2d` then reads the value two days earlier, and is empty for a
+              # repository younger than two days (the whole-seed first value must not
+              # page). cerberus is a clan client (job="cerberus-node", host label),
+              # terra an RKE2 client (job="node-exporter", node label). vmalert-tool's
+              # clock is 2000-01-01 (946684800); 2d = 2880m.
+              repoStatsUnittest = pkgs.writeText "vm-borg-repo-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-backups.yaml
+                tests:
+                  # GrowingFast: cerberus jumps 10->30 GiB at 48h; terra stable; ryza a
+                  # new repository whose first value is the whole 15 GiB seed.
+                  - interval: 1m
+                    input_series:
+                      - series: 'borgbackup_repo_deduplicated_size_bytes{job="cerberus-node",instance="cerberus",host="cerberus",borg_job="nas"}'
+                        values: '10737418240+0x2879 32212254720+0x120'
+                      - series: 'borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra",instance="192.168.1.138:9100",borg_job="nas"}'
+                        values: '10737418240+0x3120'
+                      - series: 'borgbackup_repo_deduplicated_size_bytes{job="ryza-node",instance="ryza",host="ryza",borg_job="nas"}'
+                        values: '16106127360+0x3120'
+                    alert_rule_test:
+                      - eval_time: 1h
+                        alertname: BorgRepoGrowingFast
+                        exp_alerts: []
+                      # New repository: first value is the whole seed, offset 2d empty.
+                      - eval_time: 24h
+                        alertname: BorgRepoGrowingFast
+                        exp_alerts: []
+                      - eval_time: 47h
+                        alertname: BorgRepoGrowingFast
+                        exp_alerts: []
+                      - eval_time: 50h
+                        alertname: BorgRepoGrowingFast
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: cerberus
+                              host: cerberus
+                              borg_job: nas
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "BorgRepoGrowingFast"}"
+                              summary: "cerberus's borg repository grew unusually fast"
+                              description: "The deduplicated size of cerberus's borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md \"Backups\", \"Growth and compaction\"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on cerberus."
+                  # Shrinking is a collapse (>half AND >1 GiB), not routine retention:
+                  # cerberus prunes 1.5 GiB out of 15 GiB (does not fire); terra loses
+                  # 10 GiB out of 15 GiB, more than half (fires).
+                  - interval: 1m
+                    input_series:
+                      - series: 'borgbackup_repo_deduplicated_size_bytes{job="cerberus-node",instance="cerberus",host="cerberus",borg_job="nas"}'
+                        values: '16106127360+0x2879 14495514624+0x120'
+                      - series: 'borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra",instance="192.168.1.138:9100",borg_job="nas"}'
+                        values: '16106127360+0x2879 5368709120+0x120'
+                    alert_rule_test:
+                      - eval_time: 47h
+                        alertname: BorgRepoShrinking
+                        exp_alerts: []
+                      - eval_time: 50h
+                        alertname: BorgRepoShrinking
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              borg_job: nas
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "BorgRepoShrinking"}"
+                              summary: "terra's borg repository size collapsed"
+                              description: "More than half of the deduplicated size of the archives borg lists on terra disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on terra with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md \"Backups\", \"Growth and compaction\")."
+                  # ArchiveCountFalling: cerberus 35->20 (fires); terra 35->34, normal
+                  # retention churn (does not).
+                  - interval: 1m
+                    input_series:
+                      - series: 'borgbackup_repo_archives{job="cerberus-node",instance="cerberus",host="cerberus",borg_job="nas"}'
+                        values: '35+0x2879 20+0x120'
+                      - series: 'borgbackup_repo_archives{job="node-exporter",node="terra",instance="192.168.1.138:9100",borg_job="nas"}'
+                        values: '35+0x2879 34+0x120'
+                    alert_rule_test:
+                      - eval_time: 47h
+                        alertname: BorgRepoArchiveCountFalling
+                        exp_alerts: []
+                      - eval_time: 50h
+                        alertname: BorgRepoArchiveCountFalling
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: cerberus
+                              host: cerberus
+                              borg_job: nas
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "BorgRepoArchiveCountFalling"}"
+                              summary: "cerberus's borg repository lost archives"
+                              description: "cerberus's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on cerberus with what retention should keep and check the NAS snapshots (docs/manual.md \"Backups\", \"Growth and compaction\")."
+                  # StatsStale: cerberus keeps backing up (last_success advances) but the
+                  # repo's last archive time is frozen (collection failing) -> gap > 2d.
+                  # terra's last archive tracks its last success (600s behind) -> healthy.
+                  - interval: 1m
+                    input_series:
+                      - series: 'borgbackup_last_success_timestamp_seconds{job="cerberus-node",instance="cerberus",host="cerberus",borg_job="nas"}'
+                        values: '946684800+60x3120'
+                      - series: 'borgbackup_repo_last_archive_timestamp_seconds{job="cerberus-node",instance="cerberus",host="cerberus",borg_job="nas"}'
+                        values: '946684800+0x3120'
+                      - series: 'borgbackup_last_success_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",borg_job="nas"}'
+                        values: '946684800+60x3120'
+                      - series: 'borgbackup_repo_last_archive_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",borg_job="nas"}'
+                        values: '946684200+60x3120'
+                    alert_rule_test:
+                      - eval_time: 47h
+                        alertname: BorgRepoStatsStale
+                        exp_alerts: []
+                      - eval_time: 50h
+                        alertname: BorgRepoStatsStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: cerberus-node
+                              instance: cerberus
+                              host: cerberus
+                              borg_job: nas
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "BorgRepoStatsStale"}"
+                              summary: "cerberus's borg repository stats stopped being collected"
+                              description: "The newest archive in cerberus's repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job's postHook keep failing (a held lock, a cache or key problem). The size and history panels for cerberus are stale. Check `journalctl -u borgbackup-job-nas | grep 'borg repo stats'` on cerberus. See docs/manual.md \"Backups\"."
+              '';
               # vm-etcd rules (etcd-metrics): the label set the VMNodeScrape
               # carries in production, job="etcd" plus node=<hostname> and
               # instance=<node-ip>:2381 (cartographa.hosts). Histograms use
@@ -4815,6 +4951,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-unittest.yaml
                 cp ${pgBackupUnittest} pg-backup-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=pg-backup-unittest.yaml
+                cp ${repoStatsUnittest} borg-repo-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=borg-repo-unittest.yaml
                 cp ${garageMetaUnittest} garage-meta-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=garage-meta-unittest.yaml
                 cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml

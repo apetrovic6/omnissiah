@@ -393,3 +393,313 @@ spec:
             alert_source: vmalert
             notify: phone
             severity: warning
+    - name: backups.repo
+      rules:
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of cerberus''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on cerberus.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: cerberus's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} - (borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of mars''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on mars.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: mars's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} - (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of phobos''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on phobos.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: phobos's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} - (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of ryza''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on ryza.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: ryza's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} - (borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of stygies''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on stygies.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: stygies's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} - (borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of terra''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on terra.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: terra's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} - (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoGrowingFast
+          annotations:
+            description: 'The deduplicated size of titan''s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (docs/manual.md "Backups", "Growth and compaction"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on titan.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: titan's borg repository grew unusually fast
+          expr: borgbackup_repo_deduplicated_size_bytes{job="titan-node"} - (borgbackup_repo_deduplicated_size_bytes{job="titan-node"} offset 2d) > 5368709120
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on cerberus disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on cerberus with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: cerberus's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} > (borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="cerberus-node"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on mars disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on mars with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: mars's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} > (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="mars"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on phobos disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on phobos with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: phobos's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} > (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="phobos"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on ryza disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on ryza with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: ryza's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} > (borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="ryza-node"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on stygies disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on stygies with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: stygies's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} > (borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="stygies-node"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on terra disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on terra with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: terra's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} > (borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="node-exporter",node="terra"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoShrinking
+          annotations:
+            description: More than half of the deduplicated size of the archives borg lists on titan disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on titan with what retention should keep and read the NAS transactions log and snapshots before touching anything (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: titan's borg repository size collapsed
+          expr: ((borgbackup_repo_deduplicated_size_bytes{job="titan-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="titan-node"} > (borgbackup_repo_deduplicated_size_bytes{job="titan-node"} offset 2d) / 2) and ((borgbackup_repo_deduplicated_size_bytes{job="titan-node"} offset 2d) - borgbackup_repo_deduplicated_size_bytes{job="titan-node"} > 1073741824)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: cerberus's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on cerberus with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: cerberus's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="cerberus-node"} offset 2d) - borgbackup_repo_archives{job="cerberus-node"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: mars's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on mars with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: mars's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="node-exporter",node="mars"} offset 2d) - borgbackup_repo_archives{job="node-exporter",node="mars"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: phobos's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on phobos with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: phobos's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="node-exporter",node="phobos"} offset 2d) - borgbackup_repo_archives{job="node-exporter",node="phobos"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: ryza's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on ryza with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: ryza's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="ryza-node"} offset 2d) - borgbackup_repo_archives{job="ryza-node"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: stygies's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on stygies with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: stygies's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="stygies-node"} offset 2d) - borgbackup_repo_archives{job="stygies-node"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: terra's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on terra with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: terra's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="node-exporter",node="terra"} offset 2d) - borgbackup_repo_archives{job="node-exporter",node="terra"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoArchiveCountFalling
+          annotations:
+            description: titan's borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on titan with what retention should keep and check the NAS snapshots (docs/manual.md "Backups", "Growth and compaction").
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: titan's borg repository lost archives
+          expr: (borgbackup_repo_archives{job="titan-node"} offset 2d) - borgbackup_repo_archives{job="titan-node"} > 5
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in cerberus''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for cerberus are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on cerberus. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: cerberus's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="cerberus-node"} - borgbackup_repo_last_archive_timestamp_seconds{job="cerberus-node"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in mars''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for mars are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on mars. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: mars's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="node-exporter",node="mars"} - borgbackup_repo_last_archive_timestamp_seconds{job="node-exporter",node="mars"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in phobos''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for phobos are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on phobos. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: phobos's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="node-exporter",node="phobos"} - borgbackup_repo_last_archive_timestamp_seconds{job="node-exporter",node="phobos"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in ryza''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for ryza are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on ryza. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: ryza's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="ryza-node"} - borgbackup_repo_last_archive_timestamp_seconds{job="ryza-node"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in stygies''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for stygies are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on stygies. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: stygies's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="stygies-node"} - borgbackup_repo_last_archive_timestamp_seconds{job="stygies-node"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in terra''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for terra are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on terra. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: terra's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="node-exporter",node="terra"} - borgbackup_repo_last_archive_timestamp_seconds{job="node-exporter",node="terra"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: BorgRepoStatsStale
+          annotations:
+            description: 'The newest archive in titan''s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job''s postHook keep failing (a held lock, a cache or key problem). The size and history panels for titan are stale. Check `journalctl -u borgbackup-job-nas | grep ''borg repo stats''` on titan. See docs/manual.md "Backups".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#monitoring
+            summary: titan's borg repository stats stopped being collected
+          expr: borgbackup_last_success_timestamp_seconds{job="titan-node"} - borgbackup_repo_last_archive_timestamp_seconds{job="titan-node"} > 172800
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
