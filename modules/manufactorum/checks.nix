@@ -4109,6 +4109,117 @@
                               description: "Based on recent sampling, the PersistentVolume claimed by data-yarr-0 in Namespace yarr  is expected to fill up within four days. Currently 13.6% is available."
                               runbook_url: "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup"
               '';
+              # vm-argocd (HOM-85). `broken` fails a sync once at 10m (the counter
+              # series only appears then, as after a controller restart) and stays
+              # out of sync and Degraded; `rolling` is only briefly OutOfSync and
+              # Progressing, as during any normal sync; two applications share
+              # one Unknown alert. The second test has no metrics at all.
+              argocdUnittest = pkgs.writeText "vm-argocd-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-argocd.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'argocd_app_sync_total{job="observability/argocd-application-controller",name="broken",phase="Failed"}'
+                        values: '_x10 1+0x120'
+                      - series: 'argocd_app_sync_total{job="observability/argocd-application-controller",name="rolling",phase="Succeeded"}'
+                        values: '0+1x130'
+                      - series: 'argocd_app_info{job="observability/argocd-application-controller",name="broken",sync_status="OutOfSync",health_status="Degraded"}'
+                        values: '1+0x130'
+                      - series: 'argocd_app_info{job="observability/argocd-application-controller",name="rolling",sync_status="OutOfSync",health_status="Progressing"}'
+                        values: '1+0x20'
+                      - series: 'argocd_app_info{job="observability/argocd-application-controller",name="lost-a",sync_status="Unknown",health_status="Healthy"}'
+                        values: '1+0x130'
+                      - series: 'argocd_app_info{job="observability/argocd-application-controller",name="lost-b",sync_status="Unknown",health_status="Healthy"}'
+                        values: '1+0x130'
+                    alert_rule_test:
+                      - eval_time: 9m
+                        alertname: ArgoCDAppSyncFailed
+                        exp_alerts: []
+                      - eval_time: 12m
+                        alertname: ArgoCDAppSyncFailed
+                        exp_alerts:
+                          - exp_labels:
+                              name: broken
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-argocd" "ArgoCDAppSyncFailed"}"
+                              summary: "Argo CD could not sync broken"
+                              description: "A sync of the Argo CD application broken failed in the last 30 minutes, so what is merged is not, or only partly, applied. The reason: `kubectl --context default -n argocd get application broken -o jsonpath='{.status.operationState.message}'`."
+                      - eval_time: 45m
+                        alertname: ArgoCDAppSyncFailed
+                        exp_alerts: []
+                      - eval_time: 14m
+                        alertname: ArgoCDAppUnhealthy
+                        exp_alerts: []
+                      - eval_time: 16m
+                        alertname: ArgoCDAppUnhealthy
+                        exp_alerts:
+                          - exp_labels:
+                              name: broken
+                              health_status: Degraded
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-argocd" "ArgoCDAppUnhealthy"}"
+                              summary: "Argo CD application broken is Degraded"
+                              description: "broken has been Degraded for over 15 minutes. Degraded: a workload in it fails; Missing: a declared resource does not exist. Open the application in Argo CD to see which resource."
+                      - eval_time: 59m
+                        alertname: ArgoCDAppOutOfSync
+                        exp_alerts: []
+                      - eval_time: 61m
+                        alertname: ArgoCDAppOutOfSync
+                        exp_alerts:
+                          - exp_labels:
+                              name: broken
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-argocd" "ArgoCDAppOutOfSync"}"
+                              summary: "Argo CD application broken has been out of sync for an hour"
+                              description: "The cluster differs from the merged manifests of broken. Either its sync fails, it is a manual-sync application waiting for the owner, or something changed the resource in the cluster. The diff is in Argo CD."
+                      - eval_time: 29m
+                        alertname: ArgoCDAppsSyncUnknown
+                        exp_alerts: []
+                      - eval_time: 31m
+                        alertname: ArgoCDAppsSyncUnknown
+                        exp_alerts:
+                          - exp_labels:
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-argocd" "ArgoCDAppsSyncUnknown"}"
+                              summary: "Argo CD cannot compare 2 application(s) with git"
+                              description: "2 Argo CD applications have had an Unknown sync status for over 30 minutes, so merges are not applied. If it is all of them, the repo-server can't reach the git repository: `kubectl --context default -n argocd logs deploy/argo-cd-argocd-repo-server --since=1h`."
+                      - eval_time: 61m
+                        alertname: ArgoCDMetricsAbsent
+                        exp_alerts: []
+                  - interval: 1m
+                    input_series:
+                      - series: 'up{job="other"}'
+                        values: '1+0x30'
+                    alert_rule_test:
+                      - eval_time: 14m
+                        alertname: ArgoCDMetricsAbsent
+                        exp_alerts: []
+                      - eval_time: 16m
+                        alertname: ArgoCDMetricsAbsent
+                        exp_alerts:
+                          - exp_labels:
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-argocd" "ArgoCDMetricsAbsent"}"
+                              summary: "Argo CD's application metrics are missing"
+                              description: "VictoriaMetrics has had no argocd_app_info for over 15 minutes, so none of the other Argo CD alerts can fire. Check the application controller: `kubectl --context default -n argocd get pods`."
+              '';
               victoriaLogsUnittest = pkgs.writeText "vm-victoria-logs-unittest.yaml" ''
                 evaluation_interval: 1m
                 rule_files:
@@ -4512,6 +4623,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
                 cp ${capacityUnittest} capacity-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=capacity-unittest.yaml
+                cp ${argocdUnittest} argocd-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=argocd-unittest.yaml
                 cp ${victoriaLogsUnittest} victoria-logs-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
                 cp ${breakglassUnittest} breakglass-unittest.yaml

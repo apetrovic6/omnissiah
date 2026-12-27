@@ -35,6 +35,7 @@ let
   # Descriptions that cite a section point at it or at a heading under it.
   sections = {
     cnpg = "CNPG alerts";
+    vm-argocd = "Argo CD alerts";
     vm-backups = {
       default = "Monitoring";
       alerts = {

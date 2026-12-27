@@ -709,7 +709,10 @@ in
                 targetLabel = "job";
               }
             ];
-            metricRelabelConfigs = keepMetrics [ "argocd_app_info" ];
+            metricRelabelConfigs = keepMetrics [
+              "argocd_app_info"
+              "argocd_app_sync_total"
+            ];
           }
         ];
       };
