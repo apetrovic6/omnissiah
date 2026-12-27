@@ -5571,19 +5571,22 @@ Wi-Fi worked, the six nodes stayed Ready, and a phone opened the forge and
 Longhorn by name. What it left for the cutover:
 
 - **servitor** and its printer were cut off: its cable is on the HT side, and
-  it can't move to the cluster switch. See [servitor](#servitor-on-the-cutover-day).
+  it can't move to the cluster switch. See [servitor](#servitor-before-the-cutover).
 - **Wi-Fi coverage: good enough to start with.** Measured the same day with the
   hAP beside the HT box, on a line that gives about 75 Mbit/s. Downstairs is
   fine except the chillout room (16 to 27 Mbit/s, -70 to -86 dBm). Upstairs,
   the hallway gets 35 to 47 (-64 to -80) and the owner's room 15 to 28 (-79 to
   -86), where the powerline adapter's own Wi-Fi is the stopgap. The other
-  upstairs rooms were not measured. The better fix is an access point in the
-  upstairs hallway. With the hAP there, a Pixel 9 Pro got 78 Mbit/s beside it,
-  41 (-70 dBm) in the owner's room and 70 (-69 dBm) in the chillout room.
+  upstairs rooms were not measured. The owner accepts this as a stopgap: the
+  cutover doesn't wait for the two [access points](#access-points-and-maxtv-after-the-cutover)
+  that follow. With the hAP in the upstairs hallway instead, a Pixel 9 Pro got
+  78 Mbit/s beside it, 41 (-70 dBm) in the owner's room and 70 (-69 dBm) in the
+  chillout room.
 - **newt needs a restart** once the internet is back: it reconnected with no
   routes, so nothing at home answered over the VPN.
 - `lanActive` failed with "unknown parameter vrf", a provider bug, now patched
-  (`routeros` in `modules/taghmata/tofunix.nix`).
+  (`routeros` in `modules/taghmata/tofunix.nix`). To be
+  [proven on the router](#before-a-cutover-day-is-set).
 
 **To ask HT:**
 
@@ -5594,7 +5597,8 @@ Longhorn by name. What it left for the cutover:
 | PPPoE login (goes in a var, never here), VLAN, MTU | UNKNOWN |
 | Which LAN port is bridged? | UNKNOWN |
 | Does the box keep serving DHCP or Wi-Fi in bridge mode? | UNKNOWN |
-| MAXtv in bridge mode, and which port does its box use? | UNKNOWN |
+| MAXtv in bridge mode: do its two boxes work behind our own router, and with which VLAN or multicast settings? | UNKNOWN |
+| If not: which of the HT box's ports carry TV, and does one of them work for the chillout room's box? | UNKNOWN |
 | Public address, or carrier NAT? | UNKNOWN |
 | Do the two Sercomm RP562BDT extenders still work? | UNKNOWN; probably not |
 
@@ -5726,12 +5730,11 @@ of the house keeps its internet, telephone and MAXtv.
     | `ls` in an NFS mount | answers |
     | `resolvectl query k8s.omnissiah.internal` on a Wi-Fi laptop | 192.168.1.12 |
     | `https://forge.ugalabugala.org` at home | opens |
-    | Wi-Fi in every room the HT box and the extenders reach today | good enough to use |
+    | Wi-Fi, with the hAP where it will stay | about what was measured on 2026-12-27 |
 
-    **The last row must pass, with the hAP where it will stay, before a cutover
-    day is set:** from then on, the
-    HT box's Wi-Fi and probably the extenders are gone. If it fails, add access
-    points and rehearse again.
+    From the cutover on, the HT box's Wi-Fi and probably the extenders are gone.
+    The measured coverage is accepted as a stopgap, so a weak room doesn't hold
+    up the cutover.
 
     **Expected to fail without internet:** public names, everything through
     the VPS (newt, the Pangolin VPN, `id.ugalabugala.org`), access from
@@ -5781,10 +5784,39 @@ Then go on from step 2. ether1's DHCP client is still off, so tofu can reach
 the state bucket over enginseer's Wi-Fi. With the switches set to `false`, the
 plan shows only that client; apply, and `plan` until "No changes".
 
+##### Before a cutover day is set
+
+All of these, on an earlier day:
+
+1. The rehearsal went well (2026-12-27: yes).
+2. `wan.nix` is merged and applied while off, and its login is in the offline
+   kit (docs/runbooks/bootstrap.md).
+3. **servitor has a wired path to the homelab's side**, tested as in
+   [servitor](#servitor-before-the-cutover).
+4. HT has said where both MAXtv boxes go.
+5. **The patched provider works on the real router.** So far it has only run
+   against a fake one. With the hAP staged as before the rehearsal (ether1 on
+   the HT side, enginseer in ether2), on enginseer, in a clean checkout of
+   master, at its root. `plan` must first say "No changes". Then change only the
+   comment of the LAN address, which stays disabled:
+
+   ```sh
+   nix run .#tofunix.network -- plan
+   sed -i 's/comment = "LAN, cartographa lan.gateway";/comment = "LAN, cartographa lan.gateway (test)";/' modules/taghmata/_tofunix/network/lan.nix
+   nix run .#tofunix.network -- apply
+   git checkout -- modules/taghmata/_tofunix/network/lan.nix
+   nix run .#tofunix.network -- apply
+   nix run .#tofunix.network -- plan
+   ```
+
+   Each apply must show 0 to add, **1 to change**, 0 to destroy:
+   `routeros_ip_address.lan`, only its `comment`. Answer no if `disabled` is in
+   the plan. Neither may fail with "unknown parameter vrf", and the last plan
+   says "No changes".
+
 ##### Cutover day
 
-Only when the rehearsal went well, `wan.nix` is merged and applied while off,
-and its login is in the offline kit (docs/runbooks/bootstrap.md). WAN comes on
+Only when all of [the above](#before-a-cutover-day-is-set) is done. WAN comes on
 before Wi-Fi here, a state the rehearsal never builds. On enginseer, in a clean
 checkout of master:
 
@@ -5803,8 +5835,18 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
 2. Repeat the rehearsal up to `dhcpActive`, with its checks except the two that
    need Wi-Fi (the laptop, and the rooms). **Leave `wifiActive` off:** the HT
    box's Wi-Fi stays on until bridge mode.
-3. **Nothing is plugged into the HT box's LAN ports** (MAXtv's box as HT says).
-   Turn the extenders off. Have HT switch it to bridge mode.
+3. **Nothing is plugged into the HT box's LAN ports**, except a MAXtv box that
+   HT says must stay there. Turn the extenders off. Have HT switch it to bridge
+   mode. The two MAXtv boxes, by HT's answer:
+
+   | HT says | Box near the HT box | Chillout room's box |
+   |---|---|---|
+   | they work behind our router | the hAP's ether4 | its cable in the hAP's ether5 |
+   | TV must stay on the HT box | the HT box's TV port | its cable straight into the HT box's TV port |
+
+   In the second case the chillout room has no wired LAN for now, and **no
+   access point or switch of ours may be on that cable**: it would join the two
+   networks.
 4. Only once HT confirms it: connect the bridged port to ether1. The hAP stands
    beside the HT box, downstairs, so this is a short cable, and the powerline
    adapter stays in the hAP's LAN port.
@@ -5832,13 +5874,23 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
    session.
 7. From phalanx: `ping 1.1.1.1`, `ping -M do -s 1464 1.1.1.1` (MTU 1492), and a
    large HTTPS download. If only small pings answer, the MTU is wrong.
-   Then restart newt, as on the way back from the rehearsal.
-8. `wifiActive = true`, plan, apply. Then [servitor](#servitor-on-the-cutover-day).
+   Then check newt's routes, counted since it last connected (51 on
+   2026-12-27):
+
+   ```sh
+   ssh root@192.168.1.105 journalctl -u newt --since today | awk '/Websocket connected/ {t = $3; n = 0} /Added target subnet/ {n++} END {print t, n + 0}'
+   ```
+
+   The time must be after PPPoE came up; give it a minute. If it still isn't, or
+   the count is 0, restart newt as on the way back from the rehearsal.
+8. `wifiActive = true`, plan, apply.
 9. Verify:
 
    | Check | Expect |
    |---|---|
    | the rehearsal's table, Wi-Fi checks included | as before |
+   | `ping 192.168.1.13` (servitor), and print a page | works |
+   | both MAXtv boxes | live TV plays for a few minutes |
    | `https://forge.ugalabugala.org` on a phone with mobile data | opens: newt reconnected |
    | Pangolin VPN on that phone | reaches a LAN service |
    | `wg show offsite-mon latest-handshakes` on servitor | recent; the watchdog needs up to 10 minutes |
@@ -5855,25 +5907,48 @@ they can't solve it in the agreed time: unplug ether1, have HT take the box out
 of bridge mode, and go back as in the rehearsal. `wanActive` goes to `false`
 in the same apply as the others: 6 to change, or 4 if Wi-Fi was never on.
 
-##### servitor on the cutover day
+Cables that moved go back too, or the hAP and the HT box end up on one LAN:
+
+- **Chillout room and the other MAXtv box:** out of the hAP together with the
+  homelab's cable (step 2 of going back), and into the HT box once it is out of
+  bridge mode.
+- **servitor:** if it hangs off the homelab's side (its cable or powerline
+  adapter), it stays there and comes back with it. If it was connected through
+  the hAP itself (options 3 and 4 below), plug it back into the Magenta access
+  point.
+- The extenders go back on last.
+
+##### servitor before the cutover
 
 servitor is the print server, so it stays beside the printer, plugged into a
 Magenta (HT) access point, which is on the HT side. The board has no Wi-Fi of
-its own. Until it is on the hAP's LAN these are down: printing, the third DNS
+its own. **The cutover waits for a wired path to the homelab's side** (option 1
+or 2). Without one these are down: printing, the third DNS
 server (cerberus and ryza remain; a client that asks servitor first waits a few
 seconds) and the monitoring of the VPSes. In order of preference:
 
 1. A cable across the upstairs hallway to the TP-Link switch, which the NAS and
-   cerberus are on: that is the homelab's side. It could also feed an access
-   point there.
+   cerberus are on: that is the homelab's side. The access point there will
+   later sit on the same cable.
 2. Another powerline adapter beside the printer, in the existing powerline
    network, which carries the hAP's LAN.
-3. Pair that access point with the hAP ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT
-   extender"). Whether it can is unknown.
-4. A Wi-Fi client bridge beside the printer, such as a small MikroTik.
+3. Only if the cable fails on the day: pair that access point with the hAP
+   ([Wi-Fi](#wi-fi-hom-95), "Pairing an HT extender"). Whether it can is unknown.
+4. Likewise: a Wi-Fi client bridge beside the printer, such as a small MikroTik.
 
-Then `ping 192.168.1.13`, print a page, and check the offsite tunnel as in
-step 9 of the cutover day. Its address is static and doesn't change.
+Options 1 and 2 work with the HT box too, so move servitor's cable days before
+and leave it. Its address is static and doesn't change. **Never cable the
+Magenta access point to the homelab's side as well:** that makes a loop now, and
+joins the two networks later. To test, turn that access point off, so that
+nothing can go through it, and from phalanx:
+
+```sh
+ping -c3 192.168.1.13
+dig +short @192.168.1.13 k8s.omnissiah.internal    # 192.168.1.12
+ssh root@192.168.1.13 wg show offsite-mon latest-handshakes
+```
+
+Print a page too, then turn the access point back on.
 
 ##### A few days after the cutover
 
@@ -5888,6 +5963,31 @@ nmcli radio wifi on
 sudo nmcli con mod "Wired connection 1" ipv4.method auto ipv4.gateway "" ipv4.addresses "" ipv4.never-default no ipv6.method auto
 sudo nmcli con up "Wired connection 1"
 ```
+
+##### Access points and MAXtv after the cutover
+
+Two access points, one in the chillout room on the existing cable from the
+router room, one in the upstairs hallway on the cable from the TP-Link switch.
+The model picked is MikroTik's hAP ax² (five ports, so no extra switch). Out of
+the box it is a router with its own DHCP server: **don't plug one into the
+network before it is set up.** In a PR of its own:
+
+- One small tofunix state per access point: identity, management address, users
+  and TLS, bridge, DHCP server off. One that is offline then doesn't block the
+  router's plan.
+- The Wi-Fi comes from CAPsMAN on the hAP ax³, so the name and passphrase stay
+  only in the router's state. CAPsMAN [doesn't manage its own router's
+  radios](https://manual.mikrotik.com/docs/wireless/wifi/capsman/): `wifi1` and
+  `wifi2` stay as `wifi.nix` has them.
+
+If TV must stay on the HT box, a TV VLAN can share the chillout cable: HT box's
+TV port -> ether4 (untagged, TV VLAN) -> ether5 (LAN untagged, TV tagged) -> the
+access point -> one untagged TV port. The VLAN gets no address or DHCP server on
+our devices, and never shares an untagged port with the LAN: the HT box may
+still be 192.168.1.1 there. It needs VLAN filtering on the router's bridge,
+which can cut tofu off, so it is a separate PR with a tested way back in. Until
+then the chillout cable goes straight into the HT box and the access point there
+waits.
 
 ### Incus hypervisor (titan) & disk limits
 
