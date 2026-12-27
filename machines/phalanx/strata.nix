@@ -1,6 +1,6 @@
 # Strata -- local inference engines on GPU1, served through llama-swap
-# (./llama-swap.nix): Qwen4-35B-A3B, Inkling 2 Mini, Hy4-Flash and
-# NemoChonk-Nano.
+# (./llama-swap.nix): Qwen4-35B-A3B, Inkling 2 Mini, Hy4-Flash,
+# NemoChonk-Nano and Ling-3.2-Air.
 #
 # Qwen3.8-Flash-Next was the first model here (2026-10-15, replacing
 # llama.cpp: 2x decode, ~10x prefill) and was removed on 2026-12-08 after
@@ -163,6 +163,29 @@
     nemochonk = {
       enable = true;
       dir = "/models/nemochonk-nano";
+    };
+
+    # INCLUSIONAI LING-3.2-AIR, SQ-96 pack, on strata-ling32. Upstream's
+    # planner on GPU1: tier B, 4.6 GiB of hot experts + the trunk on the
+    # card, 76.8 GiB of experts pinned in RAM (ready after ~66 s, ~59 s of it
+    # filling the store), pictures read on the CPU, MTP off (a card of 12 GB
+    # or less). It pins most of the RAM, so it only fits alone, which
+    # llama-swap's one-model-at-a-time swap gives.
+    #
+    # Thinking on, not upstream's default. Strata 0.2.44 re-test round,
+    # 2026-12-27, one pass, same harness as the table above:
+    #
+    #                    coding        Rust          decode     tokens written
+    #   thinking off      7/10  87%    3/10  46%     ~18 tok/s     8.6K
+    #   thinking on      10/10 100%   10/10 100%     15-18        86K
+    #
+    # Off, it answered at once and five Rust answers did not compile. On, it
+    # ties Hy4-Flash at about the same speed, and both sets took 91 min.
+    # The files are in ~/models/Ling-3.2-Air, not dataDir.
+    ling32 = {
+      enable = true;
+      dir = "/models/Ling-3.2-Air";
+      thinking = true;
     };
 
     # QWEN4-35B-A3B (Unsloth UD-IQ4_XS) on the Qwen4 build of the engine,

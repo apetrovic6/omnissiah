@@ -376,6 +376,57 @@
         nemochonk_vision_device = "cpu";
         nemochonk_vision_ram_gib = 1.62;
       };
+
+      # ---- inclusionAI Ling-3.2-Air (.strata pack), the `strata-ling32` engine ----
+      # A separate program (cuda-packages strata-engine-ling32). The arguments
+      # are what setup.py install_ling32_air writes for a 10 GB CUDA card with
+      # 125 GB of RAM: ling32_fit.advise picks tier B (the trunk and a pool of
+      # hot experts on the card, the other ~77 GiB of experts pinned in RAM),
+      # chunk 256, the CUDA engine flags, and pictures read on the CPU with
+      # upstream's pixel cap. Downloaded by hand into `dir`: the pack and the
+      # Vision shard (the MTP sidecar is not used on a card of 12 GB or less).
+      ling = cfg.ling32;
+      lingConfig = {
+        exe = "${config.services.imperium.cuda.packages.strata-engine-ling32}/libexec/strata/strata-ling32";
+        # serve/ling32_kind.py routes by this.
+        arch = "ling32";
+        args = [
+          "--model"
+          "${ling.dir}/Ling-3.2-Air-${ling.pack}.strata"
+          "--ctx"
+          (toString ling.maxContext)
+          "--chunk"
+          "256"
+          # ling32_family.ENGINE_FLAGS.cuda
+          "--tc"
+          "16"
+          "--tc-moe"
+          "128"
+          "--graph"
+          "--mla-kernel"
+          "simt"
+        ]
+        ++ lib.optionals ling.vision [
+          "--vision"
+          "${ling.dir}/Ling-3.2-Air-Vision.strata"
+          "--vision-max-pixels"
+          "1000000"
+        ];
+        drafting = "off";
+        # What a request that names no thinking level gets; upstream's
+        # default is off.
+        thinking = if ling.thinking then "on" else "off";
+        # The planner's tier, for serve's `auto` decisions.
+        ling32_plan_tier = "B";
+        cwd = "${stateDir}/${ling.modelName}";
+        # Writable: the server converts the pack's tokenizer manifest here.
+        tokenizer = "${stateDir}/${ling.modelName}/tokenizer";
+        model_name = ling.modelName;
+        log = "${stateDir}/${ling.modelName}/engine.log";
+        lib_dirs = [ ];
+        inherit (cfg) gpu;
+        gpus_asked = true;
+      };
     in
     {
       imports = [ self.nixosModules.cuda ];
@@ -696,6 +747,49 @@
             description = "Idle seconds before llama-swap unloads the model.";
           };
         };
+
+        ling32 = {
+          enable = mkEnableOption "inclusionAI Ling-3.2-Air on the strata-ling32 engine";
+          pack = mkOption {
+            type = types.enum [ "SQ-96" ];
+            default = "SQ-96";
+            description = "Strata's own .strata build (Ling-3.2-Air-<pack>.strata in dir).";
+          };
+          dir = mkOption {
+            type = types.str;
+            default = "${cfg.dataDir}/models/Ling-3.2-Air";
+            defaultText = lib.literalExpression ''"''${dataDir}/models/Ling-3.2-Air"'';
+            description = "Folder with the pack and the Vision shard, as the llama-swap service sees it.";
+          };
+          modelName = mkOption {
+            type = types.str;
+            default = "ling-3.2-air-${lib.toLower ling.pack}";
+            description = "Model ID, both the llama-swap entry and the API's.";
+          };
+          maxContext = mkOption {
+            type = types.ints.positive;
+            default = 131072;
+            description = "Maximum token context (upstream's default is 128K).";
+          };
+          vision = mkOption {
+            type = types.bool;
+            default = true;
+            description = "Load Ling-3.2-Air-Vision.strata for image input, read on the CPU.";
+          };
+          thinking = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Think unless a request says otherwise (enable_thinking,
+              reasoning_effort). Upstream's default is off.
+            '';
+          };
+          ttl = mkOption {
+            type = types.ints.unsigned;
+            default = 900;
+            description = "Idle seconds before llama-swap unloads the model.";
+          };
+        };
       };
 
       config = mkIf cfg.enable {
@@ -753,15 +847,22 @@
               runConfig = nemochonkConfig;
               inherit (nc) ttl;
             };
+          }
+          // lib.optionalAttrs ling.enable {
+            ${ling.modelName} = mkEntry {
+              name = ling.modelName;
+              runConfig = lingConfig;
+              inherit (ling) ttl;
+            };
           };
 
         systemd.services.llama-swap.serviceConfig = {
           StateDirectory = "llama-swap";
         }
         # strata-hy4 mlocks its ~56GB RAM expert store ("mlock=yes" in its
-        # log), and strata-nemochonk pins its ~42GB ("pinned RAM 42.21 GiB");
-        # the service default of 8MB would refuse that.
-        // lib.optionalAttrs (hy.enable || nc.enable) { LimitMEMLOCK = "infinity"; };
+        # log), strata-nemochonk pins its ~42GB ("pinned RAM 42.21 GiB") and
+        # strata-ling32 its ~77GB; the service default of 8MB would refuse that.
+        // lib.optionalAttrs (hy.enable || nc.enable || ling.enable) { LimitMEMLOCK = "infinity"; };
       };
     };
 }
