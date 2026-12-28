@@ -2,6 +2,7 @@
   domain,
   lib,
   namespace,
+  offsiteBackup,
   sccacheCiKey,
   vars,
   ...
@@ -18,6 +19,9 @@ let
     ;
   hasCiKey = builtins.pathExists (vars.shared generatorName generatorName);
   hasCiRoKey = builtins.pathExists (vars.shared roGeneratorName roGeneratorName);
+  hasOffsiteRoKey = builtins.pathExists (
+    vars.shared offsiteBackup.generatorName offsiteBackup.generatorName
+  );
 
   sccacheLifecycle = [
     {
@@ -34,7 +38,10 @@ let
 in
 {
   applications.garage-operator = {
-    sopsSecrets = lib.optional hasCiKey generatorName ++ lib.optional hasCiRoKey roGeneratorName;
+    sopsSecrets =
+      lib.optional hasCiKey generatorName
+      ++ lib.optional hasCiRoKey roGeneratorName
+      ++ lib.optional hasOffsiteRoKey offsiteBackup.generatorName;
 
     # Read-only key for untrusted CI jobs (HOM-65 step 3). Declared directly
     # rather than through garage.keys so the shared module and GarageBucket
@@ -53,6 +60,29 @@ in
         ];
         importKey.secretRef = {
           name = roImportSecret;
+          inherit namespace;
+        };
+      };
+    };
+
+    # Read-only key for off-site backups (HOM-250). Declared directly rather
+    # than through garage.keys so existing GarageBuckets stay owned by their
+    # app keys (garage.keys forbids duplicate bucket definitions). Gated on
+    # the generated SopsSecret so master evaluates and renders cleanly before
+    # `clan vars generate` runs.
+    resources.garageKeys.${offsiteBackup.keyName} = lib.mkIf hasOffsiteRoKey {
+      metadata = { inherit namespace; };
+      spec = {
+        clusterRef.name = offsiteBackup.name;
+        neverExpires = true;
+        bucketPermissions = map (bucketName: {
+          bucketRef.name = bucketName;
+          read = true;
+          write = false;
+          owner = false;
+        }) offsiteBackup.buckets;
+        importKey.secretRef = {
+          name = offsiteBackup.importSecret;
           inherit namespace;
         };
       };

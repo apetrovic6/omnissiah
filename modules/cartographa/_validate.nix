@@ -417,6 +417,93 @@ let
   poolLayoutErrors = optional (
     layout.ranges ? dhcp && !ip.within ranges.dhcp pool
   ) "lan.dhcp.pool (${dhcp.pool}) is outside ${rangeOf "dhcp"}";
+
+  # 8. Off-site Garage backups (backup.garage).
+  garageErrors =
+    let
+      garage = chart.backup.garage;
+      clusters = garage.clusters;
+      clusterKeys = attrNames clusters;
+      nonEmptyStr = v: builtins.isString v && v != "";
+      duplicatesOf =
+        list:
+        let
+          grouped = groupBy (x: x) list;
+        in
+        filter (k: length grouped.${k} > 1) (attrNames grouped);
+      uniqueClusterField =
+        field:
+        let
+          entries = map (k: {
+            cluster = k;
+            value = clusters.${k}.${field};
+          }) clusterKeys;
+          byVal = groupBy (e: toString e.value) entries;
+        in
+        concatMap (
+          v:
+          optional (length byVal.${v} > 1)
+            "backup.garage.clusters.*.${field} '${v}' is shared by ${names (map (e: e.cluster) byVal.${v})}"
+        ) (attrNames byVal);
+    in
+    optional (
+      !(builtins.isInt garage.retentionDays && garage.retentionDays > 0)
+    ) "backup.garage.retentionDays must be a positive integer"
+    ++ optional (!nonEmptyStr garage.statusFile) "backup.garage.statusFile must be a non-empty string"
+    ++ optional (
+      !nonEmptyStr garage.cryptGenerator
+    ) "backup.garage.cryptGenerator must be a non-empty string"
+    ++ concatMap (
+      k:
+      let
+        c = clusters.${k};
+        label = "backup.garage.clusters.${k}";
+        dupBuckets = duplicatesOf c.buckets;
+        dupSkips = duplicatesOf c.skipBuckets;
+        overlap = filter (b: elem b c.skipBuckets) c.buckets;
+        badNonEmpty = filter (b: !elem b c.buckets) c.nonEmptyBuckets;
+        badExcludeBuckets = filter (b: !elem b c.buckets) (attrNames c.excludes);
+        badExcludePatterns = concatMap (
+          b:
+          let
+            pats = c.excludes.${b};
+          in
+          optional (
+            !(builtins.isList pats && pats != [ ] && builtins.all nonEmptyStr pats)
+          ) "${label}.excludes.${b} must be a non-empty list of non-empty strings"
+        ) (attrNames c.excludes);
+      in
+      concatMap (f: optional (!nonEmptyStr (c.${f} or null)) "${label}.${f} must be a non-empty string") [
+        "name"
+        "endpoint"
+        "region"
+        "keyName"
+        "generatorName"
+        "importSecret"
+      ]
+      ++ optional (!builtins.isBool (c.nasCopy or null)) "${label}.nasCopy must be a boolean"
+      ++ optional (
+        c.generatorName == garage.cryptGenerator
+      ) "${label}.generatorName ('${c.generatorName}') collides with backup.garage.cryptGenerator"
+      ++ optional (dupBuckets != [ ]) "${label}.buckets has duplicates: ${names dupBuckets}"
+      ++ optional (dupSkips != [ ]) "${label}.skipBuckets has duplicates: ${names dupSkips}"
+      ++ optional (
+        overlap != [ ]
+      ) "${label}: buckets appear in both buckets and skipBuckets: ${names overlap}"
+      ++ optional (
+        badNonEmpty != [ ]
+      ) "${label}.nonEmptyBuckets lists buckets not in buckets: ${names badNonEmpty}"
+      ++ optional (
+        badExcludeBuckets != [ ]
+      ) "${label}.excludes lists buckets not in buckets: ${names badExcludeBuckets}"
+      ++ badExcludePatterns
+    ) clusterKeys
+    ++ concatMap uniqueClusterField [
+      "name"
+      "keyName"
+      "generatorName"
+      "importSecret"
+    ];
 in
 if formatErrors != [ ] then
   formatErrors
@@ -429,3 +516,4 @@ else
   ++ macErrors
   ++ layoutErrors
   ++ poolLayoutErrors
+  ++ garageErrors

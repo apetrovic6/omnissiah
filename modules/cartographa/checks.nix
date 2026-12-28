@@ -175,6 +175,45 @@
           chart = lib.recursiveUpdate chart { hosts.mars.ip = "192.168.1.300"; };
           expect = "hosts.mars: '192.168.1.300' is not an IPv4 address";
         };
+        garage-bucket-in-both = {
+          chart = lib.recursiveUpdate chart {
+            backup.garage.clusters.main.skipBuckets = chart.backup.garage.clusters.main.skipBuckets ++ [
+              "forgejo"
+            ];
+          };
+          expect = "backup.garage.clusters.main: buckets appear in both buckets and skipBuckets: forgejo";
+          only = true;
+        };
+        garage-nonempty-not-copied = {
+          chart = lib.recursiveUpdate chart {
+            backup.garage.clusters.main.nonEmptyBuckets = chart.backup.garage.clusters.main.nonEmptyBuckets ++ [
+              "zot"
+            ];
+          };
+          expect = "backup.garage.clusters.main.nonEmptyBuckets lists buckets not in buckets: zot";
+          only = true;
+        };
+        garage-exclude-not-copied = {
+          chart = lib.recursiveUpdate chart {
+            backup.garage.clusters.main.excludes.zot = [ "/tmp/**" ];
+          };
+          expect = "backup.garage.clusters.main.excludes lists buckets not in buckets: zot";
+          only = true;
+        };
+        garage-duplicate-generator = {
+          chart = lib.recursiveUpdate chart {
+            backup.garage.clusters.backup.generatorName = chart.backup.garage.clusters.main.generatorName;
+          };
+          expect = "backup.garage.clusters.*.generatorName 'garage-main-offsite-ro' is shared by backup, main";
+          only = true;
+        };
+        garage-crypt-generator-collision = {
+          chart = lib.recursiveUpdate chart {
+            backup.garage.clusters.main.generatorName = chart.backup.garage.cryptGenerator;
+          };
+          expect = "backup.garage.clusters.main.generatorName ('garage-offsite-crypt') collides with backup.garage.cryptGenerator";
+          only = true;
+        };
       };
 
       errors = validate chart;

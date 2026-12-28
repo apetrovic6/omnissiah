@@ -1,9 +1,16 @@
 {
   domain,
+  lib,
   namespace,
+  offsiteBackup,
+  vars,
   ...
 }:
 let
+  hasOffsiteRoKey = builtins.pathExists (
+    vars.shared offsiteBackup.generatorName offsiteBackup.generatorName
+  );
+
   # One garage-backup storage pod per machine, enforced by the scheduler.
   #
   # The operator wires spec.affinity straight into the pod template
@@ -41,6 +48,31 @@ let
 in
 {
   applications.garage-operator = {
+    sopsSecrets = lib.optional hasOffsiteRoKey offsiteBackup.generatorName;
+
+    # Read-only key for off-site CNPG backups (HOM-263). Declared directly
+    # rather than through garage.keys so existing GarageBuckets stay owned by
+    # their app keys (garage.keys forbids duplicate bucket definitions). Gated
+    # on the generated SopsSecret so master evaluates and renders cleanly before
+    # `clan vars generate` runs.
+    resources.garageKeys.${offsiteBackup.keyName} = lib.mkIf hasOffsiteRoKey {
+      metadata = { inherit namespace; };
+      spec = {
+        clusterRef.name = offsiteBackup.name;
+        neverExpires = true;
+        bucketPermissions = map (bucketName: {
+          bucketRef.name = bucketName;
+          read = true;
+          write = false;
+          owner = false;
+        }) offsiteBackup.buckets;
+        importKey.secretRef = {
+          name = offsiteBackup.importSecret;
+          inherit namespace;
+        };
+      };
+    };
+
     resources.garageClusters.garage-backup = {
       metadata = { inherit namespace; };
       spec = {
