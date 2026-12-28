@@ -16,6 +16,10 @@ spec:
           targetLabel: cnpg_cluster
       port: metrics
       relabelConfigs:
+        - action: drop
+          regex: restore-tests
+          sourceLabels:
+            - __meta_kubernetes_namespace
         - action: replace
           sourceLabels:
             - __meta_kubernetes_pod_name

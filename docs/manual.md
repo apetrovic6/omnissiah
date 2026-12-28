@@ -1029,6 +1029,80 @@ Read the cluster state first:
 
 Background: [CNPG on local-path (HOM-138)](#cnpg-on-local-path-hom-138).
 
+### CNPG restore tests (HOM-174)
+
+A CronJob per database (namespace `restore-tests`, on lucius) restores the
+newest garage-backup backup into a throwaway Cluster `rt-<name>`, checks the
+backup's age, row counts and newest rows, and deletes the Cluster. The list is
+`apps/datavault/restore-tests/_databases.nix`; the program is
+`services/cnpg-restore-test`. It can't write to the backups: its S3 keys are
+read-only, and the throwaway has no WAL archiver. Its volumes
+(`local-path-restore-test`, `/var/lib/restore-tests`) go with it.
+
+**Last verified restore**, per database:
+`kubectl --context taghmata-ro -n restore-tests get cronjobs -o custom-columns=NAME:.metadata.name,SUSPEND:.spec.suspend,LAST_SUCCESS:.status.lastSuccessfulTime`
+
+**Run one by hand.** This works for a suspended test too, and counts as a success:
+
+```bash
+kubectl --context default -n restore-tests create job pilot-manual-1 --from=cronjob/restore-test-pilot
+# Repeats until the pod has started; Ctrl-C if it never does.
+until kubectl --context default -n restore-tests logs -f job/pilot-manual-1 -c test; do sleep 5; done
+```
+
+The last line is `PASSED` or `FAILED` with every reason. The Job disappears 15
+minutes after it ends; its log stays in VictoriaLogs. **Read that line**: no alert
+reports a failed manual run if the last scheduled one succeeded. Afterwards nothing may be
+left: `kubectl --context default -n restore-tests get clusters.postgresql.cnpg.io,pvc`
+and `kubectl --context taghmata-ro get pv | grep restore-tests` are empty.
+
+- `already exists` or `exceeded quota`: another test is running, or a killed one
+  is waiting for its Job's TTL (15 minutes after the Job ends, at most 1 h 15 min
+  after its start). The program never deletes a Cluster it did not create.
+- `did not finish`: read `kubectl --context taghmata-ro -n restore-tests get events`.
+  A Pending pod means lucius is down or full. Otherwise read the log of the
+  `rt-<name>-1-full-recovery` pod in VictoriaLogs.
+- `GiB free`: lucius's root disk has less than the test's `minFreeGiB`. Nothing
+  was created.
+- `the newest backup is ... old`: see `CNPGBackupTooOld` in "CNPG alerts".
+
+**What a pass does not prove.** Only the base backup's age is checked, so a pass
+doesn't prove that the WAL archived after it is intact, or that a restore to a
+later point in time works.
+
+**Alerts.** `CNPGRestoreTestFailed`: the last scheduled run did not succeed.
+`CNPGRestoreTestOverdue`: no success for 15 days. `CNPGRestoreTestMissing`: the
+CronJob is gone. A suspended test alerts on neither of the first two; after
+`suspend = false` it has 8 days for its first run.
+`CNPGRestoreTestSuspended`: suspended for more than 30 days, repeated weekly.
+Switch it on, or move it to `exempt`.
+
+**Add a database.** Move its line from `exempt` to `tests` in `_databases.nix`,
+with the tables to count and the volume size, render, and run it by hand before `suspend = false`.
+
+**New image.** From the commit that will be merged, with the Zot `ci` user (as in
+"Upgrading davical-go"):
+
+```bash
+(
+  set +x; set -euo pipefail; umask 077
+  tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+  sops decrypt --input-type yaml \
+    --extract '["spec"]["secretTemplates"][0]["stringData"]["password"]' \
+    vars/shared/zot-push-auth/zot-push-auth/value \
+    | skopeo login --authfile "$tmp/auth.json" --username ci --password-stdin zot.noosphere.uk
+  version=$(nix eval --raw .#cnpg-restore-test.version)
+  ref=docker://zot.noosphere.uk/homelab/cnpg-restore-test:$version
+  skopeo copy --preserve-digests --dest-authfile "$tmp/auth.json" \
+    "oci:$(nix build --no-link --print-out-paths .#cnpg-restore-test-image):$version" "$ref"
+  printf 'sha256:%s\n' "$(skopeo inspect --authfile "$tmp/auth.json" --raw "$ref" | sha256sum | cut -d' ' -f1)"
+)
+```
+
+The image is an OCI layout, so its digest is known before the push:
+`jq -r '.manifests[0].digest' <image>/index.json`. The printed digest must be
+the one pinned in `apps/datavault/restore-tests/default.nix`.
+
 ### VictoriaMetrics self-monitoring
 
 Everything runs in namespace `observability`, and VMSingle and VictoriaLogs

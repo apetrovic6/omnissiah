@@ -307,6 +307,15 @@
                 group_wait: 5m
                 group_interval: 1h
                 repeat_interval: 168h
+              # A restore test left suspended (HOM-174): weekly, it can wait.
+              - receiver: ntfy-warning
+                matchers:
+                  - alertname = "CNPGRestoreTestSuspended"
+                group_by:
+                  - alertname
+                group_wait: 5m
+                group_interval: 1h
+                repeat_interval: 168h
               # End-of-life (HOM-191, _end-of-life.nix): one notification per
               # alert name listing every product; re-sent when the list changes,
               # else daily (critical) or weekly. These fire for weeks or months.

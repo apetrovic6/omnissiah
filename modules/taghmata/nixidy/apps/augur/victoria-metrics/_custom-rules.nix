@@ -1401,6 +1401,97 @@ in
       ];
     };
 
+  # CNPG restore tests (HOM-174), from kube-state-metrics' CronJob status:
+  # lastSuccessfulTime is the last verified restore, and it outlives the Job.
+  # A suspended test is off on purpose, so it is neither failed nor overdue; after
+  # it is switched on it has 8 days, one weekly run and a day, before it can be
+  # overdue. A test suspended for 30 days is reported as forgotten.
+  vm-cnpg-restore-tests =
+    let
+      restoreTests = (import ../../datavault/restore-tests/_databases.nix).tests;
+      sel = ''namespace="restore-tests"'';
+      by = "max by (namespace, cronjob)";
+      runbook = ''docs/manual.md "CNPG restore tests (HOM-174)"'';
+    in
+    {
+      metadata = meta;
+      spec.groups = [
+        {
+          name = "cnpg.restore-tests";
+          rules = [
+            {
+              alert = "CNPGRestoreTestFailed";
+              expr = ''
+                (
+                  ${by} (kube_cronjob_status_last_schedule_time{${sel}})
+                  unless on (namespace, cronjob) (
+                    ${by} (kube_cronjob_status_last_successful_time{${sel}})
+                    >= on (namespace, cronjob)
+                    ${by} (kube_cronjob_status_last_schedule_time{${sel}})
+                  )
+                )
+                unless on (namespace, cronjob) (${by} (kube_cronjob_spec_suspend{${sel}}) == 1)
+              '';
+              # A run ends within an hour (activeDeadlineSeconds).
+              "for" = "2h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "The backup restore of {{ $labels.cronjob }} failed";
+                description = "The last scheduled run restored nothing, found bad data, or could not clean up, and no run has succeeded since. The backup may be unusable. Read the run's last lines in VictoriaLogs (namespace restore-tests), then run it again by hand: ${runbook}.";
+              };
+            }
+            {
+              alert = "CNPGRestoreTestOverdue";
+              expr = ''
+                (
+                  (
+                    time() - ${by} (kube_cronjob_status_last_successful_time{${sel}})
+                    or on (namespace, cronjob)
+                    time() - ${by} (kube_cronjob_created{${sel}})
+                  ) > 15 * 86400
+                )
+                unless on (namespace, cronjob) (${by} (max_over_time(kube_cronjob_spec_suspend{${sel}}[8d])) == 1)
+              '';
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.cronjob }} has not proven its backup for 15 days";
+                description = "No successful restore for {{ $value | humanizeDuration }} (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: ${runbook}.";
+              };
+            }
+            {
+              # No "0" sample in the 30 days that VMSingle keeps. The clock is that
+              # history plus the CronJob's creation time, not the alert's `for`, so a
+              # restart or a gap doesn't reset it. `min by`: every kube-state-metrics
+              # pod has its own series, and a "0" in any of them counts.
+              alert = "CNPGRestoreTestSuspended";
+              expr = ''
+                time() - ${by} (max_over_time(kube_cronjob_created{${sel}}[1d])) > 30 * 86400
+                and on (namespace, cronjob)
+                min by (namespace, cronjob) (min_over_time(kube_cronjob_spec_suspend{${sel}}[30d])) == 1
+              '';
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "{{ $labels.cronjob }} has been suspended for more than 30 days";
+                description = "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: ${runbook}.";
+              };
+            }
+          ]
+          ++ map (name: {
+            alert = "CNPGRestoreTestMissing";
+            expr = ''absent(kube_cronjob_info{${sel},cronjob="restore-test-${name}"})'';
+            "for" = "2h";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The restore test of ${name} doesn't exist in the cluster";
+              description = "CronJob restore-tests/restore-test-${name} is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: ${runbook}.";
+            };
+          }) (builtins.attrNames restoreTests);
+        }
+      ];
+    };
+
   # Availability is checked independently by the prober. The logs filesystem
   # is already covered by LuciusDataDisk{HighUsage,AlmostFull} in _vm-health-rules.nix.
   vm-victoria-logs = {

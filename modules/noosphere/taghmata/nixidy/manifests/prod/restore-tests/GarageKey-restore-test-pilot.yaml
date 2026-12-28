@@ -1,0 +1,20 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: restore-test-pilot
+  namespace: restore-tests
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: pilot
+        namespace: garage-operator
+      owner: false
+      read: true
+      write: false
+  clusterRef:
+    name: garage-backup
+    namespace: garage-operator
+  secretTemplate:
+    accessKeyIdKey: ACCESS_KEY_ID
+    name: restore-test-pilot-s3
+    secretAccessKeyKey: SECRET_ACCESS_KEY

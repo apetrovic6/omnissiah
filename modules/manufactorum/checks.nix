@@ -112,6 +112,7 @@
           renovate-artifacts-tests = pkgs.callPackage ../rites/renovate-artifacts/_package.nix { };
           dependency-images-tests = self'.packages.dependency-images;
           journal-fluent-bit = import ../rites/_journal-fluent-bit-test.nix { inherit self pkgs; };
+          cnpg-restore-test = self'.packages.cnpg-restore-test;
 
           # Fails at eval if a Forgejo one-job slot unit names a mandatory
           # path the installer doesn't create first (HOM-30), or class deadlines,
@@ -4865,6 +4866,377 @@
                               summary: "luna's disks are not being scraped at all"
                               description: "No target for job=smartctl, host=luna exists in the VMAgent configuration: check VMStaticScrape smartctl in observability and modules/cartographa/_disks.nix; docs/manual.md \"Disk health (SMART, HOM-70)\"."
               '';
+              # vm-cnpg-restore-tests (HOM-174): failed, overdue and missing tests, and
+              # the suspended ones that must stay silent. vmalert-tool starts at
+              # 2000-01-01 (946684800); one step is an hour.
+              restoreTestUnittest = pkgs.writeText "vm-cnpg-restore-tests-unittest.yaml" ''
+                evaluation_interval: 1h
+                rule_files:
+                  - rules/VMRule-vm-cnpg-restore-tests.yaml
+                tests:
+                  - interval: 1h
+                    input_series:
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="good"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="good"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="good"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_schedule_time{namespace="restore-tests",cronjob="good"}'
+                        values: '946681200+0x600'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="good"}'
+                        values: '946681800+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="fails"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="fails"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="fails"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_schedule_time{namespace="restore-tests",cronjob="fails"}'
+                        values: '946681200+0x600'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="fails"}'
+                        values: '946076400+0x9 946720800+0x590'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="never-succeeded"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="never-succeeded"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="never-succeeded"}'
+                        values: '946598400+0x600'
+                      - series: 'kube_cronjob_status_last_schedule_time{namespace="restore-tests",cronjob="never-succeeded"}'
+                        values: '946681200+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="running"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="running"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="running"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_schedule_time{namespace="restore-tests",cronjob="running"}'
+                        values: '946076400+0x4 946702800+0x595'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="running"}'
+                        values: '946077000+0x5 946704600+0x594'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="failed-then-off"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="failed-then-off"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="failed-then-off"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_schedule_time{namespace="restore-tests",cronjob="failed-then-off"}'
+                        values: '946681200+0x600'
+                    alert_rule_test:
+                      - eval_time: 1h
+                        alertname: CNPGRestoreTestFailed
+                        exp_alerts: []
+                      - eval_time: 6h
+                        alertname: CNPGRestoreTestFailed
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: fails
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestFailed"}"
+                              summary: "The backup restore of fails failed"
+                              description: "The last scheduled run restored nothing, found bad data, or could not clean up, and no run has succeeded since. The backup may be unusable. Read the run's last lines in VictoriaLogs (namespace restore-tests), then run it again by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: never-succeeded
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestFailed"}"
+                              summary: "The backup restore of never-succeeded failed"
+                              description: "The last scheduled run restored nothing, found bad data, or could not clean up, and no run has succeeded since. The backup may be unusable. Read the run's last lines in VictoriaLogs (namespace restore-tests), then run it again by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 14h
+                        alertname: CNPGRestoreTestFailed
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: never-succeeded
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestFailed"}"
+                              summary: "The backup restore of never-succeeded failed"
+                              description: "The last scheduled run restored nothing, found bad data, or could not clean up, and no run has succeeded since. The backup may be unusable. Read the run's last lines in VictoriaLogs (namespace restore-tests), then run it again by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                  - interval: 1h
+                    input_series:
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="off-never-ran"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="off-never-ran"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="off-never-ran"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="off-stale"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="off-stale"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="off-stale"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="off-stale"}'
+                        values: '943228800+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="on-never-ran"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="on-never-ran"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="on-never-ran"}'
+                        values: '946684800+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="switched-on"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="switched-on"}'
+                        values: '1+0x23 0+0x576'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="switched-on"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="stale"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="stale"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="stale"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="stale"}'
+                        values: '945302400+0x600'
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="fresh"}'
+                        values: '1+0x600'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="fresh"}'
+                        values: '0+0x600'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="fresh"}'
+                        values: '941500800+0x600'
+                      - series: 'kube_cronjob_status_last_successful_time{namespace="restore-tests",cronjob="fresh"}'
+                        values: '947764800+0x600'
+                    alert_rule_test:
+                      - eval_time: 4h
+                        alertname: CNPGRestoreTestOverdue
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: stale
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "stale has not proven its backup for 15 days"
+                              description: "No successful restore for 16d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 150h
+                        alertname: CNPGRestoreTestOverdue
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: stale
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "stale has not proven its backup for 15 days"
+                              description: "No successful restore for 22d 6h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 220h
+                        alertname: CNPGRestoreTestOverdue
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: stale
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "stale has not proven its backup for 15 days"
+                              description: "No successful restore for 25d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: switched-on
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "switched-on has not proven its backup for 15 days"
+                              description: "No successful restore for 69d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 364h
+                        alertname: CNPGRestoreTestOverdue
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: stale
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "stale has not proven its backup for 15 days"
+                              description: "No successful restore for 31d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: switched-on
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "switched-on has not proven its backup for 15 days"
+                              description: "No successful restore for 75d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: on-never-ran
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestOverdue"}"
+                              summary: "on-never-ran has not proven its backup for 15 days"
+                              description: "No successful restore for 15d 4h 0m 0s (counted from the CronJob's creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                  # Suspended for 30 days (720 h). `old` and `new` are two
+                  # kube-state-metrics pods with a gap between them, and there is
+                  # a second gap at 812 h.
+                  - interval: 1h
+                    input_series:
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="forgotten",instance="old"}'
+                        values: '1+0x399'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="forgotten",instance="old"}'
+                        values: '946684800+0x399'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="forgotten",instance="new"}'
+                        values: '_x410 1+0x401 _x8 1+0x60'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="forgotten",instance="new"}'
+                        values: '_x410 946684800+0x401 _x8 946684800+0x60'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="off-at-100h-same-pod",instance="old"}'
+                        values: '0+0x99 1+0x800'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="off-at-100h-same-pod",instance="old"}'
+                        values: '941500800+0x900'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="switched-off-at-100h",instance="old"}'
+                        values: '0+0x99'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="switched-off-at-100h",instance="old"}'
+                        values: '941500800+0x99'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="switched-off-at-100h",instance="new"}'
+                        values: '_x100 1+0x800'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="switched-off-at-100h",instance="new"}'
+                        values: '_x100 941500800+0x800'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="switched-on-at-730h",instance="old"}'
+                        values: '1+0x729 0+0x170'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="switched-on-at-730h",instance="old"}'
+                        values: '946684800+0x729 946684800+0x170'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="always-on",instance="old"}'
+                        values: '0+0x900'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="always-on",instance="old"}'
+                        values: '941500800+0x900'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="new",instance="old"}'
+                        values: '_x500 1+0x400'
+                      - series: 'kube_cronjob_created{namespace="restore-tests",cronjob="new",instance="old"}'
+                        values: '_x500 948484800+0x400'
+                    alert_rule_test:
+                      - eval_time: 719h
+                        alertname: CNPGRestoreTestSuspended
+                        exp_alerts: []
+                      - eval_time: 724h
+                        alertname: CNPGRestoreTestSuspended
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: forgotten
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "forgotten has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: switched-on-at-730h
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "switched-on-at-730h has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 735h
+                        alertname: CNPGRestoreTestSuspended
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: forgotten
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "forgotten has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 816h
+                        alertname: CNPGRestoreTestSuspended
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: forgotten
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "forgotten has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                      - eval_time: 830h
+                        alertname: CNPGRestoreTestSuspended
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: forgotten
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "forgotten has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: switched-off-at-100h
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "switched-off-at-100h has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                          - exp_labels:
+                              cronjob: off-at-100h-same-pod
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
+                              summary: "off-at-100h-same-pod has been suspended for more than 30 days"
+                              description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+                  # davical's CronJob is gone; pilot's is there, suspended.
+                  - interval: 1h
+                    input_series:
+                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-pilot"}'
+                        values: '1+0x10'
+                      - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="restore-test-pilot"}'
+                        values: '1+0x10'
+                    alert_rule_test:
+                      - eval_time: 1h
+                        alertname: CNPGRestoreTestMissing
+                        exp_alerts: []
+                      - eval_time: 4h
+                        alertname: CNPGRestoreTestMissing
+                        exp_alerts:
+                          - exp_labels:
+                              cronjob: restore-test-davical
+                              namespace: restore-tests
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestMissing"}"
+                              summary: "The restore test of davical doesn't exist in the cluster"
+                              description: "CronJob restore-tests/restore-test-davical is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md \"CNPG restore tests (HOM-174)\"."
+              '';
               # vm-end-of-life (HOM-191): the generator on fixture dates around the
               # vmalert-tool clock (./_end-of-life-fixture.nix).
               endOfLifeFixture = import ./_end-of-life-fixture.nix { inherit lib; };
@@ -4972,6 +5344,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=breakglass-unittest.yaml
                 cp ${diskHealthUnittest} disk-health-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=disk-health-unittest.yaml
+                cp ${restoreTestUnittest} restore-tests-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=restore-tests-unittest.yaml
                 cp ${endOfLifeRules} eol-rules.yaml
                 vmalert -dryRun -rule.validateTemplates=true -rule.validateExpressions=true -rule=eol-rules.yaml
                 cp ${endOfLifeUnittest} eol-unittest.yaml
@@ -5044,6 +5418,8 @@
                 route ntfy-warning alertname=EndOfLifeApproaching severity=warning notify=phone product=forgejo cycle=17.0
                 route ntfy-warning alertname=EndOfLifeDateMissing severity=warning notify=phone
                 route ntfy-warning alertname=EndOfLifeDatesStale severity=warning notify=phone
+                route ntfy-warning alertname=CNPGRestoreTestSuspended severity=warning notify=phone
+                test "$(yq '.route.routes[] | select(.matchers[0] == "alertname = \"CNPGRestoreTestSuspended\"") | .repeat_interval' am.yaml)" = 168h
                 eolRoutes=$(yq '.route.routes[] | select(.matchers[0] == "alertname =~ \"EndOfLife.+\"") | .receiver + " " + .repeat_interval + " " + (.group_by | join(","))' am.yaml)
                 test "$eolRoutes" = "$(printf 'ntfy-critical 24h alertname\nntfy-warning 168h alertname')"
 

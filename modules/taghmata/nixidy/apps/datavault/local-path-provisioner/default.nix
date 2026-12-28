@@ -37,6 +37,12 @@
         "luna"
         "sol"
       ];
+
+      # `local-path-restore-test` (HOM-174): the throwaway databases of the
+      # restore tests, on lucius's root disk (it has no other, and no etcd).
+      # Delete, unlike the two above: they hold copies of real data.
+      restoreTestPath = "/var/lib/restore-tests";
+      restoreTestNode = "lucius";
     in
     {
       applications.local-path-provisioner = {
@@ -96,6 +102,24 @@
           ];
         };
 
+        # nodePath and allowedTopologies fail closed, as on local-path-cnpg.
+        resources.storageClasses.local-path-restore-test = {
+          provisioner = "rancher.io/local-path";
+          volumeBindingMode = "WaitForFirstConsumer";
+          reclaimPolicy = "Delete";
+          parameters.nodePath = restoreTestPath;
+          allowedTopologies = [
+            {
+              matchLabelExpressions = [
+                {
+                  key = "kubernetes.io/hostname";
+                  values = [ restoreTestNode ];
+                }
+              ];
+            }
+          ];
+        };
+
         resources.configMaps.local-path-config = {
           metadata = { inherit namespace; };
           data = {
@@ -120,6 +144,12 @@
                     inherit node;
                     paths = [ cnpgPath ];
                   }) cnpgNodes;
+                  local-path-restore-test.nodePathMap = [
+                    {
+                      node = restoreTestNode;
+                      paths = [ restoreTestPath ];
+                    }
+                  ];
                 };
               }
             );

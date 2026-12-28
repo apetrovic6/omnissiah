@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: one-cluster
+  namespace: restore-tests
+spec:
+  hard:
+    count/clusters.postgresql.cnpg.io: "1"
