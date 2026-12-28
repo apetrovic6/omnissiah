@@ -12,7 +12,7 @@ metadata:
     glance/url: https://tautulli.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
   name: tautulli-ip-root
-  namespace: tautulli
+  namespace: yarr
 spec:
   ingressClassName: traefik
   rules:

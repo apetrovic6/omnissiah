@@ -3712,7 +3712,8 @@ v2.19.1, then cleanly stop `tautulli.service`. Archive the whole
 `/var/lib/plexpy` tree to the NAS with restricted permissions, including
 `config.ini`, `tautulli.db` and any SQLite sidecars; verify the archive.
 Record `PRAGMA integrity_check` and `SELECT count(*) FROM session_history`.
-Restore the contents directly in the `tautulli-config` Longhorn claim,
+Restore the contents directly in the `tautulli-config` Longhorn claim
+(namespace `yarr` since 2026-12-28),
 mounted by the app at `/config`, owned by `1000:1000`. The Deployment
 overrides the standard log, backup, cache, export and newsletter paths
 under `/config`; leave `config.ini` and its Plex token and server identity
