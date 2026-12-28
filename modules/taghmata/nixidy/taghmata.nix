@@ -77,6 +77,7 @@ in
     envs.prod = {
       modules = [
         {
+          nixidy.bootstrapManifest.enable = true;
           nixidy.defaults.syncPolicy.autoSync = {
             enable = true;
             prune = true;

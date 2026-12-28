@@ -11846,6 +11846,326 @@ kubectl --context default get clusters.postgresql.cnpg.io -A --no-headers | wc -
 multi-node quorum-loss rejoin and Longhorn/CNPG behaviour after a rollback stay
 unrehearsed, which is fine while HOM-3 is still to-do.
 
+### Empty-cluster Argo CD bootstrap (HOM-255)
+
+**Not rehearsed** (pending the HOM-3 microVM rehearsal cluster). Only the
+rendered root manifest (`bootstrap.yaml`) and its server dry-run against the
+live Argo CD CRD are verified.
+
+Use this when rebuilding `taghmata` from scratch with no etcd snapshot. On an
+empty cluster, do not apply the root `apps` `Application` first: child apps have
+`selfHeal: false` (`modules/taghmata/nixidy/taghmata.nix`) and most have no
+sync-wave or retry policy, so syncing everything at once fails on missing CRDs,
+PriorityClasses, and namespaces — and lets stateful apps create empty Longhorn
+PVCs and empty CNPG databases before restores run.
+
+Before Pocket ID and OpenTofu (`Secret/argo-oidc` in `argocd`,
+`modules/taghmata/_tofunix/pharos/clients.nix`) are back, run `kubectl` on
+`terra` with the break-glass kubeconfig
+(`K="kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml --context default"`,
+[HOM-162](#etcd-restore-path-and-break-glass-hom-162)), or with `--context
+default` from a workstation once Pocket ID is up. Commands below assume you are
+at the checkout root (`apps=modules/noosphere/taghmata/nixidy/manifests/prod/apps`).
+
+1. **RKE2 built-ins, CNI, cluster age key, and Argo CD** (deployed by NixOS /
+   RKE2 on boot; `modules/stc/_taghmata.nix`, `modules/taghmata/rke2/`):
+   - All nodes `Ready` (`$K get nodes`).
+   - Clear the RKE2 1.37.3 bundled-chart `forceConflicts` stopgap on `terra` if
+     the 5-minute timer has not fired yet
+     (`modules/taghmata/rke2/helmchart-force-conflicts.nix`):
+     `systemctl start rke2-helmchart-force-conflicts`.
+   - CNI (`--cni=multus,calico`) and built-ins up: `$K -n calico-system get pods`
+     (`calico-node` on every node, `calico-typha`, `calico-kube-controllers`)
+     and `$K -n kube-system get pods` (`rke2-multus`, `rke2-coredns`,
+     `rke2-traefik`, `rke2-snapshot-controller`).
+   - Cluster age key Secret published (only `terra` enables
+     `noosphere.taghmata.sopsAgeKey`, `machines/terra/configuration.nix`):
+     `$K -n sops get secret sops-age-key-file`. If the oneshot raced
+     `kube-apiserver` at boot, run `systemctl start publish-sops-age-key-file.service`
+     on `terra`.
+   - Argo CD (`autoDeployCharts.argo-cd`, chart `10.9.6`) Ready and CRD
+     Established: `$K -n argocd get pods` and
+     `$K get crd applications.argoproj.io`.
+
+2. **Wave 1 — RKE2 chart configs, PriorityClasses, RBAC, and `sops-secrets`**
+   (needs CNI, Argo CD, and `sops/sops-age-key-file`):
+   ```sh
+   $K apply -f "$apps/Application-calico-config.yaml" \
+     -f "$apps/Application-coredns-config.yaml" \
+     -f "$apps/Application-multus-config.yaml" \
+     -f "$apps/Application-snapshot-controller-config.yaml" \
+     -f "$apps/Application-argocd-config.yaml" \
+     -f "$apps/Application-priority-classes.yaml" \
+     -f "$apps/Application-sops-secrets.yaml" \
+     -f "$apps/Application-kube-access.yaml"
+   ```
+   Wait until `$K -n argocd get applications.argoproj.io` shows all 8
+   `Synced`/`Healthy`, `rke2-multus-rke2-whereabouts` is Ready in `kube-system`
+   (Longhorn's `longhorn-storage-network` depends on whereabouts IPAM),
+   `sops-secrets-operator` is Running in `sops` with CRD
+   `sopssecrets.isindir.github.com` Established, and `priorityclasses` includes
+   `platform` and `platform-critical`.
+
+3. **Wave 2 — `descheduler`, networking, TLS, storage provisioners, CRDs, and
+   `observability` namespace** (needs Wave 1):
+   - Apply `descheduler` first (`platform` PriorityClass from Wave 1; it owns
+     `best-effort-apps`, which `garage-operator`, `prometheus-grafana`,
+     `kaniop`, and user apps require):
+     ```sh
+     $K apply -f "$apps/Application-descheduler.yaml"
+     $K get priorityclass best-effort-apps
+     ```
+   - Label the bare-metal Longhorn storage nodes before syncing Longhorn
+     (`createDefaultDiskLabeledNodes = true` in
+     `modules/taghmata/nixidy/apps/datavault/longhorn/default.nix`; NixOS sets
+     `false` on `lucius` in `machines/lucius/configuration.nix` but does not set
+     `true` on `terra`/`luna`/`sol`):
+     ```sh
+     $K label node terra luna sol node.longhorn.io/create-default-disk=true
+     ```
+   - Apply the remaining Wave 2 apps:
+     ```sh
+     $K apply -f "$apps/Application-metallb.yaml" \
+       -f "$apps/Application-ingress-traefik-load-balancer-config.yaml" \
+       -f "$apps/Application-cert-manager.yaml" \
+       -f "$apps/Application-local-path-provisioner.yaml" \
+       -f "$apps/Application-csi-driver-nfs.yaml" \
+       -f "$apps/Application-longhorn.yaml" \
+       -f "$apps/Application-victoria-metrics-crds.yaml" \
+       -f "$apps/Application-kaniop-crds.yaml" \
+       -f "$apps/Application-prometheus-grafana.yaml"
+     ```
+     `cert-manager` and `longhorn` ship CRDs, webhooks, and CRs in the same
+     `Application` with `selfHeal: false`; if either fails its first sync before
+     its CRDs/webhook are Ready, re-sync it once the webhook pod is Ready:
+     ```sh
+     $K -n argocd patch application <name> --type merge -p '{"operation":{"sync":{}}}'
+     ```
+     `prometheus-grafana` creates `Namespace/observability` (needed by
+     `victoria-metrics-operator`).
+   - Verify: `svc/rke2-traefik` in `kube-system` has `EXTERNAL-IP`
+     `192.168.1.251`; `ClusterIssuer/letsencrypt-cloudflare` is `Ready`;
+     `local-path-provisioner` logs show `Applied config` with both
+     `/mnt/storage/garage` and `/mnt/storage/cnpg`
+     ([HOM-138](#cnpg-on-local-path-hom-138)); `csi-nfs` pods are Ready;
+     `longhorn-manager` is 3/3 Ready, `nodes.longhorn.io` disk paths are checked
+     per [Large slots on Luna, Sol and Terra](#large-slots-on-luna-sol-and-terra-hom-32-pr-13-operator-only)
+     (`$K -n longhorn-system get nodes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .spec.disks.*}{.path}{" "}{end}{"\n"}{end}'`),
+     `BackupTarget/default` is `available: true`, and `backupvolumes.longhorn.io`
+     lists backups from `nfs://192.168.1.61:/volume1/longhorn_backup`.
+
+4. **Wave 3 — Operators and Garage** (needs Wave 2 storage, CRDs, and
+   `observability` namespace):
+   - Apply `cloudnativepg` first (`Namespace/cnpg-system` lives there, not in
+     `barman-cloud`):
+     ```sh
+     $K apply -f "$apps/Application-cloudnativepg.yaml"
+     $K get ns cnpg-system
+     ```
+   - Apply the remaining Wave 3 operators:
+     ```sh
+     $K apply -f "$apps/Application-barman-cloud.yaml" \
+       -f "$apps/Application-garage-operator.yaml" \
+       -f "$apps/Application-redis-operator.yaml" \
+       -f "$apps/Application-reloader.yaml" \
+       -f "$apps/Application-victoria-metrics-operator.yaml" \
+       -f "$apps/Application-kaniop.yaml" \
+       -f "$apps/Application-metrics-server.yaml"
+     ```
+     Re-sync `garage-operator` once `deploy/garage-operator` is Ready if its
+     first pass fails on its own CRDs/webhook. If bare-metal `/mnt/storage`
+     disks were wiped, follow
+     [Garage-backup metadata restore (HOM-251)](#garage-backup-metadata-restore-hom-251)
+     and [Garage keys](#garage-keys).
+   - Verify: all operator Deployments Ready and both Garage clusters healthy.
+
+5. **Restore stateful storage before the root app-of-apps:**
+   - Run [Longhorn bulk volume restore (HOM-255)](#longhorn-bulk-volume-restore-hom-255)
+     so restored PVCs exist and are `Bound` before workloads sync.
+   - Stage CNPG `bootstrap.recovery` revisions in Git (`docs/runbooks/bootstrap.md`
+     Step 8) before syncing PostgreSQL apps.
+
+6. **Root app-of-apps (`Application/apps`):**
+   - From the committed render (works on a cold host without evaluating this
+     flake; `nixidy.bootstrapManifest.enable = true` in
+     `modules/taghmata/nixidy/taghmata.nix`):
+     ```sh
+     $K apply -f modules/noosphere/taghmata/nixidy/manifests/prod/bootstrap.yaml
+     ```
+   - Equivalent from a warm flake (`https://github.com/arnarg/nixidy`):
+     ```sh
+     nix run .#nixidy -- bootstrap .#prod | $K apply -f -
+     ```
+   - `Application/apps` (`prune: true`, `selfHeal: true`) adopts the foundation
+     apps from Waves 1–3 and creates the remaining workload apps. Re-sync any
+     child app that hit a transient dependency error (`selfHeal: false`), then
+     confirm all applications are `Synced` and `Healthy`:
+     ```sh
+     $K -n argocd get applications.argoproj.io
+     ```
+
+### Longhorn bulk volume restore (HOM-255)
+
+**Not rehearsed** against a real restore (pending HOM-3). Unit-tested with a
+mocked `kubectl` in `rituals/longhorn-restore/main_test.go`.
+
+Restores wiped Longhorn volumes (`v1.13.1`, `longhorn.io/v1beta2`) from
+`BackupTarget/default` (`nfs://192.168.1.61:/volume1/longhorn_backup`) and
+creates matching static `PersistentVolume` and `PersistentVolumeClaim` objects
+(`https://longhorn.io/docs/` — Backup and Restore / Restore a Backup via Custom
+Resources).
+
+Tool: `rituals/longhorn-restore/main.go` (Go standard library only; also
+packaged as `packages.longhorn-restore` / `apps.longhorn-restore` in
+`modules/rites/longhorn-restore.nix`).
+
+- **Dry-run by default:** without `-apply`, it runs only read-only `kubectl get`
+  calls and prints the restore/skip table.
+- **Non-destructive:** skips any item whose Longhorn `Volume`,
+  `PersistentVolume`, or `PersistentVolumeClaim` already exists, and uses
+  `kubectl create -f -` under `-apply`.
+- **Manifest-aware:** reads `modules/noosphere/taghmata/nixidy/manifests/prod`
+  to preserve `ReadWriteMany` (`accessMode: rwx` + `csi.volumeAttributes.share:
+  "true"`) for the six RWX `yarr/*-pvc` volumes and `storageClassName`
+  (`longhorn` vs `longhorn-rec-1`), refuses `-apply` without loaded manifests,
+  and skips backups whose PVC is not in the manifests unless both `-all-backups`
+  and `-unmatched-access-mode` (`ReadWriteOnce` or `ReadWriteMany`) are passed.
+  Manifest PVCs with no usable backup are reported as `MISSING` (and `-apply`
+  exits non-zero if any remain). Excludes `longhorn-cnpg-strict-local` by
+  default (CNPG recovers via Barman PITR).
+- **Volume sizing:** each restored `Volume`, `PV`, and `PVC` uses the backup's
+  size; if the manifest now requests more, Argo CD expands it on sync.
+- **Duplicate backups and target availability:** refuses `-apply` when
+  `BackupTarget/default` is not `available`. If two `BackupVolume`s target the
+  same `namespace/pvc`, selects the strictly newest completed backup and skips
+  the older one; if timestamps tie or are missing, skips both as ambiguous.
+
+Prerequisites: Longhorn is Ready (Wave 2 above), `terra`/`luna`/`sol` have
+`node.longhorn.io/create-default-disk=true` and `/mnt/storage` disks configured,
+`BackupTarget/default` is `available: true`, and `backupvolumes.longhorn.io` has
+finished syncing from the NFS share. (`taghmata-ro` cannot read `longhorn.io`
+CRs, so run with `--context default` or break-glass `-kubeconfig
+/etc/rancher/rke2/rke2.yaml` on `terra`.)
+
+Run from the repository root:
+
+```sh
+# Dry-run on a rebuilt workstation without evaluating this flake:
+nix shell nixpkgs#go -c go run ./rituals/longhorn-restore/main.go -context default
+
+# Or when the flake is warm:
+nix run .#longhorn-restore -- -context default
+
+# Inspect generated Volume/PV/PVC YAML before applying:
+nix shell nixpkgs#go -c go run ./rituals/longhorn-restore/main.go -context default -print-manifests
+
+# Apply (pass -kubeconfig /etc/rancher/rke2/rke2.yaml on terra if Pocket ID is down):
+nix shell nixpkgs#go -c go run ./rituals/longhorn-restore/main.go -context default -apply
+```
+
+Filter to specific targets with `-namespace <ns1,ns2>` or
+`-pvc <ns/name,...>`.
+
+Verify:
+
+```sh
+kubectl --context default -n longhorn-system get volumes.longhorn.io
+kubectl --context default get pvc -A | grep -E 'longhorn|Bound'
+```
+
+Every restored `Volume` should show `detached` with `restoreRequired: false`,
+and every restored PVC should be `Bound` to its static PV before workloads start.
+
+### VictoriaMetrics restore (vmrestore, HOM-255)
+
+**Not rehearsed** against the live metrics volume (pending HOM-3). The Job
+manifest is server dry-run validated against the cluster, and the `flock.lock`
+guard is unit-tested in `tests/test_vmrestore_job.py`.
+
+Restores `VMSingle` (`observability/victoria-metrics`, `v1.157.0`) from
+`s3://victoria-metrics-backup/latest` on `garage-backup`
+(`http://garage-backup.garage-operator.svc.cluster.local:3900`) into the static
+local PV `victoria-metrics-data` (`/mnt/victoria-metrics/data` on `lucius`,
+bound to PVC `observability/vmsingle-victoria-metrics`). Uses
+`rituals/vmrestore-job.yaml`, kept outside
+`modules/noosphere/taghmata/nixidy/manifests/prod` so Argo CD never runs it.
+Upstream docs: `https://docs.victoriametrics.com/victoriametrics/vmrestore/` and
+`https://docs.victoriametrics.com/operator/resources/vmsingle/`.
+
+**Never run `vmrestore` while `vmsingle` is running.** Stopping `VMSingle` first
+is required; as defense in depth, `rituals/vmrestore-job.yaml` runs an
+`assert-vmsingle-stopped` initContainer that checks every `flock.lock` under
+`/victoria-metrics-data` with a non-blocking exclusive `flock(2)` (shared kernel
+and ext4 mount on `lucius`) and halts (`backoffLimit: 0`) if any lock is held.
+(`NetworkPolicy/vmsingle-victoria-metrics` blocks HTTP probes from unlisted
+pods, so a filesystem lock check is used rather than `/health`.)
+
+Prerequisites: `lucius` is `Ready` with `/mnt/victoria-metrics/data` mounted
+(`machines/lucius/data-disks.nix`), `garage-backup` is healthy, and
+`observability/victoria-metrics-backup-s3-secret-key` exists
+(`GarageKey/victoria-metrics-backup` already grants `read: true`).
+
+1. **Suspend backups and stop `vmsingle`** (`Application/victoria-metrics` has
+   `selfHeal: false`, so the pause holds until the next sync; do not sync
+   `victoria-metrics` mid-restore):
+   ```sh
+   kubectl --context default -n observability patch cronjob victoria-metrics-backup \
+     --type merge -p '{"spec":{"suspend":true}}'
+   kubectl --context default -n observability patch vmsingle victoria-metrics \
+     --type merge -p '{"spec":{"paused":true}}'
+   kubectl --context default -n observability scale deploy/vmsingle-victoria-metrics --replicas=0
+   kubectl --context default -n observability wait --for=delete pod \
+     -l app.kubernetes.io/name=vmsingle,app.kubernetes.io/instance=victoria-metrics --timeout=120s
+   kubectl --context taghmata-ro -n observability get pods \
+     -l app.kubernetes.io/name=vmsingle,app.kubernetes.io/instance=victoria-metrics
+   ```
+   Expect `No resources found in observability namespace.` (If restoring from
+   `weekly/current` or `weekly/previous`, also suspend
+   `cronjob/victoria-metrics-backup-weekly`.)
+
+2. **Run the restore Job and watch it** (replace `/latest` with
+   `/weekly/current` or `/weekly/previous` if `latest` is corrupt; do not use
+   `kubectl wait --for=condition=complete`, which hangs until its timeout if
+   the Job fails):
+   ```sh
+   kubectl --context default apply -f rituals/vmrestore-job.yaml
+   kubectl --context default -n observability get job victoria-metrics-restore -w
+   ```
+   Press Ctrl-C once `STATUS` shows `Complete` or `Failed`, then inspect pods
+   and logs:
+   ```sh
+   kubectl --context default -n observability get pods -l job-name=victoria-metrics-restore
+   kubectl --context default -n observability logs job/victoria-metrics-restore -c assert-vmsingle-stopped
+   kubectl --context default -n observability logs job/victoria-metrics-restore -c vmrestore
+   ```
+
+   **If the Job fails:**
+   - If `assert-vmsingle-stopped` exited non-zero, `vmsingle` still holds
+     `flock.lock`; verify zero `vmsingle` pods remain before retrying.
+   - If `vmrestore` fails or is interrupted mid-transfer, it leaves
+     `/victoria-metrics-data/restore-in-progress` behind and VictoriaMetrics
+     `v1.157.0` (`lib/storage/storage.go`) **refuses to start** on a
+     half-restored directory (`FATAL: incomplete vmrestore run`). Keep
+     `VMSingle` paused, delete `job/victoria-metrics-restore`, fix the error
+     (or switch `-src` to `weekly/current` / `weekly/previous`), and re-apply
+     `rituals/vmrestore-job.yaml`. `vmrestore` resumes from already-downloaded
+     files and removes `restore-in-progress` on a clean finish
+     (`https://docs.victoriametrics.com/victoriametrics/vmrestore/`).
+
+3. **Clean up the Job and resume `vmsingle` and backups:**
+   ```sh
+   kubectl --context default -n observability delete job/victoria-metrics-restore
+   kubectl --context default -n observability patch vmsingle victoria-metrics \
+     --type merge -p '{"spec":{"paused":false}}'
+   kubectl --context default -n observability rollout status deploy/vmsingle-victoria-metrics --timeout=180s
+   kubectl --context default -n observability patch cronjob victoria-metrics-backup \
+     --type merge -p '{"spec":{"suspend":false}}'
+   ```
+
+4. **Verify:** `deploy/vmsingle-victoria-metrics` is `1/1` Ready, `vmsingle`
+   logs show clean startup with no `flock.lock` or corrupt-part errors, and
+   Grafana / VictoriaMetrics UI returns historical series from before the loss.
+
 ## Addresses and secrets paths
 
 No module writes an IP address or a `../../vars/...` path itself. Both come

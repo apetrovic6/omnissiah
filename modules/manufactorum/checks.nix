@@ -111,6 +111,7 @@
             self.nixosConfigurations.ryza.config.services.imperium.renovateOmnissiah.boundaryTest;
           renovate-artifacts-tests = pkgs.callPackage ../rites/renovate-artifacts/_package.nix { };
           dependency-images-tests = self'.packages.dependency-images;
+          longhorn-restore-tests = self'.packages.longhorn-restore;
           journal-fluent-bit = import ../rites/_journal-fluent-bit-test.nix { inherit self pkgs; };
 
           # Fails at eval if a Forgejo one-job slot unit names a mandatory
