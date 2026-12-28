@@ -178,6 +178,7 @@ spec:
             - mountPath: /etc/registryctl/config.yml
               name: registry-config
               subPath: ctl-config.yml
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         fsGroupChangePolicy: OnRootMismatch

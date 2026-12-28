@@ -147,6 +147,7 @@ spec:
               subPath: tls.key
             - mountPath: /etc/core/token
               name: psc
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         runAsUser: 10000

@@ -147,6 +147,7 @@ spec:
             - mountPath: /home/scanner/.cache
               name: data
               readOnly: false
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         runAsUser: 10000

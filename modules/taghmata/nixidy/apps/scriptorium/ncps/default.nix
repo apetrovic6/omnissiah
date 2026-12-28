@@ -420,6 +420,9 @@
         # because the chart's own `ncps` secret holds stale credentials. Any
         # migrate-*-job hook enabled later needs the same override.
         resources.statefulSets.ncps.spec.template.spec = {
+          # HOM-77 PR 3b: platform (Never); the chart has no priorityClassName
+          # value, so patch the pod spec like the env below. Merge with CI idle.
+          priorityClassName = "platform";
           containers.ncps.env.CACHE_DATABASE_URL = databaseURL;
           # The migration init container reads DATABASE_URL on v0.9.4; upstream has
           # since renamed it to CACHE_DATABASE_URL to match the
@@ -431,8 +434,11 @@
           };
         };
 
-        resources.cronJobs.ncps-fsck.spec.jobTemplate.spec.template.spec.containers.fsck.env.CACHE_DATABASE_URL =
-          databaseURL;
+        resources.cronJobs.ncps-fsck.spec.jobTemplate.spec.template.spec = {
+          # HOM-77 PR 3b: platform (Never) for the fsck job pods.
+          priorityClassName = "platform";
+          containers.fsck.env.CACHE_DATABASE_URL = databaseURL;
+        };
 
         # HOM-138: never both instances on one node (the template has no affinity option).
         resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";

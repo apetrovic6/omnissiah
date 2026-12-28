@@ -68,6 +68,9 @@
           values = {
             image.tag = "17.0.3";
             replicaCount = 1; # TODO: Implement Redis / Valkey for high availability
+            # HOM-77 PR 3b: platform (Never); chart 17.3.5 top-level value
+            # reaches the Deployment (Recreate). Merge with CI idle.
+            priorityClassName = "platform";
             # No requests before HOM-141: scoring counted forgejo as
             # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
             # max + 15 %, CPU = p95): 348Mi / 50m -> 384Mi / 50m. No limits:

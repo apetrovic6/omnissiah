@@ -84,6 +84,7 @@ spec:
             - mountPath: /etc/nginx/nginx.conf
               name: portal-config
               subPath: nginx.conf
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         runAsUser: 10000

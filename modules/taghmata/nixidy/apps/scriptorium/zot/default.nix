@@ -267,6 +267,8 @@
                 annotations."checksum/htpasswd" = builtins.hashFile "sha256" (vars.shared zotAuth zotAuth);
               };
               spec = {
+                # HOM-77 PR 3b: platform (Never); Recreate roll (~seconds).
+                priorityClassName = "platform";
                 securityContext = {
                   runAsNonRoot = true;
                   runAsUser = uid;

@@ -123,6 +123,7 @@ spec:
           volumeMounts:
             - mountPath: /tmp/ncps
               name: tmp
+      priorityClassName: platform
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
