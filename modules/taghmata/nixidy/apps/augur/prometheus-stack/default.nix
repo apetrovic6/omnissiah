@@ -65,11 +65,11 @@
               "resourcequotas"
               "statefulsets"
             ];
-            # 7-day usage: memory p95 233 Mi / max 253 Mi, CPU p90 0.013 cores.
+            # 2026-12-10..28 (HOM-141): memory p99 188 Mi / max 252 Mi, CPU p90 0.013 cores.
             # Request keeps it out of BestEffort; no CPU limit.
             resources.requests = {
               cpu = "15m";
-              memory = "272Mi";
+              memory = "208Mi";
             };
             # Glance uses the last backup timestamp from Longhorn BackupVolume.
             customResourceState = {

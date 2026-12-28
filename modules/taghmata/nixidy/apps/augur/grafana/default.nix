@@ -54,13 +54,13 @@
               serviceAccount.autoMount = true;
               service.portName = "http-web";
               # HOM-52: 7-day usage (VictoriaMetrics). The main grafana container
-              # (p95 679 Mi / max 823 Mi, cpu p90 0.014) and the two k8s-sidecar
-              # containers share sidecar.resources (sc-dashboard p95 95.4 Mi,
+              # (p95 663 Mi over 2026-12-10..28, HOM-141, cpu p90 0.014) and the
+              # two k8s-sidecar containers share sidecar.resources (sc-dashboard p95 95.4 Mi,
               # sc-datasources p95 80.1 Mi). Requests take all three out of
               # BestEffort; no CPU limits.
               resources.requests = {
                 cpu = "15m";
-                memory = "800Mi";
+                memory = "672Mi";
               };
               sidecar.resources.requests = {
                 cpu = "5m";

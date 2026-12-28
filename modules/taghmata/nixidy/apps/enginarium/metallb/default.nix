@@ -21,43 +21,16 @@
             values = {
               # BestEffort before HOM-52. The speaker answers ARP for the
               # Traefik VIP; starved, it is slow to take the VIP over. 14 days
-              # per pod: speaker CPU p95 0.005, working set max 77Mi; the
-              # frr-k8s controller container working set max 59Mi (it also
-              # sizes the status cleaner). One request per pod is enough to
-              # leave the BestEffort slice. No limits.
+              # per pod: CPU p95 0.005, working set max 77Mi. No limits.
               speaker.resources.requests = {
                 cpu = "10m";
                 memory = "80Mi";
               };
-              frr-k8s.frrk8s.resources.requests = {
-                cpu = "10m";
-                memory = "64Mi";
-              };
-              # The four sidecar containers of the frr-k8s DaemonSet had no
-              # requests at all (HOM-141): scoring counted each as 100m/200Mi
-              # on every node the DaemonSet covers (luna, sol, terra, mars,
-              # phobos today). KRR 2026-12-13 (78 h, memory = max + 15 %,
-              # CPU = p95), rounded up: frr 51Mi/5m -> 64Mi/5m, frr-metrics
-              # 58Mi/7m -> 64Mi/10m, frr-status 42Mi/5m -> 64Mi/5m, reloader
-              # 16Mi/5m -> 16Mi/5m. No limits: an OOM kill of frr drops BGP
-              # sessions on that node.
-              frr-k8s.frrk8s.frr.resources.requests = {
-                cpu = "5m";
-                memory = "64Mi";
-              };
-              frr-k8s.frrk8s.frrMetrics.resources.requests = {
-                cpu = "10m";
-                memory = "64Mi";
-              };
-              frr-k8s.frrk8s.frrStatus.resources.requests = {
-                cpu = "5m";
-                memory = "64Mi";
-              };
-              frr-k8s.frrk8s.reloader.resources.requests = {
-                cpu = "5m";
-                memory = "16Mi";
-              };
-              # The controller was missed in #132 (speaker/frr only). 7 days
+              # L2 only: no BGPPeer, BGPAdvertisement or FRRConfiguration exists
+              # (checked live 2026-12-28, HOM-141), so frr-k8s ran idle on five
+              # nodes for 1424Mi of requests. Turn it back on before adding BGP.
+              frrk8s.enabled = false;
+              # The controller was missed in #132 (speaker only). 7 days
               # of VictoriaMetrics ending 2026-12-10: CPU p95 1.6m / max
               # 1.7m, working set p95 94Mi / max 94Mi -> 10m / 128Mi. It
               # assigns every LoadBalancer IP (Traefik's VIP included);

@@ -253,6 +253,8 @@
               # HOM-52: 7-day usage (VictoriaMetrics), per container. Requests
               # take every Harbor component out of BestEffort so the
               # descheduler's evictions stick; no CPU limits.
+              # trivy: p99 155Mi (HOM-141); the chart asks 512Mi. Limit stays 1Gi.
+              trivy.resources.requests.memory = "192Mi";
               exporter.resources.requests = {
                 # mem p95 38.6 Mi / max 38.6 Mi, cpu p90 0.0014
                 cpu = "5m";

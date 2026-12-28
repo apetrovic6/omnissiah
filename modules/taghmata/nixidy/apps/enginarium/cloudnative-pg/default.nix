@@ -77,11 +77,12 @@
               # BestEffort before HOM-52. The leader runs the instance status
               # checks that decide failovers; starved, it reports healthy
               # instances as unreachable. 14 days: leader CPU p95 0.094,
-              # standbys <= 0.017; working set max 126Mi. The request is per
-              # replica and the leader moves, so 50m for all three. No limits.
+              # standbys <= 0.017; working set p99 98Mi (HOM-141). The
+              # request is per replica and the leader moves, so 50m for all
+              # three. No limits.
               resources.requests = {
                 cpu = "50m";
-                memory = "160Mi";
+                memory = "112Mi";
               };
 
               monitoring = {
