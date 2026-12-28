@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: db30ff8cf235a28d7caa2d72f13cf43f0db9624e35ef0642bd050588bcee62c7
+        checksum/config: c0eb78d5ed2e10bd89639e02cc4bfaa0e7e60765512073fa4b7e916f1fbc4018
         checksum/htpasswd: 378715e037d6f852fcad38cae8c174958bd934c70284b3579a40f8f44991c787
       labels:
         app: zot

@@ -1,0 +1,14 @@
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: kubernetes.io/hostname
+        values:
+          - lucius
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path-restore-test
+parameters:
+  nodePath: /var/lib/restore-tests
+provisioner: rancher.io/local-path
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer

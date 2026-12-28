@@ -46,6 +46,7 @@ let
       };
     };
     vm-blocky = "Blocky alerts";
+    vm-cnpg-restore-tests = "CNPG restore tests (HOM-174)";
     vm-capacity = "Capacity alerts";
     vm-cerberus = "Host availability alerts";
     vm-clan-nodes = {

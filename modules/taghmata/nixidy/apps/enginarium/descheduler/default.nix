@@ -61,6 +61,8 @@
         # Used by the CI slots: an eviction mid-job fails the job.
         "forgejo"
         "ncps"
+        # A restore test can't move: its volumes are on lucius (HOM-174).
+        "restore-tests"
       ];
 
       # Their volumes are on one node, so an evicted pod can only come back to

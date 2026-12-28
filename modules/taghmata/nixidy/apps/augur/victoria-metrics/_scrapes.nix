@@ -832,6 +832,13 @@ in
           {
             port = "metrics";
             relabelConfigs = [
+              # The restore tests' throwaways (HOM-174) are no databases to
+              # watch, and their alerts would page for nothing.
+              {
+                action = "drop";
+                sourceLabels = [ "__meta_kubernetes_namespace" ];
+                regex = "restore-tests";
+              }
               {
                 action = "replace";
                 sourceLabels = [ "__meta_kubernetes_pod_name" ];

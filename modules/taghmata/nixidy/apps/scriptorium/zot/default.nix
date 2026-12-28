@@ -133,6 +133,12 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
+              # The CNPG restore test (apps/datavault/restore-tests): one static
+              # binary from services/cnpg-restore-test, no secrets.
+              "homelab/cnpg-restore-test" = {
+                policies = owners;
+                anonymousPolicy = [ "read" ];
+              };
             }
             # The products (../../../../_products.nix): `<name>-ci` may push to
             # `<name>/**` and nowhere else, because `**` lists only ci and

@@ -1,0 +1,120 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore-test-pilot
+  namespace: restore-tests
+spec:
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: cnpg-restore-test
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - -config=/config/test.json
+                - -disk=/work
+              command:
+                - /work/cnpg-restore-test
+              env:
+                - name: JOB_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
+                - name: JOB_UID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/controller-uid']
+              image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd
+              name: test
+              resources:
+                limits:
+                  memory: 128Mi
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - mountPath: /config
+                  name: config
+                  readOnly: true
+                - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  name: token
+                  readOnly: true
+                - mountPath: /work
+                  name: work
+                  readOnly: true
+          initContainers:
+            - args:
+                - -install=/work
+              image: zot.noosphere.uk/homelab/cnpg-restore-test@sha256:76cf796a436c3b0f18c7a1008c4348921b7fce2e800965783d806bb78eff873c
+              name: install
+              resources:
+                limits:
+                  memory: 128Mi
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - mountPath: /work
+                  name: work
+          nodeSelector:
+            kubernetes.io/hostname: lucius
+          priorityClassName: best-effort-apps
+          restartPolicy: Never
+          securityContext:
+            runAsGroup: 26
+            runAsNonRoot: true
+            runAsUser: 26
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: cnpg-restore-test
+          terminationGracePeriodSeconds: 540
+          tolerations:
+            - effect: NoSchedule
+              key: taghmata.omnissiah.uk/node-pool
+              operator: Equal
+              value: pve2
+          volumes:
+            - configMap:
+                name: restore-test-pilot
+              name: config
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      expirationSeconds: 3600
+                      path: token
+                  - configMap:
+                      items:
+                        - key: ca.crt
+                          path: ca.crt
+                      name: kube-root-ca.crt
+                  - downwardAPI:
+                      items:
+                        - fieldRef:
+                            fieldPath: metadata.namespace
+                          path: namespace
+            - emptyDir: {}
+              name: work
+      ttlSecondsAfterFinished: 900
+  schedule: 15 5 * * 1
+  startingDeadlineSeconds: 3600
+  suspend: true
+  timeZone: UTC

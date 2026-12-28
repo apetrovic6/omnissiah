@@ -1,0 +1,86 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-cnpg-restore-tests
+  namespace: observability
+spec:
+  groups:
+    - name: cnpg.restore-tests
+      rules:
+        - alert: CNPGRestoreTestFailed
+          annotations:
+            description: 'The last scheduled run restored nothing, found bad data, or could not clean up, and no run has succeeded since. The backup may be unusable. Read the run''s last lines in VictoriaLogs (namespace restore-tests), then run it again by hand: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: The backup restore of {{ $labels.cronjob }} failed
+          expr: |
+            (
+              max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="restore-tests"})
+              unless on (namespace, cronjob) (
+                max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="restore-tests"})
+                >= on (namespace, cronjob)
+                max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="restore-tests"})
+              )
+            )
+            unless on (namespace, cronjob) (max by (namespace, cronjob) (kube_cronjob_spec_suspend{namespace="restore-tests"}) == 1)
+          for: 2h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CNPGRestoreTestOverdue
+          annotations:
+            description: 'No successful restore for {{ $value | humanizeDuration }} (counted from the CronJob''s creation if there never was one). It runs weekly, so at least two runs failed or never started. Check that lucius is up and has room, and run it by hand: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: '{{ $labels.cronjob }} has not proven its backup for 15 days'
+          expr: |
+            (
+              (
+                time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="restore-tests"})
+                or on (namespace, cronjob)
+                time() - max by (namespace, cronjob) (kube_cronjob_created{namespace="restore-tests"})
+              ) > 15 * 86400
+            )
+            unless on (namespace, cronjob) (max by (namespace, cronjob) (max_over_time(kube_cronjob_spec_suspend{namespace="restore-tests"}[8d])) == 1)
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CNPGRestoreTestSuspended
+          annotations:
+            description: 'Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: '{{ $labels.cronjob }} has been suspended for more than 30 days'
+          expr: |
+            time() - max by (namespace, cronjob) (max_over_time(kube_cronjob_created{namespace="restore-tests"}[1d])) > 30 * 86400
+            and on (namespace, cronjob)
+            min by (namespace, cronjob) (min_over_time(kube_cronjob_spec_suspend{namespace="restore-tests"}[30d])) == 1
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CNPGRestoreTestMissing
+          annotations:
+            description: 'CronJob restore-tests/restore-test-davical is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: The restore test of davical doesn't exist in the cluster
+          expr: absent(kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-davical"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CNPGRestoreTestMissing
+          annotations:
+            description: 'CronJob restore-tests/restore-test-pilot is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: The restore test of pilot doesn't exist in the cluster
+          expr: absent(kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-pilot"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
