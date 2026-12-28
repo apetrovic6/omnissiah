@@ -4813,8 +4813,9 @@ Longhorn snapshot from before the upgrade.
 
 `arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.
 Sonarr, Radarr, Lidarr and Prowlarr read their own generated key from the
-environment. SABnzbd's init writes its own key to `sabnzbd.ini`. Bazarr and
-Recyclarr use the generated Sonarr and Radarr keys; Bazarr's own `auth.apikey`
+environment. SABnzbd's init writes its own key to `sabnzbd.ini`. Bazarr,
+Recyclarr, Exportarr and Decluttarr read the generated keys from the same
+Secret and roll on its checksum; Bazarr's own `auth.apikey`
 is unchanged. For first-time Bazarr setup, create its connections in the UI.
 Maintainerr's pod writes the Sonarr and Radarr keys into its settings at start.
 Seerr's existing Sonarr and Radarr connections are managed through its API,
@@ -4916,6 +4917,42 @@ interface - Only external access requires login" (`inet_exposure = 5`).
    `inet_exposure = 5`. Or move the Ingress from `auth.native` to
    `sso.groups = [ "admin" ]`.
 4. Sonarr and Radarr: Settings ▸ Download Clients ▸ SABnzbd ▸ Test passes.
+
+### Decluttarr (HOM-267)
+
+Decluttarr (`apps/munitorum/yarr/_decluttarr`, `v2.2.0` pinned by digest) polls
+Sonarr, Radarr and Lidarr in `yarr` every 10 minutes to clear stuck queue items
+(`remove_failed_downloads`, `remove_failed_imports` with explicit message
+patterns, `remove_missing_files`, `remove_orphans`). Its `NetworkPolicy` denies
+all ingress and allows egress only to CoreDNS and those three `*arr` pods.
+`download_clients.sabnzbd` is left off (Decluttarr passes SABnzbd's key in URL
+query strings that `requests.HTTPError` logs). `remove_slow` is left off because
+a long internet outage would blocklist good releases, and `SabnzbdQueueStalled`
+already alerts on a stalled queue.
+
+It starts in test mode (`test_run: true`, `log_level: VERBOSE`), where
+`make_request()` intercepts every `PUT`/`POST`/`DELETE` locally and logs what it
+would remove without deleting or blocklisting anything. Because nothing is
+actually removed in test mode, the same stuck item is logged again on each
+subsequent 10-minute cycle.
+
+Check startup and test-mode logs (also collected into VictoriaLogs):
+
+```sh
+kubectl --context taghmata-ro -n yarr get pod -l app=decluttarr
+kubectl --context taghmata-ro -n yarr logs deploy/decluttarr
+```
+
+Expect `TEST MODE IS ACTIVE` and `OK | Sonarr`, `OK | Radarr`, `OK | Lidarr`.
+Also verify in **Lidarr** (Settings ▸ Download Clients ▸ SABnzbd) that **Remove
+Completed** and **Remove Failed** are enabled (Sonarr and Radarr already set
+both in `modules/taghmata/_tofunix/yarr.nix`).
+
+To turn on live removal once test-mode logs look clean, flip `test_run: true` to
+`test_run: false` and switch `log_level: VERBOSE` back to `log_level: INFO` in
+`modules/taghmata/nixidy/apps/munitorum/yarr/_decluttarr/default.nix`, run
+`nix run .#render-prod`, and deploy; `checksum/config` rolls the Deployment
+automatically.
 
 ## OpenTofu
 

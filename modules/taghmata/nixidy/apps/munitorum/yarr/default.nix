@@ -31,6 +31,7 @@
         ./_maintainerr
         ./_recyclarr
         ./_exportarr
+        ./_decluttarr
         (arr {
           name = "radarr";
           reloader = true;

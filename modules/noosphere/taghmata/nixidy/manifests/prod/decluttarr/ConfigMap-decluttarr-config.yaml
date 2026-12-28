@@ -1,0 +1,45 @@
+apiVersion: v1
+data:
+  config.yaml: |
+    general:
+      # VERBOSE while in test mode so removal_handler.py logs the matched
+      # statusMessages for remove_failed_imports; switch back to INFO when
+      # going live.
+      log_level: VERBOSE
+      # Deliberate safety gate: while true, common.py/make_request() intercepts
+      # every PUT/POST/DELETE (including DELETE /queue/{id}?blocklist=...) and
+      # returns a local DummyResponse without sending any request. Flipping
+      # this to false turns on live removal and blocklisting on the next
+      # rollout (docs/manual.md "Decluttarr (HOM-267)").
+      test_run: true
+      timer: 10
+
+    jobs:
+      remove_failed_downloads:
+      remove_failed_imports:
+        message_patterns:
+          - "Not a Custom Format upgrade for existing*"
+          - "Not an upgrade for existing*"
+          - "*Found potentially dangerous file with extension*"
+          - "Invalid video file*"
+          - "No files found are eligible for import*"
+          - "One or more episodes expected in this release were not imported or missing from the release"
+      remove_missing_files:
+      remove_orphans:
+
+    instances:
+      sonarr:
+        - base_url: "http://sonarr.yarr.svc:80"
+          api_key: !ENV SONARR_API_KEY
+      radarr:
+        - base_url: "http://radarr.yarr.svc:80"
+          api_key: !ENV RADARR_API_KEY
+      lidarr:
+        - base_url: "http://lidarr.yarr.svc:80"
+          api_key: !ENV LIDARR_API_KEY
+kind: ConfigMap
+metadata:
+  labels:
+    app: decluttarr
+  name: decluttarr-config
+  namespace: yarr

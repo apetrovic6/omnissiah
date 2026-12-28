@@ -78,6 +78,7 @@ assertLocations(literalDeps, [
   'munitorum/yarr/_exportarr/default.nix ghcr.io/onedr0p/exportarr',
   'munitorum/yarr/_maintainerr/default.nix ghcr.io/maintainerr/maintainerr',
   'munitorum/yarr/_recyclarr/default.nix ghcr.io/recyclarr/recyclarr',
+  'munitorum/yarr/_decluttarr/default.nix ghcr.io/manimatter/decluttarr',
   'pharos/kanidm/_whoami.nix docker.io/library/busybox',
   'pharos/kanidm/default.nix kanidm/server',
   'scriptorium/zot/default.nix ghcr.io/project-zot/zot-linux-amd64',
