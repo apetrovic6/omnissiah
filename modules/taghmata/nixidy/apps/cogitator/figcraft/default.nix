@@ -8,8 +8,18 @@
 # resource for it, so the VPS answers 404. Never make it public: there are no
 # accounts, and a share link (or a join code) IS the access.
 #
-# The image comes from Zot, not Harbor (Harbor is being retired): built from
-# upstream's release binary by `nix build .#figcraft-server-image`
+# It runs from the Nix store through nixkube, on luna (HOM-229): the flake's
+# `figcraft-server` package, upstream's release binary patched for the store
+# (services/figcraft). Its path moves, and so restarts the pod, on a version
+# bump and whenever the root `nixpkgs` moves glibc or stdenv. The closure must
+# be in ncps when Argo syncs: luna's toplevel carries it
+# (machines/luna/configuration.nix), and the Machines runs upload it. Until it
+# is there the pod waits in ContainerCreating, and because of Recreate no old
+# pod is left serving. While luna is down, so is FigCraft.
+#
+# The Zot image is the rollback: remove the lines marked `nixkube` below and
+# set `inherit image;`. Zot, not Harbor (Harbor is being retired): built from
+# the same package by `nix build .#figcraft-server-image`
 # (services/figcraft) and pushed to zot.noosphere.uk/homelab/figcraft-server.
 # The repository is anonymous-read like homelab/borg-nas (the image holds only
 # the public upstream binary, and Zot is LAN-only), so no imagePullSecret.
@@ -22,7 +32,7 @@
 # with a plain-text server.key, and a LOCK file means one replica; hence one
 # pod, Recreate, and a Longhorn RWO volume with the default daily snapshot and
 # NAS backup. See docs/manual.md "FigCraft".
-{ ... }: {
+{ self, ... }: {
   nixidy.envs.prod.apps.figcraft =
     { config, lib, ... }:
     let
@@ -30,16 +40,19 @@
       domain = config.noosphere.domain;
       host = "figcraft.${domain}";
       port = 47900;
+      nixkube = import ../../../_modules/nixkube.nix;
+      package = self.packages.x86_64-linux.figcraft-server;
       labels = {
         app = "figcraft";
       };
+      # The rollback image, not deployed while the pod runs from nixkube.
       # Replace only after pushing the image to Zot. Use the registry manifest
       # digest (`skopeo inspect --raw docker://zot.${domain}/homelab/figcraft-server:0.20.0 | sha256sum`).
       digest = "sha256:d8deb062d1cc6e4ce5ab92aff59eae746f8578f36e6f3276cada03c40086f457";
       image = "zot.${domain}/homelab/figcraft-server@${digest}";
 
-      # The image runs as this uid (buildLayeredImage User); fsGroup makes the
-      # PVC writable by it.
+      # The uid the image also uses (buildLayeredImage User), and the owner of
+      # the data; fsGroup makes the PVC writable by it.
       uid = 65532;
 
       # The upstream server.toml at v0.20.0 (key names checked against the
@@ -97,6 +110,7 @@
               metadata.labels = labels;
               spec = {
                 automountServiceAccountToken = false;
+                nodeSelector."kubernetes.io/hostname" = nixkube.node; # nixkube
                 securityContext = {
                   runAsNonRoot = true;
                   runAsUser = uid;
@@ -113,11 +127,20 @@
                     name = "data";
                     persistentVolumeClaim.claimName = "figcraft-data";
                   }
+                  (nixkube.volume package) # nixkube
                 ];
                 containers = [
                   {
                     name = "figcraft";
-                    inherit image;
+                    # nixkube: scratch and the image's entrypoint and arguments,
+                    # spelled out. The image sets nothing else the server needs:
+                    # no environment, passwd entry, CA roots or /tmp.
+                    image = nixkube.scratchImage;
+                    command = [ "${nixkube.storePath package}/bin/figcraft-server" ];
+                    args = [
+                      "--config"
+                      "/etc/figcraft/server.toml"
+                    ];
                     ports = [
                       {
                         name = "http";
@@ -140,10 +163,9 @@
                         name = "data";
                         mountPath = "/data";
                       }
+                      nixkube.mount # nixkube
                     ];
-                    # The entrypoint already carries `--config
-                    # /etc/figcraft/server.toml` (image config); /healthz on the
-                    # listen port answers 200 for uptime checks.
+                    # /healthz on the listen port answers 200 for uptime checks.
                     readinessProbe = {
                       httpGet = {
                         path = "/healthz";
