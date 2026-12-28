@@ -4639,6 +4639,70 @@ calls Bazarr through the hostname: it calls Sonarr and Radarr, by Service.
   behind SSO; a key-only `/api` Ingress without SSO would be the option if one
   is wanted later.
 
+### Maintainerr (HOM-152)
+
+Maintainerr collects unwatched Plex media by rule and can delete it through
+Radarr and Sonarr. `apps/munitorum/yarr/_maintainerr`, namespace `yarr`,
+`https://maintainerr.noosphere.uk`.
+
+- **Access:** it has no login, and its API gives out the Radarr and Sonarr keys
+  and the whole database. Pocket ID (`admin` group) is in front of the whole
+  host, `/api` included, and a NetworkPolicy admits only Traefik, so other pods
+  can't reach it either. Break glass:
+  `kubectl --context default -n yarr port-forward svc/maintainerr 6246:80`.
+- **Login Middleware:** its Ingress uses `yarr/sso-admin`, which the `bazarr`
+  application ships. If Bazarr is removed or changes its groups, delete the
+  `resources.middlewares` line in `_maintainerr`; until then the route is an
+  error, not an open door.
+- **State:** connections and rules are entered in the UI and live only in
+  `/opt/data/maintainerr.sqlite` on the `maintainerr-data` Longhorn claim (daily
+  snapshot and NAS backup). Nothing in git configures them. The backups hold the
+  Plex token and API keys in plain text.
+- **Schedule:** rules run every 8 h, and due collection items are handled every
+  12 h. A fresh install has no rules, so neither does anything.
+
+**First setup**, in this order:
+
+1. Plex: Settings ▸ Plex, authenticate with the server owner's account, then
+   pick the server's local address. If none works, Advanced Settings ▸ Enable
+   manual mode with `http://192.168.1.105:32400` (cerberus, as Tautulli uses).
+2. Radarr: `http://radarr.yarr.svc.cluster.local`, key from Radarr's
+   Settings ▸ General.
+3. Sonarr: `http://sonarr.yarr.svc.cluster.local`, key likewise.
+4. Seerr: `http://seerr.yarr.svc.cluster.local`, key from Seerr's
+   Settings ▸ General.
+5. Optional, for watch history: Tautulli,
+   `http://tautulli.tautulli.svc.cluster.local:8181`.
+
+Don't use the `*.noosphere.uk` names: those go through Traefik.
+
+**Collection-only phase.** For the first few weeks give every rule the action
+**Do nothing**: matches go into a Plex collection and are never handled. A rule's
+action is Delete unless changed, and changing the Radarr or Sonarr server in the
+form can set it back to Delete, so choose the server first and check the action
+again before saving. Name the collection "Leaving soon" and show it on Plex home.
+
+**Exclude**, per item (Exclude, on the item) or as rule conditions joined with
+AND:
+
+- Plex "Is Watchlisted" is false.
+- Plex "[list] Collections media is present in (titles)" doesn't contain the
+  collections to keep.
+- Radarr or Sonarr "[list] Tags" doesn't contain `keep` (a tag to create there).
+- Recent requests: Seerr "Requested in Seerr" is false, OR "Request date" is
+  before 90 days ago. The date alone never matches media nobody requested.
+
+**Turning deletion on.** Don't switch a Do nothing rule to Delete. The countdown
+starts when an item enters the collection, so everything already in it for
+longer than the grace period is deleted at the next run, within 12 h. Delete the
+rule and create it again with the delete action and "Take action after days" 30,
+which starts every countdown afresh. Before that, add a notification (Settings ▸
+Notifications, ntfy is supported) for "Media About To Be Handled".
+
+**Upgrade:** Renovate proposes new versions; read the release notes for changes
+to rules and deletion. The database migrates at start, so going back needs the
+Longhorn snapshot from before the upgrade.
+
 ### yarr API key rotation (HOM-220)
 
 `arr-api-keys` is a shared Clan var deployed as one SopsSecret in `yarr`.
@@ -4686,6 +4750,8 @@ application for Lidarr is still managed.
 - **Lidarr** — Settings ▸ Download Clients ▸ SABnzbd: set the new SABnzbd key.
 - **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
   the key in encrypted plugin settings, with no environment override.
+- **Maintainerr** — Settings ▸ Radarr and Sonarr: set the new keys. It keeps them
+  in its database, with no environment override.
 - **sabnzbd-tui** — the workstations' `sabnzbd-tui-api-key` clan var
   (`modules/rites/sabnzbd-tui.nix`) holds a copy of the SABnzbd key. Set it again and
   deploy phalanx and enginseer:
