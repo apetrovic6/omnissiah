@@ -27,6 +27,9 @@
           chart = charts.ot-container-kit.redis-operator;
 
           values = {
+            # HOM-77 PR 3a: platform (Never); chart 0.28.1 top-level value
+            # reaches the operator Deployment. No Redis CRs run today.
+            priorityClassName = "platform";
             redisOperator = {
               # The chart defaults to its appVersion; pinned so a chart bump is the
               # only thing that moves the image.

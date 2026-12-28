@@ -539,6 +539,10 @@
               labels = partOfLabels;
             };
             spec = {
+              # HOM-77 PR 3a: platform (Never); operator v0.76.0 copies
+              # spec.priorityClassName into the pod template. Recreate roll;
+              # vmagent's emptyDir queue buffers writes meanwhile.
+              priorityClassName = "platform";
               retentionPeriod = "30d";
               removePvcAfterDelete = false;
               storage = {
@@ -641,6 +645,9 @@
             spec = {
               image.tag = vlVersion;
               port = toString vlPort;
+              # HOM-77 PR 3a: platform (Never). Recreate roll; vlagent and the
+              # journal senders buffer and retry meanwhile.
+              priorityClassName = "platform";
               retentionPeriod = "30d";
               retentionMaxDiskSpaceUsageBytes = "32GiB";
               removePvcAfterDelete = false;
@@ -685,6 +692,8 @@
             };
             spec = {
               image.tag = vlVersion;
+              # HOM-77 PR 3a: platform (Never); DaemonSet rolls one node at a time.
+              priorityClassName = "platform";
               k8sCollector = {
                 enabled = true;
                 # A non-default discovery path prevents the operator from
@@ -843,6 +852,9 @@
               labels = partOfLabels;
             };
             spec = {
+              # HOM-77 PR 3a: platform (Never); alerting stays above the apps
+              # it watches under node pressure, without preempting them.
+              priorityClassName = "platform";
               replicaCount = 1;
               evaluationInterval = "30s";
               selectAllByDefault = false;
@@ -886,6 +898,9 @@
               labels = partOfLabels;
             };
             spec = {
+              # HOM-77 PR 3a: platform (Never). OnDelete STS: the operator
+              # evicts and recreates the pod itself (one at a time).
+              priorityClassName = "platform";
               replicaCount = 1;
               selectAllByDefault = false;
               managedMetadata.labels = partOfLabels;

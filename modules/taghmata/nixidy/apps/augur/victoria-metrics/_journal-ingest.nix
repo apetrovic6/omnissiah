@@ -76,6 +76,8 @@ in
       vmAuths.${name} = {
         metadata = { inherit namespace labels; };
         spec = {
+          # HOM-77 PR 3a: platform (Never); operator copies it to the pod.
+          priorityClassName = "platform";
           port = toString port;
           internalListenPort = "8428";
           image.tag = vmVersion;

@@ -83,7 +83,11 @@ in
         };
       };
     };
-    Deployment.nixkube-bundles.spec.template.spec.nodeSelector = luna;
+    Deployment.nixkube-bundles.spec.template.spec = {
+      nodeSelector = luna;
+      # HOM-77 PR 3a: platform (Never). nix-node stays system-node-critical.
+      priorityClassName = "platform";
+    };
     Job.init = {
       metadata.annotations = {
         "argocd.argoproj.io/hook" = "Sync";

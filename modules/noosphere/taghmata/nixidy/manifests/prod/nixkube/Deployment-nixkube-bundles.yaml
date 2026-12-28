@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    ekn.dev/manifest-hash: sha256:da93326482b6407671e0836e79005820215c093d925ce814ca2cf5d76ed8ac08
+    ekn.dev/manifest-hash: sha256:8d14345595c9651b0fb34ee33557808cd999c64f504a98a1adf93fd37897f704
     nixkube/discard: "true"
   labels:
     app.kubernetes.io/component: bundles
@@ -58,6 +58,7 @@ spec:
               subPath: nix
       nodeSelector:
         kubernetes.io/hostname: luna
+      priorityClassName: platform
       serviceAccountName: nixkube-bundles
       volumes:
         - csi:

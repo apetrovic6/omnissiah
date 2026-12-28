@@ -107,6 +107,7 @@ spec:
             - mountPath: /scripts
               name: scripts
               readOnly: true
+      priorityClassName: platform
       securityContext:
         runAsGroup: 65534
         runAsNonRoot: true

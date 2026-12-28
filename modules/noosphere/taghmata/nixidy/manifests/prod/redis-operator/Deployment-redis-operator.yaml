@@ -69,6 +69,7 @@ spec:
               drop:
                 - ALL
             readOnlyRootFilesystem: true
+      priorityClassName: platform
       securityContext:
         runAsGroup: 65532
         runAsNonRoot: true

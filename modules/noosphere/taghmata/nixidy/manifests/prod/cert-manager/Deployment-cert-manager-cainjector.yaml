@@ -62,6 +62,7 @@ spec:
       enableServiceLinks: false
       nodeSelector:
         kubernetes.io/os: linux
+      priorityClassName: platform
       securityContext:
         runAsNonRoot: true
         seccompProfile:

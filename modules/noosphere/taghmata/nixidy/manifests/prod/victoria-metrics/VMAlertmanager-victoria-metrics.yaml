@@ -138,6 +138,7 @@ spec:
   managedMetadata:
     labels:
       app.kubernetes.io/part-of: victoria-metrics
+  priorityClassName: platform
   replicaCount: 1
   resources:
     limits:

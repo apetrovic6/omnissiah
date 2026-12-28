@@ -14,6 +14,7 @@ spec:
     labels:
       app.kubernetes.io/part-of: victoria-logs-journal
   port: "8427"
+  priorityClassName: platform
   userSelector:
     matchLabels:
       app.kubernetes.io/part-of: victoria-logs-journal

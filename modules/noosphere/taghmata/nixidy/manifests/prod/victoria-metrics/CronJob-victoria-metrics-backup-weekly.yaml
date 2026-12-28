@@ -156,6 +156,7 @@ spec:
                   drop:
                     - ALL
                 readOnlyRootFilesystem: true
+          priorityClassName: platform
           restartPolicy: Never
           securityContext:
             runAsGroup: 65534

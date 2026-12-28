@@ -17,6 +17,7 @@ spec:
       - kubernetes.pod_namespace
       - kubernetes.pod_name
       - kubernetes.container_name
+  priorityClassName: platform
   remoteWrite:
     - maxDiskUsage: 256MiB
       url: http://vlsingle-victoria-logs.observability.svc.cluster.local:9428/insert/native

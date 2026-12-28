@@ -67,6 +67,7 @@ spec:
               drop:
                 - ALL
             readOnlyRootFilesystem: true
+      priorityClassName: best-effort-apps
       securityContext:
         runAsGroup: 65532
         runAsNonRoot: true
