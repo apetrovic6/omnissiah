@@ -4659,8 +4659,8 @@ nixhelm, image pinned by digest. Needed before HOM-97 rotation.
   so operators' pods (CNPG, Longhorn, Garage) and every unannotated workload are
   never touched. Adding the annotation restarts nothing by itself: a rollout happens
   only when a referenced Secret/ConfigMap's data actually changes.
-- **Opted in now:** pilot, and radarr/sonarr/lidarr/prowlarr (the `*arr` apps that
-  read `arr-api-keys`). Bazarr is out. To opt in another app: set `reloader = true`
+- **Opted in now:** pilot, maintainerr, and radarr/sonarr/lidarr/prowlarr (the `*arr`
+  apps that read `arr-api-keys`). Bazarr is out. To opt in another app: set `reloader = true`
   on its `rust-service` template or `_arr.nix` call, and give its Application
   `ignoreDifferences = (import _modules/reloader.nix { inherit lib; }).ignoreDifferences;`
   (the `_arr.nix` helper does both together).
@@ -4753,10 +4753,17 @@ Radarr and Sonarr. `apps/munitorum/yarr/_maintainerr`, namespace `yarr`,
   application ships. If Bazarr is removed or changes its groups, delete the
   `resources.middlewares` line in `_maintainerr`; until then the route is an
   error, not an open door.
-- **State:** connections and rules are entered in the UI and live only in
-  `/opt/data/maintainerr.sqlite` on the `maintainerr-data` Longhorn claim (daily
-  snapshot and NAS backup). Nothing in git configures them. The backups hold the
-  Plex token and API keys in plain text.
+- **State:** connections and rules live only in `/opt/data/maintainerr.sqlite`
+  on the `maintainerr-data` Longhorn claim (daily snapshot and NAS backup). The
+  backups hold the Plex token and API keys in plain text.
+- **Radarr and Sonarr connections** are set at every pod start by the
+  `arr-connections` container, from the `arr-api-keys` Secret, through the app's
+  settings API. An entry whose address is that app's Service or `noosphere.uk`
+  name is updated in place (address and key; its name and tag settings stay). If
+  there is none, it adds one. Entries with any other address are left alone.
+  It never deletes an entry or touches a rule. Errors are retried every minute
+  and show only in its log:
+  `kubectl --context taghmata-ro -n yarr logs deploy/maintainerr -c arr-connections`.
 - **Schedule:** rules run every 8 h, and due collection items are handled every
   12 h. A fresh install has no rules, so neither does anything.
 
@@ -4765,13 +4772,12 @@ Radarr and Sonarr. `apps/munitorum/yarr/_maintainerr`, namespace `yarr`,
 1. Plex: Settings ▸ Plex, authenticate with the server owner's account, then
    pick the server's local address. If none works, Advanced Settings ▸ Enable
    manual mode with `http://192.168.1.105:32400` (cerberus, as Tautulli uses).
-2. Radarr: `http://radarr.yarr.svc.cluster.local`, key from Radarr's
+2. Seerr: `http://seerr.yarr.svc.cluster.local`, key from Seerr's
    Settings ▸ General.
-3. Sonarr: `http://sonarr.yarr.svc.cluster.local`, key likewise.
-4. Seerr: `http://seerr.yarr.svc.cluster.local`, key from Seerr's
-   Settings ▸ General.
-5. Optional, for watch history: Tautulli,
-   `http://tautulli.tautulli.svc.cluster.local:8181`.
+3. Settings ▸ Radarr and Sonarr: both are already there. Press Test Connection
+   on each.
+4. Optional, for watch history: Tautulli,
+   `http://tautulli.yarr.svc.cluster.local:8181`.
 
 Don't use the `*.noosphere.uk` names: those go through Traefik.
 
@@ -4809,6 +4815,7 @@ Sonarr, Radarr, Lidarr and Prowlarr read their own generated key from the
 environment. SABnzbd's init writes its own key to `sabnzbd.ini`. Bazarr and
 Recyclarr use the generated Sonarr and Radarr keys; Bazarr's own `auth.apikey`
 is unchanged. For first-time Bazarr setup, create its connections in the UI.
+Maintainerr's pod writes the Sonarr and Radarr keys into its settings at start.
 Seerr's existing Sonarr and Radarr connections are managed through its API,
 so Seerr does not need to restart on key rotation.
 
@@ -4849,8 +4856,6 @@ application for Lidarr is still managed.
 - **Lidarr** — Settings ▸ Download Clients ▸ SABnzbd: set the new SABnzbd key.
 - **Aurral** — Settings ▸ Plugins ▸ Lidarr: set the new Lidarr key. Aurral stores
   the key in encrypted plugin settings, with no environment override.
-- **Maintainerr** — Settings ▸ Radarr and Sonarr: set the new keys. It keeps them
-  in its database, with no environment override.
 - **sabnzbd-tui** — the workstations' `sabnzbd-tui-api-key` clan var
   (`modules/rites/sabnzbd-tui.nix`) holds a copy of the SABnzbd key. Set it again and
   deploy phalanx and enginseer:

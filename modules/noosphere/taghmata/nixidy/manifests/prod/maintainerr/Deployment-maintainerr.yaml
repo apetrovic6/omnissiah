@@ -1,6 +1,8 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app: maintainerr
   name: maintainerr
@@ -13,6 +15,9 @@ spec:
     type: Recreate
   template:
     metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
+        checksum/arr-connections: 44a0d3da5560d3966e03edc6b7524a3e558229f9c3672092099a24ff3212589d
       labels:
         app: maintainerr
     spec:
@@ -55,6 +60,45 @@ spec:
           volumeMounts:
             - mountPath: /opt/data
               name: data
+        - command:
+            - /bin/sh
+            - -c
+            - |
+              # PID 1 ignores SIGTERM without a trap, and `wait` lets it run.
+              trap 'exit 0' TERM INT
+              while true; do
+                node /scripts/arr-connections.mjs & wait $! && break
+                sleep 60 & wait $!
+              done
+              while true; do sleep 86400 & wait $!; done
+          env:
+            - name: API_URL
+              value: http://127.0.0.1:6246
+            - name: KEYS_DIR
+              value: /keys
+            - name: DOMAIN
+              value: noosphere.uk
+          image: ghcr.io/maintainerr/maintainerr:3.35.0@sha256:3be85bcfa3512249f4f461f23d7650315a62f846ef5d3ed356b2aaeefc84460e
+          name: arr-connections
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 5m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /scripts
+              name: arr-connections
+              readOnly: true
+            - mountPath: /keys
+              name: arr-api-keys
+              readOnly: true
       priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 1000
@@ -68,3 +112,16 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: maintainerr-data
+        - configMap:
+            name: maintainerr-arr-connections
+          name: arr-connections
+        - name: arr-api-keys
+          secret:
+            defaultMode: 288
+            items:
+              - key: RADARR_API_KEY
+                path: RADARR_API_KEY
+              - key: SONARR_API_KEY
+                path: SONARR_API_KEY
+            optional: true
+            secretName: arr-api-keys

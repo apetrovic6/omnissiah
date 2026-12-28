@@ -6,10 +6,10 @@
 # database with all stored keys. So Pocket ID is in front of the whole host,
 # and the NetworkPolicy below admits only Traefik.
 #
-# Rules and connections (Plex, Radarr, Sonarr, Seerr) are entered in its UI
-# and live in its SQLite database; it reads none of them from the environment
-# or a file. A fresh install has no rules, so its scheduled jobs find nothing
-# to act on.
+# Rules and connections live in its SQLite database; it reads none of them
+# from the environment or a file. Plex, Seerr and the rules are entered in its
+# UI, Radarr and Sonarr by the `arr-connections` container below. A fresh
+# install has no rules, so its scheduled jobs find nothing to act on.
 {
   yarr,
   config,
@@ -19,12 +19,17 @@
 let
   inherit (yarr) namespace;
   port = 6246;
+  image = "ghcr.io/maintainerr/maintainerr:3.35.0@sha256:3be85bcfa3512249f4f461f23d7650315a62f846ef5d3ed356b2aaeefc84460e";
+  reloaderHelpers = import ../../../../_modules/reloader.nix { inherit lib; };
+  arrConnectionsScript = builtins.readFile ./_arr-connections.mjs;
   labels = {
     app = "maintainerr";
   };
 in
 {
   applications.maintainerr = {
+    inherit (reloaderHelpers) ignoreDifferences;
+
     # SQLite: a ReadWriteOnce Longhorn volume, never the NFS-backed RWX share.
     resources.persistentVolumeClaims.maintainerr-data = {
       metadata = {
@@ -43,9 +48,17 @@ in
       };
     };
 
+    resources.configMaps.maintainerr-arr-connections = {
+      metadata = { inherit namespace; };
+      data."arr-connections.mjs" = arrConnectionsScript;
+    };
+
     resources.deployments.maintainerr = {
       metadata = {
         inherit namespace labels;
+        # Rolls the pod when the operator updates arr-api-keys. The checksum
+        # below can roll it before that, with the old key still in the Secret.
+        annotations = reloaderHelpers.autoAnnotation;
       };
 
       spec = {
@@ -54,7 +67,13 @@ in
         strategy.type = "Recreate";
 
         template = {
-          metadata = { inherit labels; };
+          metadata = {
+            inherit labels;
+            annotations = {
+              "checksum/arr-api-keys" = yarr.apiKeysChecksum;
+              "checksum/arr-connections" = builtins.hashString "sha256" arrConnectionsScript;
+            };
+          };
 
           spec = {
             priorityClassName = "best-effort-apps";
@@ -74,12 +93,35 @@ in
                 name = "data";
                 persistentVolumeClaim.claimName = "maintainerr-data";
               }
+              {
+                name = "arr-connections";
+                configMap.name = "maintainerr-arr-connections";
+              }
+              {
+                # Optional: without the Secret, only the connections wait.
+                name = "arr-api-keys";
+                secret = {
+                  secretName = "arr-api-keys";
+                  optional = true;
+                  defaultMode = 288; # 0440
+                  items =
+                    map
+                      (key: {
+                        inherit key;
+                        path = key;
+                      })
+                      [
+                        "RADARR_API_KEY"
+                        "SONARR_API_KEY"
+                      ];
+                };
+              }
             ];
 
             containers = [
               {
                 name = "maintainerr";
-                image = "ghcr.io/maintainerr/maintainerr:3.35.0@sha256:3be85bcfa3512249f4f461f23d7650315a62f846ef5d3ed356b2aaeefc84460e";
+                inherit image;
 
                 env = [
                   {
@@ -139,6 +181,73 @@ in
                     memory = "256Mi";
                   };
                   limits.memory = "1Gi";
+                };
+              }
+              {
+                # Sets the Radarr and Sonarr connections once per pod start,
+                # over localhost, so the NetworkPolicy stays Traefik-only.
+                #
+                # A plain container that stays up. An init container can't
+                # reach an app that hasn't started, and a container that exits
+                # or fails a probe makes the whole pod unready, which would
+                # take Maintainerr out of its Service. So a failure is retried
+                # every minute and shows only in this container's log. Node
+                # runs just for the sync; the shell then idles.
+                name = "arr-connections";
+                inherit image;
+                command = [
+                  "/bin/sh"
+                  "-c"
+                  ''
+                    # PID 1 ignores SIGTERM without a trap, and `wait` lets it run.
+                    trap 'exit 0' TERM INT
+                    while true; do
+                      node /scripts/arr-connections.mjs & wait $! && break
+                      sleep 60 & wait $!
+                    done
+                    while true; do sleep 86400 & wait $!; done
+                  ''
+                ];
+                env = [
+                  {
+                    name = "API_URL";
+                    value = "http://127.0.0.1:${toString port}";
+                  }
+                  {
+                    name = "KEYS_DIR";
+                    value = "/keys";
+                  }
+                  {
+                    name = "DOMAIN";
+                    value = config.noosphere.domain;
+                  }
+                ];
+
+                securityContext = {
+                  allowPrivilegeEscalation = false;
+                  readOnlyRootFilesystem = true;
+                  capabilities.drop = [ "ALL" ];
+                };
+
+                volumeMounts = [
+                  {
+                    name = "arr-connections";
+                    mountPath = "/scripts";
+                    readOnly = true;
+                  }
+                  {
+                    name = "arr-api-keys";
+                    mountPath = "/keys";
+                    readOnly = true;
+                  }
+                ];
+
+                resources = {
+                  requests = {
+                    cpu = "5m";
+                    memory = "16Mi";
+                  };
+                  limits.memory = "256Mi";
                 };
               }
             ];
