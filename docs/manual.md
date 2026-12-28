@@ -7933,6 +7933,49 @@ can loosen it. The scan warns when one does: review those files like code.
 The full-history triage of 2026-12-03 found nothing still live. The rotated
 values it found are listed in `.gitleaksignore`.
 
+#### Manifest diff comment (HOM-81)
+
+Each pull request that changes the rendered manifests gets one comment: the
+apps touched, how many resources each adds, removes and changes, and a
+collapsed diff per app. Above that it lists removals that delete data or a
+namespace (PVC, CNPG Cluster, GarageBucket, GarageKey, Namespace) and any
+change to CRDs, Namespaces, PVCs, RBAC, Secrets and SopsSecrets. A later push
+edits the same comment. A pull request without manifest changes gets none, or
+has its earlier one edited to say so.
+
+It is a step of the Secret scan job, after a clean scan, and it can't fail
+that job: a problem is a warning in the log, and the same text is in the
+run's job summary. The tool is `modules/rites/manifest-diff`. It compares the
+committed renders with git, from the merge base to the head, and renders
+nothing itself; whether the render matches the sources is the dependency
+checks' business. To see what it would say:
+
+```sh
+nix run .#manifest-diff -- -base origin/master -head HEAD
+```
+
+For a Secret or SopsSecret, and for any file it can't read as a plain
+manifest, it shows names only. Long diffs are cut, with a note; the summary
+is cut only if it alone doesn't fit.
+
+**Token.** The run's automatic token, and nothing to create or rotate.
+Forgejo 17.0.5 gives an AGit or fork pull request's run a read-only one. Like
+any reader's, it can add a comment, and it can edit comments posted by
+`forgejo-actions`; it can't push, merge, label or read secrets. A run for a
+branch of this repository gets a token that can write the repository, so the
+step doesn't use it there and only the job summary has the text. It must stay
+a `pull_request` step: `pull_request_target` and `issue_comment` would run
+with secrets for anyone's pull request.
+
+**Don't treat the comment as proof.** The workflow and the tool come from the
+pull request's own commit, so its author can make the comment say anything,
+and a run can edit `forgejo-actions` comments on other pull requests too. For
+someone else's pull request that touches `.forgejo/workflows` or
+`modules/rites/manifest-diff`, read the Files changed tab.
+
+**Turn it off:** repository Settings → Actions → Variables, add
+`MANIFEST_DIFF` with the value `off`. Delete the variable to turn it on again.
+
 #### Forge write-access audit
 
 `forge-collab-audit` (modules/rites/forge-collab-audit) runs against the
