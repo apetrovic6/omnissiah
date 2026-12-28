@@ -81,6 +81,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       machines: ${{ steps.out.outputs.machines }}
+      takeover: ${{ steps.out.outputs.takeover }}
       ref: ${{ steps.publish.outputs.ref || github.sha }}
     env:
       EVENT: ${{ github.event_name }}
@@ -192,6 +193,55 @@ jobs:
             page+="$line"$'\n'
           done <<<"$changes"
           post "$page"
+
+  takeover:
+    name: Forgejo takeover fixtures
+    needs: [update]
+    # Do not gate on matrix output: a missing plan must fail, not skip green.
+    if: ${{ github.event_name == 'schedule' && needs.update.result == 'success' }}
+    runs-on: nix-planner
+    timeout-minutes: 120
+    env:
+      TAKEOVER: ${{ needs.update.outputs.takeover }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.update.outputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Evaluate each fixture in a fresh Nix process
+        run: |
+          set -euo pipefail
+          expected=$(jq -ce 'select(length > 0)' rituals/machines-takeover-checks.json)
+          if [ "$TAKEOVER" != "$expected" ]; then
+            echo "::error::Scheduled takeover plan is missing checks or disagrees with the checkout"
+            exit 1
+          fi
+          time_pkg=$(nix build --inputs-from . --no-link --print-out-paths nixpkgs#time)
+          status=0
+          {
+            echo '| Takeover check | Elapsed seconds | Peak RSS (KiB) | Result |'
+            echo '| --- | ---: | ---: | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r check; do
+            echo "::group::$check"
+            result=pass
+            metrics="$RUNNER_TEMP/takeover-time"
+            if ! "$time_pkg/bin/time" -f '%e %M' -o "$metrics" \
+              nix build --option eval-cache false --no-update-lock-file --no-link \
+                ".#checks.x86_64-linux.$check"; then
+              result=fail
+            fi
+            read -r elapsed rss < <(tail -n1 "$metrics")
+            if [ "$rss" -gt 5242880 ]; then
+              echo "::error::$check exceeded 5 GiB peak RSS ($rss KiB)"
+              result=fail
+            fi
+            printf '| %s | %s | %s | %s |\n' "$check" "$elapsed" "$rss" "$result" >> "$GITHUB_STEP_SUMMARY"
+            echo "::endgroup::"
+            if [ "$result" = fail ]; then status=1; fi
+          done < <(jq -r '.[]' <<<"$expected")
+          exit "$status"
 
   build:
     name: Build ${{ matrix.machine }}
