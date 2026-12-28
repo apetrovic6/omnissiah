@@ -82,6 +82,7 @@
         "offsite-monitoring-vm"
         "openrig-guest"
         "renovate-artifact-worker-boundary"
+        "systemd-hardening"
       ];
     in
     {
@@ -103,6 +104,7 @@
           incus-reconcile = self'.packages.incus-reconcile;
           # Nested KVM: run locally on phalanx, not inside a Machines slot.
           incus-reconcile-vm = import ../rites/_incus-test.nix { inherit self pkgs lib; };
+          systemd-hardening = import ../rites/_systemd-hardening-test.nix { inherit self pkgs; };
         }
         // lib.optionalAttrs (system == "x86_64-linux" && self.nixosConfigurations ? ryza) {
           renovate-omnissiah-managers =
