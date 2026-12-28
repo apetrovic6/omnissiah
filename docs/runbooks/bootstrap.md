@@ -167,10 +167,10 @@ Assume the cluster, both forges, and `phalanx` are gone. Bring systems back in s
 ### Step 6 — Argo CD and cluster foundation
 
 - **Expected time:** `20–40 min (est.)`
-- **Source of truth:** `modules/stc/_taghmata.nix` (`autoDeployCharts.argo-cd`), `modules/taghmata/nixidy/taghmata.nix`, `modules/noosphere/taghmata/nixidy/manifests/prod/`, `docs/manual.md "CNPG on local-path (HOM-138)"`
+- **Source of truth:** `modules/stc/_taghmata.nix` (`autoDeployCharts.argo-cd`), `modules/taghmata/nixidy/taghmata.nix`, `modules/noosphere/taghmata/nixidy/manifests/prod/bootstrap.yaml`, `docs/manual.md "Empty-cluster Argo CD bootstrap (HOM-255)"`, `docs/manual.md "CNPG on local-path (HOM-138)"`
 
 1. RKE2's `autoDeployCharts.argo-cd` deploys Argo CD (`10.9.6`) into `argocd`. Because etcd came from a snapshot, all Argo CD `Application` resources are already present and pull rendered manifests directly from `https://github.com/apetrovic6/omnissiah.git` (`master`, `modules/noosphere/taghmata/nixidy/manifests/prod`).
-   - *Empty-cluster fallback (no etcd snapshot):* `kubectl --context default apply -f modules/noosphere/taghmata/nixidy/manifests/prod/apps/` creates the child `Application` objects; creating the root app-of-apps itself is `UNKNOWN: root ArgoCD Application bootstrap command`.
+   - *Empty-cluster fallback (no etcd snapshot, not rehearsed):* stage foundation `Application`s in dependency order, restore stateful storage, then apply the root app-of-apps (`kubectl --context default apply -f modules/noosphere/taghmata/nixidy/manifests/prod/bootstrap.yaml` or `nix run .#nixidy -- bootstrap .#prod | kubectl --context default apply -f -`) per `docs/manual.md "Empty-cluster Argo CD bootstrap (HOM-255)"`.
 2. Wait for foundation applications to sync and become `Healthy`: `sops-secrets`, `metallb` (Traefik VIP `192.168.1.251`), `cert-manager`, `local-path-provisioner`, `csi-driver-nfs`, `longhorn`, `garage-operator`, `cloudnativepg`, `barman-cloud`, and `redis-operator`.
 3. Verify `local-path-provisioner` loaded both `/mnt/storage/garage` and `/mnt/storage/cnpg` (`docs/manual.md "CNPG on local-path (HOM-138)"`):
    ```sh
@@ -180,7 +180,7 @@ Assume the cluster, both forges, and `phalanx` are gone. Bring systems back in s
 ### Step 7 — Cluster storage (Longhorn and Garage restore)
 
 - **Expected time:** `45–90 min (est.)`
-- **Source of truth:** `modules/taghmata/nixidy/apps/datavault/longhorn/default.nix`, `modules/taghmata/nixidy/apps/datavault/garage-operator/`, `modules/taghmata/nixidy/apps/pharos/sso/README.md`, `docs/manual.md "Garage keys"`
+- **Source of truth:** `modules/taghmata/nixidy/apps/datavault/longhorn/default.nix`, `modules/taghmata/nixidy/apps/datavault/garage-operator/`, `modules/taghmata/nixidy/apps/pharos/sso/README.md`, `rituals/longhorn-restore/main.go`, `docs/manual.md "Longhorn bulk volume restore (HOM-255)"`, `docs/manual.md "Garage keys"`
 
 1. **Longhorn (`longhorn-system`):**
    - Port-forward the UI bypassing SSO (`modules/taghmata/nixidy/apps/pharos/sso/README.md`):
@@ -188,7 +188,7 @@ Assume the cluster, both forges, and `phalanx` are gone. Bring systems back in s
      ssh -L 8080:127.0.0.1:8080 root@192.168.1.138 \
        kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml --context default -n longhorn-system port-forward svc/longhorn-frontend 8080:80
      ```
-   - Confirm `BackupTarget` `default` (`nfs://192.168.1.61:/volume1/longhorn_backup`) lists the daily backups. Restore wiped application volumes (`forgejo` repository storage, `obsidian` CouchDB, `karakeep`, `searxng`, `*arr`, `ncps-redis`) in the Longhorn UI and rebind their PVCs (`UNKNOWN: scripted Longhorn bulk volume restore and PVC rebind procedure`).
+   - Confirm `BackupTarget` `default` (`nfs://192.168.1.61:/volume1/longhorn_backup`) lists the daily backups. Restore wiped application volumes (`forgejo` repository storage, `obsidian` CouchDB, `karakeep`, `searxng`, `bytestash`, `figcraft`, `memos`, `tautulli`, `kanidm`, non-CNPG `harbor` volumes, and `*arr`) and statically rebind their PVCs with `nix shell nixpkgs#go -c go run ./rituals/longhorn-restore/main.go -context default` (dry-run by default; `-apply` to create; not rehearsed; see `docs/manual.md "Longhorn bulk volume restore (HOM-255)"`).
 2. **Garage (`garage-operator`):**
    - **`garage-backup`:** data blocks live on Synology NFS (`synology-nfs`, `/volume1/selfhosted/garage-operator`), while SQLite metadata (`metadata-garage-backup-*`) lives on `local-path` (`/mnt/storage/garage` on `terra`, `luna`, `sol`). If at least two `/mnt/storage/garage` disks survived, `garage-backup` reaches quorum and preserves every CNPG backup. **If all three bare-metal `/mnt/storage` disks were wiped simultaneously, `garage-backup` SQLite metadata is gone** (no off-node backup exists; see **Gaps found**) and `garage-backup` initializes empty.
    - **`garage-main`:** both data and metadata live on `local-path` (`/mnt/storage/garage` on `terra`, `luna`, `sol`). If all three bare-metal disks were wiped, clear stale `Retain` PVs so `garage-operator` provisions fresh volumes.
@@ -230,14 +230,14 @@ Assume the cluster, both forges, and `phalanx` are gone. Bring systems back in s
 ### Step 9 — Applications, OpenTofu, workstations, and CI resume
 
 - **Expected time:** `30–60 min (est.)`
-- **Source of truth:** `modules/taghmata/tofunix.nix`, `docs/manual.md "kubectl login through Pocket ID (HOM-177)"`, `docs/manual.md "Phase 6 — Resume and hand off (30–45 min)"`
+- **Source of truth:** `modules/taghmata/tofunix.nix`, `rituals/vmrestore-job.yaml`, `docs/manual.md "VictoriaMetrics restore (vmrestore, HOM-255)"`, `docs/manual.md "kubectl login through Pocket ID (HOM-177)"`, `docs/manual.md "Phase 6 — Resume and hand off (30–45 min)"`
 
 1. Verify Pocket ID (`https://id.noosphere.uk`) and workstation `kubectl --context default auth whoami` (`docs/manual.md "kubectl login through Pocket ID (HOM-177)"`).
 2. Confirm all Argo CD applications are `Synced` and `Healthy`:
    ```sh
    kubectl --context default -n argocd get applications.argoproj.io
    ```
-   If `lucius-vmdata` was lost, restore VictoriaMetrics from `s3://victoria-metrics-backup/latest` on `garage-backup` (`UNKNOWN: VictoriaMetrics vmrestore Job/command`).
+   If `lucius-vmdata` was lost, stop `VMSingle/victoria-metrics` and restore from `s3://victoria-metrics-backup/latest` on `garage-backup` with `rituals/vmrestore-job.yaml` (not rehearsed; see `docs/manual.md "VictoriaMetrics restore (vmrestore, HOM-255)"`).
 3. Run a read-only OpenTofu check from the checkout root once `s3.main.garage.noosphere.uk` and `yarr` pods are `Ready`:
    ```sh
    nix run .#tofunix -- plan
@@ -394,7 +394,7 @@ Check the node's tags in `inventory/machines.nix` (`docs/manual.md "The taghmata
 - **Back up `garage-backup` SQLite metadata off the bare-metal nodes** — `garage-backup` stores data blocks on Synology NFS (`synology-nfs`) but keeps all three SQLite metadata volumes on `local-path` (`/mnt/storage/garage`), making every CNPG Barman backup unreadable if `terra`, `luna`, and `sol` lose `/mnt/storage` together.
 - **Back up `garage-main` stateful buckets (`opentofu`, `kaneo`, `memos`, `forgejo`, `forgejo-lfs`)** — `garage-main` lives solely on the three bare-metal `/mnt/storage/garage` disks with no NAS or Koofr backup, so losing all three disks wipes both OpenTofu states and app attachments/LFS objects.
 - **Unify `opentofu` GarageKey with `tofunix-s3-secrets` via `importSecret` (HOM-218 / HOM-254)** — `garage.keys.opentofu` still uses its original operator-minted key instead of importing `tofunix-s3-secrets`; live cut-over is deferred to the HOM-248 rotation (`spec.importKey` is immutable on the live CR and a committed cluster `SopsSecret` would add X25519 ciphertext), documented in `docs/manual.md "Generated secrets (HOM-218)"`.
-- **Document root Argo CD bootstrap, scripted Longhorn bulk restore, and `vmrestore`** — The repository lacks a committed root app-of-apps bootstrap command for an empty cluster, a scripted Longhorn bulk PVC restore/rebind procedure from NFS, and a `vmrestore` Job for `s3://victoria-metrics-backup`.
+- **Rehearse empty-cluster Argo CD bootstrap, Longhorn bulk restore, and `vmrestore` (HOM-255 / HOM-3)** — The committed root manifest (`modules/noosphere/taghmata/nixidy/manifests/prod/bootstrap.yaml`), Go restore tool (`rituals/longhorn-restore/main.go`), `vmrestore` Job (`rituals/vmrestore-job.yaml`), and `docs/manual.md` sections are in place, but end-to-end rehearsal awaits the HOM-3 microVM cluster.
 - **Rehearse multi-node etcd quorum recovery and `terra` founder rejoin** — `nix run .#etcd-restore-drill` tests only one airgapped VM, while reinstalling a wiped `terra` (`founder = true`, no `serverAddr`) initializes a split 1-node etcd cluster unless `joinAddress` and `founder` are temporarily flipped.
 - **Record `cerberus` Proxmox VM hardware spec on `pve` (`192.168.1.10`)** — Unlike `phobos` (`docs/manual.md "phobos"`) and `titan`'s `machines/titan/instances.nix`, `cerberus`'s CPU, memory, BIOS, and disk settings on `pve` are undocumented in the repository.
 - **Finish MikroTik hAP ax3 migration and record ISP PPPoE credentials** — `modules/taghmata/_tofunix/network/router.nix` sets only the router identity while the ISP router remains main, and ISP PPPoE / router admin credentials have no recorded offline-kit location.
