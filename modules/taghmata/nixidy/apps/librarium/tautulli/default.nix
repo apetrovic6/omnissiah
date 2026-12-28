@@ -126,8 +126,9 @@
             selector = labels;
             ports = [
               {
-                inherit port;
                 name = "http";
+                # 80 like the other yarr apps; the pod listens on 8181.
+                port = 80;
                 protocol = "TCP";
                 targetPort = "http";
               }
@@ -136,7 +137,8 @@
         };
 
         ingresses.tautulli-ip-root = {
-          inherit namespace host port;
+          inherit namespace host;
+          port = 80;
           service = "tautulli";
           tlsSecret = "tautulli-tls";
           auth.native = "Tautulli's own login, set in its restored config";
