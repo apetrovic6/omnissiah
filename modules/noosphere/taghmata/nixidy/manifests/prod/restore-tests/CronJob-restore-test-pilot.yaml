@@ -116,5 +116,5 @@ spec:
       ttlSecondsAfterFinished: 900
   schedule: 15 5 * * 1
   startingDeadlineSeconds: 3600
-  suspend: true
+  suspend: false
   timeZone: UTC

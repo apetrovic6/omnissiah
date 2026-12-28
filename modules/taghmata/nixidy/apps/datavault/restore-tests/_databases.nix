@@ -22,7 +22,7 @@ in
       application = "pilot";
       cluster = "pg-pilot";
       schedule = "15 5 * * 1";
-      suspend = true;
+      suspend = false;
       volumeGiB = 5;
       minFreeGiB = 35;
       minRows = {
@@ -38,7 +38,7 @@ in
       application = "davical";
       cluster = "pg-davical";
       schedule = "15 5 * * 2";
-      suspend = true;
+      suspend = false;
       volumeGiB = 5;
       minFreeGiB = 35;
       minRows = {
