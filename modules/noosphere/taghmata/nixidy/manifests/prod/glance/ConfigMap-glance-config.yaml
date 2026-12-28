@@ -111,6 +111,7 @@ data:
           - rancher/local-path-provisioner
           - Zenika/alpine-chrome
           - jordan-dalby/bytestash
+          - TomBursch/kitchenowl
           show-source-icon: true
           title: Git
           token: ${GLANCE_GITHUB_TOKEN}

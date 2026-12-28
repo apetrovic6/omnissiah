@@ -1,0 +1,45 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    release: kube-prometheus-stack
+  name: pg-kitchenowl
+  namespace: kitchenowl
+spec:
+  backup:
+    target: prefer-standby
+  enablePDB: false
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd
+  instances: 1
+  monitoring:
+    customQueriesConfigMap:
+      - key: queries
+        name: cnpg-default-monitoring
+    enablePodMonitor: false
+  plugins:
+    - isWALArchiver: true
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: kitchenowl-object-store
+  postgresql:
+    parameters:
+      log_statement: ddl
+      max_connections: "50"
+      shared_buffers: 128MB
+  primaryUpdateMethod: restart
+  primaryUpdateStrategy: unsupervised
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 20m
+      memory: 192Mi
+  smartShutdownTimeout: 10
+  storage:
+    size: 2Gi
+    storageClass: local-path-cnpg
+  walStorage:
+    size: 2Gi
+    storageClass: local-path-cnpg

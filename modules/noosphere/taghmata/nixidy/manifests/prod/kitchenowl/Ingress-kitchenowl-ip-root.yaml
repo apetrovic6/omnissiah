@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Shared shopping list
+    glance/icon: di:kitchenowl
+    glance/id: kitchenowl
+    glance/name: KitchenOwl
+    glance/parent: kitchenowl
+    glance/url: https://kitchenowl.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: kitchenowl-ip-root
+  namespace: kitchenowl
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kitchenowl.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: kitchenowl
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - kitchenowl.noosphere.uk
+      secretName: kitchenowl-tls

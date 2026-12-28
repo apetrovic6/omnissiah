@@ -1,0 +1,20 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: kitchenowl-backup
+  namespace: kitchenowl
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: kitchenowl-backup
+        namespace: garage-operator
+      owner: true
+      read: true
+      write: true
+  clusterRef:
+    name: garage-backup
+    namespace: garage-operator
+  secretTemplate:
+    accessKeyIdKey: MINIO_ACCESS_KEY_ID
+    name: kitchenowl-backup-s3-secret-key
+    secretAccessKeyKey: MINIO_SECRET_ACCESS_KEY

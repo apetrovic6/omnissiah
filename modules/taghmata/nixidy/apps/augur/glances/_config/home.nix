@@ -138,6 +138,7 @@ let
     "rancher/local-path-provisioner" # rancher/local-path-provisioner
     "Zenika/alpine-chrome" # gcr.io/zenika-hub/alpine-chrome
     "jordan-dalby/bytestash" # ghcr.io/jordan-dalby/bytestash
+    "TomBursch/kitchenowl" # tombursch/kitchenowl
   ];
 
   repositoriesOpenTofu = [
