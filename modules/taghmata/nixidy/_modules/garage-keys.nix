@@ -136,8 +136,8 @@ let
             named in `secret`. When false (a brand-new key with no Secret and no
             ID yet), the key is rendered without the import and without the
             fence, and the operator mints the key and writes the Secret. Once it
-            is Ready, drop `importKey = false` and add `accessKeyId`. Ignored for
-            operator-only keys (no `secret`).
+            is Ready, add `accessKeyId` for the fence and keep
+            `importKey = false`. Ignored for operator-only keys (no `secret`).
           '';
         };
 

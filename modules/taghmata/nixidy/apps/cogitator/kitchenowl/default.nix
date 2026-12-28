@@ -47,12 +47,13 @@
         ../../../_modules/templates/garage-object-store.nix
       ];
 
-      # A new key: the operator mints it. Once it is Ready, add its
-      # `accessKeyId` here for the deletion fence and KEEP `importKey = false`
+      # Minted by the operator, so `importKey = false` stays
       # (_modules/garage-keys.nix).
       garage.keys.${backupBucket} = {
         cluster = "backup";
         importKey = false;
+        # Recorded after the first apply: renders the permanent deletion fence.
+        accessKeyId = "GK1463938a760567809c0926a9";
         secret.namespace = namespace;
       };
 
