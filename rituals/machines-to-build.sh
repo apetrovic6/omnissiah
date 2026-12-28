@@ -23,7 +23,7 @@
 #
 # One `nix eval` per machine, but bounded in parallel: a slot guest has
 # limited memory, and evaluating every machine in one process is what
-# `ci-vm-checks` and `forgejo-ephemeral-takeover` showed it can't hold. A
+# the old aggregate VM and takeover checks showed it can't hold. A
 # machine that fails to evaluate is listed, so its build job shows the error.
 #
 # Usage:  ./rituals/machines-to-build.sh [FLAKE]     (default: .)

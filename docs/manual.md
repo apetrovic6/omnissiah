@@ -7326,6 +7326,18 @@ roughly 25-35 min. The std class's three hours cover its
 120-minute limit. `forge.noosphere.uk` runs in the taghmata
 cluster and already has the six-hour ceiling.
 
+After a scheduled update, **Forgejo takeover fixtures** checks the same
+candidate SHA as the build matrix. The scheduled planner requires the
+exported fixture names to match `rituals/machines-takeover-checks.json`.
+One `nix-planner` guest runs the checks serially in separate Nix processes;
+the job summary records peak RSS against a 5 GiB per-check limit. A
+master push needing that guest waits while the fixture job holds it.
+Manual dispatch and push runs do not run the fixtures. Before merging
+the scheduled lock bump, look for a successful fixture job in the same
+Machines run; the update failure notification does not cover this job.
+To investigate locally, build the exact failed check, for example
+`nix build --no-link .#checks.x86_64-linux.forgejo-ephemeral-takeover-ryza-two`.
+
 **Rollout (operator only, HOM-32 PR 11; historical: it ran on the host
 runners that PR 14 retired):**
 
@@ -10117,8 +10129,8 @@ on Cerberus, still require the same cluster health and unchanged
 allocatable on the rollout node before continuing. Do not switch another
 RKE2 host as part of the same operation.
 
-Expected stage diff (the `forgejo-ephemeral-takeover` check lists it per
-node): the two runner units, `forgejo-ci.slice` and
+Expected stage diff (the `forgejo-ephemeral-takeover-<node>-transition`
+checks list it per node): the two runner units, `forgejo-ci.slice` and
 `nix-prune-generations` go; `nix-gc.timer` and
 `rke2-clean-dangling-store-links.{service,timer}` (see the GC step)
 arrive; `nix-daemon` (min/max-free), `nix-gc` (`OnSuccess=` the cleanup)

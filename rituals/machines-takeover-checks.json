@@ -1,0 +1,21 @@
+[
+  "forgejo-ephemeral-takeover-fleet-dispatcher",
+  "forgejo-ephemeral-takeover-luna-dispatcher",
+  "forgejo-ephemeral-takeover-luna-gates",
+  "forgejo-ephemeral-takeover-luna-transition",
+  "forgejo-ephemeral-takeover-phalanx-dispatcher",
+  "forgejo-ephemeral-takeover-phalanx-dispatcher-gates",
+  "forgejo-ephemeral-takeover-phalanx-host",
+  "forgejo-ephemeral-takeover-phalanx-host-gates",
+  "forgejo-ephemeral-takeover-ryza-off-and-gates",
+  "forgejo-ephemeral-takeover-ryza-protected",
+  "forgejo-ephemeral-takeover-ryza-three",
+  "forgejo-ephemeral-takeover-ryza-two",
+  "forgejo-ephemeral-takeover-sol-dispatcher",
+  "forgejo-ephemeral-takeover-sol-gates",
+  "forgejo-ephemeral-takeover-sol-transition",
+  "forgejo-ephemeral-takeover-terra-dispatcher",
+  "forgejo-ephemeral-takeover-terra-gates",
+  "forgejo-ephemeral-takeover-terra-transition",
+  "forgejo-ephemeral-takeover-workflow"
+]
