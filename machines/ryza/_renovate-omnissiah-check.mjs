@@ -76,6 +76,7 @@ assertLocations(literalDeps, [
   'lexicanum/searxng/default.nix docker.io/searxng/searxng',
   'librarium/tautulli/default.nix docker.io/tautulli/tautulli',
   'munitorum/yarr/_recyclarr/default.nix ghcr.io/recyclarr/recyclarr',
+  'munitorum/yarr/_decluttarr/default.nix ghcr.io/manimatter/decluttarr',
   'pharos/kanidm/_whoami.nix docker.io/library/busybox',
   'pharos/kanidm/default.nix kanidm/server',
   'scriptorium/zot/default.nix ghcr.io/project-zot/zot-linux-amd64',

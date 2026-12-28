@@ -1,0 +1,49 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app: decluttarr
+  name: decluttarr
+  namespace: yarr
+spec:
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+    - ports:
+        - port: 8989
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app: sonarr
+    - ports:
+        - port: 7878
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app: radarr
+    - ports:
+        - port: 8686
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app: lidarr
+  ingress: []
+  podSelector:
+    matchLabels:
+      app: decluttarr
+  policyTypes:
+    - Ingress
+    - Egress

@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: decluttarr
+  name: decluttarr
+  namespace: yarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: decluttarr
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        checksum/arr-api-keys: c33bfe3b51eece3704466abcf9dd1af7c41554b80709dbc19799085428c72780
+        checksum/config: 753b99f603a7ab625a8d14d221f9abafaba1f0263618d98ab509442f7467b818
+      labels:
+        app: decluttarr
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: SONARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: SONARR_API_KEY
+                  name: arr-api-keys
+            - name: RADARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: RADARR_API_KEY
+                  name: arr-api-keys
+            - name: LIDARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: LIDARR_API_KEY
+                  name: arr-api-keys
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: TZ
+              value: Europe/Zagreb
+          image: ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78
+          imagePullPolicy: IfNotPresent
+          name: decluttarr
+          resources:
+            limits:
+              memory: 192Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /app/config
+              name: config
+              readOnly: true
+            - mountPath: /app/logs
+              name: logs
+            - mountPath: /tmp
+              name: tmp
+      priorityClassName: best-effort-apps
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: decluttarr-config
+          name: config
+        - emptyDir:
+            sizeLimit: 200Mi
+          name: logs
+        - emptyDir:
+            sizeLimit: 16Mi
+          name: tmp
