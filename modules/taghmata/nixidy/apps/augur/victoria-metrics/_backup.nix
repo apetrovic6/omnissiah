@@ -136,6 +136,8 @@ in
               annotations."checksum/script" = scriptChecksum;
             };
             spec = {
+              # HOM-77 PR 3a: platform (Never) for the backup job pods.
+              priorityClassName = "platform";
               restartPolicy = "Never";
               automountServiceAccountToken = false;
               # Must run on lucius to read VMSingle's local data PV snapshots.
@@ -279,6 +281,8 @@ in
               annotations."checksum/script" = scriptChecksum;
             };
             spec = {
+              # HOM-77 PR 3a: platform (Never) for the backup job pods.
+              priorityClassName = "platform";
               restartPolicy = "Never";
               automountServiceAccountToken = false;
               # Pure S3 server-side copy; does not need lucius or the TSDB PVC.

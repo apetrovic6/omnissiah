@@ -104,6 +104,7 @@ spec:
           volumeMounts:
             - mountPath: /tmp/
               name: tmp-volume
+      priorityClassName: platform
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534

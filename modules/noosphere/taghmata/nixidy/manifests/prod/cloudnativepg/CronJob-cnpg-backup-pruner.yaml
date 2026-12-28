@@ -32,6 +32,7 @@ spec:
                 runAsNonRoot: true
                 seccompProfile:
                   type: RuntimeDefault
+          priorityClassName: platform
           restartPolicy: Never
           serviceAccountName: cnpg-backup-pruner
   schedule: 23 4 * * *

@@ -130,6 +130,7 @@ spec:
           nodeSelector:
             kubernetes.io/hostname: lucius
             taghmata.omnissiah.uk/node-pool: pve2
+          priorityClassName: platform
           restartPolicy: Never
           securityContext:
             fsGroup: 1000

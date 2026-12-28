@@ -147,6 +147,9 @@
           includeCRDs = true;
           values = {
             global.leaderElection.namespace = "cert-manager";
+            # HOM-77 PR 3a: platform (Never) on controller, cainjector, webhook
+            # and the startupapicheck job (chart v1.22.0 global.priorityClassName).
+            global.priorityClassName = "platform";
             crds.enabled = true;
             extraArgs = [
               "--dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53"

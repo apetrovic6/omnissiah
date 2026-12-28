@@ -101,6 +101,9 @@
               readOnlyRootFileSystem = true;
 
               deployment = {
+                # HOM-77 PR 3a: platform (Never); chart 2.2.21
+                # reloader.deployment.priorityClassName.
+                priorityClassName = "platform";
                 # Starting estimate for a controller watching a few namespaces; tune
                 # from VictoriaMetrics usage once live (HOM-52), like the other apps.
                 resources = {

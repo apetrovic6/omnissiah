@@ -59,6 +59,9 @@ let
             annotations."checksum/arr-api-keys" = yarr.apiKeysChecksum;
           };
           spec = {
+            # HOM-77 PR 3a: best-effort-apps — the exporters are expendable
+            # monitoring, evicted first under node pressure (HOM-268).
+            priorityClassName = "best-effort-apps";
             automountServiceAccountToken = false;
             securityContext = {
               runAsNonRoot = true;

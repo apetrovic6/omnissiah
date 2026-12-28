@@ -175,6 +175,8 @@
               # failure shows up as a failed Job rather than a crash loop.
               jobTemplate.spec.backoffLimit = 1;
               jobTemplate.spec.template.spec = {
+                # HOM-77 PR 3a: platform (Never) for the pruner job pods.
+                priorityClassName = "platform";
                 # Required for Job pods (Always is rejected); the Job retries.
                 restartPolicy = "Never";
                 serviceAccountName = "cnpg-backup-pruner";

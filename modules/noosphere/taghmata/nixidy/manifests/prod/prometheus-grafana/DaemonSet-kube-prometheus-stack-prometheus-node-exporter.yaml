@@ -114,6 +114,7 @@ spec:
       hostPID: true
       nodeSelector:
         kubernetes.io/os: linux
+      priorityClassName: platform
       securityContext:
         fsGroup: 65534
         runAsGroup: 65534

@@ -2804,11 +2804,14 @@ plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`
   without preempting Longhorn or `system-*`.
 - `platform` (`100000`, `Never`): GitOps, CI, registries, alerting, cert-manager;
   schedules ahead of user apps and evicts after them without preempting pods.
+  Applied in PR 3: 3a covers ArgoCD, cert-manager, redis-operator, Reloader, the
+  VictoriaMetrics/Logs stack, node-exporter, nixkube-bundles and the backup/pruner
+  CronJobs; 3b covers Forgejo, ncps, Zot and Harbor (merge 3b with CI idle).
 - Default (unset, `0`): stateful user apps.
 - `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps, the `yarr` media
-  stack and expendable web apps (glance, searxng, tautulli, excalidraw, moodist,
-  the pilot canary, the Kanidm pilot and its operator, Garage block census);
-  evicted first under node memory pressure.
+  stack and its Exportarr exporters, and expendable web apps (glance, searxng,
+  tautulli, excalidraw, moodist, the pilot canary, the Kanidm pilot and its
+  operator, Garage block census); evicted first under node memory pressure.
 
 The descheduler's `DefaultEvictor.priorityThreshold` is `platform-critical`
 (HOM-77): only pods strictly below `1000000` are evictable, so

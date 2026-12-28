@@ -24,6 +24,12 @@ spec:
     # (manifest generation spikes); the rest sit just above p95.
     # No CPU limits anywhere, no memory limits either: an OOM kill
     # of the controller or repo-server stops every sync.
+    # HOM-77 PR 3a: the whole ArgoCD plane as `platform` (Never).
+    # Chart 10.9.6 global.priorityClassName reaches every component
+    # (application-controller StatefulSet included); it never
+    # preempts app pods to reschedule itself on a full node.
+    global:
+      priorityClassName: platform
     controller:
       resources:
         requests:

@@ -120,6 +120,9 @@
           prometheus-node-exporter = subchart "prometheus-node-exporter" {
             releaseLabel = true;
             prometheusScrape = false;
+            # HOM-77 PR 3a: platform (Never); subchart 6.0.1 priorityClassName
+            # reaches the DaemonSet, which rolls one node at a time.
+            priorityClassName = "platform";
             image.distroless = true;
             # Read host textfile metrics (the borg jobs, HOM-24/163): the chart
             # already mounts the host root at /host/root, and every RKE2 node

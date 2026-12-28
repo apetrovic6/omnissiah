@@ -37,6 +37,7 @@ spec:
   nodeSelector:
     kubernetes.io/hostname: lucius
     taghmata.omnissiah.uk/node-pool: pve2
+  priorityClassName: platform
   removePvcAfterDelete: false
   resources:
     limits:

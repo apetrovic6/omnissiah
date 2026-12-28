@@ -85,6 +85,8 @@ in
           annotations."checksum/script" = builtins.hashString "sha256" (builtins.readFile ./_prober.py);
         };
         spec = {
+          # HOM-77 PR 3a: platform (Never); the watchdog outlives app pressure.
+          priorityClassName = "platform";
           serviceAccountName = name;
           automountServiceAccountToken = true;
           affinity = lunaAffinity;

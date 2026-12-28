@@ -33,6 +33,7 @@ spec:
       app.kubernetes.io/part-of: victoria-metrics
   notifier:
     url: http://vmalertmanager-victoria-metrics.observability.svc.cluster.local:9093
+  priorityClassName: platform
   remoteRead:
     url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428
   remoteWrite:
