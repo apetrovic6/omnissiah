@@ -28,6 +28,7 @@
         ./_seerr
         ./_sabnzbd
         ./_aurral
+        ./_maintainerr
         ./_recyclarr
         ./_exportarr
         (arr {

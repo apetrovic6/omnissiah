@@ -108,6 +108,7 @@ let
     "linuxserver/docker-sabnzbd" # lscr.io/linuxserver/sabnzbd
     "linuxserver/docker-bazarr" # lscr.io/linuxserver/bazarr
     "lklynet/aurral" # ghcr.io/lklynet/aurral
+    "Maintainerr/Maintainerr" # ghcr.io/maintainerr/maintainerr
 
     # Storage & Registries
     "goharbor/harbor" # docker.io/goharbor/*

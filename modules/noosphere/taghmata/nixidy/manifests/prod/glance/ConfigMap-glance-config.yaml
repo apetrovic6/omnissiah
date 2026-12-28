@@ -91,6 +91,7 @@ data:
           - linuxserver/docker-sabnzbd
           - linuxserver/docker-bazarr
           - lklynet/aurral
+          - Maintainerr/Maintainerr
           - goharbor/harbor
           - longhorn/longhorn
           - dockerhub:dxflrs/amd64_garage

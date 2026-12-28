@@ -75,6 +75,8 @@ assertLocations(literalDeps, [
   'datavault/garage-operator/_cluster-main/default.nix dxflrs/garage',
   'lexicanum/searxng/default.nix docker.io/searxng/searxng',
   'librarium/tautulli/default.nix docker.io/tautulli/tautulli',
+  'munitorum/yarr/_exportarr/default.nix ghcr.io/onedr0p/exportarr',
+  'munitorum/yarr/_maintainerr/default.nix ghcr.io/maintainerr/maintainerr',
   'munitorum/yarr/_recyclarr/default.nix ghcr.io/recyclarr/recyclarr',
   'pharos/kanidm/_whoami.nix docker.io/library/busybox',
   'pharos/kanidm/default.nix kanidm/server',
