@@ -75,6 +75,28 @@ reusable and may not return it to the filesystem. At 967 MB a manual
 reclaim and filesystem pressure justify an exclusive-lock maintenance
 window and space for a table rewrite.
 
+### Sandboxing a local systemd service
+
+Import `modules/rites/_systemd-hardening.nix` and use
+`serviceConfig = hardening.default // { ... };` on the unit. Above the helper's
+baseline, choose the service user, writable directories, socket families and
+device access for that command. Keep the existing identity if the command
+needs it; do not restore capabilities just to make a score check pass.
+
+With `ProtectSystem=strict`, name only the existing output directory in
+`ReadWritePaths`, not a file the service will create. Use `RuntimeDirectory`
+or `StateDirectory` for new service-owned storage, or order the unit after
+the mount or directory setup. Check from a cold boot: a missing writable
+path stops setup with `226/NAMESPACE` before the command runs. Prefixing an
+`ExecStart` or `ExecStartPre` command with `+` is not a fix. `PrivateDevices`
+hides real devices; a reader that needs one should use `DevicePolicy=closed`
+with a specific `DeviceAllow` instead. An allow on the device node does not
+filter its ioctl operations.
+
+Run the `systemd-hardening` check locally or enter that name in the manual
+Machines run. Use `systemd-analyze security <unit>.service` to compare
+exposure and the unit's journal and output to check actual behavior.
+
 ### The taghmata cluster roles
 
 `modules/stc/_taghmata.nix` is one clan service with two roles, assigned by the machine
@@ -5675,7 +5697,10 @@ disks; it reports but does not fix topology or shrink drift. Investigate before 
 disk or device. For `TitanZfsPoolDegraded` or `TitanZfsPoolSpaceHigh`, check
 `zpool status tank` and `zpool list -o name,size,alloc,free,cap tank`. The
 capacity alert uses physical allocation across the entire pool, not only
-`tank/incus`, and fires above 80% used for 15 minutes.
+`tank/incus`, and fires above 80% used for 15 minutes. If a sample fails,
+the last good metrics stay in place. Check `journalctl -u zpool-capacity.service`
+and the modification time of `/var/lib/node-exporter-textfile/zpool-tank.prom`
+before relying on the reported free space.
 
 #### Incus CPU and memory changes
 
