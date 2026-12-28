@@ -4225,7 +4225,8 @@
               # 15m `for` must keep ExportarrDown quiet through it. Prowlarr's
               # indexer-source health issue is excluded from ArrHealthIssues
               # (it pages once via ProwlarrIndexerUnavailable); its application
-              # issue must still alert. sabnzbd controls: downloading normally,
+              # issue must still alert. Radarr's AllowedHostsCheck hint must not.
+              # sabnzbd controls: downloading normally,
               # paused, empty queue — none may alert.
               exportarrUnittest = pkgs.writeText "vm-exportarr-unittest.yaml" ''
                 evaluation_interval: 1m
@@ -4244,6 +4245,8 @@
                         values: '1+0x60'
                       - series: 'radarr_system_health_issues{job="exportarr",app="radarr",instance="10.42.0.10:9707",source="",type="",message="",wikiurl=""}'
                         values: '0+0x60'
+                      - series: 'radarr_system_health_issues{job="exportarr",app="radarr",instance="10.42.0.10:9707",source="AllowedHostsCheck",type="warning",message="Allowed Hosts is not configured",wikiurl="https://wiki.servarr.com/radarr/system"}'
+                        values: '1+0x60'
                       - series: 'prowlarr_system_health_issues{job="exportarr",app="prowlarr",instance="10.42.0.13:9707",source="IndexerLongTermStatusCheck",type="warning",message="Indexers unavailable due to failures for more than 6 hours: SomeIndexer",wikiurl="https://wiki.servarr.com/prowlarr/system"}'
                         values: '1+0x60'
                       - series: 'prowlarr_system_health_issues{job="exportarr",app="prowlarr",instance="10.42.0.13:9707",source="ApplicationStatusCheck",type="warning",message="Application sync failing",wikiurl="https://wiki.servarr.com/prowlarr/system"}'

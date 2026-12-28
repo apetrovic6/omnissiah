@@ -1159,7 +1159,8 @@ so `up == 0` means the exporter pod is down **or** the app is unreachable.
   app's own pod, then `kubectl --context default -n yarr logs deploy/exportarr-<app>`.
 - `ArrHealthIssues`: the app reports health issues. Open its System > Status
   page to read them. Indexer health sources are excluded: those page once via
-  `ProwlarrIndexerUnavailable`.
+  `ProwlarrIndexerUnavailable`. So is "Allowed Hosts is not configured", a setup
+  hint that is always on until it is set in the app's General settings.
 - `ProwlarrIndexerUnavailable`: Prowlarr marked an indexer unavailable after
   repeated errors. Check the indexer's site and credentials.
 - `SabnzbdQueueStalled`: items queued, 0 B/s for 30 minutes, not paused. Check
