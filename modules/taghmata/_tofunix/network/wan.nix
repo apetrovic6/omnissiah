@@ -11,13 +11,14 @@ let
   # routeros_interface_pppoe_client.wan `disabled` true -> false.
   wanActive = false;
 
-  # UNKNOWN until HT answers. Null dials directly on ether1: HT may want no tag,
-  # or the box may add it in bridge mode. With an id, the client dials over a
-  # VLAN interface on ether1.
+  # HT didn't know. Null dials directly on ether1: HT may want no tag, or the box
+  # may add it in bridge mode. With an id, the client dials over a VLAN interface
+  # on ether1. The cutover's scan decides: untagged, then 1203 (a forum's number
+  # for HT's VDSL), then 100 (its fibre).
   vlanId = null;
 
-  # UNCONFIRMED: PPPoE's usual 1492 (1500 minus its 8-byte header) until HT
-  # says otherwise.
+  # UNCONFIRMED, HT didn't know: PPPoE's usual 1492 (1500 minus its 8-byte
+  # header), which the forum gives too.
   mtu = "1492";
 
   useVlan = vlanId != null;
@@ -55,7 +56,7 @@ in
     };
   }
   // lib.optionalAttrs useVlan {
-    # Always on, unlike the client: the cutover scans it for a PPPoE server
+    # Always on, unlike the client, so it can be scanned for a PPPoE server
     # before `wanActive`. Without an address it carries nothing else.
     routeros_interface_vlan.wan = {
       name = "vlan-wan";

@@ -5588,19 +5588,37 @@ Longhorn by name. What it left for the cutover:
   (`routeros` in `modules/taghmata/tofunix.nix`) and
   [proven on the router](#before-a-cutover-day-is-set).
 
-**To ask HT:**
+**What HT said** on the phone (2026-12-28), and what is still a guess:
 
 | Question | Answer |
 |---|---|
-| Bridge mode | Possible on a call, their technician said |
+| Bridge mode, and undoing it | HT: each takes a phone call |
 | When is support open, how long does each switch take, can they undo it the same day? | UNKNOWN |
-| PPPoE login (goes in a var, never here), VLAN, MTU | UNKNOWN |
-| Which LAN port is bridged? | UNKNOWN |
-| Does the box keep serving DHCP or Wi-Fi in bridge mode? | UNKNOWN |
-| MAXtv in bridge mode: do its two boxes work behind our own router, and with which VLAN or multicast settings? | UNKNOWN |
-| If not: which of the HT box's ports carry TV, and does one of them work for the chillout room's box? | UNKNOWN |
+| PPPoE login (goes in a var, never here) | HT: given only during the call that turns on bridge mode |
+| VLAN for the internet | HT didn't know. **Guess:** none, else 1203 (priority 0) |
+| MTU | HT didn't know. **Guess:** 1492 |
+| Which LAN port is bridged? | HT: "probably the first". **Unconfirmed** |
+| Does the box keep serving DHCP or Wi-Fi in bridge mode? | HT: no, both go off |
+| MAXtv in bridge mode | HT: it "seems to connect to my router", no settings known. **Unconfirmed.** **Guess:** VLAN 1500 (priority 2), bridged, so not on the hAP's plain LAN ports |
+| Landline | There is none, so nothing to keep working |
 | Public address, or carrier NAT? | UNKNOWN |
 | Do the two Sercomm RP562BDT extenders still work? | UNKNOWN; probably not |
+
+The VLAN and MTU guesses are for HT's VDSL and come from a PC Ekspert forum
+thread on Croatian providers' settings, updated 2026-08-29. HT has not confirmed
+them. VLAN 100 is HT's fibre there, so it is only the last thing to try. Forum
+posts also show HT's DSL logins as `username@htnet-dsl`: if HT gives a username
+without that ending, ask whether it belongs to it.
+
+**The HT box's ports,** from a photo and the owner. Nothing else is cabled to it;
+the cable in Phone 1 leads nowhere.
+
+| Port | Today | On the cutover day |
+|---|---|---|
+| LAN 1 (also labelled WAN) | MAXtv box in the next room | free: its box moves to LAN 2 days before. Probably the bridged port, **unconfirmed**: goes to the hAP's ether1, only after HT confirms bridge mode |
+| LAN 2 | free | the next room's MAXtv box |
+| LAN 3 | powerline adapter: the whole homelab | its cable goes to the hAP's ether3 |
+| LAN 4 | the first MAXtv box | stays |
 
 **The switches,** in `modules/taghmata/_tofunix/network/`, all `false` today.
 The check refuses the LAN address together with ether1's DHCP client, and DHCP
@@ -5619,25 +5637,48 @@ back. It is removed only after the real cutover.
 
 ##### PPPoE, applied while off
 
-As soon as HT has given the login, days before the cutover, so that a value the
-router rejects shows up early:
+HT gives the login only on the day, so this is applied days earlier with a
+placeholder. A setting the router rejects then shows up early. `vlanId` stays
+null and `mtu` 1492.
 
-1. In `wan.nix`, set `vlanId` and `mtu` to HT's answers. Null means no VLAN.
-   If the MTU isn't 1492, also change the ping test in step 7 of the cutover
-   day: its size is the MTU minus 28.
-2. Generate the var, before the merge: without it every `tofunix.network` plan
-   fails, and the next deploy of a fabricator prompts for it. Copy the login to
-   the offline kit.
+1. **Right after the merge**, on master, generate the var. Without it every
+   `tofunix.network` plan fails, and the next deploy of terra, phobos or mars
+   prompts for it. Type `placeholder` at each prompt; it asks for the password
+   first, twice. clan commits the var. Then push.
 
    ```sh
    nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret
+   git push
    ```
-3. Plan. It must show 3 to add, 0 to change, 0 to destroy:
+2. Plan. It must show 3 to add, 0 to change, 0 to destroy:
    `routeros_ppp_profile.wan`, `routeros_interface_pppoe_client.wan`
-   (disabled) and `routeros_interface_list_member.wan_pppoe`. With a VLAN 4: also
-   `routeros_interface_vlan.wan`, which is on from the start, because the
-   cutover scans it before `wanActive`.
-4. Apply, then `plan` until "No changes".
+   (disabled) and `routeros_interface_list_member.wan_pppoe`.
+3. Apply, then `plan` until "No changes".
+4. **Prove on enginseer that the login can be changed without internet**, as on
+   the day. enginseer's cable is in the hAP and its Wi-Fi on the home network, so
+   without a default route it still reaches the router and the cluster (the state
+   is there). On master, at the root of the checkout:
+
+   ```sh
+   nix build --no-link --inputs-from . clan-core#clan-cli
+   nix build --no-link .#tofunix.network
+   sudo ip route del default            # repeat until the next line prints nothing
+   ip route show default
+   curl -m 5 https://1.1.1.1            # must fail
+   export NIX_CONFIG='substitute = false'
+   nix shell --offline --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret --regenerate
+   nix run --offline .#tofunix.network -- plan
+   nix run --offline .#tofunix.network -- apply
+   ```
+
+   Type `placeholder2` this time. The plan must show 0 to add, **1 to change**,
+   0 to destroy: `routeros_interface_pppoe_client.wan`, its `user` and
+   `password`, both hidden as sensitive. Then `unset NIX_CONFIG`, reconnect the
+   Wi-Fi to get the default route back, and push the var.
+
+   On phalanx (2026-12-28), in a throwaway clone with no network at all, both
+   the first generation and `--regenerate` took about 10 seconds, and neither
+   changed what `.#tofunix.network` builds. The plan was not tried there.
 
 The router's clock comes from MikroTik's cloud (`update-time: yes` in
 `/ip cloud print`, the default, not in tofu), so it doesn't need the HT box.
@@ -5690,11 +5731,11 @@ of the house keeps its internet, telephone and MAXtv.
 
    And the volumes at `https://longhorn.noosphere.uk`: the read-only login can't
    list them.
-3. Unplug the hAP's ether1, then the powerline adapter's cable at the HT box:
-   the whole homelab is behind it. No other cable may lead from the HT box or
+3. Unplug the hAP's ether1, then the powerline adapter's cable at the HT box
+   (its LAN 3): the whole homelab is behind it. No other cable may lead from the HT box or
    an extender to the homelab. ether1 stays empty until the way back.
-4. Connect the homelab to one of ether2 to ether5: the powerline adapter's
-   cable, with the hAP in its final place beside the HT box. (On 2026-12-27 the
+4. Connect the homelab to ether3: the powerline adapter's cable, with the hAP
+   in its final place beside the HT box. (On 2026-12-27 the
    hAP stood upstairs, on a cable from the cluster switch.)
 5. On enginseer, turn Wi-Fi off and add a LAN address on the cable, so that it
    reaches the state bucket:
@@ -5757,7 +5798,7 @@ reaches the state bucket and the router.
    nmcli radio wifi on
    ```
 4. Check that enginseer's is the only cable in ether2 to ether5. Only then
-   plug ether1 in, and the powerline adapter back into the HT box.
+   plug ether1 in, and the powerline adapter back into the HT box's LAN 3.
 5. Restart newt, and check that it has its routes: more than 0. After an
    outage it can reconnect with none.
 
@@ -5789,16 +5830,17 @@ plan shows only that client; apply, and `plan` until "No changes".
 All of these, on an earlier day:
 
 1. The rehearsal went well (2026-12-27: yes).
-2. `wan.nix` is merged and applied while off, and its login is in the offline
-   kit (docs/runbooks/bootstrap.md).
+2. `wan.nix` is merged and applied while off with the placeholder login, and
+   changing the login without internet is
+   [proven on enginseer](#pppoe-applied-while-off).
 3. **servitor has a tested path to the hAP's LAN**: through the hallway access
    point's wireless link, see [servitor](#servitor-before-the-cutover).
-4. HT has said where both MAXtv boxes go, and with which settings. If they work
-   behind our router but need a VLAN, an IGMP proxy or multicast firewall rules,
-   those are merged and applied while off, in a PR of their own: nothing
-   configures them today. If that isn't ready, the owner either postpones the
-   day or accepts being without MAXtv for a while.
-5. **The patched provider works on the real router** (2026-12-27: yes, both
+4. The next room's MAXtv box has moved from the HT box's LAN 1 to LAN 2, and
+   still plays there. That frees LAN 1, probably the bridged port.
+5. The owner accepts that MAXtv may be off for a while after the cutover
+   (2026-12-28: yes). HT knows no settings for it, and nothing on the hAP
+   carries TV today.
+6. **The patched provider works on the real router** (2026-12-27: yes, both
    applies went through). Repeat this if the provider changes before the day.
    With the hAP staged as before the rehearsal (ether1 on
    the HT side, enginseer in ether2), on enginseer, in a clean checkout of
@@ -5832,29 +5874,36 @@ sed -i 's/^  lanActive = false;/  lanActive = true;/' lan.nix && nix build --no-
 sed -i 's/^  dhcpActive = false;/  dhcpActive = true;/' dhcp.nix && nix build --no-link .#tofunix.network
 sed -i 's/^  wanActive = false;/  wanActive = true;/' wan.nix && nix build --no-link .#tofunix.network
 sed -i 's/^  wifiActive = false;/  wifiActive = true;/' wifi.nix && nix build --no-link .#tofunix.network
+# the same last two states, with the VLAN
+sed -i 's/^  vlanId = null;/  vlanId = 1203;/' wan.nix && nix build --no-link .#tofunix.network
+sed -i 's/^  wifiActive = true;/  wifiActive = false;/' wifi.nix && nix build --no-link .#tofunix.network
 git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
+nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 ```
 
 1. Call HT first: can they switch today, when, and until when can they undo
-   it? Keep a charged phone with mobile data and their number at hand.
+   it? The call that turns on bridge mode is also the only time they give the
+   login: have pen and paper ready. Keep a charged phone with mobile data and their number at hand.
 2. Repeat the rehearsal up to `dhcpActive`, with its checks except the two that
    need Wi-Fi (the laptop, and the rooms). **Leave `wifiActive` off:** the HT
    box's Wi-Fi stays on until bridge mode.
-3. **Nothing is plugged into the HT box's LAN ports**, except a MAXtv box that
-   HT says must stay there. Turn the extenders off. Have HT switch it to bridge
-   mode. The two MAXtv boxes, by HT's answer:
+3. **Nothing is plugged into the HT box's LAN ports** except the two MAXtv
+   boxes, in LAN 2 and LAN 4.
+   Turn the extenders off. Have HT switch it to bridge mode, and in the same
+   call:
+   - write the PPPoE login on paper, and read it back letter by letter. The
+     paper goes into the offline kit;
+   - ask once more for the port, the VLAN and the MTU.
 
-   | HT says | Box near the HT box | Chillout room's box |
-   |---|---|---|
-   | they work behind our router | the hAP's ether4 | its cable in the hAP's ether5 |
-   | TV must stay on the HT box | the HT box's TV port | its cable straight into the HT box's TV port |
-
-   In the second case the chillout room has no wired LAN for now, and **no
-   access point or switch of ours may be on that cable**: it would join the two
-   networks.
-4. Only once HT confirms it: connect the bridged port to ether1. The hAP stands
+   The MAXtv boxes stay in those two ports. If they have no TV there, leave them,
+   and [look for the TV VLAN](#access-points-and-maxtv-after-the-cutover) once the
+   internet works. The hAP's plain LAN ports probably won't work for TV. The chillout room has
+   no wired LAN meanwhile, and **no access point or switch of ours may be on
+   these cables**: it would join the two networks.
+4. Only once HT confirms it: connect the bridged port to ether1: LAN 1,
+   unless HT names another. The scan in the next step decides. The hAP stands
    beside the HT box, downstairs, so this is a short cable, and the powerline
-   adapter stays in the hAP's LAN port.
+   adapter stays in the hAP's ether3.
    `/ip address print where interface=ether1` must still be empty.
 5. Look for a PPPoE server, for about 30 seconds:
 
@@ -5862,12 +5911,41 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
    /interface pppoe-client scan ether1
    ```
 
-   One must appear. If none does, check bridge mode, the port and the VLAN
-   with HT before going on. If HT requires a VLAN, scan `vlan-wan` instead.
-   For comparison: on 2026-12-26, with the box in router mode, the scan found
-   nothing.
-6. `wanActive = true`, plan, apply. The PPPoE client must be connected with a
-   public address; 100.64.0.0/10 means carrier NAT:
+   One must appear. If none does, move the cable to LAN 3, free by then, and
+   scan again. LAN 2 and LAN 4 hold the TV boxes: unplug one before trying its
+   port, and put it back afterwards. Then try a VLAN by hand, 1203 first and 100 as the last
+   resort:
+
+   ```
+   /interface vlan add name=scan-vlan interface=ether1 vlan-id=1203
+   /interface pppoe-client scan scan-vlan
+   /interface vlan remove [find name=scan-vlan]
+   ```
+
+   **Always remove it**, or it is in the way of tofu's own. If a server answers
+   there, set that number as `vlanId` in `wan.nix`:
+   `sed -i 's/^  vlanId = null;/  vlanId = 1203;/' wan.nix`. If nothing answers
+   anywhere, check bridge mode with HT before going on.
+   100 isn't prebuilt, but it builds without internet too (tried 2026-12-28).
+   For comparison: on 2026-12-26, with the box in router mode, the scan on
+   ether1 found nothing.
+6. There is no internet, so first `export NIX_CONFIG='substitute = false'`. Put
+   the real login into the var, at the root of the checkout:
+
+   ```sh
+   nix shell --offline --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret --regenerate
+   ```
+
+   It asks for the password first, twice, then the username. Then
+   `wanActive = true`, plan, apply. Each plan shows 0 to destroy:
+
+   | `vlanId` | Plan |
+   |---|---|
+   | null | **1 to change**: `routeros_interface_pppoe_client.wan`, its `disabled`, `user` and `password` |
+   | 1203 or 100 | the same client, also its `interface`, and **1 to add**: `routeros_interface_vlan.wan` |
+
+   The PPPoE client must be connected with a public address; 100.64.0.0/10
+   means carrier NAT:
 
    ```
    /interface pppoe-client monitor pppoe-wan once
@@ -5876,9 +5954,11 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
 
    If a server answers but the login fails, wait a few minutes and read the
    log again before suspecting the login: HT may still hold the box's old
-   session.
+   session. A mistyped login is fixed the same way as it was entered; its plan
+   then changes only `user` and `password`.
 7. From phalanx: `ping 1.1.1.1`, `ping -M do -s 1464 1.1.1.1` (MTU 1492), and a
-   large HTTPS download. If only small pings answer, the MTU is wrong.
+   large HTTPS download. If only small pings answer, the MTU is wrong. With
+   another MTU, the ping's size is the MTU minus 28.
    Then check newt's routes, counted since it last connected (51 on
    2026-12-27):
 
@@ -5896,28 +5976,30 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
    |---|---|
    | the rehearsal's table, Wi-Fi checks included | as before |
    | `ping 192.168.1.13` (servitor), and print a page | works |
-   | both MAXtv boxes | live TV plays for a few minutes |
+   | both MAXtv boxes | live TV plays for a few minutes, or the outage is accepted |
    | `https://forge.ugalabugala.org` on a phone with mobile data | opens: newt reconnected |
    | Pangolin VPN on that phone | reaches a LAN service |
    | `wg show offsite-mon latest-handshakes` on servitor | recent; the watchdog needs up to 10 minutes |
    | 22, 443 and 8291 on the public address, from mobile data without VPN | no answer |
    | `/log print where message~"wan-in-drop"` | lines within minutes: the hAP is on the open internet |
 10. Remove the CI pause file first, or the PR's checks never run. Then commit
-    all four switches, open the PR and merge it. **An apply from a checkout
-    without them undoes the cutover.** Then merge #588 (the dashboard's router
+    all four switches, and `vlanId` if it changed, open the PR with the var's
+    commit and merge it. **An apply from a checkout without them undoes the
+    cutover.** Then merge #588 (the dashboard's router
     tile over https); if the cutover is undone later, revert it.
 
 *If PPPoE doesn't connect*, don't undo anything at once: the LAN and Wi-Fi work
 on the hAP without internet. Check the login, VLAN and port with HT. Only if
 they can't solve it in the agreed time: unplug ether1, have HT take the box out
 of bridge mode, and go back as in the rehearsal. `wanActive` goes to `false`
-in the same apply as the others: 6 to change, or 4 if Wi-Fi was never on.
+in the same apply as the others: 6 to change, or 4 if Wi-Fi was never on. Leave
+`vlanId` as it is, or the plan also removes the VLAN.
 
 Cables that moved go back too, or the hAP and the HT box end up on one LAN:
 
-- **Chillout room and the other MAXtv box:** out of the hAP together with the
-  homelab's cable (step 2 of going back), and into the HT box once it is out of
-  bridge mode.
+- **Chillout room and the other MAXtv box:** if they are in the hAP, out of it
+  together with the homelab's cable (step 2 of going back), and into the HT box
+  once it is out of bridge mode.
 - **servitor:** if it hangs off the hallway access point (option 1 below) or was
   paired (option 4), plug it back into the Magenta access point, and turn the
   hallway access point off. With a cable or powerline adapter (options 2 and 3)
@@ -6013,7 +6095,20 @@ network before it is set up.** The setup, in PRs of its own:
   `wifi2` stay as `wifi.nix` has them. The repeater's uplink is a station, which
   needs the name and passphrase on the repeater itself: open point for its PR.
 
-If TV must stay on the HT box, a TV VLAN can share the chillout cable: HT box's
+**If the HT box's other ports carry no TV** in bridge mode, look for it on the
+bridged port, with both MAXtv boxes on:
+
+```
+/tool sniffer quick interface=ether1 vlan-id=1500
+```
+
+Frames there mean that TV arrives tagged on ether1. Nothing there proves little:
+no TV box is asking on that cable. If it does arrive, the TV VLAN's PR bridges
+VLAN 1500 from ether1 to the TV ports, at layer 2 only, without an IGMP proxy
+unless a test shows it is needed. Not built yet. 1500 is the forum's number, not
+HT's.
+
+If TV works on the HT box's ports, a TV VLAN can share the chillout cable: HT box's
 TV port -> ether4 (untagged, TV VLAN) -> ether5 (LAN untagged, TV tagged) -> the
 access point -> one untagged TV port. The VLAN gets no address or DHCP server on
 our devices, and never shares an untagged port with the LAN: the HT box may
