@@ -107,6 +107,8 @@ in
           };
         };
         spec.priorityClassName = "best-effort-apps";
+        # The app never talks to the Kubernetes API (HOM-348).
+        spec.automountServiceAccountToken = false;
         spec.initContainers = [
           {
             name = "init-config";
@@ -186,6 +188,7 @@ in
             ];
 
             ports = [ { containerPort = 8080; } ];
+            readinessProbe.tcpSocket.port = 8080;
 
             # 7-day usage: memory p95 112 Mi but max 1.07 Gi (par2 repair/unpack
             # balloons during a download), CPU p90 0.0080 cores. Request keeps

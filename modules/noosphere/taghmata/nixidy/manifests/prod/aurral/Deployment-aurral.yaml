@@ -16,6 +16,7 @@ spec:
       labels:
         app: aurral
     spec:
+      automountServiceAccountToken: false
       containers:
         - env:
             - name: PUID
@@ -47,6 +48,10 @@ spec:
           name: aurral
           ports:
             - containerPort: 3001
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3001
           resources:
             requests:
               cpu: 70m

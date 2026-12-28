@@ -168,6 +168,8 @@ in
           };
         };
         spec.priorityClassName = "best-effort-apps";
+        # The app never talks to the Kubernetes API (HOM-348).
+        spec.automountServiceAccountToken = false;
         spec.initContainers = lib.mkIf isBazarr [
           {
             name = "patch-api-keys";
@@ -272,6 +274,15 @@ in
                 ];
 
               ports = [ { containerPort = port; } ];
+            }
+            # Bazarr only. The others roll over: with a readiness probe the old
+            # pod would keep running while the new one migrates the shared
+            # database. Give them `Recreate` first.
+            // lib.optionalAttrs isBazarr {
+              readinessProbe.httpGet = {
+                path = "/api/system/ping";
+                inherit port;
+              };
             }
             // lib.optionalAttrs (resources != null) {
               inherit resources;

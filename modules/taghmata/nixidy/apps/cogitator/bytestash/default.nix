@@ -49,7 +49,7 @@
               initialDelaySeconds = 120;
             };
             readinessProbe = {
-              initialDelaySecodns = 120;
+              initialDelaySeconds = 10;
             };
 
             ingress = {

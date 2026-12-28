@@ -61,6 +61,8 @@ in
         metadata = { inherit labels; };
 
         spec.priorityClassName = "best-effort-apps";
+        # The app never talks to the Kubernetes API (HOM-348).
+        spec.automountServiceAccountToken = false;
         spec.volumes = [
           {
             name = "config";
@@ -150,6 +152,10 @@ in
             envFrom = [ { secretRef.name = "aurral-oidc"; } ];
 
             ports = [ { containerPort = port; } ];
+            readinessProbe.httpGet = {
+              path = "/api/health";
+              inherit port;
+            };
 
             # 2026-12-10..28 (HOM-141): memory p99 330 Mi / max 655 Mi, CPU p90 0.066 cores.
             # Request keeps it out of BestEffort; no CPU limit.
