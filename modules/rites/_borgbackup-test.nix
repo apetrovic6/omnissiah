@@ -83,6 +83,7 @@ let
   extra = "/var/lib/svc-extra";
   stoppedStaging = "/var/lib/stopped-backup-staging";
   prom = "/var/lib/node-exporter-textfile/borgbackup-nas.prom";
+  repoProm = "/var/lib/node-exporter-textfile/borgbackup-repo-nas.prom";
   fabricatorProm = "/var/lib/node-exporter-textfile/etcd-snapshot-backup.prom";
   fabricatorBorgProm = "/var/lib/node-exporter-textfile/borgbackup-nas.prom";
   snapdir = "/var/lib/rancher/rke2/server/db/snapshots";
@@ -507,6 +508,14 @@ pkgs.testers.runNixOSTest {
           client.succeed("promtool check metrics < ${prom}")
           success = client.succeed("sed -n 's/^borgbackup_last_success_timestamp_seconds{[^}]*} //p' ${prom}").strip()
           assert success.isdigit(), metrics
+          # HOM-304: the repository stats collected on the client after the backup.
+          repo_metrics = client.succeed("cat ${repoProm}")
+          client.succeed("promtool check metrics < ${repoProm}")
+          assert 'borgbackup_repo_archives{borg_job="nas"} 2' in repo_metrics, repo_metrics
+          dedup = int(client.succeed("sed -n 's/^borgbackup_repo_deduplicated_size_bytes{[^}]*} //p' ${repoProm}").strip())
+          assert dedup > 0, repo_metrics
+          last_archive = client.succeed("sed -n 's/^borgbackup_repo_last_archive_timestamp_seconds{[^}]*} //p' ${repoProm}").strip()
+          assert last_archive.isdigit(), repo_metrics
 
       with subtest("restore: the staged copies are whole, live files are not in them"):
           archives = json.loads(client.succeed("borg-job-nas list --json"))["archives"]
@@ -542,6 +551,44 @@ pkgs.testers.runNixOSTest {
           for db in ${builtins.toJSON cerberusDatabases}:
               assert f'postgresql_backup_dump_ok{{database="{db}"}} 1' in pg_metrics, pg_metrics
           client.succeed("promtool check metrics < ${pgProm}")
+
+      with subtest("a failing or broken borg info leaves the job result and job metrics intact"):
+          # A `borg` wrapper that sabotages only `info` (delegating everything else to
+          # the real borg), prepended to the job's PATH. Two modes: `info` exits 1,
+          # and `info` prints broken JSON but exits 0 (a timeout could leave partial
+          # output). In both, the backup must still succeed and write
+          # borgbackup-nas.prom; only the repo stats are skipped (previous file kept)
+          # and the exit status is untouched. Placed after the restore subtest, whose
+          # archive-count assertion must not see these extra runs.
+          real_borg = "${pkgs.borgbackup}/bin/borg"
+          wrapper = (
+              "#!/bin/sh\n"
+              'for a in "$@"; do\n'
+              '  if [ "$a" = info ]; then\n'
+              '    if [ "$(cat /run/borg-sabotage/mode 2>/dev/null)" = broken ]; then\n'
+              "      printf 'not json'\n"
+              "      exit 0\n"
+              "    fi\n"
+              "    exit 1\n"
+              "  fi\n"
+              "done\n"
+              "exec " + real_borg + ' "$@"\n'
+          )
+          client.succeed("mkdir -p /run/borg-sabotage")
+          client.succeed("cat > /run/borg-sabotage/borg <<'EOF'\n" + wrapper + "EOF")
+          client.succeed("chmod +x /run/borg-sabotage/borg")
+          set_drop_in("Environment=PATH=/run/borg-sabotage:/run/current-system/sw/bin:${pkgs.borgbackup}/bin:${pkgs.openssh}/bin")
+          before_repo = client.succeed("cat ${repoProm}")
+          for mode in ["fail", "broken"]:
+              client.succeed(f"printf %s {mode} > /run/borg-sabotage/mode")
+              client.succeed("systemctl start --wait borgbackup-job-nas")
+              metrics = client.succeed("cat ${prom}")
+              assert 'borgbackup_last_exit_status{borg_job="nas"} 0' in metrics, (mode, metrics)
+              client.succeed("promtool check metrics < ${prom}")
+              assert client.succeed("cat ${repoProm}") == before_repo, f"repo stats changed although borg info was {mode}"
+              assert "borg repo stats" in client.succeed("journalctl -u borgbackup-job-nas --since -2min")
+          set_drop_in("")
+          client.succeed("rm -rf /run/borg-sabotage")
 
       with subtest("a file changing during the run makes borg warn, not fail"):
           client.systemctl("start svc-churn")

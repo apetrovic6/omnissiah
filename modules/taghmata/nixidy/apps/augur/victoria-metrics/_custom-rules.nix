@@ -1336,6 +1336,68 @@ in
             }
           ];
         }
+        {
+          # HOM-304: per-repository stats, collected on each client right after a
+          # good backup (modules/rites/_borgbackup-client.nix) because only the
+          # client holds the repokey. The textfile is scraped continuously, so the
+          # series are continuous and `offset 2d` reads the value two days ago; for
+          # a repository younger than two days the offset side is empty and the
+          # comparison yields nothing, so the initial seed does not page. The
+          # deduplicated size is that of the archives borg lists: it falls when prune
+          # removes archives, while the repository on the NAS does not shrink until
+          # it is compacted. Growth thresholds sit far above the normal growth in
+          # "Growth and compaction".
+          name = "backups.repo";
+          rules =
+            let
+              gib = 1024 * 1024 * 1024;
+              size = host: "borgbackup_repo_deduplicated_size_bytes{${clientJob host}}";
+              count = host: "borgbackup_repo_archives{${clientJob host}}";
+            in
+            map (host: {
+              alert = "BorgRepoGrowingFast";
+              expr = "${size host} - (${size host} offset 2d) > ${toString (5 * gib)}";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "${host}'s borg repository grew unusually fast";
+                description = "The deduplicated size of ${host}'s borg repository grew by more than 5 GiB in two days. Something big entered a backup: a new large state folder, a dump that stopped deduplicating, or logs. Normal growth is well under 1 GiB a day (${restore}, \"Growth and compaction\"). Check what the newest archives added with `borg-job-nas list` and `journalctl -u borgbackup-job-nas` on ${host}.";
+              };
+            }) clientNames
+            ++ map (host: {
+              alert = "BorgRepoShrinking";
+              # A collapse, not routine retention: more than half of the size two days
+              # ago gone AND more than 1 GiB. The deduplicated size falls as prune
+              # removes archives, so a small drop is normal.
+              expr = "((${size host} offset 2d) - ${size host} > (${size host} offset 2d) / 2) and ((${size host} offset 2d) - ${size host} > ${toString (1 * gib)})";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "${host}'s borg repository size collapsed";
+                description = "More than half of the deduplicated size of the archives borg lists on ${host} disappeared in two days (and more than 1 GiB). This size falls when prune removes archives, so routine retention only drops a little; a collapse means most archives were removed, a mass prune or delete. The repository on the NAS does not shrink until it is compacted. Compare `borg-job-nas list` on ${host} with what retention should keep and read the NAS transactions log and snapshots before touching anything (${restore}, \"Growth and compaction\").";
+              };
+            }) clientNames
+            ++ map (host: {
+              alert = "BorgRepoArchiveCountFalling";
+              expr = "(${count host} offset 2d) - ${count host} > 5";
+              "for" = "1h";
+              labels = phoneWarn;
+              annotations = {
+                summary = "${host}'s borg repository lost archives";
+                description = "${host}'s borg repository has more than 5 fewer archives than two days ago, beyond normal retention churn. A deliberate `borg delete` plus prune can look routine in the transactions log. Compare `borg-job-nas list` on ${host} with what retention should keep and check the NAS snapshots (${restore}, \"Growth and compaction\").";
+              };
+            }) clientNames
+            ++ map (host: {
+              alert = "BorgRepoStatsStale";
+              expr = "borgbackup_last_success_timestamp_seconds{${clientJob host}} - borgbackup_repo_last_archive_timestamp_seconds{${clientJob host}} > ${toString (2 * 86400)}";
+              "for" = "30m";
+              labels = phoneWarn;
+              annotations = {
+                summary = "${host}'s borg repository stats stopped being collected";
+                description = "The newest archive in ${host}'s repository metrics is more than 2 days older than its last successful backup, so the per-repository stats stopped being collected although backups still succeed: `borg info`/`borg list` in the job's postHook keep failing (a held lock, a cache or key problem). The size and history panels for ${host} are stale. Check `journalctl -u borgbackup-job-nas | grep 'borg repo stats'` on ${host}. See ${restore}.";
+              };
+            }) clientNames;
+        }
       ];
     };
 

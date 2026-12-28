@@ -381,6 +381,11 @@
           plexamp
           bitwarden-desktop
 
+          # Borg GUI (HOM-304) for browsing/restoring the NAS backups read-only.
+          # Package only: no repository, key or passphrase is configured here. See
+          # docs/manual.md "Backups" > "Browsing with Vorta" before adding a repo.
+          vorta
+
           wiremix
 
           virt-manager
