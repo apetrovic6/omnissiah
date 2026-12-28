@@ -30,6 +30,8 @@
               spec = {
                 inherit (pve2Pool) tolerations affinity;
                 priorityClassName = "best-effort-apps";
+                # The app never talks to the Kubernetes API (HOM-348).
+                automountServiceAccountToken = false;
                 containers = [
                   {
                     name = "excalidraw";
@@ -43,6 +45,11 @@
                         protocol = "TCP";
                       }
                     ];
+
+                    readinessProbe.httpGet = {
+                      path = "/";
+                      port = "http";
+                    };
 
                     # 7-day usage: memory p95 11.9 Mi / max 11.9 Mi, CPU p90
                     # 0.0004 cores. Request keeps it out of BestEffort.

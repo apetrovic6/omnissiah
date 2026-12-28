@@ -47,6 +47,8 @@
               metadata = { inherit labels; };
               spec = {
                 priorityClassName = "best-effort-apps";
+                # The app never talks to the Kubernetes API (HOM-348).
+                automountServiceAccountToken = false;
                 volumes = [
                   {
                     name = "searxng";
@@ -59,6 +61,10 @@
                     name = "searxng";
                     image = "docker.io/searxng/searxng:2026.12.20-a2522c85b@sha256:28f72cb4c9b3c6d3e9cf597c76ffb73dbb29d17af5bf666a99d8dae41fe06774";
                     ports = [ { containerPort = 8080; } ];
+                    readinessProbe.httpGet = {
+                      path = "/healthz";
+                      port = 8080;
+                    };
                     volumeMounts = [
                       {
                         name = "searxng";
