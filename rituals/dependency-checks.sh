@@ -11,7 +11,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 git diff --no-renames --name-only -z "$base" HEAD -- flake.lock "$nixidy" "$manifests" \
-  machines/phalanx/vllm.nix machines/cerberus/nopresh.nix \
+  services/figcraft machines/phalanx/vllm.nix machines/cerberus/nopresh.nix \
   modules/taghmata/tofunix.nix .terraform.lock.hcl >"$scratch/paths"
 
 drift=0
@@ -30,6 +30,8 @@ while IFS= read -r -d '' path; do
     "$nixidy"/*.md) ;;
     "$nixidy"/apps/enginarium/nixkube/*) drift=1; nixkube=1 ;;
     "$nixidy"/*) drift=1 ;;
+    # The render names this package's store path (nixkube).
+    services/figcraft/*) drift=1 ;;
     machines/phalanx/vllm.nix) images+=(--host phalanx) ;;
     machines/cerberus/nopresh.nix) images+=(--host cerberus) ;;
     modules/taghmata/tofunix.nix | .terraform.lock.hcl) tofu=1 ;;

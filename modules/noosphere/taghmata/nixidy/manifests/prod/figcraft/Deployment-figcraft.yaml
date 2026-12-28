@@ -19,7 +19,12 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: zot.noosphere.uk/homelab/figcraft-server@sha256:d8deb062d1cc6e4ce5ab92aff59eae746f8578f36e6f3276cada03c40086f457
+        - args:
+            - --config
+            - /etc/figcraft/server.toml
+          command:
+            - /nix/store/91q8a9lsv6ggiyr0lrkwcj30qx1dagdj-figcraft-server-0.20.0/bin/figcraft-server
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
           livenessProbe:
             httpGet:
               path: /healthz
@@ -55,6 +60,12 @@ spec:
               readOnly: true
             - mountPath: /data
               name: data
+            - mountPath: /nix
+              name: nix
+              readOnly: true
+              subPath: nix
+      nodeSelector:
+        kubernetes.io/hostname: luna
       securityContext:
         fsGroup: 65532
         runAsGroup: 65532
@@ -69,3 +80,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: figcraft-data
+        - csi:
+            driver: nixkube
+            readOnly: true
+            volumeAttributes:
+              x86_64-linux: /nix/store/91q8a9lsv6ggiyr0lrkwcj30qx1dagdj-figcraft-server-0.20.0
+          name: nix

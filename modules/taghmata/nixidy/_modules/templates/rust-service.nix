@@ -36,6 +36,7 @@ let
     ;
   uid = 10001;
   reloaderHelpers = import ../reloader.nix { inherit lib; };
+  nixkube = import ../nixkube.nix;
 in
 {
   templates.rust-service = {
@@ -158,14 +159,13 @@ in
 
         node = mkOption {
           type = types.str;
-          default = "luna";
+          default = nixkube.node;
           description = "The node that runs nixkube (`apps/enginarium/nixkube`); the pod is pinned to it.";
         };
 
         image = mkOption {
           type = types.str;
-          # scratch 1.0.2, the digest the vendored nixkube render pins (apps/enginarium/nixkube).
-          default = "ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf";
+          default = nixkube.scratchImage;
           description = "nixkube's scratch image: an empty root with /etc, /tmp, /proc and the like.";
         };
 
@@ -229,9 +229,7 @@ in
         # nixkube (HOM-229): the package from the store, under the scratch image.
         nk = cfg.nixkube;
         onNixkube = nk.package != null;
-        # The path only: a render must not build or fetch the package. nixkube's node fetches it
-        # from ncps when the pod starts.
-        storePath = drv: builtins.unsafeDiscardStringContext (toString drv);
+        inherit (nixkube) storePath;
         package = storePath nk.package;
         program = if onNixkube then "${package}/bin/${cfg.binary}" else "/bin/${cfg.binary}";
         configDir = "/etc/${name}";
@@ -242,13 +240,6 @@ in
           passwd = "app:x:${toString uid}:${toString uid}:app:/nonexistent:/sbin/nologin\n";
           group = "app:x:${toString uid}:\n";
           "${cfg.binary}.toml" = builtins.readFile nk.baseConfig;
-        };
-        nixMount = {
-          name = "nix";
-          mountPath = "/nix";
-          # The volume has the store in its `nix` directory (nixkube docs/guides/csi.md).
-          subPath = "nix";
-          readOnly = true;
         };
         etcMounts = [
           {
@@ -270,7 +261,7 @@ in
             readOnly = true;
           }
         ];
-        nixkubeMounts = optional onNixkube nixMount ++ lib.optionals onNixkube etcMounts;
+        nixkubeMounts = optional onNixkube nixkube.mount ++ lib.optionals onNixkube etcMounts;
         nixkubeEnv = optionalAttrs onNixkube (
           {
             APP_CONFIG_DIR = configDir;
@@ -442,14 +433,7 @@ in
                   ]
                   ++ secretVolumes
                   ++ lib.optionals onNixkube [
-                    {
-                      name = "nix";
-                      csi = {
-                        driver = "nixkube";
-                        readOnly = true;
-                        volumeAttributes.x86_64-linux = package;
-                      };
-                    }
+                    (nixkube.volume nk.package)
                     {
                       name = "nixkube-etc";
                       configMap = {

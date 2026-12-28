@@ -4427,9 +4427,10 @@ CLI in the VM test, not with the plugin). The admin-assisted first device in
 
 FigCraft is a self-hosted Figma clone: the desktop app plus a collaboration
 server that stores files and runs live sessions. The server
-(`apps/cogitator/figcraft`, image from upstream's release binary, built by
-`nix build .#figcraft-server-image` and pushed to **Zot**, not Harbor) runs one
-pod in namespace `figcraft` with a 5 Gi Longhorn volume at `/data`.
+(`apps/cogitator/figcraft`, upstream's release binary, `nix build
+.#figcraft-server`) runs one pod in namespace `figcraft` with a 5 Gi Longhorn
+volume at `/data`. The pod runs from the Nix store through nixkube, on luna only
+("nixkube (HOM-229)" below); the Zot image is the rollback.
 
 - **Server:** `https://figcraft.noosphere.uk`, INTERNAL ONLY, exactly like
   excalidraw/obsidian: LAN Traefik, Blocky maps noosphere.uk to the Traefik
@@ -4445,7 +4446,7 @@ pod in namespace `figcraft` with a 5 Gi Longhorn volume at `/data`.
   `trusted_proxy 10.42.0.0/16` (the pod CIDR, so only Traefik's X-Forwarded-For
   is believed) and `open_publish = false`.
 
-**Build and push the image** (Zot is LAN-only; `ci` is the zot-push-auth push
+**Build and push the rollback image** (Zot is LAN-only; `ci` is the zot-push-auth push
 user, its password read from the clan var, never written down):
 
 ```sh
@@ -4480,10 +4481,15 @@ sharing with join codes needs the key in the address, under
 **Share ▸ Advanced ▸ Publish to another server…**).
 
 **Upgrade:** the app and server must move together (weekly upstream releases; the
-data directory needs no migration). Bump `version` in `services/figcraft/package.nix`,
-rebuild, push the new tag, update the pinned `digest` in
-`apps/cogitator/figcraft/default.nix`, and update the desktop apps at the same
-time.
+data directory needs no migration).
+1. Bump `version` and `hash` in `services/figcraft/package.nix`, and run
+   `nix run .#render-prod`: the render names the package's store path. The PR
+   dependency checks fail on a stale one.
+2. To avoid downtime, put the closure in ncps before the merge ("figcraft runs
+   from it" under "nixkube (HOM-229)").
+3. Merge, and update the desktop apps at the same time.
+4. For a rollback image of the new version, push the new tag and update the
+   pinned `digest` in `apps/cogitator/figcraft/default.nix`.
 
 ### nixkube (HOM-229)
 
@@ -4609,6 +4615,41 @@ kubectl --context taghmata-ro -n pilot get pods -o wide        # on luna, 1/1
 kubectl --context taghmata-ro -n pilot get events --sort-by=.lastTimestamp | tail
 curl -fsS https://pilot.noosphere.uk/readyz
 ```
+
+**figcraft runs from it** (`apps/cogitator/figcraft`), as
+`self.packages.x86_64-linux.figcraft-server`. It shares the volume, mount, node
+and scratch image with the rust-service template (`_modules/nixkube.nix`). Only
+the command had to be supplied: the image sets no environment, passwd entry,
+CA roots or `/tmp`.
+- **Rollout:** the pod restarts on a version bump, and on any move of the root
+  `nixpkgs` that changes its build inputs (glibc, stdenv), so on some of the
+  Machines cron's lock PRs. The image pinned by digest never did that. A restart
+  ends live sessions; the server saves open files when it stops.
+- **ncps:** luna's toplevel carries the closure (`system.extraDependencies` in
+  `machines/luna/configuration.nix`), only so that the Machines runs build and
+  upload it. Luna needs no deploy for it. The cron's run uploads before its
+  lock PR is merged. A hand-made bump is uploaded only by the Machines run
+  **after** the merge, since omnissiah's PR runs are untrusted and upload nothing.
+- **Closure missing:** the pod waits in ContainerCreating with the events
+  `NixBuild` and `FailedMount`, and starts by itself once ncps has the path.
+  Unlike pilot, **FigCraft is down meanwhile**: the Deployment is Recreate
+  (ReadWriteOnce volume, LOCK file), so the old pod is already gone. To avoid
+  that, copy the closure before merging. Run the `nix copy` block above on the
+  CI dispatcher host, with `paths` from a build of the pull request:
+
+  ```sh
+  paths=$(nix build --no-link --print-out-paths \
+    "git+https://forge.ugalabugala.org/manjo/omnissiah?ref=refs/pull/<N>/head#figcraft-server")
+  ```
+- **luna down:** Longhorn detaches the volume, but the pod cannot run anywhere
+  else and stays Pending until luna is back.
+- **ncps down:** a restart needs no cache while the closure is still in luna's
+  nixkube store. A volume's GC root keeps it; after the pod is gone, nixkube's
+  collector deletes it, every 30 to 60 minutes. Read from the documentation and
+  code, not tested.
+- **Rollback:** in the app, remove the lines marked `nixkube`, set
+  `inherit image;`, and re-render. The digest is in Zot, and the data is the same
+  volume with the same uid.
 
 **Bump:**
 1. Read the changelog's "Not released" section between the two commits. It

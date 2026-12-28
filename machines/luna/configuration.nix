@@ -1,6 +1,12 @@
 { self, ... }: {
   imports = [ self.nixosModules.taghmata-node ];
 
+  # Nothing on luna's own system uses this. FigCraft's pod runs it through
+  # nixkube, which fetches it from ncps, and being part of this toplevel is
+  # what gets it there: the Machines runs build luna and upload what they
+  # built. docs/manual.md "nixkube (HOM-229)".
+  system.extraDependencies = [ self.packages.x86_64-linux.figcraft-server ];
+
   services.imperium.forgejoEphemeral.nodeMemory = 3;
 
   # No kube-reserved yet: luna's pods' working set was 8.9-9.8 GiB with its
