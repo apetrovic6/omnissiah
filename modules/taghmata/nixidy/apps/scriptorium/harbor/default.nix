@@ -291,11 +291,26 @@
                 memory = "48Mi";
               };
 
+              # HOM-77 PR 3b: platform (Never) on every Harbor component.
+              # Chart 1.20.0 per-component priorityClassName; redis/database
+              # nest it under .internal. database is external (CNPG), so only
+              # redis.internal is set. core's is inside its let-block below.
+              # Merge with CI idle.
+              jobservice.priorityClassName = "platform";
+              registry.priorityClassName = "platform";
+              nginx.priorityClassName = "platform";
+              portal.priorityClassName = "platform";
+              exporter.priorityClassName = "platform";
+              trivy.priorityClassName = "platform";
+              redis.internal.priorityClassName = "platform";
+
               core =
                 let
                   harborCoreSecret = "harbor-core-secret";
                 in
                 {
+                  # HOM-77 PR 3b: platform (Never); chart 1.20.0 core.priorityClassName.
+                  priorityClassName = "platform";
                   # mem p95 97.3 Mi / max 97.3 Mi, cpu p90 0.0091
                   resources.requests = {
                     cpu = "10m";

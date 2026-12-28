@@ -98,6 +98,7 @@ spec:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         runAsUser: 10000

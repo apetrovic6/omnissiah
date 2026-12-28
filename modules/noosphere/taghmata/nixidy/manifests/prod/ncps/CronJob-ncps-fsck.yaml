@@ -65,6 +65,7 @@ spec:
                   subPath: config.yaml
                 - mountPath: /tmp/ncps
                   name: tmp
+          priorityClassName: platform
           restartPolicy: OnFailure
           securityContext:
             fsGroup: 1000

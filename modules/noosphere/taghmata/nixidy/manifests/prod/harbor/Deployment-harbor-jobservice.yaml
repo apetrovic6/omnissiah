@@ -112,6 +112,7 @@ spec:
               subPath: config.yml
             - mountPath: /var/log/jobs
               name: job-logs
+      priorityClassName: platform
       securityContext:
         fsGroup: 10000
         runAsUser: 10000

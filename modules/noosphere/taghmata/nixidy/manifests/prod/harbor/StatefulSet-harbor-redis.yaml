@@ -75,6 +75,7 @@ spec:
           volumeMounts:
             - mountPath: /var/lib/redis
               name: data
+      priorityClassName: platform
       securityContext:
         fsGroup: 999
         runAsUser: 999
