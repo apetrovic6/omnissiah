@@ -3031,8 +3031,8 @@ and `garage key delete --yes <id>` by hand.
 **Adding a new native key from scratch.** A brand-new key has no app Secret to import from and no
 access key ID yet, so declare it with `importKey = false` and no `accessKeyId`. The operator mints
 the key and writes the Secret into `secret.namespace`. Once the GarageKey is Ready, add
-`accessKeyId` (its public ID) and drop the `importKey = false` line: the key now imports its
-credentials and carries the fence.
+`accessKeyId` (its public ID), which adds the fence, and keep `importKey = false`: the operator
+rejects adding `importKey` after creation.
 
 **Disaster recovery onto a fresh cluster.** A native key's import runs only while its
 `status.accessKeyId` is empty, and it rejects a fence that disagrees with the imported ID. So for the
@@ -4510,8 +4510,8 @@ KitchenOwl is the shared shopping list, with Android and iOS apps.
   that node is lost, restore from the bucket. Pictures are on the
   `kitchenowl-data` Longhorn claim (daily snapshot and NAS backup). The weekly
   restore tests don't cover it yet.
-- **Backup key:** the operator mints it. After the first sync, record its ID as
-  `accessKeyId` in the app, which adds the deletion fence ("Garage keys").
+- **Backup key:** minted by the operator, and fenced against deletion ("Garage
+  keys").
 - **Secrets:** OpenTofu writes `kitchenowl-oidc`. `kitchenowl-secret` (clan var)
   signs the login tokens: regenerating it logs everyone out.
 
