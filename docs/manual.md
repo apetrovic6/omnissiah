@@ -5155,6 +5155,28 @@ s=$(nix run .#tofunix -- output -raw forgejo_nix_client_secret) && [ -n "$s" ] \
 Then deploy cerberus. Changed credentials restart Forgejo, which updates the
 "Pocket ID" login source before serving requests. No manual restart is needed.
 
+### State key (HOM-98)
+
+The key that will encrypt the estate's OpenTofu state is the shared var
+`tofunix-state-key`, encrypted to the owner's post-quantum recipient only
+(`modules/cartographa/_owner-age-pq.nix`). Nothing uses it yet; a later PR
+encrypts the state with it.
+
+Generate it once, on an up-to-date master, and push it before any
+`clan machines update`: a deploy generates a missing var by itself, in whatever
+checkout it runs from.
+
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-state-key
+git push
+```
+
+clan commits the var. Only the `AGE-SECRET-KEY-PQ-1…` identity in
+`~/.config/sops/age/keys.txt` decrypts it, so that identity must also be in the
+offline kit (`docs/runbooks/bootstrap.md`). Once the state is encrypted, losing
+this key loses the state: never `--regenerate` it, and never generate a second
+one in another checkout.
+
 ### Pocket ID users
 
 `pharos/default.nix` declares every Pocket ID user as `pocketid_user.<key>`;
