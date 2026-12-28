@@ -145,6 +145,17 @@
                         name = "DB_DRIVER";
                         value = "postgresql";
                       }
+                      # uWSGI drops requests whose headers pass 4 KiB, and Traefik
+                      # answers 502. The browser also sends every cookie set for
+                      # ${domain}, which can be more than that.
+                      {
+                        name = "UWSGI_BUFFER_SIZE";
+                        value = "32768";
+                      }
+                      {
+                        name = "UWSGI_HTTP_BUFFER_SIZE";
+                        value = "32768";
+                      }
                       # CNPG's Secret for the database `app` and its owner.
                       (fromSecret "DB_HOST" "${dbCluster}-app" "host")
                       (fromSecret "DB_PORT" "${dbCluster}-app" "port")

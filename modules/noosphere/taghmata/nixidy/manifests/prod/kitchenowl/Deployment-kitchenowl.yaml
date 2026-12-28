@@ -30,6 +30,10 @@ spec:
               value: "false"
             - name: DB_DRIVER
               value: postgresql
+            - name: UWSGI_BUFFER_SIZE
+              value: "32768"
+            - name: UWSGI_HTTP_BUFFER_SIZE
+              value: "32768"
             - name: DB_HOST
               valueFrom:
                 secretKeyRef:
