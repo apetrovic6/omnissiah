@@ -26,7 +26,9 @@ spec:
     forceFlushAuthKey: file:///etc/vm/snapshot-auth/key
     forceMergeAuthKey: file:///etc/vm/snapshot-auth/key
     loggerFormat: json
+    memory.allowedPercent: "40"
     pprofAuthKey: file:///etc/vm/snapshot-auth/key
+    search.maxMemoryPerQuery: 128MiB
     search.resetCacheAuthKey: file:///etc/vm/snapshot-auth/key
     snapshotAuthKey: file:///etc/vm/snapshot-auth/key
     storage.minFreeDiskSpaceBytes: 5GiB
@@ -42,10 +44,10 @@ spec:
   resources:
     limits:
       cpu: 1000m
-      memory: 2Gi
+      memory: 3Gi
     requests:
       cpu: 150m
-      memory: 1280Mi
+      memory: 1536Mi
   retentionPeriod: 30d
   securityContext:
     fsGroup: 1000

@@ -559,18 +559,26 @@
               affinity = luciusAffinity;
               tolerations = luciusTolerations;
               resources = {
-                # Peaks at 1.1Gi (2026-12-10..12, HOM-141 KRR run 1): the request
-                # covers the peak, the limit leaves room for merges and restarts.
+                # 2026-12-10..28 (HOM-141): p95 1518Mi, p99 1749Mi, max 2011Mi.
+                # On 12-28 long subqueries filled the old 2Gi limit and it
+                # stopped answering for 6 minutes.
                 requests = {
                   cpu = "150m";
-                  memory = "1280Mi";
+                  memory = "1536Mi";
                 };
                 limits = {
                   cpu = "1000m";
-                  memory = "2Gi";
+                  memory = "3Gi";
                 };
               };
               extraArgs = {
+                # Caches size themselves from the limit (default 60 %). 40 % of
+                # 3Gi is what they had at 2Gi, so the extra GiB stays free.
+                "memory.allowedPercent" = "40";
+                # Estimated from a query's output (series x points), not from
+                # the samples it reads. A query over it fails with an error.
+                # Rules need about 1MiB.
+                "search.maxMemoryPerQuery" = "128MiB";
                 "storage.minFreeDiskSpaceBytes" = "5GiB";
                 loggerFormat = "json";
                 snapshotAuthKey = snapshotAuthKeyFile;
@@ -837,7 +845,8 @@
                   memory = "320Mi";
                 };
                 limits = {
-                  cpu = "500m";
+                  # 500m throttled 18 % of periods, 67 % in the worst hour (HOM-141).
+                  cpu = "1000m";
                   memory = "768Mi";
                 };
               };

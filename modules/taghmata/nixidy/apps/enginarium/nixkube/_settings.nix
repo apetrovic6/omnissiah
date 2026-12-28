@@ -78,8 +78,12 @@ in
     DaemonSet.nix-node.spec.template.spec = {
       nodeSelector = luna;
       containers = lib.mkNamedList {
-        nix-node.env = lib.mkNamedList {
-          NRI_ENABLED.value = lib.mkForce "false";
+        nix-node = {
+          env = lib.mkNamedList {
+            NRI_ENABLED.value = lib.mkForce "false";
+          };
+          # p99 299Mi over its first 3 days (HOM-141); nixkube asks 128Mi.
+          resources.requests.memory = lib.mkForce "320Mi";
         };
       };
     };
