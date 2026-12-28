@@ -23,7 +23,7 @@ spec:
               service:
                 name: tautulli
                 port:
-                  number: 8181
+                  number: 80
             path: /
             pathType: Prefix
   tls:

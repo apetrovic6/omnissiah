@@ -4819,7 +4819,7 @@ Radarr and Sonarr. `apps/munitorum/yarr/_maintainerr`, namespace `yarr`,
 3. Settings ▸ Radarr and Sonarr: both are already there. Press Test Connection
    on each.
 4. Optional, for watch history: Tautulli,
-   `http://tautulli.yarr.svc.cluster.local:8181`.
+   `http://tautulli.yarr.svc.cluster.local`.
 
 Don't use the `*.noosphere.uk` names: those go through Traefik.
 
