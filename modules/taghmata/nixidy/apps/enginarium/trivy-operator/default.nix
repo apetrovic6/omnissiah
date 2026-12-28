@@ -222,7 +222,8 @@
                                 };
                                 limits = {
                                   cpu = "500m";
-                                  memory = "256Mi";
+                                  # 210Mi peak; downloads fill the page cache (HOM-141).
+                                  memory = "512Mi";
                                 };
                               };
                               securityContext = {

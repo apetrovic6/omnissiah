@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    ekn.dev/manifest-hash: sha256:b32a88180194c55bd10b3344f6dad434be67067b4bcb975fb96a428e5a8247af
+    ekn.dev/manifest-hash: sha256:b49b180af3d4f09b6233d5ef3a4a5013b2eaef575203e08be47ca22feb56cdce
     nixkube/discard: "true"
   labels:
     app.kubernetes.io/component: node
@@ -178,7 +178,7 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 128Mi
+              memory: 320Mi
           securityContext:
             privileged: true
           volumeMounts:

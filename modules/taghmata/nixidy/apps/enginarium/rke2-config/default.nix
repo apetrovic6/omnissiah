@@ -134,6 +134,11 @@
               namespace: kube-system
             spec:
               valuesContent: |-
+                # The chart's 128Mi limit left little room: 95Mi peak (HOM-141).
+                # The other chart defaults (100m CPU, 128Mi request) stay.
+                resources:
+                  limits:
+                    memory: 256Mi
                 # Keep one of the two CoreDNS replicas up during drains (HOM-77).
                 # rke2-coredns 1.50.804 emits spec straight from this map
                 # (templates/poddisruptionbudget.yaml), so no `enabled` key.

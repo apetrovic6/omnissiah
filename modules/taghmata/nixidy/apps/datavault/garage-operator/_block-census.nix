@@ -96,8 +96,8 @@ let
             };
             # 128Mi OOM-killed garage-main's luna pod 55 times after the 2026-12-10 reboot
             # (a cold pass charges the walked dentries and inodes to the pod), and 256Mi
-            # again on 2026-12-11 (251Mi peak; HOM-141 KRR run 1).
-            limits.memory = "512Mi";
+            # again on 2026-12-11 (251Mi peak; HOM-141 KRR run 1). 504Mi peak on 2026-12-16.
+            limits.memory = "768Mi";
           };
           volumeMounts = [
             {

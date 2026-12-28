@@ -68,7 +68,11 @@
               # With CPU requests at 97-99% on every node (2026-12-11) that 500m kept
               # a pinned Postgres replica from scheduling. Limit unchanged (1 CPU).
               chrome = {
-                containers.chrome.resources.requests.cpu = "25m";
+                # Memory: median 293Mi (2026-12-10..28, HOM-141); the chart asks 100Mi.
+                containers.chrome.resources.requests = {
+                  cpu = "25m";
+                  memory = "320Mi";
+                };
                 pod = {
                   inherit (pve2Pool) tolerations affinity;
                   priorityClassName = "best-effort-apps";
