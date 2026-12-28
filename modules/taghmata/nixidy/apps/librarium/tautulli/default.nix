@@ -7,7 +7,8 @@
       ...
     }:
     let
-      namespace = "tautulli";
+      # With the other media apps. The seerr app ships the Namespace.
+      namespace = "yarr";
       host = "tautulli.${config.noosphere.domain}";
       port = 8181;
       plexHost = cartographa.hosts.cerberus.ip;
@@ -19,7 +20,6 @@
     {
       applications.tautulli = {
         inherit namespace;
-        createNamespace = true;
         syncPolicy.syncOptions.serverSideApply = true;
 
         resources.persistentVolumeClaims.tautulli-config = {
@@ -27,6 +27,9 @@
           spec = {
             accessModes = [ "ReadWriteOnce" ];
             storageClassName = "longhorn";
+            # The volume from the old tautulli namespace. Named, so that a claim
+            # that can't have it stays Pending instead of getting an empty one.
+            volumeName = "pvc-e955f465-f94e-4ee9-a56b-6f93e7780ed5";
             resources.requests.storage = "5Gi";
           };
         };

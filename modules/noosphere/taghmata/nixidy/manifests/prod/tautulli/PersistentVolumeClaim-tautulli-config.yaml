@@ -4,7 +4,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
   name: tautulli-config
-  namespace: tautulli
+  namespace: yarr
 spec:
   accessModes:
     - ReadWriteOnce
@@ -12,3 +12,4 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: longhorn
+  volumeName: pvc-e955f465-f94e-4ee9-a56b-6f93e7780ed5
