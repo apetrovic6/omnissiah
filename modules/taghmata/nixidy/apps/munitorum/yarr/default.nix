@@ -41,10 +41,10 @@
           # Lower case here and upper case on the others. Kept as deployed: the
           # variable names are part of the rendered Deployment.
           envPrefix = "radarr";
-          # 7-day usage: memory p95 380 Mi / max 473 Mi, CPU p90 0.114 cores.
+          # 2026-12-10..28 (HOM-141): memory p99 338 Mi / max 472 Mi, CPU p90 0.114 cores.
           resources = {
             requests.cpu = "120m";
-            requests.memory = "448Mi";
+            requests.memory = "352Mi";
           };
         })
         (arr {
@@ -102,12 +102,13 @@
           #
           # No memory request before HOM-141: scoring counted bazarr as
           # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
-          # max + 15 %, CPU = p95): 326Mi / 211m -> 384Mi / 225m. The CPU
+          # max + 15 %, CPU = p95): 326Mi / 211m -> 384Mi / 225m; memory now
+          # 288Mi (p99 260Mi, max 388Mi, 2026-12-10..28). The CPU
           # request rises from 100m to its p95 (ffsubsync bursts); no memory
           # limit, the pattern here never set one.
           resources = {
             requests.cpu = "225m";
-            requests.memory = "384Mi";
+            requests.memory = "288Mi";
             limits.cpu = "1";
           };
         })

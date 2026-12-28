@@ -317,11 +317,12 @@
                 #   applicationset            1m /   2m,    41Mi /   43Mi
                 #   notifications             1m /   2m,    38Mi /   41Mi
                 #   dex                       0m /   0m,    29Mi /   29Mi
-                # The controller keeps the survey's 300m / 2Gi: above today's
-                # p95 for cgroup weight under contention (it is the pod that
-                # starved worst), and 2Gi covers its 1.6Gi peak with room for
-                # a full resync. repo-server's 128Mi covers its 121Mi peak
-                # (manifest generation spikes); the rest sit just above p95.
+                # The controller keeps the survey's 300m: above today's p95 for
+                # cgroup weight under contention (it is the pod that starved
+                # worst). Its 1536Mi covers the p99 (1353Mi, 2026-12-10..28,
+                # HOM-141), not a full resync (2295Mi peak). repo-server's
+                # 128Mi covers its 121Mi peak (manifest generation spikes);
+                # the rest sit just above p95.
                 # No CPU limits anywhere, no memory limits either: an OOM kill
                 # of the controller or repo-server stops every sync.
                 # HOM-77 PR 3a: the whole ArgoCD plane as `platform` (Never).
@@ -334,7 +335,7 @@
                   resources:
                     requests:
                       cpu: 300m
-                      memory: 2Gi
+                      memory: 1536Mi
                 repoServer:
                   resources:
                     requests:

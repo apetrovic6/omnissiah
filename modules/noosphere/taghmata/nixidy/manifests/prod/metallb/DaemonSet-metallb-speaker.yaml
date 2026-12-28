@@ -48,8 +48,6 @@ spec:
               value: "7946"
             - name: METALLB_ML_SECRET_KEY_PATH
               value: /etc/ml_secret_key
-            - name: METALLB_BGP_TYPE
-              value: frr-k8s
             - name: METALLB_POD_NAME
               valueFrom:
                 fieldRef:

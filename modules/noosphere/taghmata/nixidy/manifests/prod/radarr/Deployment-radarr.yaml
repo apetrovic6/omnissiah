@@ -59,7 +59,7 @@ spec:
           resources:
             requests:
               cpu: 120m
-              memory: 448Mi
+              memory: 352Mi
           volumeMounts:
             - mountPath: /config
               name: config

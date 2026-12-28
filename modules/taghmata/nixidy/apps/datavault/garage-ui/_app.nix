@@ -61,6 +61,11 @@ in
       values = {
         fullnameOverride = "${name}";
         inherit (pve2Pool) tolerations affinity;
+        # Peaks at 53Mi and 1m CPU (HOM-141); the chart asks 128Mi and 100m.
+        resources.requests = {
+          cpu = "10m";
+          memory = "64Mi";
+        };
 
         config = {
           garage = {

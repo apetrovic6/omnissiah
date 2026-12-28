@@ -151,11 +151,11 @@ in
 
             ports = [ { containerPort = port; } ];
 
-            # 7-day usage: memory p95 396 Mi / max 656 Mi, CPU p90 0.066 cores.
+            # 2026-12-10..28 (HOM-141): memory p99 330 Mi / max 655 Mi, CPU p90 0.066 cores.
             # Request keeps it out of BestEffort; no CPU limit.
             resources.requests = {
               cpu = "70m";
-              memory = "464Mi";
+              memory = "352Mi";
             };
           }
         ];
