@@ -4491,6 +4491,49 @@ data directory needs no migration).
 4. For a rollback image of the new version, push the new tag and update the
    pinned `digest` in `apps/cogitator/figcraft/default.nix`.
 
+### KitchenOwl (HOM-317)
+
+KitchenOwl is the shared shopping list, with Android and iOS apps.
+`apps/cogitator/kitchenowl`, namespace `kitchenowl`,
+`https://kitchenowl.noosphere.uk`.
+
+- **Access:** internal only, like Obsidian sync: the LAN, and the Pangolin VPN
+  away from home (newt resource `noosphere`). A phone without the VPN doesn't
+  sync outside the house. Never add a public Pangolin resource for it.
+- **Logins:** its own accounts and Pocket ID (group `users`), side by side.
+  Nobody can sign up alone. A first Pocket ID login makes a normal account,
+  never an admin, and fails if a KitchenOwl account already has that email.
+- **Pocket ID down:** the app reads its settings once at start, so it can't start
+  then and retries. One that is running goes on, own accounts included.
+- **State:** Postgres (`pg-kitchenowl`, one instance on a node's own disk, WAL
+  archiving and a nightly backup to the Garage bucket `kitchenowl-backup`). If
+  that node is lost, restore from the bucket. Pictures are on the
+  `kitchenowl-data` Longhorn claim (daily snapshot and NAS backup). The weekly
+  restore tests don't cover it yet.
+- **Backup key:** the operator mints it. After the first sync, record its ID as
+  `accessKeyId` in the app, which adds the deletion fence ("Garage keys").
+- **Secrets:** OpenTofu writes `kitchenowl-oidc`. `kitchenowl-secret` (clan var)
+  signs the login tokens: regenerating it logs everyone out.
+
+**First setup.** The first account is the only one that becomes admin by itself,
+and whoever opens the page first can make it. So do this right after the deploy:
+
+1. Merge; Argo CD creates the namespace and the database. The pod waits in
+   `CreateContainerConfigError` for the database and the Pocket ID client.
+2. `nix run .#tofunix -- plan`: 2 to add, `pocketid_client.kitchenowl` and
+   `kubernetes_secret_v1.kitchenowl-oidc`. Apply. The pod starts by itself.
+3. Open the page and create your own account **with a password**, not with Pocket
+   ID: after a first Pocket ID login nobody is admin and the setup page is gone.
+4. In your profile, link Pocket ID to that account.
+5. The other person logs in with Pocket ID (they need the `users` group), or you
+   create an account for them in the server settings. Then invite them to the
+   household.
+6. In the phone app, choose your own server and enter
+   `https://kitchenowl.noosphere.uk`.
+
+**Upgrade:** Renovate proposes new versions. The database migrates at start, so
+going back needs a restore to the time before.
+
 ### nixkube (HOM-229)
 
 [nixkube](https://github.com/nixidae/nixkube) gives a pod a Nix store. A pod

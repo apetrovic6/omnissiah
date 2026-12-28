@@ -181,6 +181,19 @@ in
       };
     };
 
+    # KitchenOwl keeps its own accounts too. The second callback is the phone
+    # apps' (one slash: RFC 8252's form, KitchenOwl's default).
+    kitchenowl = {
+      name = "KitchenOwl";
+      url = "https://kitchenowl.${domain}";
+      callbacks = [
+        "/signin/redirect"
+        "kitchenowl:/signin/redirect"
+      ];
+      groups = [ "users" ];
+      secret.namespace = "kitchenowl";
+    };
+
     # Its Secret is written below, in the one shape Harbor reads.
     harbor = {
       name = "Harbor";

@@ -61,6 +61,7 @@ in
     "forgejo/pg-forgejo" = waiting;
     "harbor/pg-harbor-rev2" = "being retired (HOM-121)";
     "kaneo/pg-kaneo" = waiting;
+    "kitchenowl/pg-kitchenowl" = "new, nothing in it to check yet (HOM-317)";
     "memos/pg-memos" = waiting;
     "ncps/pg-ncps-rev1" = waiting;
     "pocket-id/pg-pocket-id" = waiting;
