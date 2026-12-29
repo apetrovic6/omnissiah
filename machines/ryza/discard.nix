@@ -44,8 +44,8 @@
   # thin pool. FITRIM bypasses kbps_limit (it
   # trimmed 172 GiB in 2 s on 2026-11-23), so it runs at a fixed quiet hour:
   # no random delay, and no catch-up at boot, which could land mid-CI after a
-  # deploy reboot. Clear of nix.optimise (03:45) and the Machines workflow
-  # (04:00 UTC); stygies trims at 01:30.
+  # deploy reboot. Clear of the Machines workflow (04:00 UTC); stygies trims at
+  # 01:30.
   services.fstrim.interval = "Sun 03:30";
   systemd.timers.fstrim.timerConfig = {
     Persistent = false;
