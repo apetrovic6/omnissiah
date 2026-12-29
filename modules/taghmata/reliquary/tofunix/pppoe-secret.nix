@@ -5,10 +5,9 @@ in
 {
   flake.nixosModules.reliquary = { pkgs, ... }: {
     clan.core.vars.generators = self.lib.mkSopsGenerators pkgs {
-      # HT's PPPoE login (../../_tofunix/network/wan.nix). A placeholder until the
-      # cutover day, the only time HT gives it: docs/manual.md "PPPoE, applied
-      # while off". Then keep a copy in the offline kit: without it there is no
-      # internet after a rebuild.
+      # HT's PPPoE login (../../_tofunix/network/wan.nix), docs/manual.md "PPPoE,
+      # applied while off". Keep a copy in the offline kit: without it there is
+      # no internet after a rebuild.
       tofunix-pppoe-secret = {
         # Read only by tofu's sops provider on the owner's workstation, so
         # post-quantum only (HOM-248).

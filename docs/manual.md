@@ -5637,7 +5637,7 @@ Longhorn by name. What it left for the cutover:
 |---|---|
 | Bridge mode, and undoing it | HT: each takes a phone call |
 | When is support open, how long does each switch take, can they undo it the same day? | UNKNOWN |
-| PPPoE login (goes in a var, never here) | HT: given only during the call that turns on bridge mode |
+| PPPoE login (goes in a var, never here) | In the var since 2026-12-29. **Not tested** until the cutover |
 | VLAN for the internet | HT didn't know. **Guess:** none, else 1203 (priority 0) |
 | MTU | HT didn't know. **Guess:** 1492 |
 | Which LAN port is bridged? | HT: "probably the first". **Unconfirmed** |
@@ -5680,48 +5680,32 @@ back. It is removed only after the real cutover.
 
 ##### PPPoE, applied while off
 
-HT gives the login only on the day, so this is applied days earlier with a
-placeholder. A setting the router rejects then shows up early. `vlanId` stays
-null and `mtu` 1492.
+**Done on 2026-12-29, with the real login:** 3 added (`routeros_ppp_profile.wan`,
+`routeros_interface_pppoe_client.wan`, disabled, and
+`routeros_interface_list_member.wan_pppoe`), and the next plan says "No
+changes". `vlanId` is null and `mtu` 1492. **Not tested yet:** the login itself,
+and whether HT needs a VLAN. Only the cutover shows both.
 
-1. **Right after the merge**, on master, generate the var. Without it every
-   `tofunix.network` plan fails, and the next deploy of terra, phobos or mars
-   prompts for it. Type `placeholder` at each prompt; it asks for the password
-   first, twice. clan commits the var. Then push.
+The placeholder login, and proving on enginseer that it can be changed without
+internet, are no longer needed: the login doesn't change on the day.
 
-   ```sh
-   nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret
-   git push
-   ```
-2. Plan. It must show 3 to add, 0 to change, 0 to destroy:
-   `routeros_ppp_profile.wan`, `routeros_interface_pppoe_client.wan`
-   (disabled) and `routeros_interface_list_member.wan_pppoe`.
-3. Apply, then `plan` until "No changes".
-4. **Prove on enginseer that the login can be changed without internet**, as on
-   the day. enginseer's cable is in the hAP and its Wi-Fi on the home network, so
-   without a default route it still reaches the router and the cluster (the state
-   is there). On master, at the root of the checkout:
+**If the login has a typo,** enter it again, at the root of the checkout:
 
-   ```sh
-   nix build --no-link --inputs-from . clan-core#clan-cli
-   nix build --no-link .#tofunix.network
-   sudo ip route del default            # repeat until the next line prints nothing
-   ip route show default
-   curl -m 5 https://1.1.1.1            # must fail
-   export NIX_CONFIG='substitute = false'
-   nix shell --offline --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret --regenerate
-   nix run --offline .#tofunix.network -- plan
-   nix run --offline .#tofunix.network -- apply
-   ```
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret --regenerate
+nix run .#tofunix.network -- plan
+nix run .#tofunix.network -- apply
+```
 
-   Type `placeholder2` this time. The plan must show 0 to add, **1 to change**,
-   0 to destroy: `routeros_interface_pppoe_client.wan`, its `user` and
-   `password`, both hidden as sensitive. Then `unset NIX_CONFIG`, reconnect the
-   Wi-Fi to get the default route back, and push the var.
+It asks for the password first, twice, then the username. The plan must show 0
+to add, **1 to change**, 0 to destroy: `routeros_interface_pppoe_client.wan`, its
+`user` and `password`, both hidden as sensitive. clan commits the var; push it.
 
-   On phalanx (2026-12-28), in a throwaway clone with no network at all, both
-   the first generation and `--regenerate` took about 10 seconds, and neither
-   changed what `.#tofunix.network` builds. The plan was not tried there.
+Without internet, first `export NIX_CONFIG='substitute = false'`, and add
+`--offline` after `nix shell` and `nix run`. The [cutover day's](#cutover-day)
+builds fetch what this needs. On phalanx (2026-12-28), in a throwaway clone with
+no network at all, `--regenerate` took about 10 seconds and didn't change what
+`.#tofunix.network` builds. The plan was not tried there.
 
 The router's clock comes from MikroTik's cloud (`update-time: yes` in
 `/ip cloud print`, the default, not in tofu), so it doesn't need the HT box.
@@ -5873,9 +5857,9 @@ plan shows only that client; apply, and `plan` until "No changes".
 All of these, on an earlier day:
 
 1. The rehearsal went well (2026-12-27: yes).
-2. `wan.nix` is merged and applied while off with the placeholder login, and
-   changing the login without internet is
-   [proven on enginseer](#pppoe-applied-while-off).
+2. `wan.nix` is merged and [applied while off](#pppoe-applied-while-off) with the
+   real login (2026-12-29: yes). A copy of the login on paper is in the offline
+   kit.
 3. **servitor has a tested path to the hAP's LAN**: through the hallway access
    point's wireless link, see [servitor](#servitor-before-the-cutover).
 4. The next room's MAXtv box has moved from the HT box's LAN 1 to LAN 2, and
@@ -5925,18 +5909,15 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 ```
 
 1. Call HT first: can they switch today, when, and until when can they undo
-   it? The call that turns on bridge mode is also the only time they give the
-   login: have pen and paper ready. Keep a charged phone with mobile data and their number at hand.
+   it? Keep a charged phone with mobile data, their number and the login on
+   paper at hand.
 2. Repeat the rehearsal up to `dhcpActive`, with its checks except the two that
    need Wi-Fi (the laptop, and the rooms). **Leave `wifiActive` off:** the HT
    box's Wi-Fi stays on until bridge mode.
 3. **Nothing is plugged into the HT box's LAN ports** except the two MAXtv
    boxes, in LAN 2 and LAN 4.
    Turn the extenders off. Have HT switch it to bridge mode, and in the same
-   call:
-   - write the PPPoE login on paper, and read it back letter by letter. The
-     paper goes into the offline kit;
-   - ask once more for the port, the VLAN and the MTU.
+   call ask once more for the port, the VLAN and the MTU.
 
    The MAXtv boxes stay in those two ports. If they have no TV there, leave them,
    and [look for the TV VLAN](#access-points-and-maxtv-after-the-cutover) once the
@@ -5972,19 +5953,13 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    100 isn't prebuilt, but it builds without internet too (tried 2026-12-28).
    For comparison: on 2026-12-26, with the box in router mode, the scan on
    ether1 found nothing.
-6. There is no internet, so first `export NIX_CONFIG='substitute = false'`. Put
-   the real login into the var, at the root of the checkout:
-
-   ```sh
-   nix shell --offline --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-pppoe-secret --regenerate
-   ```
-
-   It asks for the password first, twice, then the username. Then
-   `wanActive = true`, plan, apply. Each plan shows 0 to destroy:
+6. There is no internet, so first `export NIX_CONFIG='substitute = false'`. The
+   login is already in the var. `wanActive = true`, plan, apply. Each plan shows
+   0 to destroy:
 
    | `vlanId` | Plan |
    |---|---|
-   | null | **1 to change**: `routeros_interface_pppoe_client.wan`, its `disabled`, `user` and `password` |
+   | null | **1 to change**: `routeros_interface_pppoe_client.wan`, only its `disabled` |
    | 1203 or 100 | the same client, also its `interface`, and **1 to add**: `routeros_interface_vlan.wan` |
 
    The PPPoE client must be connected with a public address; 100.64.0.0/10
@@ -5997,8 +5972,8 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 
    If a server answers but the login fails, wait a few minutes and read the
    log again before suspecting the login: HT may still hold the box's old
-   session. A mistyped login is fixed the same way as it was entered; its plan
-   then changes only `user` and `password`.
+   session. A typo is fixed by [entering the login
+   again](#pppoe-applied-while-off), offline.
 7. From phalanx: `ping 1.1.1.1`, `ping -M do -s 1464 1.1.1.1` (MTU 1492), and a
    large HTTPS download. If only small pings answer, the MTU is wrong. With
    another MTU, the ping's size is the MTU minus 28.
@@ -6026,10 +6001,11 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    | 22, 443 and 8291 on the public address, from mobile data without VPN | no answer |
    | `/log print where message~"wan-in-drop"` | lines within minutes: the hAP is on the open internet |
 10. Remove the CI pause file first, or the PR's checks never run. Then commit
-    all four switches, and `vlanId` if it changed, open the PR with the var's
-    commit and merge it. **An apply from a checkout without them undoes the
-    cutover.** Then merge #588 (the dashboard's router
-    tile over https); if the cutover is undone later, revert it.
+    all four switches, and `vlanId` if it changed, open the PR, with the var's
+    commit if the login was entered again, and merge it. **An apply from a
+    checkout without them undoes the cutover.** Then merge #588 (the
+    dashboard's router tile over https); if the cutover is undone later,
+    revert it.
 
 *If PPPoE doesn't connect*, don't undo anything at once: the LAN and Wi-Fi work
 on the hAP without internet. Check the login, VLAN and port with HT. Only if
