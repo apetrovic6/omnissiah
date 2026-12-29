@@ -165,6 +165,13 @@
         # write the same ID into the read-only store. Nothing needs committing.
         systemd.suppressedSystemUnits = lib.mkIf (!cfg.keepEtc) [ "systemd-machine-id-commit.service" ];
 
+        # That mount sits on the machine-id's own store path, where
+        # `nix-store --optimise` can't make a hard link: it stops there with
+        # "Invalid cross-device link", every night. Nothing is lost without it:
+        # `auto-optimise-store` (modules/stc/_base.nix) links each path as it is
+        # added.
+        nix.optimise.automatic = lib.mkIf (!cfg.keepEtc) (lib.mkForce false);
+
         boot.tmp.cleanOnBoot = lib.mkDefault true;
 
         environment.persistence.${cfg.persistPath} = {
