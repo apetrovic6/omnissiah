@@ -89,6 +89,18 @@
           chart = lib.recursiveUpdate chart { lan.sol-eph = chart.hosts.stygies.ip; };
           expect = "192.168.1.248 is used by more than one of hosts.stygies, lan.sol-eph";
         };
+        two-access-points = {
+          chart = lib.recursiveUpdate chart {
+            lan.accessPoints.newbox = chart.lan.accessPoints.hallway;
+          };
+          expect = "192.168.1.3 is used by more than one of lan.accessPoints.hallway, lan.accessPoints.newbox";
+          only = true;
+        };
+        access-point-outside-layout = {
+          chart = lib.recursiveUpdate chart { lan.accessPoints.hallway = "192.168.1.70"; };
+          expect = "lan.accessPoints.hallway (192.168.1.70) is outside layout.ranges.network";
+          only = true;
+        };
         not-an-alias = {
           chart = lib.recursiveUpdate chart { hosts.k8s.ip = "192.168.1.25"; };
           expect = "hostAliases.k8s: hosts.k8s (192.168.1.25) is the address of no other entry";

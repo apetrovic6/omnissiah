@@ -61,6 +61,12 @@ rec {
       servitor.ip
     ];
 
+    # MikroTik access points, static on the device, no DHCP and no DNS name
+    # (modules/taghmata/_tofunix/hallway). In layout.ranges.network.
+    accessPoints = {
+      hallway = "192.168.1.3"; # Upstairs, the wireless repeater (HOM-95).
+    };
+
     dhcp = {
       # The router's DHCP pool, clear of every address below. The target is
       # .100-.199 (layout.ranges.dhcp) once cerberus (.105), terra (.138) and

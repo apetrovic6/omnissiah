@@ -5598,6 +5598,125 @@ that only works in a mesh with the HT box won't pair this way.
 Settings are inline on the radios, as defconf's are, because inline settings
 win over a `/interface/wifi` profile.
 
+#### Hallway repeater (HOM-95)
+
+A MikroTik hAP ax² beside servitor, upstairs. Its 5 GHz radio joins the hAP
+ax³'s Wi-Fi as `station-bridge`, and whatever is cabled to its **ether2 to
+ether5** is on the router's LAN. It is a bridge only: no DHCP server, no NAT, no
+Wi-Fi of its own yet. **Not tested on hardware:** written before the device
+arrived.
+
+`nix run .#tofunix.hallway` manages it (`modules/taghmata/_tofunix/hallway/`),
+with its own state, `hallway.tfstate`, so a router's plan works while the
+repeater is off. The state is encrypted with the same `tofunix-network-state-key`
+as the router's, and holds the Wi-Fi passphrase, which a client needs.
+
+| Address | For |
+|---|---|
+| `192.168.88.2` | staging, set by hand; tofu connects to it (`managementAddress` in `device.nix`) |
+| `192.168.1.3` | the LAN, `lan.accessPoints.hallway` in cartographa |
+
+`uplinkActive` in `wifi.nix` is `false` until the cutover: the HT box may use the
+same network name, and the repeater must not join that side.
+
+**The password,** once, before the next deploy of a fabricator; commit and push
+the var. It asks nothing:
+
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate terra --generator tofunix-hallway-secret
+```
+
+**First setup,** on enginseer, with its cable (`192.168.88.10`) moved from the hAP
+ax³ into the repeater's ether2. No other device in ether2 to ether5: the
+repeater still has its own DHCP server.
+
+1. Log in with the password on its sticker. The address is the ax³'s too, so its
+   host key is not remembered:
+
+   ```sh
+   ssh -o PubkeyAuthentication=no -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no admin@192.168.88.1
+   ```
+
+   Turn its radios off: `/interface/wifi disable wifi1,wifi2`.
+2. RouterOS must be 7.25.3, the ax³'s, or newer, with `wifi-qcom` in
+   `/system/package/print`. To update, plug its **ether1** into the HT side for
+   the internet (ether1 is not on its bridge), run
+   `/system/package/update/install`, and after the restart
+   `/system/routerboard/upgrade` and `/system/reboot`. **Unplug ether1.**
+3. Check what the configuration assumes; stop if either differs:
+
+   ```
+   /interface/wifi/radio/print detail
+   /interface/bridge/port/print
+   ```
+
+   `wifi1` is the 5 GHz radio, and it, `wifi2` and ether2 to ether5 are ports of
+   `bridge`.
+4. Remove what would answer or ask for DHCP, and change the address. The last
+   line ends the session:
+
+   ```
+   /ip/dhcp-server remove [find]
+   /ip/dhcp-server/network remove [find]
+   /ip/pool remove [find]
+   /ip/dhcp-client remove [find]
+   /ip/address add address=192.168.88.2/24 interface=bridge
+   /ip/address remove [find address="192.168.88.1/24"]
+   ```
+5. The certificate comes from the ax³'s CA, so there is no second CA to commit.
+   Put enginseer's cable back into the **ax³**, and there, with a passphrase made
+   up for this one file:
+
+   ```
+   /certificate add name=hallway-www common-name=hallway subject-alt-name=IP:192.168.88.2,IP:192.168.1.3 key-usage=digital-signature,key-encipherment,tls-server days-valid=4000
+   /certificate sign hallway-www ca=hap-ca
+   /certificate export-certificate hallway-www type=pkcs12 file-name=hallway export-passphrase="<passphrase>"
+   ```
+
+   Fetch the file, move the cable to the repeater again, and send it there:
+
+   ```sh
+   scp -o PubkeyAuthentication=no admin@192.168.88.1:hallway.p12 .
+   # the cable is in the repeater from here on
+   scp -o PubkeyAuthentication=no hallway.p12 admin@192.168.88.2:
+   rm hallway.p12
+   ssh -o PubkeyAuthentication=no admin@192.168.88.2
+   ```
+6. On the repeater, the tofu user and its HTTPS. Read the password on the
+   workstation with `sops decrypt --input-type yaml --extract '["password"]'
+   vars/shared/tofunix-hallway-secret/tofunix-hallway-secret/value`:
+
+   ```
+   /certificate import file-name=hallway.p12 passphrase="<passphrase>"
+   /certificate set [find common-name=hallway] name=hallway-www
+   /file remove hallway.p12
+   /user add name=tofu group=full password="<password>"
+   /ip service set www-ssl certificate=hallway-www disabled=no
+   ```
+
+   `/certificate print` must show `hallway-www` with a private key (`K`). Later,
+   remove `hallway.p12` from the ax³ as well.
+7. enginseer needs the state bucket too, so its Wi-Fi stays on. At the root of a
+   clean checkout of master:
+
+   ```sh
+   nix run .#tofunix.hallway -- init -lockfile=readonly
+   nix run .#tofunix.hallway -- plan
+   nix run .#tofunix.hallway -- apply
+   ```
+
+   The plan shows 2 imports (`routeros_wifi.wifi1` and `wifi2`), the rest to add,
+   **0 to destroy**, and `disabled = true` on both radios. Then `plan` until "No
+   changes".
+
+If it can't be reached any more, hold its reset button until the defaults are
+back, and start again from step 1; first
+`nix run .#tofunix.hallway -- state rm` everything `state list` names.
+
+**A new Wi-Fi name or passphrase:** apply here first (the repeater drops off),
+then on the router. The other way round, tofu can only reach the repeater over a
+cable.
+
 #### Cutover plan (HOM-95)
 
 The hAP takes over from the HT box in one cutover: the HT box goes into bridge
@@ -5897,6 +6016,7 @@ checkout of master:
 ```sh
 cd modules/taghmata/_tofunix/network
 nix build --no-link .#tofunix.network
+sed -i 's/^  uplinkActive = false;/  uplinkActive = true;/' ../hallway/wifi.nix && nix build --no-link .#tofunix.hallway
 sed -i 's/^  lanActive = false;/  lanActive = true;/' lan.nix && nix build --no-link .#tofunix.network
 sed -i 's/^  dhcpActive = false;/  dhcpActive = true;/' dhcp.nix && nix build --no-link .#tofunix.network
 sed -i 's/^  wanActive = false;/  wanActive = true;/' wan.nix && nix build --no-link .#tofunix.network
@@ -5904,7 +6024,7 @@ sed -i 's/^  wifiActive = false;/  wifiActive = true;/' wifi.nix && nix build --
 # the same last two states, with the VLAN
 sed -i 's/^  vlanId = null;/  vlanId = 1203;/' wan.nix && nix build --no-link .#tofunix.network
 sed -i 's/^  wifiActive = true;/  wifiActive = false;/' wifi.nix && nix build --no-link .#tofunix.network
-git checkout -- lan.nix dhcp.nix wan.nix wifi.nix
+git checkout -- lan.nix dhcp.nix wan.nix wifi.nix ../hallway/wifi.nix
 nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 ```
 
@@ -6001,9 +6121,9 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    | 22, 443 and 8291 on the public address, from mobile data without VPN | no answer |
    | `/log print where message~"wan-in-drop"` | lines within minutes: the hAP is on the open internet |
 10. Remove the CI pause file first, or the PR's checks never run. Then commit
-    all four switches, and `vlanId` if it changed, open the PR, with the var's
-    commit if the login was entered again, and merge it. **An apply from a
-    checkout without them undoes the cutover.** Then merge #588 (the
+    all four switches, the repeater's `uplinkActive`, and `vlanId` if it changed,
+    open the PR, with the var's commit if the login was entered again, and merge
+    it. **An apply from a checkout without them undoes the cutover.** Then merge #588 (the
     dashboard's router tile over https); if the cutover is undone later,
     revert it.
 
@@ -6021,7 +6141,8 @@ Cables that moved go back too, or the hAP and the HT box end up on one LAN:
   once it is out of bridge mode.
 - **servitor:** if it hangs off the hallway access point (option 1 below) or was
   paired (option 4), plug it back into the Magenta access point, and turn the
-  hallway access point off. With a cable or powerline adapter (options 2 and 3)
+  hallway access point off. Before it is turned on again, it needs
+  `uplinkActive = false` applied over a cable, or it may join the HT box's Wi-Fi. With a cable or powerline adapter (options 2 and 3)
   it stays on the homelab's side and comes back with it.
 - The extenders go back on last.
 
@@ -6058,9 +6179,22 @@ place, enginseer in ether2, switches all `false`. Not with the home network's
 name: phones would move to a network without DHCP. servitor is off the network
 for the length of the test.
 
-1. Turn the radios on by hand under a test name, `hap-test`, on the ax³. The
-   repeater joins that name for the test.
-2. Move servitor's cable from the Magenta access point to the repeater.
+1. Turn the radios on by hand under a test name, first on the
+   [repeater](#hallway-repeater-hom-95), set up as described there, then on the ax³:
+
+   ```
+   # on the repeater, enginseer's cable in its ether2
+   /interface/wifi set wifi1 configuration.ssid=hap-test security.passphrase="<test passphrase>" disabled=no
+   # on the ax³, enginseer's cable back in its ether2
+   /interface/wifi set wifi1,wifi2 configuration.ssid=hap-test security.passphrase="<test passphrase>" disabled=no
+   /interface/wifi/registration-table/print
+   ```
+
+   The table must list the repeater within a minute or two, and
+   `ping 192.168.88.2` from enginseer answers.
+2. Put the repeater in its place upstairs, wait until it is in the table again,
+   and note its signal. Then move servitor's cable from the Magenta access point to
+   the repeater's ether2.
 3. On enginseer, Wi-Fi off and the LAN address on, as in step 5 of the
    rehearsal, without its two pings. Then:
 
@@ -6070,17 +6204,23 @@ for the length of the test.
    ```
 4. Restart the repeater, then the ax³. The ping must come back by itself both
    times.
-5. Go back: servitor's cable into the Magenta access point, the repeater off,
-   enginseer as in "Going back" step 3, then `apply` (2 to change: the radios) and
-   `plan` until "No changes".
+5. Go back: servitor's cable into the Magenta access point, enginseer as in "Going
+   back" step 3. `nix run .#tofunix.network -- apply` (2 to change: the radios)
+   and `plan` until "No changes". Then the repeater beside enginseer, its cable
+   into ether2, and the same with `.#tofunix.hallway` (1 to change: `wifi1`). Not
+   over the wireless link: the apply cuts it. Then turn the repeater off.
 
 servitor's address is static and doesn't change. Options 2 and 3 work with the HT
 box too, so there its cable moves days before and stays. Test them with the
 Magenta access point turned off: the ping and `dig` above from phalanx, and
 `ssh root@192.168.1.13 wg show offsite-mon latest-handshakes`.
 
-On the cutover day, with option 1: point the repeater at the home network's name
-and move servitor's cable right after `wifiActive`, before the checks.
+On the cutover day, with option 1, right after `wifiActive` and before the checks:
+put enginseer's cable into the repeater's ether2, set `uplinkActive = true` in
+`modules/taghmata/_tofunix/hallway/wifi.nix`, and run plan and apply on
+`.#tofunix.hallway` (**1 to change**: `routeros_wifi.wifi1`, only its `disabled`).
+enginseer reaches the state bucket through the hAP's Wi-Fi meanwhile. Put its cable
+back into the hAP, and move servitor's cable into the repeater.
 
 ##### A few days after the cutover
 
@@ -6112,7 +6252,9 @@ network before it is set up.** The setup, in PRs of its own:
   only in the router's state. CAPsMAN [doesn't manage its own router's
   radios](https://manual.mikrotik.com/docs/wireless/wifi/capsman/): `wifi1` and
   `wifi2` stay as `wifi.nix` has them. The repeater's uplink is a station, which
-  needs the name and passphrase on the repeater itself: open point for its PR.
+  needs the name and passphrase on the repeater itself: tofu writes them there
+  from the same var ([Hallway repeater](#hallway-repeater-hom-95)). Its own Wi-Fi
+  for the hallway is not built yet.
 
 **If the HT box's other ports carry no TV** in bridge mode, look for it on the
 bridged port, with both MAXtv boxes on:

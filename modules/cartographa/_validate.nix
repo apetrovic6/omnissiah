@@ -45,7 +45,7 @@ let
   ephNames = filter (name: match ".*-eph.*" name != null) (attrNames lan);
 
   # Every address the chart names, labelled by where it is: hosts.*, the CI
-  # SNAT sources lan.*-eph*, and the VIPs.
+  # SNAT sources lan.*-eph*, the access points and the VIPs.
   hostEntries = map (name: {
     label = "hosts.${name}";
     inherit name;
@@ -55,6 +55,10 @@ let
     label = "lan.${name}";
     address = lan.${name};
   }) ephNames;
+  apEntries = map (name: {
+    label = "lan.accessPoints.${name}";
+    address = lan.accessPoints.${name};
+  }) (attrNames lan.accessPoints);
   vipEntries = [
     {
       label = "vips.k8sApi";
@@ -73,7 +77,7 @@ let
     label = "lan.resolvers";
     inherit address;
   }) lan.resolvers;
-  addressEntries = hostEntries ++ ephEntries ++ vipEntries ++ resolverEntries;
+  addressEntries = hostEntries ++ ephEntries ++ apEntries ++ vipEntries ++ resolverEntries;
 
   rangeEntries = [
     {
@@ -240,7 +244,7 @@ let
   duplicateErrors =
     let
       unique = filter (e: !(e ? name && hostAliases ? ${e.name})) (
-        hostEntries ++ ephEntries ++ vipEntries
+        hostEntries ++ ephEntries ++ apEntries ++ vipEntries
       );
       byAddress = groupBy (e: e.address) unique;
     in
@@ -390,6 +394,12 @@ let
         layout.ranges ? ci && !inside "ci" e.address
       ) "${e.label} (${e.address}) is outside ${rangeOf "ci"}"
     ) ephEntries
+    ++ concatMap (
+      e:
+      optional (
+        layout.ranges ? network && !inside "network" e.address
+      ) "${e.label} (${e.address}) is outside ${rangeOf "network"}"
+    ) apEntries
     ++ concatMap (
       address:
       optional (

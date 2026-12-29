@@ -11,6 +11,8 @@
 #   yarr.nix       media applications and download clients
 #   network/       the MikroTik routers: a separate configuration with its own
 #                  state, run as `nix run .#tofunix.network`; not imported here
+#   hallway/       the wireless repeater upstairs, likewise its own:
+#                  `nix run .#tofunix.hallway`
 #
 # The state holds resources by type and name (`forgejo_repository.nvf`),
 # never by file, so moving a declaration between these files changes nothing.
