@@ -80,7 +80,7 @@ in
         spec.containers = [
           {
             name = "aurral";
-            image = "ghcr.io/lklynet/aurral:latest";
+            image = "ghcr.io/lklynet/aurral:3.5.2@sha256:3d00eb6d6d83842a39e511586b8bc292b46baabc1d55b2f998625e23354851ef";
 
             volumeMounts = [
               {

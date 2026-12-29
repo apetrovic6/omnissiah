@@ -49,7 +49,7 @@ spec:
                   name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
-          image: lscr.io/linuxserver/prowlarr:latest
+          image: lscr.io/linuxserver/prowlarr:3.2.1@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
           name: prowlarr
           ports:
             - containerPort: 9696

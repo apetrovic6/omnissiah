@@ -53,7 +53,7 @@ spec:
                   name: arr-api-keys
             - name: DOTNET_GCConserveMemory
               value: "5"
-          image: lscr.io/linuxserver/radarr:latest
+          image: lscr.io/linuxserver/radarr:7.1.2@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a
           name: radarr
           ports:
             - containerPort: 7878
