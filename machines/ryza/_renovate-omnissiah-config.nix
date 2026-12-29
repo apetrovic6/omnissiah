@@ -283,6 +283,14 @@ assert builtins.elem phase [
         allowedVersions = ''/^3\.5\.[0-9]+$/'';
       }
     )
+    (
+      matchDocker
+      // {
+        description = "A stray tag, not a Lidarr release: it would win as the newest";
+        matchPackageNames = [ "/(^|/)linuxserver/lidarr$/" ];
+        allowedVersions = ''!/^8\.1\.2135$/'';
+      }
+    )
   ]
   ++ (
     if pilot then

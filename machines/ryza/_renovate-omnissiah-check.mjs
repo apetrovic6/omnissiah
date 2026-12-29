@@ -80,6 +80,14 @@ assertLocations(literalDeps, [
   'munitorum/yarr/_maintainerr/default.nix ghcr.io/maintainerr/maintainerr',
   'munitorum/yarr/_recyclarr/default.nix ghcr.io/recyclarr/recyclarr',
   'munitorum/yarr/_decluttarr/default.nix ghcr.io/manimatter/decluttarr',
+  'munitorum/yarr/_aurral/default.nix ghcr.io/lklynet/aurral',
+  'munitorum/yarr/_sabnzbd/default.nix docker.io/library/busybox',
+  'munitorum/yarr/_sabnzbd/default.nix lscr.io/linuxserver/sabnzbd',
+  'munitorum/yarr/default.nix lscr.io/linuxserver/radarr',
+  'munitorum/yarr/default.nix lscr.io/linuxserver/sonarr',
+  'munitorum/yarr/default.nix lscr.io/linuxserver/lidarr',
+  'munitorum/yarr/default.nix lscr.io/linuxserver/prowlarr',
+  'munitorum/yarr/default.nix lscr.io/linuxserver/bazarr',
   'pharos/kanidm/_whoami.nix docker.io/library/busybox',
   'pharos/kanidm/default.nix kanidm/server',
   'scriptorium/zot/default.nix ghcr.io/project-zot/zot-linux-amd64',
@@ -105,7 +113,7 @@ for (const dep of providerDeps) {
 }
 
 // Probe exact manager scopes with otherwise matching text. Real-tree counts above
-// also rule out digest-only Excalidraw, first-party images, Yarr latest and
+// also rule out digest-only Excalidraw, first-party images,
 // interpolation, paired Redis/Sentinel and the CNPG imageName declarations.
 const otherApp = `${apps}fabricata/pilot/default.nix`;
 assert.deepEqual(extract(repositories, 'images', [otherApp], () => 'repository = "example/image";\ntag = "1.2.3";'), []);
@@ -165,6 +173,9 @@ const couchdb = await policy('images', byName('couchdb'), 'patch');
 assert.ok(matchRegexOrGlob('3.5.99', couchdb.allowedVersions));
 assert.ok(!matchRegexOrGlob('3.6.0', couchdb.allowedVersions));
 assert.equal(couchdb.pinDigests, false);
+const lidarr = await policy('images', byName('lscr.io/linuxserver/lidarr'), 'major');
+assert.ok(!matchRegexOrGlob('8.1.2135', lidarr.allowedVersions));
+assert.ok(matchRegexOrGlob('4.0.0', lidarr.allowedVersions));
 for (const depName of [
   'docker.io/tautulli/tautulli',
   'dxflrs/garage', 'ghcr.io/usekaneo/kaneo', 'ghcr.io/usememos/memos', 'seerr/seerr',

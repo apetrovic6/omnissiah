@@ -2,10 +2,14 @@
 # Service and an Ingress, storing its data in the shared pg-yarr cluster
 # (./default.nix declares the database and role).
 #
-#   (import ./_arr.nix { name = "radarr"; port = 7878; description = "Pvr"; auth.native = "..."; })
-#   (import ./_arr.nix { name = "bazarr"; port = 6767; description = "..."; sso.groups = [ "admin" ]; })
+#   (import ./_arr.nix { name = "radarr"; image = "..."; port = 7878; description = "Pvr"; auth.native = "..."; })
+#   (import ./_arr.nix { name = "bazarr"; image = "..."; port = 6767; description = "..."; sso.groups = [ "admin" ]; })
 {
   name,
+  # The full image reference, version and digest. Each caller writes it out as a
+  # plain string, because Renovate finds only those
+  # (machines/ryza/_renovate-omnissiah-config.nix).
+  image,
   # Port the application listens on.
   port,
   # Shown on the Glance dashboard.
@@ -42,7 +46,6 @@
 }:
 let
   domain = config.noosphere.domain;
-  image = "lscr.io/linuxserver/${name}:latest";
   reloaderHelpers = import ../../../_modules/reloader.nix { inherit lib; };
   isBazarr = dbEnv == "bazarr";
   bazarrInitScript = builtins.readFile ./_patch-bazarr.py;

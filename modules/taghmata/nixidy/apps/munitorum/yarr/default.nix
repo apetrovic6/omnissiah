@@ -34,6 +34,7 @@
         ./_decluttarr
         (arr {
           name = "radarr";
+          image = "lscr.io/linuxserver/radarr:7.1.2@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a";
           reloader = true;
           port = 7878;
           description = "Pvr";
@@ -49,6 +50,7 @@
         })
         (arr {
           name = "sonarr";
+          image = "lscr.io/linuxserver/sonarr:4.0.20@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293";
           reloader = true;
           port = 8989;
           description = "Pvr";
@@ -61,6 +63,7 @@
         })
         (arr {
           name = "lidarr";
+          image = "lscr.io/linuxserver/lidarr:3.1.6@sha256:a41dc107e2ef71a8f6dd4dffb0e3d996dbdf1861203198f59b8a522953d1e77d";
           reloader = true;
           port = 8686;
           description = "Music collection manager";
@@ -73,6 +76,7 @@
         })
         (arr {
           name = "prowlarr";
+          image = "lscr.io/linuxserver/prowlarr:3.2.1@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f";
           reloader = true;
           port = 9696;
           description = "Indexer Management";
@@ -86,6 +90,7 @@
         })
         (arr {
           name = "bazarr";
+          image = "lscr.io/linuxserver/bazarr:1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa";
           port = 6767;
           description = "Subtitle manager";
           # Bazarr runs without a login of its own and its page embeds its API

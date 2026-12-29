@@ -44,7 +44,7 @@ spec:
                 secretKeyRef:
                   key: password
                   name: pg-bazarr-password
-          image: lscr.io/linuxserver/bazarr:latest
+          image: lscr.io/linuxserver/bazarr:1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa
           name: bazarr
           ports:
             - containerPort: 6767
@@ -82,7 +82,7 @@ spec:
                   name: arr-api-keys
             - name: PYTHONPATH
               value: /app/bazarr/bin/libs
-          image: lscr.io/linuxserver/bazarr:latest
+          image: lscr.io/linuxserver/bazarr:1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa
           name: patch-api-keys
           securityContext:
             allowPrivilegeEscalation: false
