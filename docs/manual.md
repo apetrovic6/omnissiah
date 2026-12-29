@@ -5722,7 +5722,10 @@ cable.
 The hAP takes over from the HT box in one cutover: the HT box goes into bridge
 mode, the hAP dials PPPoE. The home side is **rehearsed on an earlier day**,
 without HT. The owner can't change any setting on the HT box, so bridge mode,
-and leaving it again, each need a phone call to HT.
+and leaving it again, each need HT. **HT replaces the box first:** today's can't
+be switched to bridge mode. The technician who brings the new one is asked to
+switch it in the same visit, probably Monday 2027-01-04, maybe Friday 2027-01-01:
+[Technician visit](#technician-visit).
 
 **The rule: never two devices with `192.168.1.1`, or two DHCP servers, on one
 LAN.** The HT box and the hAP both use that address, so no cable may connect
@@ -5772,15 +5775,19 @@ them. VLAN 100 is HT's fibre there, so it is only the last thing to try. Forum
 posts also show HT's DSL logins as `username@htnet-dsl`: if HT gives a username
 without that ending, ask whether it belongs to it.
 
-**The HT box's ports,** from a photo and the owner. Nothing else is cabled to it;
-the cable in Phone 1 leads nowhere.
+**The old HT box's cables,** from a photo and the owner. Nothing else is cabled to
+it; the cable in Phone 1 leads nowhere. Label them before the box is unplugged.
+The new box's ports are UNKNOWN until the technician names them.
 
-| Port | Today | On the cutover day |
+| Old port | Cable | On the cutover day |
 |---|---|---|
-| LAN 1 (also labelled WAN) | MAXtv box in the next room | free: its box moves to LAN 2 days before. Probably the bridged port, **unconfirmed**: goes to the hAP's ether1, only after HT confirms bridge mode |
-| LAN 2 | free | the next room's MAXtv box |
-| LAN 3 | powerline adapter: the whole homelab | its cable goes to the hAP's ether3 |
-| LAN 4 | the first MAXtv box | stays |
+| LAN 1 (also labelled WAN) | MAXtv box in the next room | where the technician says: the hAP's ether4, or the new box |
+| LAN 2 | free | |
+| LAN 3 | powerline adapter: the whole homelab | the hAP's ether3 |
+| LAN 4 | the first MAXtv box | the same: the hAP's ether5, or the new box |
+
+The new box's **bridged port** goes to the hAP's ether1, only after bridge mode is
+confirmed.
 
 **The switches,** in `modules/taghmata/_tofunix/network/`, all `false` today.
 The check refuses the LAN address together with ether1's DHCP client, and DHCP
@@ -5944,7 +5951,7 @@ reaches the state bucket and the router.
    nmcli radio wifi on
    ```
 4. Check that enginseer's is the only cable in ether2 to ether5. Only then
-   plug ether1 in, and the powerline adapter back into the HT box's LAN 3.
+   plug ether1 in, and the powerline adapter back into a LAN port of the HT box.
 5. Restart newt, and check that it has its routes: more than 0. After an
    outage it can reconnect with none.
 
@@ -5980,13 +5987,14 @@ All of these, on an earlier day:
    real login (2026-12-29: yes). A copy of the login on paper is in the offline
    kit.
 3. **servitor has a tested path to the hAP's LAN**: through the hallway access
-   point's wireless link, see [servitor](#servitor-before-the-cutover).
-4. The next room's MAXtv box has moved from the HT box's LAN 1 to LAN 2, and
-   still plays there. That frees LAN 1, probably the bridged port.
-5. The owner accepts that MAXtv may be off for a while after the cutover
+   point's wireless link, see [servitor](#servitor-before-the-cutover). The technician
+   visit is the exception: it [goes ahead without
+   it](#technician-visit), and what servitor does is down until the access point
+   is there.
+4. The owner accepts that MAXtv may be off for a while after the cutover
    (2026-12-28: yes). HT knows no settings for it, and nothing on the hAP
    carries TV today.
-6. **The patched provider works on the real router** (2026-12-27: yes, both
+5. **The patched provider works on the real router** (2026-12-27: yes, both
    applies went through). Repeat this if the provider changes before the day.
    With the hAP staged as before the rehearsal (ether1 on
    the HT side, enginseer in ether2), on enginseer, in a clean checkout of
@@ -6007,9 +6015,120 @@ All of these, on an earlier day:
    the plan. Neither may fail with "unknown parameter vrf", and the last plan
    says "No changes".
 
+##### Technician visit
+
+HT swaps the box and, if all goes well, the hAP takes over before the technician
+leaves. This is the order of the day; the commands are in [Cutover
+day](#cutover-day), whose step numbers are used here.
+
+**What the swap itself changes,** even without bridge mode:
+
+- The old box leaves, so "going back" means the **new** box in router mode. That
+  only works if its LAN address is `192.168.1.1/24` like the old one's: the
+  homelab's addresses are static.
+- The HT Wi-Fi name and password probably change, and the Magenta access points
+  are paired with the old box. **servitor hangs off one of them,** so it goes down
+  with the old box. Without the hallway repeater, printing, the third DNS server
+  and the monitoring of the VPSes stay down until it arrives. The repeater then
+  needs no test under a test name: after its [first
+  setup](#hallway-repeater-hom-95), go straight to the last paragraph of
+  [servitor](#servitor-before-the-cutover).
+
+**The day before,** or as soon as the date is known. The hAP's LAN, DHCP and WAN go
+on early, while nothing but enginseer is plugged into it. If the hallway repeater
+arrives first, do its [test](#servitor-before-the-cutover) before this: it expects
+all switches `false`.
+
+1. On enginseer: a clean checkout of current master, `.#tofunix.network -- plan`
+   says "No changes", then the builds at the top of [Cutover day](#cutover-day).
+2. **Unplug the hAP's ether1, and leave it out.** enginseer in ether2 is the only
+   cable in the hAP, and stays the only one until the visit: with LAN on, the hAP is
+   a second `192.168.1.1` with a DHCP server. enginseer's Wi-Fi stays on; it reaches
+   the state bucket through the HT box.
+3. `lanActive = true`, plan, apply. Then `dhcpActive`, then `wanActive`, the same
+   way. The plans are in [the switches' table](#cutover-plan-hom-95), each with 0 to
+   add and 0 to destroy. The PPPoE client keeps trying until it has a cable.
+   **Leave `wifiActive` off:** phones would join a network without internet if
+   the name is the HT box's.
+4. Keep these edits in the checkout. An apply from one without them turns it all
+   off again.
+5. The hAP stands beside the HT box, with a short cable for ether1. It keeps
+   its configuration without power.
+6. The PPPoE login on paper, a charged phone with mobile data, HT's number. Label
+   the old box's cables, as in [the table](#cutover-plan-hom-95).
+
+If the visit is moved, all this can stay as it is, as long as nothing else is
+plugged into the hAP.
+
+**When the technician arrives,** before anything is unplugged, ask:
+
+| Question | Why |
+|---|---|
+| Can you switch the new box to bridge mode today, and stay until our router is online? | If not, this is only a box swap: see below |
+| Is the PPPoE login I was given still right with the new box? | It was given before the swap |
+| Which port is bridged? Does the internet need a VLAN tag, and which MTU? | ether1, `vlanId`, `mtu` |
+| Do the MAXtv boxes go into our router or into your box? If ours, does TV need a VLAN there? | HT's support said on the phone: into our router. They knew no settings |
+| How is bridge mode undone after you leave: who do I call, and when? | the way back |
+| Until then, can the box have `192.168.1.1/24`, and the old Wi-Fi name and password? | the way back, and phones |
+
+**The order:**
+
+1. Pause CI and wait for running jobs, and record the cluster's health (steps 1
+   and 2 of the [rehearsal](#rehearsal-the-home-side-without-ht)).
+2. The homelab's cable out of the old box (its LAN 3) and into the hAP's ether3.
+   **From here it never goes into the new box,** unless the cutover is given up.
+   ether1 is still empty.
+3. On enginseer, Wi-Fi off and the LAN address on, with the `nmcli` commands of
+   the rehearsal's step 5. Unlike there, **both** pings must answer: the hAP is
+   already `192.168.1.1`.
+4. Meanwhile the technician swaps the box. In **router mode** first: the internet
+   works on a phone over its Wi-Fi, both MAXtv boxes play, and the phone's network
+   details show the gateway `192.168.1.1`. This proves the line and the TV before
+   anything of ours is involved, and that there is a way back.
+5. The technician switches to bridge mode. **Only when they confirm it,** the
+   bridged port into ether1. PPPoE should connect by itself within a minute or so:
+
+   ```
+   /interface pppoe-client monitor pppoe-wan once
+   ```
+
+   If it doesn't, scan as in Cutover day step 5, with the port and VLAN they
+   named first. For a VLAN, set `vlanId` in `wan.nix`, plan and apply: 1 to add
+   (`routeros_interface_vlan.wan`), 1 to change, 0 to destroy. Without internet
+   that needs `export NIX_CONFIG='substitute = false'`.
+6. The pings and newt's routes: Cutover day step 7.
+7. `wifiActive = true`, plan, apply, and a phone on the hAP's Wi-Fi opens a
+   public page.
+8. Both MAXtv boxes where they say. Into the hAP (ether4 and ether5) only now that
+   the internet works, and the cable must lead to the TV box alone, not to a
+   Magenta access point. Live TV plays for a few minutes. If not, try the other
+   place, the new box's free ports, let them look while they are here, and run the
+   [sniffer](#access-points-and-maxtv-after-the-cutover) with a TV box switched on.
+9. **Before the technician leaves:** PPPoE is connected with a public address,
+   large pings pass, TV plays or its settings are written down, and the way to undo
+   bridge mode is written down.
+10. Afterwards, without them: the rest of Cutover day from step 8: the repeater if
+    it is there, the checks, the PR with the switches, CI back on.
+
+**If PPPoE doesn't connect** while they are still there and they can't solve it:
+unplug ether1, they take the box out of bridge mode and check it as in step 4, and
+the homelab goes back as in the rehearsal, into a LAN port of the new box. Don't
+let them leave with the box in bridge mode and no internet.
+
+**If bridge mode isn't possible today:** it is only a box swap. Don't do steps 2
+and 3: the homelab's cable goes from the old box into the new one, once a phone
+shows the gateway `192.168.1.1`. Then restart newt and check its routes (going back,
+step 5). Ask them to pair the Magenta access points with the new box, so that
+servitor comes back. The hAP's ether1 stays out until all switches are `false` again
+and applied. The cutover then takes a phone call on another day. If the new box has
+another LAN address and they can't change it, the homelab can't use it: leave its
+cable out and decide first.
+
 ##### Cutover day
 
-Only when all of [the above](#before-a-cutover-day-is-set) is done. WAN comes on
+Only when all of [the above](#before-a-cutover-day-is-set) is done. With the
+technician there, follow [Technician visit](#technician-visit), which turns three
+of the switches on beforehand; below is the order without one. WAN comes on
 before Wi-Fi here, a state the rehearsal never builds. On enginseer, in a clean
 checkout of master:
 
@@ -6028,14 +6147,15 @@ git checkout -- lan.nix dhcp.nix wan.nix wifi.nix ../hallway/wifi.nix
 nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 ```
 
-1. Call HT first: can they switch today, when, and until when can they undo
+1. Without a technician, call HT first: can they switch today, when, and until when can they undo
    it? Keep a charged phone with mobile data, their number and the login on
    paper at hand.
 2. Repeat the rehearsal up to `dhcpActive`, with its checks except the two that
    need Wi-Fi (the laptop, and the rooms). **Leave `wifiActive` off:** the HT
    box's Wi-Fi stays on until bridge mode.
 3. **Nothing is plugged into the HT box's LAN ports** except the two MAXtv
-   boxes, in LAN 2 and LAN 4.
+   boxes, or not even those if they go into the hAP
+   ([Technician visit](#technician-visit), step 8).
    Turn the extenders off. Have HT switch it to bridge mode, and in the same
    call ask once more for the port, the VLAN and the MTU.
 
@@ -6044,8 +6164,8 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    internet works. The hAP's plain LAN ports probably won't work for TV. The chillout room has
    no wired LAN meanwhile, and **no access point or switch of ours may be on
    these cables**: it would join the two networks.
-4. Only once HT confirms it: connect the bridged port to ether1: LAN 1,
-   unless HT names another. The scan in the next step decides. The hAP stands
+4. Only once HT confirms it: connect the bridged port to ether1: the one HT
+   names, else LAN 1. The scan in the next step decides. The hAP stands
    beside the HT box, downstairs, so this is a short cable, and the powerline
    adapter stays in the hAP's ether3.
    `/ip address print where interface=ether1` must still be empty.
@@ -6055,9 +6175,9 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    /interface pppoe-client scan ether1
    ```
 
-   One must appear. If none does, move the cable to LAN 3, free by then, and
-   scan again. LAN 2 and LAN 4 hold the TV boxes: unplug one before trying its
-   port, and put it back afterwards. Then try a VLAN by hand, 1203 first and 100 as the last
+   One must appear. If none does, move the cable to another free port and scan
+   again. For a port with a TV box, unplug the box first and put it back
+   afterwards. Then try a VLAN by hand, 1203 first and 100 as the last
    resort:
 
    ```
