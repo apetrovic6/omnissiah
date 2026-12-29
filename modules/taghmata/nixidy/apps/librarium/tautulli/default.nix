@@ -56,7 +56,6 @@
                 containers = [
                   {
                     name = "tautulli";
-                    # Match the Tautulli source tag in the locked nixpkgs package.
                     image = "docker.io/tautulli/tautulli:v2.19.1@sha256:239cd6dbc429a0eb441bdf88a7a015871e2d4d6e02b6e6039af30c0487528a8e";
                     # The image's entrypoint uses /config for both config.ini and SQLite.
                     volumeMounts = [

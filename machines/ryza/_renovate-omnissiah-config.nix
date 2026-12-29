@@ -234,11 +234,9 @@ assert builtins.elem phase [
         description = "Keep coupled release pins and migration-sensitive apps owner-led";
         matchPackageNames = [
           "/(^|/)glance-k8s$/"
-          "/(^|/)tautulli$/"
           "/(^|/)dxflrs/garage$/"
           "/(^|/)usekaneo/kaneo$/"
           "/(^|/)usememos/memos$/"
-          "/(^|/)seerr/seerr$/"
           "/(^|/)pocket-id/pocket-id$/"
           "/(^|/)opstree/(redis-operator|redis|redis-sentinel)$/"
         ];

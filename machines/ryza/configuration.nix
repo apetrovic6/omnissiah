@@ -22,8 +22,6 @@
     ./backup.nix
   ];
 
-  # omnissiah Renovate (docs/manual.md "Renovate"), pilot phase: dry run passed 2026-12-11
-  # (one SearXNG image update, render artifacts OK). Runs with the weekly timer.
   # Hermes' own terminal: the read-only context only (HOM-177). Its services
   # never read KUBECONFIG, so ~/.kube/config links to the declared file.
   services.imperium.kubeAccess = {
@@ -37,7 +35,13 @@
   };
   services.imperium.hermes.extraPackages = [ pkgs.kubectl ];
 
-  services.imperium.renovateOmnissiah.enable = true;
+  # omnissiah Renovate (docs/manual.md "Renovate"), run by the weekly timer. The
+  # images phase covers the pinned app images, the arr stack included, and the
+  # workflow actions.
+  services.imperium.renovateOmnissiah = {
+    enable = true;
+    phase = "images";
+  };
 
   # A strict ephemeral root (disko.nix): only /nix and /persist survive a
   # reboot, and from /persist only what is listed here (plus the shared
