@@ -11,14 +11,14 @@ let
   # routeros_interface_pppoe_client.wan `disabled` true -> false.
   wanActive = false;
 
-  # HT didn't know. Null dials directly on ether1: HT may want no tag, or the box
-  # may add it in bridge mode. With an id, the client dials over a VLAN interface
-  # on ether1. The cutover's scan decides: untagged, then 1203 (a forum's number
-  # for HT's VDSL), then 100 (its fibre).
+  # Unconfirmed. Null dials directly on ether1: HT's support said that the router
+  # "should pull in the VLANs automatically", so probably no tag. With an id, the
+  # client dials over a VLAN interface on ether1. The cutover's scan decides:
+  # untagged, then 1203 and 1204 (HT's support), then 100 (a forum's, for fibre).
   vlanId = null;
 
-  # UNCONFIRMED, HT didn't know: PPPoE's usual 1492 (1500 minus its 8-byte
-  # header), which the forum gives too.
+  # UNCONFIRMED: PPPoE's usual 1492 (1500 minus its 8-byte header). HT's support
+  # mentioned 1430 or 1390; the cutover's pings decide.
   mtu = "1492";
 
   useVlan = vlanId != null;
