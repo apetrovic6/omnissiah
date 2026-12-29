@@ -129,6 +129,7 @@ pve2 OpenTofu entries are pending retirement.
 nix run .#tofunix -- plan
 nix build .#tofunix.tfjson    # the generated configuration, to compare refactors
 nix run .#tofunix.network -- plan   # the router (docs/manual.md "MikroTik routers")
+nix run .#tofunix.hallway -- plan   # its repeater (docs/manual.md "Hallway repeater (HOM-95)")
 ```
 
 **CI** runs on the Forgejo forge on cerberus. Every job runs in a throwaway

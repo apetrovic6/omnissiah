@@ -12,6 +12,8 @@
       # The network configuration's DHCP against cartographa, and its firewall
       # invariants (networkCheck).
       checks.tofunix-network = self'.packages.tofunix.network.check;
+      # The hallway repeater's invariants (hallwayCheck).
+      checks.tofunix-hallway = self'.packages.tofunix.hallway.check;
 
       packages.tofunix =
         let
@@ -180,6 +182,8 @@
           cli = mkConfigCli ./_tofunix;
           # The home network, in its own state (./_tofunix/network/default.nix).
           networkCli = mkConfigCli ./_tofunix/network;
+          # The hallway access point, in its own (./_tofunix/hallway/default.nix).
+          hallwayCli = mkConfigCli ./_tofunix/hallway;
 
           # The state bucket's S3 keys are decrypted here, per run, into this
           # process only. They used to be exported by .envrc, which put them in
@@ -193,31 +197,34 @@
             export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           '';
 
-          # `nix run .#tofunix.network -- <tofu arguments>`. Run from the checkout
-          # root, like `tofunix`: the lock file and the relics are found there.
-          networkWrapper = pkgs.writeShellApplication {
-            name = "tofunix-network";
-            runtimeInputs = [
-              pkgs.sops
-              pkgs.git
-              pkgs.jq
-            ];
-            text = ''
-              ${s3Credentials}
-              # The estate's .terraform records the estate's backend key; sharing
-              # it would make each CLI see the other's backend as a change.
-              export TF_DATA_DIR="$root/.terraform-network"
-              # The state's key provider (./_tofunix/network/default.nix), in
-              # this process only. A missing var stops here, before tofu runs.
-              key="$root/vars/shared/tofunix-network-state-key/tofunix-network-state-key/value"
-              passphrase=$(sops decrypt --input-type yaml --extract '["passphrase"]' "$key")
-              # Through jq's environment, not its arguments, which `ps` shows.
-              TF_ENCRYPTION=$(PASSPHRASE=$passphrase jq -cn '{key_provider: {pbkdf2: {network: {passphrase: env.PASSPHRASE}}}}')
-              unset passphrase
-              export TF_ENCRYPTION
-              exec ${lib.getExe' networkCli "tofunix"} "$@"
-            '';
-          };
+          # `nix run .#tofunix.network -- <tofu arguments>`, and `.hallway`. Run
+          # from the checkout root, like `tofunix`: the lock file and the relics
+          # are found there.
+          mkDeviceWrapper =
+            name: deviceCli:
+            pkgs.writeShellApplication {
+              name = "tofunix-${name}";
+              runtimeInputs = [
+                pkgs.sops
+                pkgs.git
+                pkgs.jq
+              ];
+              text = ''
+                ${s3Credentials}
+                # The estate's .terraform records the estate's backend key; sharing
+                # it would make each CLI see the other's backend as a change.
+                export TF_DATA_DIR="$root/.terraform-${name}"
+                # The state's key provider (./_tofunix/patterns/encrypted-state.nix), in
+                # this process only. A missing var stops here, before tofu runs.
+                key="$root/vars/shared/tofunix-network-state-key/tofunix-network-state-key/value"
+                passphrase=$(sops decrypt --input-type yaml --extract '["passphrase"]' "$key")
+                # Through jq's environment, not its arguments, which `ps` shows.
+                TF_ENCRYPTION=$(PASSPHRASE=$passphrase jq -cn '{key_provider: {pbkdf2: {network: {passphrase: env.PASSPHRASE}}}}')
+                unset passphrase
+                export TF_ENCRYPTION
+                exec ${lib.getExe' deviceCli "tofunix"} "$@"
+              '';
+            };
 
           # This is the same invocation used inside mkCliAio, without its
           # wrapper's state and lock-file symlinks or our S3 credential lookup.
@@ -325,6 +332,29 @@
                 ${lib.getExe pinnedTofu} -chdir=work validate -no-color
                 cp found.json $out
               '';
+
+          # `checks.<system>.tofunix-hallway`: the repeater's invariants
+          # (./_tofunix/hallway/check.jq), and `validate`, offline as above.
+          hallwayCheck =
+            let
+              inherit (import ../cartographa/_cartographa.nix) lan;
+              address = "${lan.accessPoints.hallway}/${lib.last (lib.splitString "/" lan.cidr)}";
+            in
+            pkgs.runCommand "tofunix-hallway-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              json=${hallwayCli.tfjson}
+              jq -r --arg address ${lib.escapeShellArg address} \
+                -f ${./_tofunix/hallway/check.jq} "$json" > errors
+              if [[ -s errors ]]; then
+                sed 's/^/tofunix-hallway: /' errors >&2
+                exit 1
+              fi
+              mkdir work
+              jq 'del(.terraform.backend, .terraform.encryption)' "$json" > work/main.tf.json
+              export HOME=$PWD TMPDIR=$PWD
+              ${lib.getExe pinnedTofu} -chdir=work init -backend=false -get=false -input=false -no-color
+              ${lib.getExe pinnedTofu} -chdir=work validate -no-color
+              touch $out
+            '';
           offlineCli = pkgs.writeShellApplication {
             name = "tofunix-offline";
             runtimeInputs = [
@@ -455,9 +485,13 @@
         // {
           inherit (cli) module tfjson gitlab;
           yarrForward = withYarrForward;
-          network = networkWrapper // {
+          network = mkDeviceWrapper "network" networkCli // {
             inherit (networkCli) tfjson;
             check = networkCheck;
+          };
+          hallway = mkDeviceWrapper "hallway" hallwayCli // {
+            inherit (hallwayCli) tfjson;
+            check = hallwayCheck;
           };
           offline = offlineCli // {
             # The exact fixed-output input used by mkOpentofuProvider; expose it
