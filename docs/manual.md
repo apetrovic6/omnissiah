@@ -5753,25 +5753,24 @@ Longhorn by name. What it left for the cutover:
   (`routeros` in `modules/taghmata/tofunix.nix`) and
   [proven on the router](#before-a-cutover-day-is-set).
 
-**What HT said** on the phone (2026-12-28), and what is still a guess:
+**What HT said** on the phone (2026-12-28 and 29), and what is still a guess:
 
 | Question | Answer |
 |---|---|
 | Bridge mode, and undoing it | HT: each takes a phone call |
 | When is support open, how long does each switch take, can they undo it the same day? | UNKNOWN |
 | PPPoE login (goes in a var, never here) | In the var since 2026-12-29. **Not tested** until the cutover |
-| VLAN for the internet | HT didn't know. **Guess:** none, else 1203 (priority 0) |
-| MTU | HT didn't know. **Guess:** 1492 |
+| VLAN for the internet | HT's technical support, 2026-12-29: 1203 "korisnički", 1204 "DSL", 1405 phone, 1500 MAXtv. The router "should pull in the VLANs automatically", so probably untagged. **Unconfirmed;** `vlanId` stays null |
+| MTU | The same call: 1430 or 1390, no final answer recorded. `mtu` stays 1492, and the pings of the day decide |
 | Which LAN port is bridged? | HT: "probably the first". **Unconfirmed** |
 | Does the box keep serving DHCP or Wi-Fi in bridge mode? | HT: no, both go off |
-| MAXtv in bridge mode | HT: it "seems to connect to my router", no settings known. **Unconfirmed.** **Guess:** VLAN 1500 (priority 2), bridged, so not on the hAP's plain LAN ports |
+| MAXtv in bridge mode | HT: it "seems to connect to my router", so into our router. VLAN 1500, from the call of 2026-12-29. **Unconfirmed.** **Guess:** priority 2, bridged, so not on the hAP's plain LAN ports |
 | Landline | There is none, so nothing to keep working |
 | Public address, or carrier NAT? | UNKNOWN |
 | Do the two Sercomm RP562BDT extenders still work? | UNKNOWN; probably not |
 
-The VLAN and MTU guesses are for HT's VDSL and come from a PC Ekspert forum
-thread on Croatian providers' settings, updated 2026-08-29. HT has not confirmed
-them. VLAN 100 is HT's fibre there, so it is only the last thing to try. Forum
+VLAN 1203 and MTU 1492 are also what a PC Ekspert forum thread on Croatian
+providers' settings, updated 2026-08-29, gives for HT's VDSL. VLAN 100 is HT's fibre there, so it is only the last thing to try. Forum
 posts also show HT's DSL logins as `username@htnet-dsl`: if HT gives a username
 without that ending, ask whether it belongs to it.
 
@@ -6031,10 +6030,11 @@ day](#cutover-day), whose step numbers are used here.
   with the old box. Without the hallway repeater, printing, the third DNS server
   and the monitoring of the VPSes stay down until it arrives. The repeater then
   needs no test under a test name: after its [first
-  setup](#hallway-repeater-hom-95), go straight to the last paragraph of
+  setup](#hallway-repeater-hom-95), go straight to the cutover-day steps of
   [servitor](#servitor-before-the-cutover).
 
-**The day before,** or as soon as the date is known. The hAP's LAN, DHCP and WAN go
+**The evening before the confirmed visit** (for a Monday visit, Sunday
+2027-01-03). The hAP's LAN, DHCP and WAN go
 on early, while nothing but enginseer is plugged into it. If the hallway repeater
 arrives first, do its [test](#servitor-before-the-cutover) before this: it expects
 all switches `false`.
@@ -6069,7 +6069,7 @@ plugged into the hAP.
 | Which port is bridged? Does the internet need a VLAN tag, and which MTU? | ether1, `vlanId`, `mtu` |
 | Do the MAXtv boxes go into our router or into your box? If ours, does TV need a VLAN there? | HT's support said on the phone: into our router. They knew no settings |
 | How is bridge mode undone after you leave: who do I call, and when? | the way back |
-| Until then, can the box have `192.168.1.1/24`, and the old Wi-Fi name and password? | the way back, and phones |
+| Until then, can the box have `192.168.1.1`, mask `255.255.255.0`, the DHCP range `192.168.1.150` to `192.168.1.199` (`lan.dhcp.pool`), and the old Wi-Fi name and password? | the way back, no lease on one of our fixed addresses, and phones |
 
 **The order:**
 
@@ -6083,7 +6083,8 @@ plugged into the hAP.
    already `192.168.1.1`.
 4. Meanwhile the technician swaps the box. In **router mode** first: the internet
    works on a phone over its Wi-Fi, both MAXtv boxes play, and the phone's network
-   details show the gateway `192.168.1.1`. This proves the line and the TV before
+   details show the gateway `192.168.1.1`. The technician shows the mask and the
+   DHCP range. This proves the line and the TV before
    anything of ours is involved, and that there is a way back.
 5. The technician switches to bridge mode. **Only when they confirm it,** the
    bridged port into ether1. PPPoE should connect by itself within a minute or so:
@@ -6096,9 +6097,12 @@ plugged into the hAP.
    named first. For a VLAN, set `vlanId` in `wan.nix`, plan and apply: 1 to add
    (`routeros_interface_vlan.wan`), 1 to change, 0 to destroy. Without internet
    that needs `export NIX_CONFIG='substitute = false'`.
-6. The pings and newt's routes: Cutover day step 7.
+6. The pings and the MTU: Cutover day step 7. Restart newt whatever its routes say,
+   then test the VPN and the forge on mobile data.
 7. `wifiActive = true`, plan, apply, and a phone on the hAP's Wi-Fi opens a
-   public page.
+   public page. If the repeater is set up, do
+   [servitor](#servitor-before-the-cutover)'s cutover-day steps now, or after the
+   technician has left if they are in a hurry.
 8. Both MAXtv boxes where they say. Into the hAP (ether4 and ether5) only now that
    the internet works, and the cable must lead to the TV box alone, not to a
    Magenta access point. Live TV plays for a few minutes. If not, try the other
@@ -6116,8 +6120,8 @@ the homelab goes back as in the rehearsal, into a LAN port of the new box. Don't
 let them leave with the box in bridge mode and no internet.
 
 **If bridge mode isn't possible today:** it is only a box swap. Don't do steps 2
-and 3: the homelab's cable goes from the old box into the new one, once a phone
-shows the gateway `192.168.1.1`. Then restart newt and check its routes (going back,
+and 3: the homelab's cable goes from the old box into the new one, once its address,
+mask and DHCP range are checked as in step 4. Then restart newt and check its routes (going back,
 step 5). Ask them to pair the Magenta access points with the new box, so that
 servitor comes back. The hAP's ether1 stays out until all switches are `false` again
 and applied. The cutover then takes a phone call on another day. If the new box has
@@ -6177,8 +6181,8 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
 
    One must appear. If none does, move the cable to another free port and scan
    again. For a port with a TV box, unplug the box first and put it back
-   afterwards. Then try a VLAN by hand, 1203 first and 100 as the last
-   resort:
+   afterwards. Then try a VLAN by hand, 1203 first, then 1204, and 100
+   as the last resort:
 
    ```
    /interface vlan add name=scan-vlan interface=ether1 vlan-id=1203
@@ -6186,11 +6190,13 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    /interface vlan remove [find name=scan-vlan]
    ```
 
-   **Always remove it**, or it is in the way of tofu's own. If a server answers
+   **Always remove it** after each try, or it is in the way of tofu's own. If a server answers
    there, set that number as `vlanId` in `wan.nix`:
-   `sed -i 's/^  vlanId = null;/  vlanId = 1203;/' wan.nix`. If nothing answers
+   `sed -i 's/^  vlanId = null;/  vlanId = 1203;/' wan.nix`, with the number that
+   answered. If nothing answers
    anywhere, check bridge mode with HT before going on.
-   100 isn't prebuilt, but it builds without internet too (tried 2026-12-28).
+   1204 and 100 aren't prebuilt, but they build without internet too (tried on
+   enginseer, 2026-12-29).
    For comparison: on 2026-12-26, with the box in router mode, the scan on
    ether1 found nothing.
 6. There is no internet, so first `export NIX_CONFIG='substitute = false'`. The
@@ -6200,7 +6206,7 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    | `vlanId` | Plan |
    |---|---|
    | null | **1 to change**: `routeros_interface_pppoe_client.wan`, only its `disabled` |
-   | 1203 or 100 | the same client, also its `interface`, and **1 to add**: `routeros_interface_vlan.wan` |
+   | 1203, 1204 or 100 | the same client, also its `interface`, and **1 to add**: `routeros_interface_vlan.wan` |
 
    The PPPoE client must be connected with a public address; 100.64.0.0/10
    means carrier NAT:
@@ -6211,12 +6217,15 @@ nix build --no-link --inputs-from ../../../.. clan-core#clan-cli
    ```
 
    If a server answers but the login fails, wait a few minutes and read the
-   log again before suspecting the login: HT may still hold the box's old
-   session. A typo is fixed by [entering the login
+   log again before suspecting the login: HT may still hold the box's session.
+   A new box logs in too, during the technician's router-mode test. A typo is fixed by [entering the login
    again](#pppoe-applied-while-off), offline.
 7. From phalanx: `ping 1.1.1.1`, `ping -M do -s 1464 1.1.1.1` (MTU 1492), and a
    large HTTPS download. If only small pings answer, the MTU is wrong. With
-   another MTU, the ping's size is the MTU minus 28.
+   another MTU, the ping's size is the MTU minus 28. HT mentioned 1430 (`-s 1402`) and
+   1390 (`-s 1362`): set the one that works as `mtu` in `wan.nix`, plan and apply, **1
+   to change**: `routeros_interface_pppoe_client.wan`, only `max_mtu` and `max_mru`.
+   Both build without internet (tried on enginseer, 2026-12-29).
    Then check newt's routes, counted since it last connected (51 on
    2026-12-27):
 
@@ -6336,11 +6345,20 @@ Magenta access point turned off: the ping and `dig` above from phalanx, and
 `ssh root@192.168.1.13 wg show offsite-mon latest-handshakes`.
 
 On the cutover day, with option 1, right after `wifiActive` and before the checks:
-put enginseer's cable into the repeater's ether2, set `uplinkActive = true` in
-`modules/taghmata/_tofunix/hallway/wifi.nix`, and run plan and apply on
-`.#tofunix.hallway` (**1 to change**: `routeros_wifi.wifi1`, only its `disabled`).
-enginseer reaches the state bucket through the hAP's Wi-Fi meanwhile. Put its cable
-back into the hAP, and move servitor's cable into the repeater.
+
+1. While enginseer's cable is still in the hAP, take the LAN address off it and turn
+   Wi-Fi on, with the `nmcli` commands of "Going back" step 3. With the address
+   still on, `192.168.1.0/24` would be routed into the repeater, whose uplink is off,
+   and the state bucket would be unreachable.
+2. Join the hAP's Wi-Fi. enginseer must be in
+   `/interface/wifi/registration-table/print` on the hAP, and
+   `ping 192.168.1.105` must answer. Only then go on.
+3. Put enginseer's cable into the repeater's ether2, set `uplinkActive = true` in
+   `modules/taghmata/_tofunix/hallway/wifi.nix`, and run plan and apply on
+   `.#tofunix.hallway` (**1 to change**: `routeros_wifi.wifi1`, only its
+   `disabled`).
+4. Put enginseer's cable back into the hAP, and move servitor's cable into the
+   repeater. `ping 192.168.1.13` answers.
 
 ##### A few days after the cutover
 
