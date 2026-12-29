@@ -170,11 +170,17 @@ in
     };
 
     routeros_interface_list_member = {
-      # At the PPPoE cutover, add the PPPoE interface to WAN; ether1 stays.
+      # ether1 stays beside the PPPoE interface: in bridge mode the HT box may
+      # still talk on it.
       wan_ether1 = {
         list = wanList;
         interface = "ether1";
         comment = "WAN uplink (staging: the HT LAN)";
+      };
+      wan_pppoe = {
+        list = wanList;
+        interface = "\${routeros_interface_pppoe_client.wan.name}";
+        comment = "WAN, PPPoE to HT";
       };
       # If bridge left LAN even briefly, every !LAN drop would hit the LAN,
       # tofu's own session included, and MAC WinBox would go with it.

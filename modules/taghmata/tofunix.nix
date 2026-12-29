@@ -302,6 +302,13 @@
                   exit 1
                 fi
 
+                # The PPPoE client, its login and its VLAN.
+                jq -r -f ${./_tofunix/network/check-wan.jq} "$json" > wan-errors
+                if [[ -s wan-errors ]]; then
+                  sed 's/^/tofunix-network: /' wan-errors >&2
+                  exit 1
+                fi
+
                 # The Wi-Fi name and passphrase stay out of this public
                 # repository, on every radio.
                 jq -e '.resource.routeros_wifi | add | length > 0 and all(.[];
