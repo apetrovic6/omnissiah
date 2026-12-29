@@ -177,11 +177,19 @@ const lidarr = await policy('images', byName('lscr.io/linuxserver/lidarr'), 'maj
 assert.ok(!matchRegexOrGlob('8.1.2135', lidarr.allowedVersions));
 assert.ok(matchRegexOrGlob('4.0.0', lidarr.allowedVersions));
 for (const depName of [
-  'docker.io/tautulli/tautulli',
-  'dxflrs/garage', 'ghcr.io/usekaneo/kaneo', 'ghcr.io/usememos/memos', 'seerr/seerr',
+  'dxflrs/garage', 'ghcr.io/usekaneo/kaneo', 'ghcr.io/usememos/memos',
   'ghcr.io/pocket-id/pocket-id', 'quay.io/opstree/redis-operator',
 ]) {
   assert.equal((await policy('images', byName(depName), 'patch')).enabled, false, depName);
+}
+// The whole media stack gets update pull requests, majors only on approval.
+const media = images.filter(({ packageFile }) => /\/(munitorum\/yarr|librarium\/tautulli)\//.test(packageFile));
+for (const depName of ['docker.io/tautulli/tautulli', 'seerr/seerr', 'lscr.io/linuxserver/radarr']) assert.ok(media.includes(byName(depName)), depName);
+for (const dep of media) {
+  assert.equal((await policy('images', dep, 'patch')).enabled, true, dep.depName);
+  const major = await policy('images', dep, 'major');
+  assert.equal(major.enabled, true, dep.depName);
+  assert.equal(major.dependencyDashboardApproval, true, dep.depName);
 }
 for (const depName of ['codeberg.org/forgejo/forgejo', 'ghcr.io/cloudnative-pg/cloudnative-pg', 'ghcr.io/cloudnative-pg/postgresql', 'postgres']) {
   const dep = { ...searxng, depName };

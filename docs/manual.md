@@ -8041,7 +8041,9 @@ template until `services.imperium.renovateOmnissiah.enable` is set on ryza.
 The same restricted bot owns `renovate-bot/omnissiah`; its read grant and fork
 are managed by tofunix. Start with `phase = "pilot"`; `"images"` adds the
 remaining allowed images and workflow pins, and `"tofu"` also offers provider
-updates. vLLM needs a tested numeric tag before it is eligible.
+updates. vLLM needs a tested numeric tag before it is eligible. ryza runs
+`"images"` (HOM-348): at most two open pull requests, majors only after a tick
+on the fork's Dependency Dashboard.
 
 The artifact VM has 15 minutes. The client waits up to 17 minutes, leaving
 time for the broker's disk setup and transfers; Renovate gives the command
