@@ -7984,7 +7984,7 @@ created by hand (pve has no tofunix provider); these are its settings:
 |---|---|
 | Machine, BIOS | q35, SeaBIOS (Disko installs BIOS GRUB; mars now uses EFI) |
 | CPU | 2 cores, type `host` |
-| Memory | 5120 MiB, ballooning off |
+| Memory | 8192 MiB, ballooning off (5120 until 2026-12-30, HOM-141) |
 | Disk | 60 GiB, VirtIO SCSI single, `scsi0`, discard on, IO thread on, on the pve NVMe with the low fsync latency (etcd) |
 | Network | VirtIO on `vmbr0`, MAC `BC:24:11:5A:6E:04` |
 | Watchdog | `qm set <id> --watchdog model=i6300esb,action=reset` (the UI can't add one) |
