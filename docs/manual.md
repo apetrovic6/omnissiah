@@ -916,6 +916,27 @@ still uses the drive, look for a Nix build that started while it was mounted.
 format a drive that is a data disk already; to start over, `sudo wipefs --all` its
 partition and the drive first.
 
+## Windows VM (HOM-212)
+
+`windows` on phalanx starts a Windows 11 VM and opens its window. NixVirt declares
+it from `modules/rites/_windows-vm.nix`, and **deletes every libvirt VM that isn't
+declared** (their disks stay). A changed definition applies at the VM's next start.
+
+Its disk is `/data/vm/windows.qcow2`: copy anything irreplaceable to the NAS.
+
+**Installing Windows**, once:
+
+```sh
+sudo cp ~/Downloads/<the Windows 11 x64 ISO> /data/vm/install.iso
+windows        # press a key at "Press any key to boot from CD or DVD"
+```
+
+If that prompt was missed: `virsh -c qemu:///system reset windows`.
+
+In Windows, run `virtio-win-guest-tools.exe` from the "virtio-win" CD (screen size,
+clipboard). Turn off **Device encryption**, so a lost TPM state can't lock the disk.
+Then shut Windows down and `sudo rm /data/vm/install.iso`.
+
 ## Alert runbooks
 
 Our own alerts carry a `runbook_url` that links to a section of this manual

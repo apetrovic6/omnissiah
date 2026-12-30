@@ -735,6 +735,10 @@
           # forced command and the Koofr sync, in VMs.
           borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };
           # terra's garage-backup metadata staging (HOM-251) on fake local-path trees.
+          windows-vm = import ../rites/_windows-vm-test.nix {
+            inherit pkgs;
+            inherit (self.inputs) nixvirt;
+          };
           data-disk = import ../rites/_data-disk-test.nix { inherit pkgs; };
           garage-meta-stage = import ../rites/_garage-meta-stage-test.nix { inherit pkgs; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
