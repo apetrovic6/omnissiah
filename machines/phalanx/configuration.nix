@@ -35,6 +35,10 @@ in
       serial = "2L162LCNC4J2";
       user = "apetrovic";
     })
+    (import ../../modules/rites/_windows-vm.nix {
+      dir = "/data/vm";
+      user = "apetrovic";
+    })
     # Same paths as before, stored on /data. Without the drive nothing is mounted.
     {
       fileSystems =
