@@ -250,7 +250,7 @@ for (const path of workflowPaths) {
   }
 }
 assert.deepEqual(checkoutSites.sort(), [
-  ...Array(4).fill('.forgejo/workflows/machines.yml'),
+  ...Array(5).fill('.forgejo/workflows/machines.yml'),
   '.forgejo/workflows/secret-scan.yml',
 ]);
 console.log('omnissiah Renovate extraction and policy fixtures passed');

@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"manifest-diff/internal/forge"
 )
 
 // fixture is a repository with a manifests directory. files maps "<app>/<file>" to content.
@@ -299,9 +301,9 @@ func TestTruncation(t *testing.T) {
 	}
 }
 
-// forge is a fake Forgejo: like the real one it lists every comment at once and ignores paging, and lets a
+// fakeForge is a fake Forgejo: like the real one it lists every comment at once and ignores paging, and lets a
 // token edit only the comments of its own user.
-type forge struct {
+type fakeForge struct {
 	*httptest.Server
 	comments []map[string]any
 	writes   []string
@@ -309,8 +311,8 @@ type forge struct {
 	status   int // answer to writes, if set
 }
 
-func newForge(t *testing.T) *forge {
-	f := &forge{}
+func newForge(t *testing.T) *fakeForge {
+	f := &fakeForge{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "token tok" {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
@@ -335,11 +337,11 @@ func newForge(t *testing.T) *forge {
 			w.Header().Set("X-Total-Count", total)
 			json.NewEncoder(w).Encode(append([]map[string]any{}, f.comments...))
 		case r.Method == "POST" && r.URL.Path == api+"/7/comments":
-			f.add(actionsUserID, in.Body)
+			f.add(forge.ActionsUserID, in.Body)
 			w.WriteHeader(http.StatusCreated)
 		case r.Method == "PATCH":
 			for _, c := range f.comments {
-				if r.URL.Path == fmt.Sprintf(api+"/comments/%v", c["id"]) && c["user"].(map[string]any)["id"] == actionsUserID {
+				if r.URL.Path == fmt.Sprintf(api+"/comments/%v", c["id"]) && c["user"].(map[string]any)["id"] == forge.ActionsUserID {
 					c["body"] = in.Body
 					return
 				}
@@ -353,12 +355,12 @@ func newForge(t *testing.T) *forge {
 	return f
 }
 
-func (f *forge) add(user int, body string) {
+func (f *fakeForge) add(user int, body string) {
 	f.comments = append(f.comments, map[string]any{"id": len(f.comments) + 100, "body": body, "user": map[string]any{"id": user}})
 }
 
 // post runs the command as the workflow does and returns its output and the job summary.
-func (f *forge) post(t *testing.T, r *fixture, base, head, token string) (string, string, error) {
+func (f *fakeForge) post(t *testing.T, r *fixture, base, head, token string) (string, string, error) {
 	t.Helper()
 	summary := filepath.Join(t.TempDir(), "summary")
 	env := map[string]string{"FORGE_URL": f.URL, "REPOSITORY": "manjo/omnissiah", "PR_NUMBER": "7", "COMMENT_TOKEN": token, "GITHUB_STEP_SUMMARY": summary}
@@ -377,7 +379,7 @@ func TestOneCommentPerPullRequest(t *testing.T) {
 
 	f := newForge(t)
 	f.add(1, marker+" quoted by a person") // not ours, though it has the marker
-	f.add(actionsUserID, "another job's comment")
+	f.add(forge.ActionsUserID, "another job's comment")
 	step := func(head, action string) {
 		t.Helper()
 		out, _, err := f.post(t, r, base, head, "tok")
@@ -428,7 +430,7 @@ func TestPostFailsClosed(t *testing.T) {
 	}
 	wants(t, summary, "| `a` | 1 | 0 | 0 |")
 
-	if _, err := newClient("http://forge.example.org", "tok", "a/b"); err == nil {
+	if _, err := forge.NewClient("http://forge.example.org", "tok", "a/b"); err == nil {
 		t.Fatal("would send the token over plain HTTP")
 	}
 }

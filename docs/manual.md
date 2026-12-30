@@ -8698,6 +8698,30 @@ someone else's pull request that touches `.forgejo/workflows` or
 **Turn it off:** repository Settings → Actions → Variables, add
 `MANIFEST_DIFF` with the value `off`. Delete the variable to turn it on again.
 
+#### Package changes comment (HOM-80)
+
+The flake update pull request (Machines workflow, topic `ci-flake-update`) gets
+one comment that says what changes on each machine: version changes, added and
+removed packages, and the size. The important ones (kernel, NVIDIA, RKE2,
+databases, …) are at the top; the rest is collapsed.
+
+The job is `packages` in `machines.yml`, after the builds. The tool is
+`closure-diff`, in `modules/rites/manifest-diff`. It evaluates each machine at
+both commits and asks ncps what is in the two systems, so it downloads and
+builds nothing. "not compared" means that ncps lacks one of them: the build
+failed, or master's own build never ran. A failed job blocks nothing.
+
+Ordinary pull requests don't get it, because CI doesn't build their machines.
+To compare two commits whose machines are in ncps (full hashes):
+
+```sh
+$(nix build --no-link --print-out-paths .#manifest-diff)/bin/closure-diff \
+  -base <old> -head <new> -machines '["cerberus","luna"]'
+```
+
+**Token.** Only the step that posts gets the run's automatic token. That step
+evaluates nothing, and the tool comes from master, not from the update.
+
 #### Forge write-access audit
 
 `forge-collab-audit` (modules/rites/forge-collab-audit) runs against the

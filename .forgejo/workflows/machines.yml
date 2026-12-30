@@ -379,3 +379,47 @@ jobs:
           fi
 
           nix path-info --size --closure-size "$out"
+
+  # One comment on the flake update pull request: what changes on each machine
+  # (modules/rites/manifest-diff/diff/closure-diff; docs/manual.md "Package
+  # changes comment (HOM-80)"). Red or missing, it blocks nothing.
+  #
+  # The tool comes from the commit the run started from, on master, not from
+  # the update. The step that evaluates the new inputs gets no token.
+  packages:
+    name: Package changes
+    needs: [update, targets, build]
+    if: >-
+      ${{ always() && !cancelled() && github.event_name != 'push' &&
+        needs.update.result == 'success' && needs.update.outputs.ref != github.sha &&
+        needs.targets.outputs.machines != '[]' }}
+    runs-on: nix-planner
+    timeout-minutes: 120
+    env:
+      BASE: ${{ github.sha }}
+      HEAD: ${{ needs.targets.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare
+        env:
+          MACHINES: ${{ needs.targets.outputs.machines }}
+        run: |
+          set -euo pipefail
+          # The commit sits only under the pull request's refs/pull/<n>/head.
+          git fetch --no-tags origin "$HEAD"
+          tool=$(nix build --no-link --print-out-paths --no-update-lock-file .#manifest-diff)
+          "$tool/bin/closure-diff" -base "$BASE" -head "$HEAD" -machines "$MACHINES" >"$RUNNER_TEMP/packages.md"
+          cat "$RUNNER_TEMP/packages.md" >>"$GITHUB_STEP_SUMMARY"
+          echo "$tool" >"$RUNNER_TEMP/tool"
+
+      - name: Comment
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          COMMENT_TOKEN: ${{ github.token }}
+        run: |
+          "$(cat "$RUNNER_TEMP/tool")/bin/closure-diff" -post "$RUNNER_TEMP/packages.md" -head "$HEAD"
