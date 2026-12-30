@@ -160,7 +160,8 @@ in
           running) ;;
           paused) virsh resume windows ;;
           *)
-            virsh net-info default | grep -q '^Active: *yes' || virsh net-start default
+            # Not `grep -q`: it stops reading early, and virsh then fails the pipe.
+            virsh net-info default | grep '^Active: *yes' > /dev/null || virsh net-start default
             virsh start windows
             ;;
         esac

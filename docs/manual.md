@@ -947,8 +947,14 @@ windows        # press a key at "Press any key to boot from CD or DVD"
 If that prompt was missed: `virsh -c qemu:///system reset windows`.
 
 In Windows, run `virtio-win-guest-tools.exe` from the "virtio-win" CD (screen size,
-clipboard). Turn off **Device encryption**, so a lost TPM state can't lock the disk.
-Then shut Windows down and `sudo rm /data/vm/install.iso`.
+clipboard), not `virtio-win-gt-x64.msi`, which has only drivers. Turn off **Device
+encryption**, so a lost TPM state can't lock the disk. Then shut Windows down and
+`sudo rm /data/vm/install.iso`.
+
+**Snapshots**, only while Windows is shut down: `sudo qemu-img snapshot -c <name>
+/data/vm/windows.qcow2` saves one, `-l` lists, `-a` goes back, `-d` deletes.
+**A bigger disk**, also shut down: `sudo qemu-img resize /data/vm/windows.qcow2
+512G`, then Extend Volume in Windows' Disk Management; set `diskGiB` to match.
 
 ## Alert runbooks
 
