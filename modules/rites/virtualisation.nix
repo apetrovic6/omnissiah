@@ -75,34 +75,28 @@ in
             };
           };
 
-        # Manual registries.conf for pull-through cache support
-        # This configures Harbor proxy cache projects as mirrors with path rewriting
-        environment.etc."containers/registries.conf.d/harbor-mirrors.conf".text =
+        # docker.io and ghcr.io through zot's pull-through cache, as on the
+        # cluster nodes (modules/taghmata/rke2/rke2-registry-cache.nix, HOM-121):
+        #   podman pull nginx -> zot.<domain>/docker.io/library/nginx
+        # If a mirror fails, podman goes to the registry itself.
+        environment.etc."containers/registries.conf.d/zot-mirrors.conf".text =
           let
-            domain = globalCfg.noosphere.domain;
+            zot = "zot.${globalCfg.noosphere.domain}";
           in
           ''
-            # Harbor pull-through cache configuration
-            # Images will be automatically cached in Harbor when pulled
-            # The location includes the project path, effectively rewriting:
-            #   podman pull nginx -> harbor.${domain}/docker_cache/library/nginx
-            #   podman pull ghcr.io/foo/bar -> harbor.${domain}/github_cache/foo/bar
-
             [[registry]]
             prefix = "docker.io"
             location = "docker.io"
 
             [[registry.mirror]]
-            location = "harbor.${domain}/docker_cache"
-            insecure = false
+            location = "${zot}/docker.io"
 
             [[registry]]
             prefix = "ghcr.io"
             location = "ghcr.io"
 
             [[registry.mirror]]
-            location = "harbor.${domain}/github_cache"
-            insecure = false
+            location = "${zot}/ghcr.io"
           '';
       };
     };
