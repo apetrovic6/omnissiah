@@ -92,7 +92,6 @@ data:
           - linuxserver/docker-bazarr
           - lklynet/aurral
           - Maintainerr/Maintainerr
-          - goharbor/harbor
           - longhorn/longhorn
           - dockerhub:dxflrs/amd64_garage
           - rajsinghtech/garage-operator
@@ -120,7 +119,6 @@ data:
           repositories:
           - adyxax/terraform-provider-forgejo
           - carlpett/terraform-provider-sops
-          - goharbor/terraform-provider-harbor
           show-source-icon: true
           title: Open Tofu Providers
           token: ${GLANCE_GITHUB_TOKEN}

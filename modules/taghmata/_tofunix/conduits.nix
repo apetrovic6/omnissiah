@@ -16,7 +16,6 @@ in
     forgejo_secrets.generator = "tofunix-forgejo-secret";
     forgejo_nix_secrets.generator = "tofunix-forgejo-nix-secret";
     github_secrets.generator = "tofunix-github-secret";
-    secrets.generator = "tofunix-harbor-secrets";
     # Pocket ID's STATIC_API_KEY, the SopsSecret the pod also reads.
     pocket_static_key.generator = "pocket-id-static-api-key";
     synology_secrets = {
@@ -60,12 +59,6 @@ in
     github.default = {
       owner = "apetrovic6";
       token = relic "github_secrets" "github_token";
-    };
-
-    harbor.default = {
-      url = "https://harbor.${domain}";
-      username = relic "secrets" "harbor_username";
-      password = relic "secrets" "harbor_password";
     };
 
     # Pocket ID v3. The static key holds every admin permission, belongs to

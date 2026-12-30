@@ -57,14 +57,6 @@ provider "registry.opentofu.org/go-gitea/gitea" {
   ]
 }
 
-provider "registry.opentofu.org/goharbor/harbor" {
-  version     = "3.12.5"
-  constraints = "3.12.5"
-  hashes = [
-    "h1:bTpX7KnxM9NxbUXN0zTJ8j7tvJdGGkvF0x1LWg1BWec=",
-  ]
-}
-
 provider "registry.opentofu.org/hashicorp/kubernetes" {
   version     = "3.2.1"
   constraints = "3.2.1"

@@ -2981,7 +2981,7 @@ plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`
   schedules ahead of user apps and evicts after them without preempting pods.
   Applied in PR 3: 3a covers ArgoCD, cert-manager, redis-operator, Reloader, the
   VictoriaMetrics/Logs stack, node-exporter, nixkube-bundles and the backup/pruner
-  CronJobs; 3b covers Forgejo, ncps, Zot and Harbor (merge 3b with CI idle).
+  CronJobs; 3b covers Forgejo, ncps and Zot (merge 3b with CI idle).
 - Default (unset, `0`): stateful user apps.
 - `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps, the `yarr` media
   stack and its Exportarr exporters, and expendable web apps (glance, searxng,
@@ -3009,16 +3009,14 @@ one node at a time).
 `--ignore-daemonsets --delete-emptydir-data`.
 
 - `terra`: Longhorn `instance-manager` PDB (`ALLOWED: 0`) blocks while
-  `pg-harbor-rev2` (`longhorn-cnpg-strict-local`) or `searxng-pvc` (1-replica
-  `longhorn-rec-1`) keeps its only replica here. Four CNPG primaries switch over;
+  `searxng-pvc` (1-replica `longhorn-rec-1`) keeps its only replica here. Four CNPG primaries switch over;
   Garage storage stays `Pending` on `local-path` until return.
 - `luna`: `pg-memos`/`pg-pilot` no longer block once `enablePDB: false` syncs.
   Longhorn `instance-manager` still blocks if any degraded or lingering
   `longhorn-cnpg-strict-local` volume has its last replica here; all 6 Longhorn
   `share-manager` pods sit on `luna`, and `vmalert`/`vmalertmanager`/`prober`
   are pinned here (alerting goes dark during reboot).
-- `sol`: Longhorn `instance-manager` PDB blocks while `pg-harbor-rev2` stays on
-  `longhorn-cnpg-strict-local`. `argo-cd-application-controller-0` (2 GiB) stays
+- `sol`: `argo-cd-application-controller-0` (2 GiB) stays
   `Pending` while `sol` is down (`terra`/`luna` lack 2 GiB free).
 
 ### Bumping the flake by hand
@@ -5128,7 +5126,7 @@ the state in the `opentofu` Garage bucket.
 |---|---|
 | `conduits.nix` | Every provider and the credential it logs in with |
 | `patterns/` | Options that stamp out resources repeated per item (below) |
-| `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix`, `harbor.nix` |
+| `scriptorium/` | Code hosting: `forge-noosphere.nix`, `forge-cerberus.nix` |
 | `pharos/` | Identity: Pocket ID groups and users, and `clients.nix` |
 | `fabricata.nix` | Per-product wiring, generated from `../_products.nix` |
 | `manufactorum.nix` | Legacy pve2 VMs and installer ISO, pending OpenTofu retirement after HOM-209 |
@@ -5396,7 +5394,6 @@ too: `tofunix-forgejo-secret`, `tofunix-forgejo-nix-secret`,
 `tofunix-hermes-{forgejo,noosphere}-{password,forks}`,
 `tofunix-{advisory-bot,ci-bot,rig-personal}-forgejo-password`,
 `tofunix-glance-reader-noosphere-password`, `tofunix-github-secret`,
-`tofunix-harbor-secrets`, `tofunix-harbor-robot-{pilot,davical}`,
 `tofunix-pocketid-{secret,owner,lu}`, `tofunix-synology-secret` and
 `tofunix-s3-secrets`
 (the state bucket credentials). Non-`tofunix-*` vars OpenTofu also reads
@@ -8263,7 +8260,7 @@ Without `CI_PUSH_TOKEN` the workflow warns, opens no pull request and builds
 **Don't regenerate the password var on its own.** The account keeps its
 password (`ignore_changes`), and the minting provider logs in on **every**
 tofunix plan, so a var that no longer matches breaks every plan of the
-project (Harbor, Pocket ID, both forges), not just this one. To rotate it,
+project (Pocket ID, both forges), not just this one. To rotate it,
 set the new password on the account first (Site Administration → User
 Accounts → ci-bot), or regenerate and apply
 `-replace=gitea_user.ci-bot -replace=gitea_token.ci-bot-omnissiah` in one go.
