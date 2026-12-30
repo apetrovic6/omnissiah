@@ -55,8 +55,7 @@ system=x86_64-linux
 # one-at-a-time runs took ~45 min with the guest's disk writing ~12 GiB at
 # ~8 MB/s and CPU at ~70-140 % of two vCPUs: the evals were waiting on the
 # slot's capped disk, writing every instantiated .drv into the guest store.
-# `--read-only` below removes those writes (same drvPath and outPath, checked
-# for mars and stygies). Re-measure before raising this.
+# The in-memory store below removes those writes. Re-measure before raising this.
 parallel=1
 # The one machine whose eval must not overlap another (see above). If a
 # machine ever grows a bigger toplevel than enginseer's, it belongs here too.
@@ -85,12 +84,15 @@ machines=$(jq -r -n --argjson c "$checks" --argjson h "$hosts" --argjson vm "$vm
 # machine; the result file records that so the machine is still listed.
 eval_one() {
   local m=$1
-  # --read-only: compute drvPath/outPath without writing the .drv files to
-  # the store (nothing here builds them; the build jobs instantiate their
-  # own). Without it each machine wrote its whole derivation closure to the
-  # slot's capped disk.
-  if paths=$(nix eval --read-only --json "$flake#checks.$system.$m" \
-    --apply 'd: { drv = d.drvPath; out = d.outPath; }' 2>/dev/null); then
+  # A store in memory: the evaluation writes no .drv files to the slot's capped
+  # disk (nothing here builds them; the build jobs instantiate their own).
+  # `--read-only` can't replace it: it fails on a slot's empty store, because
+  # reading a clan var needs the var's copy in the store.
+  # An evaluation that has to build something (the workstations' colour scheme)
+  # can't use a store in memory, so it gets the real one.
+  local expr=("$flake#checks.$system.$m" --apply 'd: { drv = d.drvPath; out = d.outPath; }')
+  if paths=$(nix eval --store 'dummy://?read-only=false' --json "${expr[@]}" 2>"$tmp/$m.err") ||
+    paths=$(nix eval --json "${expr[@]}" 2>"$tmp/$m.err"); then
     printf 'OK\t%s\t%s\n' "$(jq -r .drv <<<"$paths")" "$(jq -r .out <<<"$paths")" >"$tmp/$m"
   else
     printf 'FAIL\n' >"$tmp/$m"
@@ -129,6 +131,9 @@ for m in $machines; do
   IFS=$'\t' read -r ok drv out <"$tmp/$m" || true
   if [ "$ok" != OK ]; then
     status="eval failed: build"
+    # The build job shows the error too, but only if it fails there as well.
+    echo "$m did not evaluate:" >&2
+    grep -vE '^(unpacking|copying path) ' "$tmp/$m.err" | tail -n 15 >&2 || true
     drv="-"
     build+=("$m")
   else

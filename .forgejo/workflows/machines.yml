@@ -243,15 +243,42 @@ jobs:
           done < <(jq -r '.[]' <<<"$expected")
           exit "$status"
 
+  # Hands the build matrix the list of whichever of `plan` and `update` ran.
+  # Since version 17 Forgejo skips a job whose matrix names a skipped job, even
+  # with always() (cascadeSkip in services/actions/job_emitter.go), and one of
+  # those two is always skipped: no push built anything from 2026-12-23 to
+  # 2026-12-30, on green runs. This job is never skipped when there is a list.
+  targets:
+    name: Collect builds
+    needs: [plan, update]
+    if: ${{ always() && !cancelled() && (needs.update.result == 'success' || needs.plan.result == 'success') }}
+    runs-on: nix-planner
+    timeout-minutes: 10
+    outputs:
+      machines: ${{ steps.out.outputs.machines }}
+      ref: ${{ steps.out.outputs.ref }}
+    steps:
+      - id: out
+        name: Pass on the list
+        env:
+          MACHINES: ${{ needs.update.outputs.machines || needs.plan.outputs.machines }}
+          REF: ${{ needs.update.outputs.ref || github.sha }}
+        run: |
+          set -euo pipefail
+          # A planner that succeeded without a list is a bug, not "nothing to do".
+          jq -e 'type == "array"' <<<"$MACHINES" >/dev/null
+          {
+            echo "machines=$(jq -c . <<<"$MACHINES")"
+            echo "ref=${REF:?}"
+          } >>"$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.machine }}
-    needs: [plan, update]
-    # The other path is skipped. Do not warm builds after a failed producer
-    # or planner, and don't expand an empty matrix when ncps is already warm.
-    if: >-
-      ${{ always() && !cancelled() &&
-        ((needs.update.result == 'success' && needs.update.outputs.machines != '[]') ||
-         (needs.plan.result == 'success' && needs.plan.outputs.machines != '[]')) }}
+    needs: [targets]
+    # A failed producer or planner fails or skips `targets`, so nothing is
+    # built after it, and neither when ncps already has every machine.
+    # always(): `targets` itself needs a skipped job.
+    if: ${{ always() && !cancelled() && needs.targets.result == 'success' && needs.targets.outputs.machines != '[]' }}
     runs-on: nix-machines
     # 350 min = the large slot's runner timeout minus 10. A cold closure -- every
     # fresh flake.lock, on runners capped at 2 cpus and max-jobs 1 -- put
@@ -276,7 +303,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        machine: ${{ fromJSON(needs.update.outputs.machines || needs.plan.outputs.machines) }}
+        # Only a job that is never skipped may be named here (`targets`).
+        machine: ${{ fromJSON(needs.targets.outputs.machines) }}
     steps:
       # The update job's commit: the lock in its pull request, so merging that
       # pull request deploys what this job put in ncps. Without an update it
@@ -285,7 +313,7 @@ jobs:
       # fetches by SHA (uploadpack.allowAnySHA1InWant).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.update.outputs.ref || github.sha }}
+          ref: ${{ needs.targets.outputs.ref }}
 
       # Minutes of evaluation instead of hours of nvcc: CUDA packages come from
       # cuda-packages' CI (modules/rites/cuda.nix). Fails if a CUDA consumer

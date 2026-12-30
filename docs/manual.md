@@ -8075,12 +8075,19 @@ slots on Terra, Luna and Sol serve `nix-machines`, on both forges; only
 Ryza's 8 GiB `ryza-eph-2` serves `nix-planner`. The large slot class and
 Forgejo ceilings are six hours; the build job is capped at 350 minutes.
 On master pushes, `rituals/machines-to-build.sh` evaluates every machine's
-toplevel one at a time, read-only (no .drv writes), in the slot's 8 GiB.
-Two at a time was tried and swapped the guest (no faster); the
-`parallel` variable in the script records the measurements. A plan takes
-roughly 25-35 min. The std class's three hours cover its
-120-minute limit. `forge.noosphere.uk` runs in the taghmata
-cluster and already has the six-hour ceiling.
+toplevel one at a time, in a Nix store kept in memory (no .drv writes), in
+the slot's 8 GiB. The workstations' evaluation has to build something, so it
+falls back to the real store. Two at a time was tried and swapped the guest
+(no faster); the `parallel` variable in the script records the measurements.
+A plan took roughly 25-35 min before the store in memory (2026-12-30). The std
+class's three hours cover its 120-minute limit. `forge.noosphere.uk` runs in
+the taghmata cluster and already has the six-hour ceiling.
+
+`targets` then hands the list to `build`. It exists because Forgejo 17 skips a
+job whose matrix names a skipped job, and one of `plan` and `update` always is.
+**A green run doesn't prove that anything was built:** look for `Build <machine>`
+jobs, or for "cached: skip" in the plan's log. From 2026-12-23 to 2026-12-30
+every run was green and built nothing.
 
 After a scheduled update, **Forgejo takeover fixtures** checks the same
 candidate SHA as the build matrix. The scheduled planner requires the
