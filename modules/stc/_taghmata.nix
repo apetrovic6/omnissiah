@@ -294,7 +294,7 @@ in
                 # under it) at the same 15 MiB/s allocation rate, and the
                 # apiservers burned 2.7 (terra) and 1.8 (phobos, 2 vCPU) cores
                 # at ~25 req/s. 2400MiB gives ~600 MiB of GC headroom; RSS can
-                # grow by that much (phobos has ~1.6 GiB available of 4.8).
+                # grow by that much (phobos had ~1.6 GiB available of 4.8; 8 GiB VM since 2026-12-30).
                 # Changing it restarts rke2-server: one server at a time.
                 "--kube-apiserver-extra-env=GOMEMLIMIT=2400MiB"
                 # The metrics API is served by the metrics-server ArgoCD app
