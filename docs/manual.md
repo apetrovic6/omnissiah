@@ -877,44 +877,57 @@ In Grafana, `smartctl_device_smart_status` should show all seven disks.
 health, wear, media errors, temperature and power-on time, now and over time,
 by host and device.
 
-## Workstation /data disk (HOM-210)
+## Workstation data disks (HOM-210)
 
-phalanx's old Windows drive (ADATA SX8200, serial `2L162LCNC4J2`) as `/data`:
-LUKS, then btrfs, with `games`, `models`, `vm` and `ci`
-(`modules/rites/_data-disk.nix`). It has 67 media errors on record
-(2026-12-30), so **only things that can be downloaded again**.
+phalanx's extra drives, each LUKS, then btrfs (`modules/rites/_data-disk.nix`):
 
-Its key is the var `data-disk-key`, deployed onto the encrypted root disk, so the
-drive needs no second passphrase. Without the drive the workstation boots as usual:
-`/data` is then an empty, read-only directory.
+| Mount | Drive | Serial | For |
+|---|---|---|---|
+| `/data` | ADATA SX8200, NVMe (was Windows) | `2L162LCNC4J2` | games, models, VMs, CI, caches |
+| `/games` | Crucial BX500, SATA SSD | `2407E8986CC9` | a second Steam library, `/games/steam` |
+| `/bulk` | Seagate ST2000DM008, hard drive | `WFL3XC6P` | cold copies: models, games, archives |
 
-**Setting it up.** Format before the first deploy, or the deploy reports a failed
-mount. On phalanx, at the root of a checkout with the module merged:
+**Only things that can be downloaded again:** `/data` has 67 media errors on
+record (2026-12-30), and `/bulk` over a million head parks. `hdparm -B 254` now
+stops the parking.
+
+Each drive's key is a var (`<name>-disk-key`), deployed onto the encrypted root
+disk, so no drive needs a second passphrase. Without a drive the workstation boots
+as usual: its mountpoint is then an empty, read-only directory.
+
+**Setting one up.** Format before the first deploy, or the deploy reports a failed
+mount. On phalanx, at the root of a checkout with the drive declared, e.g. for
+`bulk`:
 
 ```sh
-nix shell --inputs-from . clan-core#clan-cli -c clan vars generate phalanx --generator data-disk-key
+n=bulk
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate phalanx --generator $n-disk-key
 git push
-fmt=$(nix build --no-link --print-out-paths .#nixosConfigurations.phalanx.config.system.build.dataDiskFormat)/bin/data-disk-format
-sudo umount /run/windows-ro    # only if it is still mounted
+fmt=$(nix build --no-link --print-out-paths .#nixosConfigurations.phalanx.config.system.build.${n}DiskFormat)/bin/$n-disk-format
 sudo "$fmt"                    # shows the drive and changes nothing
+key=$(nix shell --inputs-from . clan-core#clan-cli -c clan vars get phalanx $n-disk-key/key)
+echo ${#key}                   # must print 64
 ```
 
-Check that it shows the Windows drive. The next command **erases it, for good**:
+Check that it shows the right drive. The next command **erases it, for good**:
 
 ```sh
-nix shell --inputs-from . clan-core#clan-cli -c clan vars get phalanx data-disk-key/key | sudo "$fmt" ERASE-2L162LCNC4J2
+printf %s "$key" | sudo "$fmt" ERASE-<serial>; unset key
 ```
 
-Deploy, then `findmnt /data` and `systemctl status systemd-cryptsetup@data`.
+Deploy, then `findmnt /$n` and `systemctl status systemd-cryptsetup@$n`.
 
-**What is on it** keeps its old path, through bind mounts in
-`machines/phalanx/configuration.nix`: Steam's `steamapps`, `~/Games` and
-`/var/lib/microvms` (the CI slot's images). If the format script says a program
-still uses the drive, look for a Nix build that started while it was mounted.
+**What is on `/data`** keeps its old path, through bind mounts in
+`machines/phalanx/configuration.nix`: Steam's `steamapps`, `~/Games`,
+`/var/lib/microvms` (the CI slot's images), and the Go, Rust, Gradle and Nix caches
+(`homeFolders`), which the reset of the root disk would delete at every boot.
 
-**The key must not be regenerated:** the drive would no longer open. It refuses to
-format a drive that is a data disk already; to start over, `sudo wipefs --all` its
-partition and the drive first.
+If the format script says a program still uses the drive, look for a Nix build that
+started while it was mounted.
+
+**A key must not be regenerated:** its drive would no longer open. The script
+refuses to format a drive that is a data disk already; to start over, first
+`sudo wipefs --all` its partition and the drive.
 
 ## Windows VM (HOM-212)
 

@@ -1,15 +1,20 @@
-# A workstation's second drive as /data (HOM-210): LUKS, unlocked by a key from
+# A workstation's extra drive as /<name> (HOM-210): LUKS, unlocked by a key from
 # the (encrypted) root disk, then btrfs. For things that can be downloaded again.
 #
 # `nofail` everywhere: the workstation boots without the drive. The mountpoint is
 # 0555 then, so programs get an error instead of filling the root disk.
 #
-# `system.build.dataDiskFormat` erases the drive, by hand and once: docs/manual.md
-# "Workstation /data disk (HOM-210)". Tested by ./_data-disk-test.nix.
+# `system.build.<name>DiskFormat` erases the drive, by hand and once: docs/manual.md
+# "Workstation data disks (HOM-210)". Tested by ./_data-disk-test.nix.
 {
+  name ? "data", # also the mapper, the key's var and the partition label
   device, # /dev/disk/by-id/..., the whole drive
   serial,
   user,
+  folders ? [ ], # subvolumes the user owns
+  rootFolders ? [ ], # subvolumes for disk images: root's, no copy-on-write
+  homeFolders ? { }, # path in the user's home = path on the drive, mounted there
+  parkHeads ? true, # false: a hard drive that parks its heads every few seconds
   keyFile ? null, # only the test sets it
 }:
 {
@@ -19,33 +24,77 @@
   ...
 }:
 let
-  partLabel = "workstation-data";
+  partLabel = "workstation-${name}";
+  mapper = "${name}-format";
+  home = "/home/${user}";
+  # Every directory between the home and the mountpoint.
+  parents = lib.unique (
+    lib.concatMap (
+      path:
+      let
+        parts = lib.init (lib.splitString "/" path);
+      in
+      lib.genList (n: "${home}/${lib.concatStringsSep "/" (lib.take (n + 1) parts)}") (lib.length parts)
+    ) (lib.attrNames homeFolders)
+  );
   key =
-    if keyFile != null then keyFile else config.clan.core.vars.generators.data-disk-key.files.key.path;
+    if keyFile != null then
+      keyFile
+    else
+      config.clan.core.vars.generators."${name}-disk-key".files.key.path;
 in
 {
   config = {
     environment.etc.crypttab.text = ''
-      data /dev/disk/by-partlabel/${partLabel} ${key} luks,discard,nofail,x-systemd.device-timeout=30s
+      ${name} /dev/disk/by-partlabel/${partLabel} ${key} luks,discard,nofail,x-systemd.device-timeout=30s
     '';
 
-    fileSystems."/data" = {
-      device = "/dev/mapper/data";
-      fsType = "btrfs";
-      options = [
-        "compress=zstd"
-        "noatime"
-        "nofail"
-        "x-systemd.device-timeout=30s"
-      ];
+    fileSystems = {
+      "/${name}" = {
+        device = "/dev/mapper/${name}";
+        fsType = "btrfs";
+        options = [
+          "compress=zstd"
+          "noatime"
+          "nofail"
+          "x-systemd.device-timeout=30s"
+        ];
+      };
+    }
+    // lib.mapAttrs' (
+      path: folder:
+      lib.nameValuePair "${home}/${path}" {
+        device = "/${name}/${folder}";
+        fsType = "none";
+        options = [
+          "bind"
+          "nofail"
+          "x-systemd.requires=${name}-home-folders.service"
+        ];
+      }
+    ) homeFolders;
+
+    # systemd would create both ends of these mounts as root.
+    systemd.services."${name}-home-folders" = lib.mkIf (homeFolders != { }) {
+      description = "Create the folders /${name} provides in ${home}";
+      unitConfig.RequiresMountsFor = [ "/${name}" ] ++ parents;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        install -d -o ${user} -g ${toString config.users.users.${user}.group} ${
+          lib.escapeShellArgs (parents ++ map (f: "/${name}/${f}") (lib.attrValues homeFolders))
+        }
+      '';
     };
 
-    services.btrfs.autoScrub.fileSystems = [ "/data" ];
+    services.btrfs.autoScrub.fileSystems = [ "/${name}" ];
 
-    systemd.tmpfiles.rules = [ "d /data 0555 root root -" ];
+    systemd.tmpfiles.rules = [ "d /${name} 0555 root root -" ];
 
-    system.build.dataDiskFormat = pkgs.writeShellApplication {
-      name = "data-disk-format";
+    system.build."${name}DiskFormat" = pkgs.writeShellApplication {
+      name = "${name}-disk-format";
       runtimeInputs = [
         pkgs.btrfs-progs
         pkgs.coreutils
@@ -60,7 +109,7 @@ in
       text = ''
         dev=${lib.escapeShellArg device}
         serial=${lib.escapeShellArg serial}
-        die() { echo "data-disk-format: $*" >&2; exit 1; }
+        die() { echo "${name}-disk-format: $*" >&2; exit 1; }
 
         [ "$(id -u)" = 0 ] || die "run as root"
         [ -b "$dev" ] || die "$dev is not there"
@@ -91,21 +140,31 @@ in
         [ -b "$part" ] || die "no partition after partitioning"
 
         printf %s "$key" | cryptsetup luksFormat --batch-mode --type luks2 --key-file - "$part"
-        printf %s "$key" | cryptsetup open --key-file - "$part" data-format
+        printf %s "$key" | cryptsetup open --key-file - "$part" ${mapper}
         mnt=$(mktemp -d)
-        trap 'umount "$mnt" 2>/dev/null || true; cryptsetup close data-format || true; rmdir "$mnt"' EXIT
-        mkfs.btrfs --quiet --label data /dev/mapper/data-format
-        mount /dev/mapper/data-format "$mnt"
-        for s in games models vm ci; do btrfs subvolume create "$mnt/$s"; done
-        chown ${lib.escapeShellArg user}: "$mnt/games" "$mnt/models"
+        trap 'umount "$mnt" 2>/dev/null || true; cryptsetup close ${mapper} || true; rmdir "$mnt"' EXIT
+        mkfs.btrfs --quiet --label ${name} /dev/mapper/${mapper}
+        mount /dev/mapper/${mapper} "$mnt"
+        ${lib.concatMapStringsSep "\n" (f: ''btrfs subvolume create "$mnt/${f}"'') (folders ++ rootFolders)}
+        ${lib.concatMapStringsSep "\n" (f: ''chown ${lib.escapeShellArg user}: "$mnt/${f}"'') folders}
         # Images fragment badly with copy-on-write.
-        chattr +C "$mnt/vm" "$mnt/ci"
-        echo "data-disk-format: done"
+        ${lib.concatMapStringsSep "\n" (f: ''chattr +C "$mnt/${f}"'') rootFolders}
+        echo "${name}-disk-format: done"
       '';
     };
   }
+  // lib.optionalAttrs (!parkHeads) {
+    # 254: the most active setting that still lets the drive manage itself. It
+    # forgets this when it loses power, so also after a suspend.
+    services.udev.extraRules = ''
+      ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_SERIAL_SHORT}=="${serial}", RUN+="${lib.getExe pkgs.hdparm} -B 254 $devnode"
+    '';
+    powerManagement.resumeCommands = ''
+      ${lib.getExe pkgs.hdparm} -B 254 ${device} || true
+    '';
+  }
   // lib.optionalAttrs (keyFile == null) {
-    clan.core.vars.generators.data-disk-key = {
+    clan.core.vars.generators."${name}-disk-key" = {
       files.key = { };
       runtimeInputs = [ pkgs.openssl ];
       script = ''

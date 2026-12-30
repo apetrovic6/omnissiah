@@ -29,11 +29,47 @@ in
     self.nixosModules.proaudio
     self.inputs.nixvirt.nixosModules.default
 
-    # /data on the old Windows drive (HOM-210).
+    # Extra drives (HOM-210): /data is the old Windows NVMe, /games a SATA SSD,
+    # /bulk a hard drive.
     (import ../../modules/rites/_data-disk.nix {
       device = "/dev/disk/by-id/nvme-ADATA_SX8200PNP_2L162LCNC4J2";
       serial = "2L162LCNC4J2";
       user = "apetrovic";
+      folders = [
+        "games"
+        "models"
+      ];
+      rootFolders = [
+        "vm"
+        "ci"
+      ];
+      # Caches: the root disk is reset at every boot.
+      homeFolders = {
+        ".cache/go-build" = "cache/go-build";
+        ".cache/nix" = "cache/nix";
+        ".cargo" = "cache/cargo";
+        ".gradle" = "cache/gradle";
+        "go" = "cache/go";
+      };
+    })
+    (import ../../modules/rites/_data-disk.nix {
+      name = "games";
+      device = "/dev/disk/by-id/ata-CT2000BX500SSD1_2407E8986CC9";
+      serial = "2407E8986CC9";
+      user = "apetrovic";
+      folders = [ "steam" ];
+    })
+    (import ../../modules/rites/_data-disk.nix {
+      name = "bulk";
+      device = "/dev/disk/by-id/ata-ST2000DM008-2FR102_WFL3XC6P";
+      serial = "WFL3XC6P";
+      user = "apetrovic";
+      folders = [
+        "archive"
+        "games"
+        "models"
+      ];
+      parkHeads = false;
     })
     (import ../../modules/rites/_windows-vm.nix {
       dir = "/data/vm";

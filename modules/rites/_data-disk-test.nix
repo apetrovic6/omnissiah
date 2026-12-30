@@ -9,6 +9,27 @@ let
     device = "/dev/disk/by-id/virtio-${serial}";
     inherit serial;
     user = "alice";
+    folders = [
+      "games"
+      "models"
+    ];
+    rootFolders = [
+      "vm"
+      "ci"
+    ];
+    homeFolders = {
+      ".cache/deep/go" = "cache/go";
+      ".cargo" = "cache/cargo";
+    };
+    keyFile = "${key}";
+  };
+  second = import ./_data-disk.nix {
+    name = "bulk";
+    device = "/dev/disk/by-id/virtio-TESTBULK1";
+    serial = "TESTBULK1";
+    user = "alice";
+    folders = [ "archive" ];
+    parkHeads = false;
     keyFile = "${key}";
   };
 in
@@ -19,6 +40,7 @@ pkgs.testers.runNixOSTest {
     {
       imports = [
         module
+        second
       ];
       users.users.alice.isNormalUser = true;
       virtualisation.emptyDiskImages = [
@@ -26,12 +48,18 @@ pkgs.testers.runNixOSTest {
           size = 1024;
           driveConfig.deviceExtraOpts = { inherit serial; };
         }
+        {
+          size = 1024;
+          driveConfig.deviceExtraOpts.serial = "TESTBULK1";
+        }
       ];
       # The test VM replaces every other fileSystems definition with its own.
-      virtualisation.fileSystems."/data" =
-        (module { inherit config lib pkgs; }).config.fileSystems."/data";
+      virtualisation.fileSystems =
+        (module { inherit config lib pkgs; }).config.fileSystems
+        // (second { inherit config lib pkgs; }).config.fileSystems;
       environment.systemPackages = [
         config.system.build.dataDiskFormat
+        config.system.build.bulkDiskFormat
         pkgs.gptfdisk
       ];
     };
@@ -60,6 +88,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed(fmt)
         for _ in range(5):
             assert "a data disk already" in machine.fail(f"{fmt} 2>&1")
+        machine.succeed("bulk-disk-format ERASE-TESTBULK1 < ${key}")
         machine.shutdown()
         machine.wait_for_unit("multi-user.target")
         machine.wait_until_succeeds("mountpoint -q /data", timeout=60)
@@ -68,6 +97,13 @@ pkgs.testers.runNixOSTest {
         machine.fail("su alice -c 'touch /data/x'")
         machine.fail("su alice -c 'touch /data/vm/x'")
         assert "C" in machine.succeed("lsattr -d /data/vm").split()[0]
+        machine.wait_until_succeeds("mountpoint -q /bulk", timeout=60)
+        machine.succeed("su alice -c 'touch /bulk/archive/x'")
+        for folder in [".cache/deep/go", ".cargo"]:
+            machine.wait_until_succeeds(f"mountpoint -q /home/alice/{folder}", timeout=60)
+            machine.succeed(f"su alice -c 'touch /home/alice/{folder}/x'")
+        machine.succeed("test -e /data/cache/go/x", "su alice -c 'touch /home/alice/.cache/x /home/alice/.cache/deep/x'")
+        machine.succeed("grep -rq TESTBULK1.*hdparm /etc/udev/rules.d")
         machine.succeed("findmnt -no OPTIONS /data | grep -q compress=zstd")
   '';
 }
