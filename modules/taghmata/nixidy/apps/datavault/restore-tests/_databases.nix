@@ -54,13 +54,38 @@ in
         }
       ];
     };
+
+    # The ticket board: ticket numbers reached HOM-354, RT-185 and AUS-56 by
+    # 2026-12-30, so 400 leaves room for deleted ones. Must pass before pg-kaneo
+    # goes to one instance (HOM-349). Table names from Kaneo 2.48.0's schema.
+    kaneo = {
+      application = "kaneo";
+      cluster = "pg-kaneo";
+      schedule = "15 5 * * 3";
+      # Until the first run by hand has passed (docs/manual.md "CNPG restore tests").
+      suspend = true;
+      volumeGiB = 5;
+      minFreeGiB = 35;
+      minRows = {
+        "public.task" = 400;
+        "public.project" = 4;
+        "public.workspace" = 1;
+        "public.user" = 1;
+      };
+      newest = [
+        {
+          name = "task.updated_at";
+          sql = "SELECT extract(epoch FROM max(updated_at))::bigint FROM public.task";
+          maxLagHours = 30 * days;
+        }
+      ];
+    };
   };
 
   # "<namespace>/<cluster>" = why it has no test.
   exempt = {
     "forgejo/pg-forgejo" = waiting;
     "harbor/pg-harbor-rev2" = "being retired (HOM-121)";
-    "kaneo/pg-kaneo" = waiting;
     "kitchenowl/pg-kitchenowl" = "new, nothing in it to check yet (HOM-317)";
     "memos/pg-memos" = waiting;
     "ncps/pg-ncps-rev1" = waiting;

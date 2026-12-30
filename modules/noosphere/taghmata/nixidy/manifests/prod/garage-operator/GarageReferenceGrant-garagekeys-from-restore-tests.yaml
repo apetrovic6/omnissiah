@@ -13,4 +13,6 @@ spec:
     - kind: GarageBucket
       name: davical-backup
     - kind: GarageBucket
+      name: kaneo-backup
+    - kind: GarageBucket
       name: pilot
