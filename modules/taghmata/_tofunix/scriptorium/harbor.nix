@@ -1,46 +1,36 @@
-# Harbor: the pull-through caches for Docker Hub and ghcr.io. Product projects
-# and their CI robots are declared by ../fabricata.nix.
-{ ref, relic, ... }:
+# Harbor is being retired (HOM-349). OpenTofu forgets what it managed there and
+# destroys nothing: a Harbor project can't be dropped from here without its
+# stored images, and those go only when the owner says so.
+#
+# Once this is applied, the file goes, and with it the provider and its
+# credential (../conduits.nix). The OIDC client goes together with the app.
 let
-  cache = registry: {
-    name = "${registry}_cache";
-    registry_id = ref.harbor_registry.${registry}.registry_id;
-    public = true;
-    vulnerability_scanning = true;
-    auto_sbom_generation = true;
-  };
+  forget =
+    type:
+    map (name: {
+      from = "${type}.${name}";
+      lifecycle.destroy = false;
+    });
 in
 {
-  reliquary.robot_davical.generator = "tofunix-harbor-robot-davical";
-  scriptorium.robots.davical-ci = {
-    description = "Push the Nix-built DAViCal image";
-    secret = relic "robot_davical" "robot_secret";
-    project = "${ref.harbor_project.davical.name}";
-  };
-
-  resource.harbor_registry = {
-    docker = {
-      provider_name = "docker-hub";
-      name = "docker_cache";
-      endpoint_url = "https://hub.docker.com";
-    };
-    ghcr = {
-      provider_name = "github";
-      name = "github_cache";
-      endpoint_url = "https://ghcr.io";
-    };
-  };
-
-  resource.harbor_project = {
-    docker_cache = cache "docker";
-    ghcr_cache = cache "ghcr";
-    davical = {
-      name = "davical";
-      # Anonymous pulls of the public-source image; no secrets are baked into it.
-      # Pushes use the project-scoped robot.
-      public = true;
-      vulnerability_scanning = true;
-      auto_sbom_generation = true;
-    };
-  };
+  # The tofunix module has no option for `removed` blocks.
+  finalExtra = [
+    {
+      removed =
+        forget "harbor_robot_account" [
+          "davical-ci"
+          "pilot-ci"
+        ]
+        ++ forget "harbor_project" [
+          "davical"
+          "docker_cache"
+          "ghcr_cache"
+          "pilot"
+        ]
+        ++ forget "harbor_registry" [
+          "docker"
+          "ghcr"
+        ];
+    }
+  ];
 }

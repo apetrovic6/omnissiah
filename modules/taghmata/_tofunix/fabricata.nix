@@ -3,10 +3,6 @@
 #
 # Per product:
 #   - the repo on forge.ugalabugala.org (the cerberus Forgejo, where the template lives);
-#   - a Harbor project of the same name;
-#   - a project-scoped robot, `<product>-ci`, that pushes and pulls. Nothing uses it since the
-#     products publish to zot; it and the project stay, read-only, until Harbor is retired
-#     (HOM-121 phase 2).
 #   - REGISTRY_USERNAME/REGISTRY_PASSWORD as REPO action secrets, which the template's publish
 #     step maps into `just publish::push`: the product's zot push user `<product>-ci`, from the
 #     zot-product-<product> var (../reliquary/zot; docs/manual.md "Zot push users"). Never
@@ -23,9 +19,7 @@
 let
   inherit (config.scriptorium) owner;
   inherit (import ../../cartographa/_cartographa.nix) lab;
-  sops = name: "robot_${name}";
   zot = name: "zot_${name}";
-  robot = name: "${name}-ci";
 
   # { <key name> = <value name product>; } for every product.
   each =
@@ -46,34 +40,13 @@ let
     );
 in
 {
-  # Per product: the Harbor robot secret (../reliquary/tofunix/product-robot-secrets.nix) and
-  # the zot push user (../reliquary/zot).
-  reliquary =
-    each sops (name: _: { generator = "tofunix-harbor-robot-${name}"; })
-    // each zot (name: _: { generator = "zot-product-${name}"; });
+  # Per product: the zot push user (../reliquary/zot).
+  reliquary = each zot (name: _: { generator = "zot-product-${name}"; });
 
   scriptorium.repos = byName (
     _: product: {
       forge = "cerberus";
       inherit (product) description;
-    }
-  );
-
-  scriptorium.robots = each robot (
-    name: _: {
-      description = "CI push for ${name} (forge.${lab.domain}/${owner}/${name})";
-      secret = relic (sops name) "robot_secret";
-      secretVersion = 2;
-      project = "${ref.harbor_project.${name}.name}";
-    }
-  );
-
-  resource.harbor_project = byName (
-    name: product: {
-      inherit name;
-      inherit (product) public;
-      vulnerability_scanning = true;
-      auto_sbom_generation = true;
     }
   );
 
