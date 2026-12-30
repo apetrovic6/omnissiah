@@ -115,12 +115,38 @@ func TestWorkflowGatesPublication(t *testing.T) {
 	if update.ContinueOnError != nil && update.ContinueOnError != false {
 		t.Error("producer job can ignore failures")
 	}
-	if !slices.Contains(build.Needs, "update") || !slices.Contains(build.Needs, "plan") {
-		t.Errorf("build must wait for the producer or planner: needs %v", build.Needs)
+	targets := w.Jobs["targets"]
+	if !slices.Contains(targets.Needs, "update") || !slices.Contains(targets.Needs, "plan") {
+		t.Errorf("targets must wait for the producer or planner: needs %v", targets.Needs)
 	}
-	if got := strings.Join(strings.Fields(build.If), " "); got !=
-		"${{ always() && !cancelled() && ((needs.update.result == 'success' && needs.update.outputs.machines != '[]') || (needs.plan.result == 'success' && needs.plan.outputs.machines != '[]')) }}" {
-		t.Errorf("build must wait for successful nonempty output, got %q", got)
+	if targets.If != "${{ always() && !cancelled() && (needs.update.result == 'success' || needs.plan.result == 'success') }}" {
+		t.Errorf("targets must run after either planner, got %q", targets.If)
+	}
+	if !slices.Equal(build.Needs, []string{"targets"}) {
+		t.Errorf("build must wait for the collected list: needs %v", build.Needs)
+	}
+	if build.If != "${{ always() && !cancelled() && needs.targets.result == 'success' && needs.targets.outputs.machines != '[]' }}" {
+		t.Errorf("build must wait for a successful nonempty list, got %q", build.If)
+	}
+}
+
+// Forgejo 17 skips a job whose matrix names a skipped job. Only `targets` always runs.
+func TestMatrixNamesOnlyTargets(t *testing.T) {
+	raw, err := os.ReadFile("../.forgejo/workflows/machines.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "machine: ${{") {
+			found++
+			if strings.TrimSpace(line) != "machine: ${{ fromJSON(needs.targets.outputs.machines) }}" {
+				t.Errorf("the matrix names another job: %s", strings.TrimSpace(line))
+			}
+		}
+	}
+	if found != 1 {
+		t.Errorf("found %d matrix lines", found)
 	}
 }
 
