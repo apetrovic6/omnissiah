@@ -75,6 +75,17 @@ spec:
             severity: warning
         - alert: CNPGRestoreTestMissing
           annotations:
+            description: 'CronJob restore-tests/restore-test-kaneo is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md "CNPG restore tests (HOM-174)".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
+            summary: The restore test of kaneo doesn't exist in the cluster
+          expr: absent(kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-kaneo"})
+          for: 2h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: CNPGRestoreTestMissing
+          annotations:
             description: 'CronJob restore-tests/restore-test-pilot is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md "CNPG restore tests (HOM-174)".'
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#cnpg-restore-tests-hom-174
             summary: The restore test of pilot doesn't exist in the cluster

@@ -1,0 +1,7 @@
+apiVersion: v1
+data:
+  test.json: '{"backupMaxAgeHours":36,"cluster":{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"rt-kaneo","namespace":"restore-tests"},"spec":{"affinity":{"enablePodAntiAffinity":false,"nodeSelector":{"kubernetes.io/hostname":"lucius"},"tolerations":[{"effect":"NoSchedule","key":"taghmata.omnissiah.uk/node-pool","operator":"Equal","value":"pve2"}]},"bootstrap":{"recovery":{"source":"origin"}},"enablePDB":false,"enableSuperuserAccess":true,"externalClusters":[{"name":"origin","plugin":{"name":"barman-cloud.cloudnative-pg.io","parameters":{"barmanObjectName":"kaneo","serverName":"pg-kaneo"}}}],"imageName":"ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd","instances":1,"monitoring":{"enablePodMonitor":false},"postgresql":{"parameters":{"log_statement":"ddl","max_connections":"100","shared_buffers":"128MB"}},"priorityClassName":"best-effort-apps","resources":{"limits":{"memory":"768Mi"},"requests":{"cpu":"50m","memory":"256Mi"}},"storage":{"size":"5Gi","storageClass":"local-path-restore-test"},"walStorage":{"size":"5Gi","storageClass":"local-path-restore-test"}}},"database":"app","minFreeGiB":35,"minRows":{"public.project":4,"public.task":400,"public.user":1,"public.workspace":1},"newest":[{"maxLagHours":720,"name":"task.updated_at","sql":"SELECT extract(epoch FROM max(updated_at))::bigint FROM public.task"}]}'
+kind: ConfigMap
+metadata:
+  name: restore-test-kaneo
+  namespace: restore-tests
