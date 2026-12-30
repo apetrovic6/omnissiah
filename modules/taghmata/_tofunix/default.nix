@@ -23,7 +23,6 @@
     ./conduits.nix
     ./patterns/reliquary.nix
     ./patterns/repos.nix
-    ./patterns/robots.nix
     ./patterns/clients.nix
     ./patterns/nas.nix
     ./patterns/imports.nix

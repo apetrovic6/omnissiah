@@ -5120,7 +5120,7 @@ automatically.
 ## OpenTofu
 
 `modules/taghmata/_tofunix` describes what exists outside NixOS and the
-cluster: repositories and mirrors on both forges, Harbor projects and robots,
+cluster: repositories and mirrors on both forges, Synology shares, the media apps,
 Pocket ID groups and OIDC clients. `nix run .#tofunix -- plan` runs it against
 the state in the `opentofu` Garage bucket.
 
@@ -5138,7 +5138,6 @@ the state in the `opentofu` Garage bucket.
 |---|---|
 | `reliquary.<name>.generator` | A clan var decrypted by the sops provider; `relic "<name>" "<key>"` is one of its values |
 | `scriptorium.repos.<name>` | A Forgejo repository, with `mirrors.<where>` for push mirrors |
-| `scriptorium.robots.<name>` | A Harbor robot that pushes and pulls |
 | `pharos.clients.<name>` | A Pocket ID client, and with `secret.namespace` the Kubernetes Secret carrying its credentials |
 | `nas.shares.<name>` | A protected Synology shared folder and optionally one ordered NFS rule list |
 
@@ -9777,11 +9776,8 @@ before you start the next.
    7-day lifecycle: wait 7 days, or empty the bucket.
 9. **Repository Actions secrets** (plan D10). Jobs on the persistent
    runners could read these too. Rotate the write-capable ones:
-   - **Harbor robots**: no repository holds them any more (HOM-121 O6).
-     If one is ever rotated: regenerate `tofunix-harbor-robot-<product>`,
-     bump that robot's `secretVersion`
-     (`modules/taghmata/_tofunix/patterns/robots.nix`; Harbor otherwise
-     keeps the old secret), then plan and apply.
+   - **Harbor robots**: no repository holds them any more (HOM-121 O6), and
+     OpenTofu no longer manages them (HOM-349).
    - **zot product users** (`REGISTRY_PASSWORD`): regenerate
      `zot-product-<product>`, then render, sync zot and apply
      ([Zot push users](#zot-push-users)).
