@@ -51,10 +51,6 @@
               version = "2.9.1";
               hash = "sha256-nqtdLyIRKh0OFKycGjUB5CUP2b5joFNLSZ65M8GRhqI=";
             };
-            "goharbor/harbor" = {
-              version = "3.12.5";
-              hash = "sha256-mbFowZuYGVRKyZLp6AX1G89bBvbhYSY/OCW38gx7nss=";
-            };
             "adyxax/forgejo" = {
               version = "1.5.8";
               hash = "sha256-vvwHjIcX79hWe2xjuw+LSTArTQ61zNUMGL02YgGGvp8=";

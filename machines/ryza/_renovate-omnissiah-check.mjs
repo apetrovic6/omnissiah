@@ -104,7 +104,7 @@ assertLocations(tagDeps, [
 ]);
 assert.deepEqual(providerDeps.map(({ depName }) => depName).sort(), [
   'adyxax/forgejo', 'carlpett/sops', 'devopsarr/prowlarr', 'devopsarr/radarr',
-  'devopsarr/seerr', 'devopsarr/sonarr', 'go-gitea/gitea', 'goharbor/harbor',
+  'devopsarr/seerr', 'devopsarr/sonarr', 'go-gitea/gitea',
   'hashicorp/kubernetes', 'hashicorp/local', 'integrations/github', 'pocket-id/pocketid',
 ]);
 for (const dep of providerDeps) {

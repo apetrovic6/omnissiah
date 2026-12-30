@@ -111,7 +111,6 @@ let
     "Maintainerr/Maintainerr" # ghcr.io/maintainerr/maintainerr
 
     # Storage & Registries
-    "goharbor/harbor" # docker.io/goharbor/*
     "longhorn/longhorn" # docker.io/longhornio/longhorn-*
     "dockerhub:dxflrs/amd64_garage" # dxflrs/amd64_garage — upstream is git.deuxfleurs.fr (unsupported by glance)
     "rajsinghtech/garage-operator" # ghcr.io/rajsinghtech/garage-operator
@@ -144,7 +143,6 @@ let
   repositoriesOpenTofu = [
     "adyxax/terraform-provider-forgejo"
     "carlpett/terraform-provider-sops"
-    "goharbor/terraform-provider-harbor"
   ];
 
   # Injected from the GLANCE_GITHUB_TOKEN env var (see the glance-secrets

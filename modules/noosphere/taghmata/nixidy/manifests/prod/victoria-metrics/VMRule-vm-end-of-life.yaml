@@ -80,7 +80,7 @@ spec:
             severity: critical
         - alert: EndOfLifeApproaching
           annotations:
-            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG harbor/pg-harbor-rev2, CNPG kaneo/pg-kaneo, CNPG kitchenowl/pg-kitchenowl, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), with no security fixes after that. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG kaneo/pg-kaneo, CNPG kitchenowl/pg-kitchenowl, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
             summary: PostgreSQL 18 reaches end of life on 2030-11-14, within 90 days
           expr: vector(time()) > 1913068800 <= 1918252800
@@ -92,7 +92,7 @@ spec:
             severity: warning
         - alert: EndOfLifeImminent
           annotations:
-            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG harbor/pg-harbor-rev2, CNPG kaneo/pg-kaneo, CNPG kitchenowl/pg-kitchenowl, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. Upgrade now. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
+            description: 'PostgreSQL 18 reaches end of life on 2030-11-14 (endoflife.date, fetched 2026-12-24), or has reached it, with no security fixes after that date. It runs on: CNPG davical/pg-davical, CNPG forgejo/pg-forgejo, CNPG kaneo/pg-kaneo, CNPG kitchenowl/pg-kitchenowl, CNPG memos/pg-memos, CNPG ncps/pg-ncps-rev1, CNPG pilot/pg-pilot, CNPG pocket-id/pg-pocket-id, CNPG yarr/pg-yarr-2. The newest 18 release is 18.7. Upgrade now. What to do: Plan a major upgrade (a new CNPG Cluster with a fresh backup, or pg_upgrade on the host), never a routine deploy; docs/manual.md "End-of-life tracking (HOM-191)".'
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#end-of-life-tracking-hom-191
             summary: 'PostgreSQL 18 reaches end of life on 2030-11-14: within 30 days, or already past'
           expr: vector(time()) > 1918252800

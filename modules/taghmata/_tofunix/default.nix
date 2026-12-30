@@ -4,7 +4,7 @@
 #
 #   conduits.nix   every provider and the credential it logs in with
 #   patterns/      options that stamp out the resources repeated per item
-#   scriptorium/   code hosting: both forges, their GitHub mirrors, Harbor
+#   scriptorium/   code hosting: both forges, their GitHub mirrors
 #   pharos/        identity: Pocket ID groups, users and OIDC clients
 #   fabricata.nix  per-product wiring, from ../_products.nix
 #   nas.nix        Synology shared folders and their NFS exports
@@ -29,7 +29,6 @@
     ./patterns/encryption.nix
     ./scriptorium/forge-noosphere.nix
     ./scriptorium/forge-cerberus.nix
-    ./scriptorium/harbor.nix
     ./pharos
     ./fabricata.nix
     ./nas.nix
