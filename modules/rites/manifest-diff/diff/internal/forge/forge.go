@@ -1,4 +1,5 @@
-package main
+// Package forge keeps one comment per tool on a Forgejo pull request.
+package forge
 
 import (
 	"bytes"
@@ -13,8 +14,8 @@ import (
 	"time"
 )
 
-// actionsUserID is the poster of comments made with an Actions run's automatic token (forgejo-actions).
-const actionsUserID = -2
+// ActionsUserID is the poster of comments made with an Actions run's automatic token (forgejo-actions).
+const ActionsUserID = -2
 
 const maxResponse = 32 << 20
 
@@ -26,13 +27,14 @@ type comment struct {
 	} `json:"user"`
 }
 
-// client talks to one repository. It never follows redirects and never logs bodies.
-type client struct {
+// Client talks to one repository. It never follows redirects and never logs bodies.
+type Client struct {
 	base, token string
 	http        *http.Client
 }
 
-func newClient(forge, token, repo string) (*client, error) {
+// NewClient checks the addresses, so that the token only goes to an https forge.
+func NewClient(forge, token, repo string) (*Client, error) {
 	u, err := url.Parse(forge)
 	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil {
 		return nil, errors.New("FORGE_URL is not a forge address")
@@ -45,7 +47,7 @@ func newClient(forge, token, repo string) (*client, error) {
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return nil, errors.New("REPOSITORY must be <owner>/<name>")
 	}
-	return &client{
+	return &Client{
 		base:  u.Scheme + "://" + u.Host + "/api/v1/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name),
 		token: token,
 		http: &http.Client{
@@ -55,7 +57,7 @@ func newClient(forge, token, repo string) (*client, error) {
 	}, nil
 }
 
-func (c *client) do(method, path string, body, out any, want int) (http.Header, error) {
+func (c *Client) do(method, path string, body, out any, want int) (http.Header, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -93,8 +95,9 @@ func (c *client) do(method, path string, body, out any, want int) (http.Header, 
 	return resp.Header, nil
 }
 
-// upsert edits this program's comment on the pull request, or adds it when there is something to say.
-func (c *client) upsert(number int64, body string, hasChanges bool) (string, error) {
+// Upsert edits the calling tool's comment on the pull request, found by the marker its body starts with, or
+// adds it when there is something to say.
+func (c *Client) Upsert(number int64, marker, body string, hasChanges bool) (string, error) {
 	path := fmt.Sprintf("/issues/%d/comments", number)
 	// Forgejo returns every comment in one answer and ignores paging. Should that change, a short list is an
 	// error: a missed comment would mean a second one.
@@ -108,7 +111,7 @@ func (c *client) upsert(number int64, body string, hasChanges bool) (string, err
 	}
 	for _, row := range rows {
 		// The marker alone proves nothing, anyone can write it.
-		if row.User == nil || row.User.ID != actionsUserID || !strings.HasPrefix(row.Body, marker) {
+		if row.User == nil || row.User.ID != ActionsUserID || !strings.HasPrefix(row.Body, marker) {
 			continue
 		}
 		if row.Body == body {
@@ -122,4 +125,29 @@ func (c *client) upsert(number int64, body string, hasChanges bool) (string, err
 	}
 	_, err = c.do("POST", path, map[string]string{"body": body}, nil, http.StatusCreated)
 	return "added", err
+}
+
+// OpenPullRequest returns the number of the open pull request whose head is this commit, or 0.
+func (c *Client) OpenPullRequest(head string) (int64, error) {
+	const limit = 50
+	for page := 1; page <= 20; page++ {
+		var rows []struct {
+			Number int64 `json:"number"`
+			Head   struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+		}
+		if _, err := c.do("GET", fmt.Sprintf("/pulls?state=open&limit=%d&page=%d", limit, page), nil, &rows, http.StatusOK); err != nil {
+			return 0, err
+		}
+		for _, row := range rows {
+			if row.Head.SHA == head {
+				return row.Number, nil
+			}
+		}
+		if len(rows) == 0 {
+			return 0, nil
+		}
+	}
+	return 0, errors.New("too many open pull requests")
 }

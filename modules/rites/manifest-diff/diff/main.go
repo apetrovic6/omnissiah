@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"strconv"
+
+	"manifest-diff/internal/forge"
 )
 
 const defaultManifests = "modules/noosphere/taghmata/nixidy/manifests/prod"
@@ -67,11 +69,11 @@ func run(args []string, getenv func(string) string, out io.Writer) error {
 	if err != nil || number <= 0 {
 		return fmt.Errorf("PR_NUMBER is not a pull request number")
 	}
-	client, err := newClient(getenv("FORGE_URL"), token, getenv("REPOSITORY"))
+	client, err := forge.NewClient(getenv("FORGE_URL"), token, getenv("REPOSITORY"))
 	if err != nil {
 		return err
 	}
-	action, err := client.upsert(number, body, len(report.Apps) > 0)
+	action, err := client.Upsert(number, marker, body, len(report.Apps) > 0)
 	if err != nil {
 		return err
 	}

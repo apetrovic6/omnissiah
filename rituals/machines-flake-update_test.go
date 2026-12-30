@@ -130,6 +130,29 @@ func TestWorkflowGatesPublication(t *testing.T) {
 	}
 }
 
+// The step that evaluates the new inputs must not get the token.
+func TestPackageChangesToken(t *testing.T) {
+	job := machinesWorkflow(t).Jobs["packages"]
+	if !slices.Contains(job.Needs, "build") || !strings.Contains(job.If, "needs.update.result == 'success'") {
+		t.Errorf("packages must follow a published update and its builds: needs %v, if %q", job.Needs, job.If)
+	}
+	for _, step := range job.Steps {
+		for name, value := range step.Env {
+			if (strings.Contains(value, "token") || strings.Contains(value, "secrets")) != (step.Name == "Comment" && name == "COMMENT_TOKEN") {
+				t.Errorf("step %q: %s = %q", step.Name, name, value)
+			}
+		}
+		if step.With != nil && fmt.Sprint(step.With["persist-credentials"]) != "false" {
+			t.Error("packages must not persist checkout credentials")
+		}
+	}
+	for name, value := range job.Env {
+		if strings.Contains(value, "token") || strings.Contains(value, "secrets") {
+			t.Errorf("the whole job sees %s", name)
+		}
+	}
+}
+
 // Forgejo 17 skips a job whose matrix names a skipped job. Only `targets` always runs.
 func TestMatrixNamesOnlyTargets(t *testing.T) {
 	raw, err := os.ReadFile("../.forgejo/workflows/machines.yml")
