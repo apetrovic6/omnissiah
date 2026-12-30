@@ -5180,108 +5180,18 @@ one in another checkout.
 ### State encryption (HOM-98)
 
 The states use `aes_gcm` with a `pbkdf2` key that the wrapper passes in
-`TF_ENCRYPTION`; the config holds no key. The routers' states were born encrypted
-(`_tofunix/patterns/encrypted-state.nix`). The estate's was not, so
-`_tofunix/patterns/encryption.nix` has `stateEncryption.mode`: `migrate` (reads
-plain, writes encrypted; the start), `enforced` (ciphertext only; a follow-up PR
-after the migration) or `rollback` (reads encrypted, writes plain; incident only).
+`TF_ENCRYPTION`; the config holds no key. All are `enforced`: a plain state is
+refused. The estate's was migrated on 2026-12-30 and has
+`stateEncryption.mode` (`_tofunix/patterns/encryption.nix`) for a way back; the
+routers' were born encrypted (`_tofunix/patterns/encrypted-state.nix`).
 **Providers and provisioners inherit `TF_ENCRYPTION`**, so the key is in their
 environment too. `checks.tofunix-encryption` asserts the blocks: a stray
 `lib.mkForce` on `finalJson` would drop the estate's.
 
-Migration (owner, after the key is on `master` and the `migrate` PR merges; on
-`master`, up to date, in `nix develop` on `phalanx`):
-
-0. Kit check — the off-house kit holds the `AGE-SECRET-KEY-PQ-1` line and the
-   identity decrypts an existing PQ var (value never printed; sops 3.13.3
-   `--extract` prints 64 bytes, no newline):
-   ```sh
-   grep -c '^AGE-SECRET-KEY-PQ-1' ~/.config/sops/age/keys.txt   # → 1
-   sops decrypt --input-type yaml --extract '["passphrase"]' \
-     vars/shared/tofunix-network-state-key/tofunix-network-state-key/value | wc -c   # → 64
-   ```
-1. The key is on origin and matches this checkout by content (it is generated
-   once in the key PR, not here):
-   ```sh
-   git fetch
-   test -f vars/shared/tofunix-state-key/tofunix-state-key/value
-   git diff --quiet origin/master -- vars/shared/tofunix-state-key
-   ```
-   Missing or differing: update this checkout (`git pull`). **Never generate a
-   second key** — a duplicate that encrypted the only state would be lost when
-   that checkout is deleted.
-2. Back up the plaintext state, encrypted, never plain on disk — temp name,
-   validate, then `mv`:
-   ```sh
-   secret=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value
-   pq=$(nix eval --raw --file modules/cartographa/_owner-age-pq.nix)
-   AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret") \
-   AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret") \
-   nix shell --inputs-from . nixpkgs#awscli2 nixpkgs#age nixpkgs#jq -c bash -c '
-     set -euo pipefail; umask 077
-     aws --region main --endpoint-url https://s3.main.garage.noosphere.uk \
-       s3 cp s3://opentofu/terraform.tfstate - \
-       | age -e -r "$1" -o "$HOME/tofunix-estate-pre-hom98.tfstate.age.tmp"
-     age -d -i "$HOME/.config/sops/age/keys.txt" "$HOME/tofunix-estate-pre-hom98.tfstate.age.tmp" \
-       | jq -e ".serial and (.resources|length>0)"
-     mv "$HOME/tofunix-estate-pre-hom98.tfstate.age.tmp" "$HOME/tofunix-estate-pre-hom98.tfstate.age"' _ "$pq"
-   ```
-   Expect `true`, then a silent `mv`. Any error: stop, no migration.
-3. Clean plan, then a plain apply. Never `-refresh-only`: its "no undo" question
-   can drop a resource — and the only copy of a token — from the state:
-   ```sh
-   nix run .#tofunix -- plan     # Warning: Unencrypted method configured + No changes
-   nix run .#tofunix -- apply    # writes the encrypted state without asking
-   ```
-   Any question or unexpected diff: answer no, stop.
-4. Confirm the object is ciphertext (no secrets printed) and outputs still work:
-   ```sh
-   secret=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value
-   AWS_ACCESS_KEY_ID=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret") \
-   AWS_SECRET_ACCESS_KEY=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret") \
-   nix shell --inputs-from . nixpkgs#awscli2 -c aws --region main \
-     --endpoint-url https://s3.main.garage.noosphere.uk s3 cp s3://opentofu/terraform.tfstate - | jq -c keys
-   nix run .#tofunix -- output -raw forgejo_nix_client_id | wc -c
-   ```
-   Expect `["encrypted_data","encryption_version","lineage","meta","serial"]` and a
-   non-zero byte count.
-5. Merge the follow-up PR that sets the estate to `enforced`, verify, then delete
-   the backup (emergency restore below ends here):
-   ```sh
-   git pull
-   nix run .#tofunix -- plan     # No changes, NO unencrypted-method warning
-   rm -f "$HOME/tofunix-estate-pre-hom98.tfstate.age"
-   ```
-
-**Rollback A** (preferred, keeps later state changes): set `stateEncryption.mode
-= "rollback"` in `_tofunix/default.nix`, run a clean `plan` then a plain `apply`
-(if asked: no, stop). End state: the object is plaintext again (`jq -c keys`
-shows `resources`) while the config still carries the encryption block in
-rollback mode. Revert the mode change to return to normal; going back to
-`migrate` re-encrypts the state on the next apply.
-
-**Rollback B** (emergency, only while the backup exists; loses changes made after
-the backup): decrypt fully, validate, save the current encrypted object once,
-then upload the plaintext and revert the encryption PRs. `umask 077`, a refusal
-when the save file exists (so a second run cannot overwrite it with plaintext),
-and per-command AWS variables:
-```sh
-secret=vars/shared/tofunix-s3-secrets/tofunix-s3-secrets/value
-id=$(sops decrypt --input-type yaml --extract '["access_key_id"]' "$secret")
-sk=$(sops decrypt --input-type yaml --extract '["secret_access_key"]' "$secret")
-AWS_ID="$id" AWS_SK="$sk" nix shell --inputs-from . nixpkgs#age nixpkgs#awscli2 nixpkgs#jq -c bash -c '
-  set -euo pipefail; umask 077
-  plain=$(age -d -i "$HOME/.config/sops/age/keys.txt" "$HOME/tofunix-estate-pre-hom98.tfstate.age")
-  printf "%s" "$plain" | jq -e ".serial and (.resources|length>0)"
-  save="$HOME/tofunix-estate-encrypted-before-rollback.tfstate"
-  if [[ -e $save ]]; then echo "tofunix: refusing to overwrite $save" >&2; exit 1; fi
-  AWS_ACCESS_KEY_ID=$AWS_ID AWS_SECRET_ACCESS_KEY=$AWS_SK aws --region main \
-    --endpoint-url https://s3.main.garage.noosphere.uk s3 cp s3://opentofu/terraform.tfstate "$save"
-  printf "%s" "$plain" | AWS_ACCESS_KEY_ID=$AWS_ID AWS_SECRET_ACCESS_KEY=$AWS_SK aws --region main \
-    --endpoint-url https://s3.main.garage.noosphere.uk s3 cp - s3://opentofu/terraform.tfstate'
-```
-Never pipe `age -d` straight into `aws s3 cp -`: if age fails, that uploads an
-empty object and the next plan wants to recreate everything.
+**Back to a plain state:** set the mode to `rollback`, run a clean `plan`, then
+`apply`. To encrypt it again, use `migrate` the same way, then `enforced`. Never
+use `-refresh-only` for this: it can drop a resource, and the only copy of a
+token, from the state. `checks.tofunix-encryption` fails until it is `enforced`.
 
 **Key rollover** (deliberate passphrase rotation). "Never `--regenerate`" means
 never blindly regenerate the live key — that loses the old passphrase and

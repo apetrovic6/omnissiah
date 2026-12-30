@@ -37,13 +37,11 @@
     ./yarr.nix
   ];
 
-  # The state holds plaintext secrets until the owner's migration apply has
-  # rewritten it: `migrate` reads plain through the unencrypted fallback and
-  # writes aes_gcm. Flip to `enforced` after the migration (docs/manual.md
-  # "State encryption (HOM-98)").
+  # Only ever encrypted: a plain state is refused (docs/manual.md "State
+  # encryption (HOM-98)").
   stateEncryption = {
     name = "estate";
-    mode = "migrate";
+    mode = "enforced";
   };
 
   terraform.backend.s3 = {
