@@ -27,6 +27,7 @@
     ./patterns/clients.nix
     ./patterns/nas.nix
     ./patterns/imports.nix
+    ./patterns/encryption.nix
     ./scriptorium/forge-noosphere.nix
     ./scriptorium/forge-cerberus.nix
     ./scriptorium/harbor.nix
@@ -35,6 +36,15 @@
     ./nas.nix
     ./yarr.nix
   ];
+
+  # The state holds plaintext secrets until the owner's migration apply has
+  # rewritten it: `migrate` reads plain through the unencrypted fallback and
+  # writes aes_gcm. Flip to `enforced` after the migration (docs/manual.md
+  # "State encryption (HOM-98)").
+  stateEncryption = {
+    name = "estate";
+    mode = "migrate";
+  };
 
   terraform.backend.s3 = {
     bucket = "opentofu";

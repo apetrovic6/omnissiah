@@ -1,7 +1,6 @@
 # Adopt the existing yarr integrations. The wrapper forwards provider API
 # traffic; the apps use Kubernetes Services to talk to each other.
 {
-  config,
   lib,
   noosphere,
   pkgs,
@@ -166,25 +165,22 @@ in
   # unchanged. Run the same forced sync as Prowlarr's "Sync App Indexers"
   # button after rotation. ToFunix generates provider resources but has no
   # schema for OpenTofu's builtin terraform_data or its provisioner.
-  finalJson = builtins.toJSON (
-    config.final
-    // {
-      resource = config.final.resource // {
-        terraform_data.yarr_indexer_key_sync = {
-          triggers_replace = builtins.hashFile "sha256" (vars.shared "arr-api-keys" "arr-api-keys");
-          depends_on = [
-            "prowlarr_application_sonarr.sonarr"
-            "prowlarr_application_radarr.radarr"
-            "prowlarr_application_lidarr.lidarr"
-          ];
-          provisioner.local-exec = {
-            command = lib.getExe syncIndexers;
-            environment.PROWLARR_API_KEY = apiKey "prowlarr";
-          };
+  finalExtra = [
+    {
+      resource.terraform_data.yarr_indexer_key_sync = {
+        triggers_replace = builtins.hashFile "sha256" (vars.shared "arr-api-keys" "arr-api-keys");
+        depends_on = [
+          "prowlarr_application_sonarr.sonarr"
+          "prowlarr_application_radarr.radarr"
+          "prowlarr_application_lidarr.lidarr"
+        ];
+        provisioner.local-exec = {
+          command = lib.getExe syncIndexers;
+          environment.PROWLARR_API_KEY = apiKey "prowlarr";
         };
       };
     }
-  );
+  ];
 
   importBlocks = [
     {

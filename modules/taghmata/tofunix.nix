@@ -14,6 +14,7 @@
       checks.tofunix-network = self'.packages.tofunix.network.check;
       # The hallway repeater's invariants (hallwayCheck).
       checks.tofunix-hallway = self'.packages.tofunix.hallway.check;
+      checks.tofunix-encryption = self'.packages.tofunix.encryptionCheck;
 
       packages.tofunix =
         let
@@ -197,6 +198,31 @@
             export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           '';
 
+          # The estate state's key provider (./_tofunix/patterns/encryption.nix), in
+          # this process only. A missing or undecryptable var stops here,
+          # before tofu runs. The key is generated once on master (HOM-98 key
+          # PR); a missing var means this checkout is behind, not that a key
+          # should be minted here.
+          stateKeyEnv = ''
+            key="$root/vars/shared/tofunix-state-key/tofunix-state-key/value"
+            if [[ ! -f $key ]]; then
+              echo "tofunix: the state key var is missing: $key" >&2
+              echo "tofunix: update this checkout (git pull) — the key is on master. Never generate a second one." >&2
+              echo "tofunix: see docs/manual.md, State encryption (HOM-98)." >&2
+              exit 1
+            fi
+            if ! passphrase=$(sops decrypt --input-type yaml --extract '["passphrase"]' "$key") || [[ -z $passphrase ]]; then
+              echo "tofunix: sops could not decrypt the state key: $key" >&2
+              echo "tofunix: needs the owner's AGE-SECRET-KEY-PQ-1 identity in ~/.config/sops/age/keys.txt (docs/manual.md, MikroTik routers)" >&2
+              exit 1
+            fi
+            # Through jq's environment, not its arguments, which `ps` shows.
+            # Providers and provisioners inherit TF_ENCRYPTION too.
+            TF_ENCRYPTION=$(PASSPHRASE=$passphrase jq -cn '{key_provider: {pbkdf2: {estate: {passphrase: env.PASSPHRASE}}}}')
+            unset passphrase
+            export TF_ENCRYPTION
+          '';
+
           # `nix run .#tofunix.network -- <tofu arguments>`, and `.hallway`. Run
           # from the checkout root, like `tofunix`: the lock file and the relics
           # are found there.
@@ -370,7 +396,7 @@
 
               scratch=$(mktemp -d)
               trap 'rm -rf -- "$scratch"' EXIT
-              jq 'del(.terraform.backend)' ${cli.tfjson} > "$scratch/main.tf.json"
+              jq 'del(.terraform.backend, .terraform.encryption)' ${cli.tfjson} > "$scratch/main.tf.json"
               generated="$scratch/.terraform.lock.hcl"
 
               run_tofu() {
@@ -392,6 +418,27 @@
               fi
             '';
           };
+
+          # A `lib.mkForce` finalJson elsewhere would silently drop the
+          # encryption block; assert both configs still carry the expected one.
+          encryptionCheck = pkgs.runCommand "tofunix-encryption-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
+            estate=${cli.tfjson}
+            network=${networkCli.tfjson}
+            jq -e '.terraform.encryption.state
+              | .method == "method.aes_gcm.estate" and .enforced == false
+                and .fallback.method == "method.unencrypted.migrate"' "$estate" > /dev/null \
+              || { echo "tofunix-encryption: estate state is not migrate" >&2; exit 1; }
+            jq -e '.terraform.encryption.plan.enforced == true
+              and (.terraform.encryption.method.unencrypted.migrate | type == "object")' "$estate" > /dev/null \
+              || { echo "tofunix-encryption: estate plan/unencrypted method wrong" >&2; exit 1; }
+            jq -e '.terraform.encryption.state
+              | .method == "method.aes_gcm.network" and .enforced == true
+                and (has("fallback") | not)' "$network" > /dev/null \
+              || { echo "tofunix-encryption: network state is not enforced" >&2; exit 1; }
+            jq -e '.terraform.encryption.method | has("unencrypted") | not' "$network" > /dev/null \
+              || { echo "tofunix-encryption: network has an unencrypted method" >&2; exit 1; }
+            echo ok > $out
+          '';
 
           withYarrForward = pkgs.writeShellApplication {
             name = "with-yarr-forward";
@@ -422,7 +469,8 @@
               for endpoint in "''${apps[@]}"; do
                 app=''${endpoint%:*}
                 port=''${endpoint#*:}
-                kubectl --context default -n yarr port-forward --address 127.0.0.1 \
+                # The state key rides in TF_ENCRYPTION for tofu, not kubectl.
+                env -u TF_ENCRYPTION kubectl --context default -n yarr port-forward --address 127.0.0.1 \
                   --pod-running-timeout=10s "svc/$app" "$port:80" > "$logs/$app" 2>&1 &
                 pids+=("$!")
               done
@@ -446,7 +494,7 @@
 
               # Use Seerr's effective key from the running pod. Capture it only
               # in this process and pass it to the provider via its env var.
-              SEERR_API_KEY=$(kubectl --context default -n yarr --request-timeout=10s \
+              SEERR_API_KEY=$(env -u TF_ENCRYPTION kubectl --context default -n yarr --request-timeout=10s \
                 exec sts/seerr -- /usr/local/bin/node -e '
                   try {
                     const key = process.env.API_KEY || JSON.parse(
@@ -470,9 +518,11 @@
           runtimeInputs = [
             pkgs.sops
             pkgs.git
+            pkgs.jq
           ];
           text = ''
             ${s3Credentials}
+            ${stateKeyEnv}
             case "''${1:-}" in
               plan|apply|destroy|refresh|import)
                 exec ${lib.getExe withYarrForward} ${lib.getExe' cli "tofunix"} "$@"
@@ -484,6 +534,7 @@
         # mkCliAio attaches these with `//`; keeps `nix build .#tofunix.tfjson`.
         // {
           inherit (cli) module tfjson gitlab;
+          inherit encryptionCheck;
           yarrForward = withYarrForward;
           network = mkDeviceWrapper "network" networkCli // {
             inherit (networkCli) tfjson;
