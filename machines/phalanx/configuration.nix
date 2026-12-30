@@ -35,6 +35,25 @@ in
       serial = "2L162LCNC4J2";
       user = "apetrovic";
     })
+    # Same paths as before, stored on /data. Without the drive nothing is mounted.
+    {
+      fileSystems =
+        lib.mapAttrs
+          (_: device: {
+            inherit device;
+            fsType = "none";
+            options = [
+              "bind"
+              "nofail"
+            ];
+          })
+          {
+            "/home/apetrovic/Games" = "/data/games/Games";
+            "/home/apetrovic/.local/share/Steam/steamapps" = "/data/games/steamapps";
+            # The CI slot's disk images (gated off in modules/rites/_ci-slots.nix).
+            ${config.microvm.stateDir} = "/data/ci";
+          };
+    }
 
     ./vllm.nix
 

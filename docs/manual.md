@@ -907,6 +907,11 @@ nix shell --inputs-from . clan-core#clan-cli -c clan vars get phalanx data-disk-
 
 Deploy, then `findmnt /data` and `systemctl status systemd-cryptsetup@data`.
 
+**What is on it** keeps its old path, through bind mounts in
+`machines/phalanx/configuration.nix`: Steam's `steamapps`, `~/Games` and
+`/var/lib/microvms` (the CI slot's images). If the format script says a program
+still uses the drive, look for a Nix build that started while it was mounted.
+
 **The key must not be regenerated:** the drive would no longer open. It refuses to
 format a drive that is a data disk already; to start over, `sudo wipefs --all` its
 partition and the drive first.

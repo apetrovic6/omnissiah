@@ -5,6 +5,7 @@
 # Only what is personal. State that belongs to a module is declared by that
 # module: Strata's and the AWS CLI's, for example.
 {
+  config,
   lib,
   options,
   ...
@@ -19,7 +20,6 @@
         "Documents"
         "Videos"
         "programming"
-        "Games"
         "models"
         ".android"
         ".config/attic"
@@ -96,7 +96,9 @@
           mode = "0700";
         }
         ".local/share/direnv"
-      ];
+      ]
+      # On phalanx a mount of its own puts it on /data.
+      ++ lib.optional (!config.fileSystems ? "/home/apetrovic/Games") "Games";
       files = [
         # ".claude.json"
         # ".screenrc"
