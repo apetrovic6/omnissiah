@@ -735,6 +735,7 @@
           # forced command and the Koofr sync, in VMs.
           borgbackup = import ../rites/_borgbackup-test.nix { flake = self; };
           # terra's garage-backup metadata staging (HOM-251) on fake local-path trees.
+          data-disk = import ../rites/_data-disk-test.nix { inherit pkgs; };
           garage-meta-stage = import ../rites/_garage-meta-stage-test.nix { inherit pkgs; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
           # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).

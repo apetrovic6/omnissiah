@@ -29,6 +29,13 @@ in
     self.nixosModules.proaudio
     self.inputs.nixvirt.nixosModules.default
 
+    # /data on the old Windows drive (HOM-210).
+    (import ../../modules/rites/_data-disk.nix {
+      device = "/dev/disk/by-id/nvme-ADATA_SX8200PNP_2L162LCNC4J2";
+      serial = "2L162LCNC4J2";
+      user = "apetrovic";
+    })
+
     ./vllm.nix
 
     # Strata's models (Qwen4, Inkling 2 Mini, Hy4-Flash) are llama-swap entries
