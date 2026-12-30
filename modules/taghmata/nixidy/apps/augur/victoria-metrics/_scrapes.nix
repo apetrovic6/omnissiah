@@ -820,6 +820,43 @@ in
       };
     };
 
+    # Requests per app, for the unused-app report (HOM-350). Only that one
+    # metric: about 310 series on 2026-12-30, one per service, code, method and protocol.
+    # `app` is `<namespace>-<service>-<port>@kubernetes`; `service` is taken.
+    traefik = {
+      metadata = meta;
+      spec = {
+        namespaceSelector.matchNames = [ "kube-system" ];
+        selector.matchLabels."app.kubernetes.io/name" = "rke2-traefik";
+        podMetricsEndpoints = [
+          {
+            port = "metrics";
+            path = "/metrics";
+            scheme = "http";
+            interval = "60s";
+            relabelConfigs = [
+              {
+                action = "replace";
+                replacement = "traefik";
+                targetLabel = "job";
+              }
+            ];
+            metricRelabelConfigs = keepMetrics [ "traefik_service_requests_total" ] ++ [
+              {
+                action = "replace";
+                sourceLabels = [ "service" ];
+                targetLabel = "app";
+              }
+              {
+                action = "labeldrop";
+                regex = "service";
+              }
+            ];
+          }
+        ];
+      };
+    };
+
     # All CloudNativePG database instances across every namespace (including
     # harbor/pg-harbor-rev2), mirroring CNPG's auto-generated PodMonitors
     # (`job = "<namespace>/<cluster>"`).
