@@ -3,6 +3,7 @@
     {
       charts,
       config,
+      lib,
       vars,
       ...
     }:
@@ -21,12 +22,22 @@
       applications.harbor =
         let
           storageClass = "longhorn";
+          # Switched off (HOM-349): nothing uses Harbor any more. Images, keys,
+          # volumes and the database stay until the owner decides about the
+          # stored images; 1 turns it on again.
+          #
+          # The database keeps running, and its backups with it. Don't hibernate
+          # it: ArgoCD reports a hibernated Cluster as Suspended and would wait
+          # for it in its early sync wave on every sync.
+          replicas = 0;
         in
         {
           inherit namespace;
           createNamespace = true;
 
           resources.deployments.harbor-core.metadata.annotations."glance/hide" = "true";
+          # The chart has no replica count for its own Redis.
+          resources.statefulSets.harbor-redis.spec.replicas = lib.mkForce replicas;
 
           sopsSecrets = [
             "harbor-admin-password-secret"
@@ -297,11 +308,17 @@
               # redis.internal is set. core's is inside its let-block below.
               # Merge with CI idle.
               jobservice.priorityClassName = "platform";
+              jobservice.replicas = replicas;
               registry.priorityClassName = "platform";
+              registry.replicas = replicas;
               nginx.priorityClassName = "platform";
+              nginx.replicas = replicas;
               portal.priorityClassName = "platform";
+              portal.replicas = replicas;
               exporter.priorityClassName = "platform";
+              exporter.replicas = replicas;
               trivy.priorityClassName = "platform";
+              trivy.replicas = replicas;
               redis.internal.priorityClassName = "platform";
 
               core =
@@ -311,6 +328,7 @@
                 {
                   # HOM-77 PR 3b: platform (Never); chart 1.20.0 core.priorityClassName.
                   priorityClassName = "platform";
+                  inherit replicas;
                   # mem p95 97.3 Mi / max 97.3 Mi, cpu p90 0.0091
                   resources.requests = {
                     cpu = "10m";
