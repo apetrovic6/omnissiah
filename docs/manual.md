@@ -877,6 +877,40 @@ In Grafana, `smartctl_device_smart_status` should show all seven disks.
 health, wear, media errors, temperature and power-on time, now and over time,
 by host and device.
 
+## Workstation /data disk (HOM-210)
+
+phalanx's old Windows drive (ADATA SX8200, serial `2L162LCNC4J2`) as `/data`:
+LUKS, then btrfs, with `games`, `models`, `vm` and `ci`
+(`modules/rites/_data-disk.nix`). It has 67 media errors on record
+(2026-12-30), so **only things that can be downloaded again**.
+
+Its key is the var `data-disk-key`, deployed onto the encrypted root disk, so the
+drive needs no second passphrase. Without the drive the workstation boots as usual:
+`/data` is then an empty, read-only directory.
+
+**Setting it up.** Format before the first deploy, or the deploy reports a failed
+mount. On phalanx, at the root of a checkout with the module merged:
+
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars generate phalanx --generator data-disk-key
+git push
+fmt=$(nix build --no-link --print-out-paths .#nixosConfigurations.phalanx.config.system.build.dataDiskFormat)/bin/data-disk-format
+sudo umount /run/windows-ro    # only if it is still mounted
+sudo "$fmt"                    # shows the drive and changes nothing
+```
+
+Check that it shows the Windows drive. The next command **erases it, for good**:
+
+```sh
+nix shell --inputs-from . clan-core#clan-cli -c clan vars get phalanx data-disk-key/key | sudo "$fmt" ERASE-2L162LCNC4J2
+```
+
+Deploy, then `findmnt /data` and `systemctl status systemd-cryptsetup@data`.
+
+**The key must not be regenerated:** the drive would no longer open. It refuses to
+format a drive that is a data disk already; to start over, `sudo wipefs --all` its
+partition and the drive first.
+
 ## Alert runbooks
 
 Our own alerts carry a `runbook_url` that links to a section of this manual

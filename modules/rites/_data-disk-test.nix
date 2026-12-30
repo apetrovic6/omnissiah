@@ -1,0 +1,69 @@
+# checks.data-disk: ./_data-disk.nix in a VM (HOM-210). A drive with another
+# system on it doesn't stop the boot; the formatter refuses everything it should,
+# then formats; after a restart /data is unlocked and mounted.
+{ pkgs }:
+let
+  serial = "TESTDATA1";
+  key = pkgs.writeText "data-key" "0123456789abcdef0123456789abcdef0123456789abcdef";
+  module = import ./_data-disk.nix {
+    device = "/dev/disk/by-id/virtio-${serial}";
+    inherit serial;
+    user = "alice";
+    keyFile = "${key}";
+  };
+in
+pkgs.testers.runNixOSTest {
+  name = "data-disk";
+  nodes.machine =
+    { config, lib, ... }:
+    {
+      imports = [
+        module
+      ];
+      users.users.alice.isNormalUser = true;
+      virtualisation.emptyDiskImages = [
+        {
+          size = 1024;
+          driveConfig.deviceExtraOpts = { inherit serial; };
+        }
+      ];
+      # The test VM replaces every other fileSystems definition with its own.
+      virtualisation.fileSystems."/data" =
+        (module { inherit config lib pkgs; }).config.fileSystems."/data";
+      environment.systemPackages = [
+        config.system.build.dataDiskFormat
+        pkgs.gptfdisk
+      ];
+    };
+  testScript = ''
+    dev = "/dev/disk/by-id/virtio-${serial}"
+    fmt = "data-disk-format ERASE-${serial} < ${key}"
+
+    machine.wait_for_unit("multi-user.target")
+    machine.fail("mountpoint -q /data")
+    machine.fail("su alice -c 'touch /data/x'")
+
+    with subtest("refuses"):
+        machine.succeed(f"sgdisk --new=1:0:0 {dev}", "udevadm settle", f"mkfs.ext4 -q {dev}-part1", "mkdir /old", f"mount {dev}-part1 /old", "touch /old/keep")
+        assert "is mounted" in machine.fail(f"{fmt} 2>&1")
+        machine.succeed("umount /old")
+        assert "nothing done" in machine.fail("data-disk-format < ${key} 2>&1")
+        assert "nothing done" in machine.fail("data-disk-format ERASE-OTHER < ${key} 2>&1")
+        assert "too short" in machine.fail("echo short | data-disk-format ERASE-${serial} 2>&1")
+        assert "run as root" in machine.fail("su alice -c '$(command -v data-disk-format) ERASE-${serial}' < ${key} 2>&1")
+        machine.succeed(f"mount {dev}-part1 /old", "test -e /old/keep", "umount /old")
+
+    with subtest("formats, and is there after a restart"):
+        machine.succeed(fmt)
+        assert "a data disk already" in machine.fail(f"{fmt} 2>&1")
+        machine.shutdown()
+        machine.wait_for_unit("multi-user.target")
+        machine.wait_until_succeeds("mountpoint -q /data", timeout=60)
+        assert "crypto_LUKS" in machine.succeed(f"lsblk -no FSTYPE {dev}")
+        machine.succeed("su alice -c 'touch /data/games/x /data/models/x'")
+        machine.fail("su alice -c 'touch /data/x'")
+        machine.fail("su alice -c 'touch /data/vm/x'")
+        assert "C" in machine.succeed("lsattr -d /data/vm").split()[0]
+        machine.succeed("findmnt -no OPTIONS /data | grep -q compress=zstd")
+  '';
+}
