@@ -188,8 +188,14 @@ in
             ];
           };
 
-        # HOM-138: never both instances on one node (the template has no affinity option).
-        resources.clusters.pg-pocket-id.spec.affinity.podAntiAffinityType = "required";
+        # The template has no option for these two.
+        resources.clusters.pg-pocket-id.spec = {
+          # HOM-138: never both instances on one node.
+          affinity.podAntiAffinityType = "required";
+          # HOM-349: every login needs this database, so other pods make room for
+          # it, on a full node too.
+          priorityClassName = "platform-critical";
+        };
         templates.cnpg-database-cluster.pocket-id = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
@@ -218,15 +224,14 @@ in
               # 2026-12-17. A switchover to the up-to-date standby takes seconds.
               primaryUpdateMethod = "switchover";
 
-              # HOM-52: 7-day usage per instance (VictoriaMetrics): memory p95
-              # 130 Mi / max 146 Mi, CPU p90 0.043 cores. Request keeps the
-              # instances out of BestEffort and is >= shared_buffers (128 MB,
-              # the template default); the 1Gi limit bounds a runaway query.
-              # No CPU limit.
+              # HOM-349: 14-day memory per instance, 2026-12-28: p95 169 Mi, max
+              # 266 Mi (HOM-52 measured 130 / 146, hence the old 160Mi). The
+              # request is >= shared_buffers (128 MB, the template default); the
+              # 1Gi limit bounds a runaway query. CPU p90 0.043 cores, no limit.
               resources = {
                 requests = {
                   cpu = "50m";
-                  memory = "160Mi";
+                  memory = "256Mi";
                 };
                 limits.memory = "1Gi";
               };

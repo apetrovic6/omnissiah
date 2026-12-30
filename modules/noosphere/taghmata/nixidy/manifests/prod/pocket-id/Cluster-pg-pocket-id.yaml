@@ -32,12 +32,13 @@ spec:
       shared_buffers: 128MB
   primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
+  priorityClassName: platform-critical
   resources:
     limits:
       memory: 1Gi
     requests:
       cpu: 50m
-      memory: 160Mi
+      memory: 256Mi
   storage:
     size: 50Gi
     storageClass: local-path-cnpg
