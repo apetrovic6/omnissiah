@@ -232,6 +232,9 @@ func TestGitRelayRequestsSelfContainedPacks(t *testing.T) {
 		if r.Header.Get("Content-Encoding") != "" {
 			t.Errorf("decoded request forwarded with Content-Encoding %q", r.Header.Get("Content-Encoding"))
 		}
+		if got := r.Header.Get("User-Agent"); got != "git/test" {
+			t.Errorf("forwarded User-Agent %q, want Git's own", got)
+		}
 		w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
 		fmt.Fprint(w, "0000")
 	}))
@@ -253,6 +256,7 @@ func TestGitRelayRequestsSelfContainedPacks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &gitHTTP{remote: upstream.URL, client: newProver().client, remaining: 1 << 20}
 			req := httptest.NewRequest("POST", "/git-upload-pack", strings.NewReader(tc.body))
+			req.Header.Set("User-Agent", "git/test")
 			if tc.encoding != "" {
 				req.Header.Set("Content-Encoding", tc.encoding)
 			}

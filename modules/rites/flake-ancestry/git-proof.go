@@ -273,7 +273,8 @@ func (g *gitHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Git gzips a negotiation over 1024 bytes. The relay forwards it decoded
 	// (see above), so the encoding header must not travel with it.
-	for _, name := range []string{"Accept", "Content-Type", "Git-Protocol"} {
+	// gitlab.gnome.org answers 406 unless the User-Agent is Git's.
+	for _, name := range []string{"Accept", "Content-Type", "Git-Protocol", "User-Agent"} {
 		if value := r.Header.Get(name); value != "" {
 			req.Header.Set(name, value)
 		}
