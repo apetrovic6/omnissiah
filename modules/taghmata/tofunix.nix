@@ -424,19 +424,12 @@
           encryptionCheck = pkgs.runCommand "tofunix-encryption-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
             estate=${cli.tfjson}
             network=${networkCli.tfjson}
-            jq -e '.terraform.encryption.state
-              | .method == "method.aes_gcm.estate" and .enforced == false
-                and .fallback.method == "method.unencrypted.migrate"' "$estate" > /dev/null \
-              || { echo "tofunix-encryption: estate state is not migrate" >&2; exit 1; }
-            jq -e '.terraform.encryption.plan.enforced == true
-              and (.terraform.encryption.method.unencrypted.migrate | type == "object")' "$estate" > /dev/null \
-              || { echo "tofunix-encryption: estate plan/unencrypted method wrong" >&2; exit 1; }
-            jq -e '.terraform.encryption.state
-              | .method == "method.aes_gcm.network" and .enforced == true
-                and (has("fallback") | not)' "$network" > /dev/null \
-              || { echo "tofunix-encryption: network state is not enforced" >&2; exit 1; }
-            jq -e '.terraform.encryption.method | has("unencrypted") | not' "$network" > /dev/null \
-              || { echo "tofunix-encryption: network has an unencrypted method" >&2; exit 1; }
+            for name in estate network; do
+              jq -e --arg method "method.aes_gcm.$name" '.terraform.encryption
+                | (.method | has("unencrypted") | not)
+                  and all(.state, .plan; . == {method: $method, enforced: true})' "''${!name}" > /dev/null \
+                || { echo "tofunix-encryption: $name is not enforced" >&2; exit 1; }
+            done
             echo ok > $out
           '';
 
