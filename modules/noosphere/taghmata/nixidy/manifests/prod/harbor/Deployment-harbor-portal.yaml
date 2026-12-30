@@ -16,7 +16,7 @@ metadata:
   name: harbor-portal
   namespace: harbor
 spec:
-  replicas: 1
+  replicas: 0
   revisionHistoryLimit: 10
   selector:
     matchLabels:

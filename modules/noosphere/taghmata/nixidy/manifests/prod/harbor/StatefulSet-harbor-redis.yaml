@@ -16,7 +16,7 @@ metadata:
   name: harbor-redis
   namespace: harbor
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: harbor
