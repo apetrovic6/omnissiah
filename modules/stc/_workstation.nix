@@ -195,11 +195,6 @@
 
       hardware.keyboard.qmk.enable = true;
 
-      system.autoUpgrade = {
-        enable = true;
-        dates = "weekly";
-      };
-
       programs.appimage.enable = true;
       programs.appimage.binfmt = true;
 

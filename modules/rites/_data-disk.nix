@@ -40,6 +40,8 @@ in
       ];
     };
 
+    services.btrfs.autoScrub.fileSystems = [ "/data" ];
+
     systemd.tmpfiles.rules = [ "d /data 0555 root root -" ];
 
     system.build.dataDiskFormat = pkgs.writeShellApplication {
@@ -68,9 +70,13 @@ in
         lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINTS,MODEL,SERIAL "$disk"
         [ -z "$(lsblk -no MOUNTPOINTS "$disk" | tr -d '[:space:]')" ] || die "something on it is mounted"
         [ "$(lsblk -no TYPE "$disk" | grep -cvE '^(disk|part)$')" = 0 ] || die "something on it is open"
-        if lsblk -no PARTLABEL "$disk" | grep -qx ${partLabel}; then
-          die "it is a data disk already"
-        fi
+        # From the drive itself: udev's copy is briefly empty after a re-read.
+        table=$(sgdisk --print "$disk" 2>&1 || true)
+        [[ "$table" != *${partLabel}* ]] || die "it is a data disk already"
+        # A Nix build sandbox can keep an unmounted filesystem mounted, out of sight.
+        udevadm settle
+        blockdev --rereadpt "$disk" || die "a program still uses it (a running Nix build?)"
+        udevadm settle
         [ "''${1:-}" = "ERASE-$serial" ] || die "nothing done. To erase everything above, pass ERASE-$serial"
 
         [ ! -t 0 ] || die "pipe the key in"
