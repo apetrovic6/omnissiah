@@ -101,6 +101,7 @@ in
 
   # "<namespace>/<cluster>" = why it has no test.
   exempt = {
+    "anchor/pg-anchor" = "new, nothing in it to check yet";
     "forgejo/pg-forgejo" = waiting;
     "kitchenowl/pg-kitchenowl" = "new, nothing in it to check yet (HOM-317)";
     "memos/pg-memos" = waiting;

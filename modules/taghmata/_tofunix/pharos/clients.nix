@@ -204,6 +204,20 @@ in
       groups = [ "users" ];
       secret.namespace = "kitchenowl";
     };
+
+    # Anchor's phone apps log in with the web app's client, so it is public (PKCE,
+    # no secret). The second callback is theirs.
+    anchor = {
+      name = "Anchor";
+      url = "https://anchor.${domain}";
+      callbacks = [
+        "/api/auth/oidc/callback"
+        "anchor://oidc/callback"
+      ];
+      groups = [ "users" ];
+      public = true;
+      clientId = "anchor";
+    };
   };
 
   # The cerberus forge reads its secret from the clan var cerberus/forgejo-oidc, not

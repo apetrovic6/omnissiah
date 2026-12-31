@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app: anchor
+  name: anchor
+  namespace: anchor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: anchor
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: anchor
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: APP_URL
+              value: https://anchor.noosphere.uk
+            - name: OIDC_ENABLED
+              value: "true"
+            - name: OIDC_PROVIDER_NAME
+              value: Pocket ID
+            - name: OIDC_ISSUER_URL
+              value: https://id.noosphere.uk
+            - name: OIDC_CLIENT_ID
+              value: anchor
+            - name: DISABLE_INTERNAL_AUTH
+              value: "true"
+            - name: USER_SIGNUP
+              value: disabled
+            - name: MCP_ENABLED
+              value: "false"
+            - name: PG_HOST
+              valueFrom:
+                secretKeyRef:
+                  key: host
+                  name: pg-anchor-app
+            - name: PG_PORT
+              valueFrom:
+                secretKeyRef:
+                  key: port
+                  name: pg-anchor-app
+            - name: PG_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  key: dbname
+                  name: pg-anchor-app
+            - name: PG_USER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: pg-anchor-app
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: pg-anchor-app
+          image: ghcr.io/zhfahim/anchor:0.18.1@sha256:83121433fcbc60f1491f1d5c761d2bac59519884ad31d0c464b7fce931d75d8e
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          name: anchor
+          ports:
+            - containerPort: 3000
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 768Mi
+            requests:
+              cpu: 20m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /data
+              name: data
+            - mountPath: /etc/supervisord.conf
+              name: supervisord
+              readOnly: true
+              subPath: supervisord.conf
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: anchor-data
+        - configMap:
+            name: anchor-supervisord
+          name: supervisord
+        - emptyDir:
+            sizeLimit: 256Mi
+          name: tmp

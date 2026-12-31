@@ -65,6 +65,7 @@ function assertLocations(deps, expected) {
 assertLocations(literalDeps, [
   'augur/glances/default.nix glanceapp/glance',
   'cogitator/adventurelog/default.nix ghcr.io/seanmorley15/adventurelog',
+  'cogitator/anchor/default.nix ghcr.io/zhfahim/anchor',
   'cogitator/kaneo/default.nix amazon/aws-cli',
   'cogitator/kitchenowl/default.nix tombursch/kitchenowl',
   'cogitator/memos/default.nix python',

@@ -1,0 +1,14 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-anchor-scheduled-backup-0
+  namespace: anchor
+spec:
+  backupOwnerReference: self
+  cluster:
+    name: pg-anchor
+  immediate: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  schedule: 0 15 3 * * *
