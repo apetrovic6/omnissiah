@@ -62,8 +62,7 @@ in
       application = "kaneo";
       cluster = "pg-kaneo";
       schedule = "15 5 * * 3";
-      # Until the first run by hand has passed (docs/manual.md "CNPG restore tests").
-      suspend = true;
+      suspend = false;
       volumeGiB = 5;
       minFreeGiB = 35;
       minRows = {

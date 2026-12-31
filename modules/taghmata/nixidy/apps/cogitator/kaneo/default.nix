@@ -302,8 +302,12 @@
             # HOM-225: 18.1 carried 18 Critical CVEs (Trivy), 18.7 none (scan 2026-12-17). A minor
             # update: same data directory, CNPG rolls it in place.
             imageName = "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:219bfbb7aba55a5bb19af7e4969aed6c8c88d1b6e86439a38df66ff3ce84fdcd";
-            # 13 MB of data. A primary and one standby, so a rolling update is a switchover.
-            instances = 2;
+            # One copy, to free memory (HOM-349, owner's decision 2026-12-30): if its node dies,
+            # the board is down until the node is back or the database is restored. The weekly
+            # restore test proves that works (passed 2026-12-31, 2 minutes).
+            # A PDB would only block draining that node.
+            instances = 1;
+            enablePDB = false;
             storage.size = "2Gi";
             walStorage.size = "2Gi";
             postgresql.parameters = {
@@ -343,10 +347,10 @@
         #   memory request below shared_buffers (128MB).
         # - Liveness after about 60 s, so a starved instance is not killed.
         # - smartShutdownTimeout 10 s: pooled connections never disconnect by themselves.
-        # - failoverDelay 30 s, so a short gap in the operator's status calls is not a failover.
-        # - switchover: a rolling update promotes the up-to-date standby.
+        # - failoverDelay and switchover do nothing while there is one instance; kept for a
+        #   return to two. A rolling update is now a short outage.
         resources.clusters.${db-cluster-name}.spec = {
-          # HOM-138: never both instances on one node (the migration rolls the cluster anyway).
+          # HOM-138: never two instances on one node.
           affinity.podAntiAffinityType = "required";
           resources = {
             requests = {
