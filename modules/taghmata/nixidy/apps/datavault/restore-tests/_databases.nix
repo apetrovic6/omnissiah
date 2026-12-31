@@ -87,8 +87,7 @@ in
       application = "adventurelog";
       cluster = "pg-adventurelog";
       schedule = "15 5 * * 4";
-      # Until the first run by hand passed.
-      suspend = true;
+      suspend = false;
       volumeGiB = 5;
       minFreeGiB = 35;
       minRows = {
