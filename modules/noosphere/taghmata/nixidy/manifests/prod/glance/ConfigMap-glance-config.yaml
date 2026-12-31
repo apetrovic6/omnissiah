@@ -84,6 +84,7 @@ data:
           - OT-CONTAINER-KIT/redis-operator
           - kubernetes-csi/csi-driver-nfs
           - gitlab:TECHNOFAB/tofunix
+          - Chaptarr/chaptarr
           - linuxserver/docker-lidarr
           - linuxserver/docker-radarr
           - linuxserver/docker-sonarr

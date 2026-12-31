@@ -36,6 +36,14 @@
           SABNZBD_API_KEY = "$sabnzbd";
         };
       };
+
+      # Not in arr-api-keys: adding a key there would regenerate the other five.
+      # rotate: clan vars generate terra --regenerate --generator chaptarr-api-key + deploy
+      chaptarr-api-key = {
+        namespace = "yarr";
+        random.key = "-hex 16";
+        data.CHAPTARR_API_KEY = "$key";
+      };
     };
   };
 }

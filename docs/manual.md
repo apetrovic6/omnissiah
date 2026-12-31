@@ -5127,6 +5127,39 @@ interface - Only external access requires login" (`inet_exposure = 5`).
    `sso.groups = [ "admin" ]`.
 4. Sonarr and Radarr: Settings ▸ Download Clients ▸ SABnzbd ▸ Test passes.
 
+### Chaptarr
+
+Chaptarr manages ebooks and audiobooks: Sonarr's idea, for books. It is a fork of
+the retired Readarr. `apps/munitorum/yarr/_chaptarr`, namespace `yarr`,
+`https://chaptarr.noosphere.uk`. Audiobookshelf stays the player.
+
+- **It is beta** and has deleted people's books (upstream issue 286). So the
+  library from before it, `/data/media/books`, is mounted read-only. Chaptarr
+  can't use a folder it can't write to, so those books don't show up in it.
+- **Its own library** is `/data/media/chaptarr`: `audiobooks`, `ebooks` and
+  `recycle`, where replaced and deleted files stay for 30 days.
+- **Access:** home network and VPN, behind Pocket ID (groups `admin` and `users`).
+  The app has no login and no roles of its own (`Auth__Method = External`), so
+  everybody who gets in can change its settings. It answers only to its own two
+  hostnames (`Server__AllowedHosts`); a new name must be added there.
+- **Connections:** the job `chaptarr-setup` runs after every sync. Through the apps'
+  APIs it adds the SABnzbd categories `audiobooks` and `ebooks`, the two library
+  folders, the recycle bin, the SABnzbd client, and Chaptarr as an application
+  in Prowlarr (type Readarr), which then sends it the indexers. It corrects these
+  if they were changed by hand and leaves other settings alone. OpenTofu doesn't
+  manage them.
+- **State:** three databases in `pg-yarr-2`, settings on `chaptarr-pvc`.
+- **Privacy:** book titles and file names go to the project's metadata server,
+  `api2.chaptarr.com`.
+
+**Key rotation:** `clan vars generate terra --regenerate --generator
+chaptarr-api-key`, render, merge. Reloader restarts the app, and the setup job gives
+Prowlarr the new key. After rotating `arr-api-keys`, sync the app `chaptarr` again,
+so that it gets the new SABnzbd and Prowlarr keys.
+
+**Audiobookshelf:** add `/mnt/nas/data/media/chaptarr/audiobooks` to the audiobook
+library as a second folder, and `ebooks` likewise if it should show them.
+
 ### Decluttarr (HOM-267)
 
 Decluttarr (`apps/munitorum/yarr/_decluttarr`, `v2.2.0` pinned by digest) polls

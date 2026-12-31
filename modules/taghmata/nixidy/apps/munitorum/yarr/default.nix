@@ -32,6 +32,7 @@
         ./_recyclarr
         ./_exportarr
         ./_decluttarr
+        ./_chaptarr
         (arr {
           name = "radarr";
           image = "lscr.io/linuxserver/radarr:7.1.2@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a";
@@ -272,6 +273,15 @@
                   superuser = false;
                   passwordSecret.name = "pg-bazarr-password";
                 }
+
+                {
+                  name = "chaptarr";
+                  ensure = "present";
+                  comment = "Chaptarr User";
+                  login = true;
+                  superuser = false;
+                  passwordSecret.name = "pg-chaptarr-password";
+                }
               ];
 
               externalClusters = [
@@ -433,6 +443,51 @@
               spec = {
                 name = "bazarr";
                 owner = "bazarr";
+                cluster.name = "${db-cluster-name}";
+              };
+            }
+
+            {
+              name = "db-chaptarr";
+
+              metadata = {
+                annotations = {
+                  "argocd.argoproj.io/sync-options" = "Prune=false";
+                };
+              };
+              spec = {
+                name = "chaptarr";
+                owner = "chaptarr";
+                cluster.name = "${db-cluster-name}";
+              };
+            }
+
+            {
+              name = "db-chaptarr-logs";
+
+              metadata = {
+                annotations = {
+                  "argocd.argoproj.io/sync-options" = "Prune=false";
+                };
+              };
+              spec = {
+                name = "chaptarr-logs";
+                owner = "chaptarr";
+                cluster.name = "${db-cluster-name}";
+              };
+            }
+
+            {
+              name = "db-chaptarr-cache";
+
+              metadata = {
+                annotations = {
+                  "argocd.argoproj.io/sync-options" = "Prune=false";
+                };
+              };
+              spec = {
+                name = "chaptarr-cache";
+                owner = "chaptarr";
                 cluster.name = "${db-cluster-name}";
               };
             }

@@ -1,0 +1,136 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app: chaptarr
+  name: chaptarr
+  namespace: yarr
+spec:
+  selector:
+    matchLabels:
+      app: chaptarr
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: chaptarr
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: PUID
+              value: "1031"
+            - name: PGID
+              value: "65537"
+            - name: Chaptarr__Postgres__Host
+              value: pg-yarr-2-rw
+            - name: Chaptarr__Postgres__Port
+              value: "5432"
+            - name: Chaptarr__Postgres__User
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: pg-chaptarr-password
+            - name: Chaptarr__Postgres__Password
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: pg-chaptarr-password
+            - name: Chaptarr__Postgres__MainDb
+              value: chaptarr
+            - name: Chaptarr__Postgres__LogDb
+              value: chaptarr-logs
+            - name: Chaptarr__Postgres__CacheDb
+              value: chaptarr-cache
+            - name: Chaptarr__Server__Port
+              value: "8789"
+            - name: Chaptarr__Server__AllowedHosts
+              value: chaptarr.noosphere.uk,chaptarr.yarr.svc.cluster.local
+            - name: Chaptarr__Auth__Method
+              value: External
+            - name: Chaptarr__Auth__Required
+              value: Enabled
+            - name: Chaptarr__Auth__ApiKey
+              valueFrom:
+                secretKeyRef:
+                  key: CHAPTARR_API_KEY
+                  name: chaptarr-api-key
+            - name: DOTNET_GCConserveMemory
+              value: "5"
+          image: chaptarr/chaptarr:0.9.1000@sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
+          name: chaptarr
+          ports:
+            - containerPort: 8789
+          readinessProbe:
+            httpGet:
+              httpHeaders:
+                - name: Host
+                  value: chaptarr.noosphere.uk
+              path: /ping
+              port: 8789
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 60m
+              memory: 304Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              httpHeaders:
+                - name: Host
+                  value: chaptarr.noosphere.uk
+              path: /ping
+              port: 8789
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /config
+              name: config
+            - mountPath: /data
+              name: data
+            - mountPath: /data/media/books
+              name: old-books
+              readOnly: true
+      initContainers:
+        - command:
+            - mkdir
+            - -p
+            - /data/media/chaptarr/audiobooks
+            - /data/media/chaptarr/ebooks
+            - /data/media/chaptarr/recycle
+          image: chaptarr/chaptarr:0.9.1000@sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
+          name: library-folders
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 65537
+            runAsNonRoot: true
+            runAsUser: 1031
+          volumeMounts:
+            - mountPath: /data
+              name: data
+      priorityClassName: best-effort-apps
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: chaptarr-pvc
+        - name: data
+          nfs:
+            path: /volume1/data/
+            server: 192.168.1.61
+        - name: old-books
+          nfs:
+            path: /volume1/data/media/books
+            readOnly: true
+            server: 192.168.1.61

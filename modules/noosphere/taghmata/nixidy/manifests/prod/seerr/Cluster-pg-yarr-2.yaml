@@ -68,6 +68,13 @@ spec:
         passwordSecret:
           name: pg-bazarr-password
         superuser: false
+      - comment: Chaptarr User
+        ensure: present
+        login: true
+        name: chaptarr
+        passwordSecret:
+          name: pg-chaptarr-password
+        superuser: false
   monitoring:
     customQueriesConfigMap:
       - key: queries

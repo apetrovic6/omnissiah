@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: chaptarr
+  namespace: yarr
+spec:
+  ports:
+    - port: 80
+      protocol: TCP
+      targetPort: 8789
+  selector:
+    app: chaptarr
+  type: ClusterIP

@@ -86,6 +86,8 @@ assertLocations(literalDeps, [
   'munitorum/yarr/_sabnzbd/default.nix lscr.io/linuxserver/sabnzbd',
   'munitorum/yarr/default.nix lscr.io/linuxserver/radarr',
   'munitorum/yarr/default.nix lscr.io/linuxserver/sonarr',
+  'munitorum/yarr/_chaptarr/default.nix chaptarr/chaptarr',
+  'munitorum/yarr/_chaptarr/default.nix python',
   'munitorum/yarr/default.nix lscr.io/linuxserver/lidarr',
   'munitorum/yarr/default.nix lscr.io/linuxserver/prowlarr',
   'munitorum/yarr/default.nix lscr.io/linuxserver/bazarr',
