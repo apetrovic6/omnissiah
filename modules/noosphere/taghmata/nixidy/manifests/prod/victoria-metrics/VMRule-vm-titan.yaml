@@ -123,4 +123,5 @@ spec:
           for: 15m
           labels:
             alert_source: vmalert
+            notify: phone
             severity: warning
