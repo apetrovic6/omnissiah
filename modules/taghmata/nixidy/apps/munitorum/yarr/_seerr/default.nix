@@ -122,6 +122,7 @@ in
         name = "Seerr";
         icon = "di:jellyseerr";
         description = "Media Management";
+        family = "Ask for a film or series";
         id = "seerr";
         parent = "seerr";
         category = "yarr";

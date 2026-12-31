@@ -317,6 +317,7 @@
             name = "KitchenOwl";
             icon = "di:kitchenowl";
             description = "Shared shopping list";
+            family = "Shopping list and recipes";
             id = "kitchenowl";
             parent = "kitchenowl";
             category = "productivity";

@@ -80,6 +80,7 @@
       immich = {
         category = "media";
         description = "Photos and videos";
+        family = "Photos and videos";
         url = labUrl "immich";
         checkUrl = "${labUrl "immich"}/api/server/ping";
         icon = "sh:immich";
@@ -87,6 +88,7 @@
       plex = {
         category = "media";
         description = "Movies and shows";
+        family = "Watch films and series";
         url = labUrl "plex";
         checkUrl = "${labUrl "plex"}/identity";
         acceptJson = true;
@@ -95,6 +97,7 @@
       audiobookshelf = {
         category = "media";
         description = "Audiobooks and podcasts";
+        family = "Listen to audiobooks and podcasts";
         url = labUrl "audiobookshelf";
         checkUrl = "${labUrl "audiobookshelf"}/healthcheck";
       };

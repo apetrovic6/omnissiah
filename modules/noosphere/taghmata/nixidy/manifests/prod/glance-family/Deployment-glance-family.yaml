@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: glance-family
+  name: glance-family
+  namespace: glance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: glance-family
+  template:
+    metadata:
+      annotations:
+        checksum/config: 8575ee5ecb19a928f7ca0432964ae3516e6c1bd21625952e944b64b07e861fd8
+      labels:
+        app: glance-family
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: taghmata.omnissiah.uk/node-pool
+                    operator: In
+                    values:
+                      - pve2
+              weight: 100
+      automountServiceAccountToken: false
+      containers:
+        - image: glanceapp/glance:v0.8.9
+          name: glance
+          ports:
+            - containerPort: 8080
+              name: http
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /app/config
+              name: config
+      priorityClassName: best-effort-apps
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
+      volumes:
+        - configMap:
+            name: glance-family-config
+          name: config

@@ -246,6 +246,39 @@
       # token"), so drop the header before embedding.
       readPage = file: lib.removePrefix "%YAML 1.1\n---\n" (builtins.readFile file);
 
+      # Shared by the main page and the family page.
+      image = "glanceapp/glance:v0.8.9";
+
+      familyLabels.app = "glance-family";
+
+      # What the family page shows (./_family.nix): every entry and Ingress with a
+      # `family` line, by name.
+      familyTiles = lib.sortOn (t: lib.toLower t.name) (
+        map (e: {
+          name = e.title;
+          inherit (e) url family;
+          icon = (resolveIcon e.icon).url;
+        }) (lib.filter (e: e.family != null) (fromMachines ++ fromClusterTiles))
+        ++ lib.concatMap (
+          app:
+          map
+            (ingress: {
+              inherit (ingress.glance) name family;
+              url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
+              icon = (resolveIcon ingress.glance.icon).url;
+            })
+            (
+              lib.filter (i: i.glance != null && i.glance.family != null) (lib.attrValues (app.ingresses or { }))
+            )
+        ) (lib.attrValues config.applications)
+      );
+      familyFile = yaml.generate "glance.yml" (
+        import ./_family.nix {
+          inherit lib;
+          tiles = familyTiles;
+        }
+      );
+
       servicesFile = mkConfigFile "services.yml" "services";
       homeFile = mkConfigFile "home.yml" "home";
       homelabFile = mkConfigFile "homelab.yml" "homelab";
@@ -306,7 +339,7 @@
                 containers = [
                   {
                     name = "glance";
-                    image = "glanceapp/glance:v0.8.9";
+                    inherit image;
                     ports = [
                       {
                         containerPort = 8080;
@@ -364,6 +397,96 @@
               }
             ];
           };
+        };
+      };
+
+      # The family page (./_family.nix). Its own application, so the main page's
+      # secrets and Pocket ID rule stay away from it.
+      applications.glance-family = {
+        inherit namespace;
+        # The glance application creates it.
+        createNamespace = false;
+
+        resources.configMaps.glance-family-config.data."glance.yml" = readPage familyFile;
+
+        ingresses.glance-family = {
+          inherit namespace;
+          host = "home.${domain}";
+          service = "glance-family";
+          port = 80;
+          tlsSecret = "glance-family-tls";
+          auth.public = "links only; every app behind them has its own login (owner, 2026-12-31)";
+        };
+
+        resources.deployments.glance-family = {
+          metadata.labels = familyLabels;
+          spec = {
+            replicas = 1;
+            selector.matchLabels = familyLabels;
+            template = {
+              metadata = {
+                labels = familyLabels;
+                # Glance reads a changed file by itself, but a mounted ConfigMap
+                # changes through a symlink; restart instead of relying on that.
+                annotations."checksum/config" = builtins.hashFile "sha256" familyFile;
+              };
+              spec = {
+                inherit (import ../../_pve2-pool.nix) tolerations affinity;
+                priorityClassName = "best-effort-apps";
+                automountServiceAccountToken = false;
+                volumes = [
+                  {
+                    name = "config";
+                    configMap.name = "glance-family-config";
+                  }
+                ];
+                containers = [
+                  {
+                    name = "glance";
+                    inherit image;
+                    ports = [
+                      {
+                        containerPort = 8080;
+                        name = "http";
+                      }
+                    ];
+                    volumeMounts = [
+                      {
+                        name = "config";
+                        mountPath = "/app/config";
+                      }
+                    ];
+                    securityContext = {
+                      allowPrivilegeEscalation = false;
+                      capabilities.drop = [ "ALL" ];
+                      runAsNonRoot = true;
+                      runAsUser = 65534;
+                      readOnlyRootFilesystem = true;
+                      seccompProfile.type = "RuntimeDefault";
+                    };
+                    # The main instance peaks at 35 Mi with far more on its pages.
+                    resources.requests = {
+                      cpu = "5m";
+                      memory = "32Mi";
+                    };
+                  }
+                ];
+              };
+            };
+          };
+        };
+
+        resources.services.glance-family.spec = {
+          type = "ClusterIP";
+          selector = familyLabels;
+          ports = [
+            {
+              name = "http";
+              protocol = "TCP";
+              port = 80;
+              targetPort = "http";
+            }
+          ];
         };
       };
 

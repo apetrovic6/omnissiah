@@ -127,7 +127,7 @@ let
     glance:
     mapAttrs' (
       key: value: nameValuePair (if key == "category" then "category" else "glance/${key}") value
-    ) (filterAttrs (_: value: value != null) glance);
+    ) (filterAttrs (_: value: value != null) (removeAttrs glance [ "family" ]));
 
   ingressAnnotations =
     {
@@ -167,6 +167,11 @@ let
         parent = mkOption {
           type = types.nullOr types.str;
           default = null;
+        };
+        family = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "Puts the app on the family page too, with this line under its name (apps/augur/glances/family.nix). Not an annotation.";
         };
       };
     }
