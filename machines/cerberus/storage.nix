@@ -70,6 +70,13 @@
     shares.data = {
       mountPoint = "/mnt/nas/data";
       gid = 1337;
+      # The mount's owner is uid 1000 and the cifs default mode is 0755, so
+      # Plex (group media) could only read. It saves optimized versions next to
+      # the source files ("Plex Versions"), which needs group write.
+      extraOptions = [
+        "file_mode=0775"
+        "dir_mode=0775"
+      ];
     };
 
     # shares.docker = {
