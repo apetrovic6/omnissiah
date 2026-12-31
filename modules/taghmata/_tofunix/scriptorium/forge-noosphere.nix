@@ -314,6 +314,18 @@ in
       description = "tally";
     };
 
+    # The Rust rewrite. The key `nopresh` is the Go version, manjo/nopresh on
+    # forge.ugalabugala.org (./forge-cerberus.nix); renaming that key would
+    # delete that repository.
+    # Goes public before users move to it, because the AGPL source link in the
+    # app points here. The organisation itself isn't public either.
+    nopresh-rust = {
+      name = "nopresh";
+      org = ref.forgejo_organization.monolith-softworks.name;
+      description = "Blood pressure and medication tracker";
+      private = true;
+    };
+
     nvf.description = "Neovim NVF";
     chirp-backend.description = "Chirp backend";
     chirp-client = {
