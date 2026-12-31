@@ -117,6 +117,15 @@
               cookie-expire = "168h";
               cookie-refresh = "1h";
 
+              # Several logins can be open at once. By default they share one
+              # CSRF cookie, so an open tab of another app that keeps asking
+              # in the background replaced it, and the login ended on "CSRF
+              # token mismatch". One cookie per login, the last five kept, and
+              # no login (401) for the apps' background calls.
+              cookie-csrf-per-request = "true";
+              cookie-csrf-per-request-limit = "5";
+              api-route = "^/(api|signalr)/";
+
               # Identity for the apps (X-Auth-Request-*), copied onto the
               # request by the Middlewares the ingress helper writes.
               set-xauthrequest = "true";
