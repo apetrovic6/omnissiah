@@ -4568,6 +4568,54 @@ data directory needs no migration).
 4. For a rollback image of the new version, push the new tag and update the
    pinned `digest` in `apps/cogitator/figcraft/default.nix`.
 
+### AdventureLog (HOM-276)
+
+AdventureLog is the travel log and trip planner. `apps/cogitator/adventurelog`,
+namespace `adventurelog`, `https://adventurelog.noosphere.uk`.
+
+- **Access:** internal only, like KitchenOwl: the LAN, and the Pangolin VPN away
+  from home. Guest links work without a login, but only from those networks.
+- **Logins:** Pocket ID (group `users`) and its own accounts, side by side.
+  Nobody can sign up alone with a password. A first Pocket ID login makes a
+  normal account, never an admin.
+- **Pocket ID down:** log in with email and password. An account made by Pocket
+  ID has no password until its owner sets one, so everybody does that once, in
+  their settings.
+- **The Pocket ID login is configured by us:** `pocket-id.py` writes it into the
+  database at every start, so a change in the admin panel doesn't last. The
+  client ID is fixed (`adventurelog`), because the callback contains it.
+- **State:** Postgres with PostGIS (`pg-adventurelog`, one instance on a node's own
+  disk, WAL archiving and a nightly backup to the Garage bucket
+  `adventurelog-backup`). If that node is lost, restore from the bucket. Photos
+  are on the `adventurelog-data` Longhorn claim (daily snapshot and NAS backup).
+  The weekly restore tests don't cover it yet.
+- **World data:** the first start downloads the countries, regions and cities from
+  the internet and imports them, which takes minutes. The file stays on the
+  claim, and later starts skip the import.
+- **Session cookie:** the app sets it for all of `noosphere.uk`. Another Django app
+  there would share the names `sessionid` and `csrftoken`: check for that first.
+- **Backup key:** the operator mints it. After the first sync, record its ID as
+  `accessKeyId` in the app, which adds the deletion fence ("Garage keys").
+- **Secrets:** OpenTofu writes `adventurelog-oidc`. `adventurelog-secret` (clan var)
+  holds Django's key (regenerating it logs everyone out and stops API keys) and
+  the `admin` password, used by the first start only.
+
+**First setup.**
+
+1. Merge; Argo CD creates the namespace and the database. The pod waits in
+   `CreateContainerConfigError` for the Pocket ID client.
+2. `nix run .#tofunix -- plan`: 2 to add, `pocketid_client.adventurelog` and
+   `kubernetes_secret_v1.adventurelog-oidc`. Apply. The pod starts by itself.
+3. Log in with Pocket ID, then set a password in the settings.
+4. For admin rights, log in as `admin` (password: `kubectl -n adventurelog get
+   secret adventurelog-secret -o jsonpath='{.data.admin-password}' | base64 -d`)
+   and give your account staff and superuser in the admin panel.
+5. Immich: each person adds it in the settings, with the address of Immich and an
+   API key of their own.
+
+**Upgrade:** Renovate proposes new versions. The database migrates at start, so
+going back needs a restore to the time before.
+
 ### KitchenOwl (HOM-317)
 
 KitchenOwl is the shared shopping list, with Android and iOS apps.

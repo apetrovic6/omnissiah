@@ -1,0 +1,141 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app: adventurelog
+  name: adventurelog
+  namespace: adventurelog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: adventurelog
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: adventurelog
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - bash
+            - -c
+            - python manage.py shell < /config/pocket-id.py && exec supervisord -c /aio/supervisord.conf
+          env:
+            - name: SITE_URL
+              value: https://adventurelog.noosphere.uk
+            - name: DISABLE_REGISTRATION
+              value: "true"
+            - name: SOCIALACCOUNT_ALLOW_SIGNUP
+              value: "true"
+            - name: GUNICORN_WORKERS
+              value: "1"
+            - name: WORKER_CONCURRENCY
+              value: "1"
+            - name: DJANGO_ADMIN_USERNAME
+              value: admin
+            - name: DJANGO_ADMIN_EMAIL
+              value: admin@adventurelog.noosphere.uk
+            - name: DJANGO_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: admin-password
+                  name: adventurelog-secret
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: secret-key
+                  name: adventurelog-secret
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  key: host
+                  name: pg-adventurelog-app
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  key: dbname
+                  name: pg-adventurelog-app
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: pg-adventurelog-app
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: pg-adventurelog-app
+            - name: OIDC_CLIENT_ID
+              value: adventurelog
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client-secret
+                  name: adventurelog-oidc
+            - name: OIDC_SERVER_URL
+              value: https://id.noosphere.uk
+          image: ghcr.io/seanmorley15/adventurelog:v0.14.0@sha256:9b375cba3ba49cca2d020c0b0b6932a3153d8e3dbc08075c1c9384bfd4797807
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          name: adventurelog
+          ports:
+            - containerPort: 80
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 20m
+              memory: 320Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - KILL
+                - NET_BIND_SERVICE
+                - SETGID
+                - SETUID
+              drop:
+                - ALL
+          startupProbe:
+            failureThreshold: 120
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /code/media
+              name: data
+            - mountPath: /config
+              name: config
+              readOnly: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: adventurelog-data
+        - configMap:
+            name: adventurelog-config
+          name: config

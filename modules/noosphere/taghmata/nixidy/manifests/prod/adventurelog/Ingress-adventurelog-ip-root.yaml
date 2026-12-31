@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    category: productivity
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Travel log and trip planner
+    glance/icon: di:adventurelog
+    glance/id: adventurelog
+    glance/name: AdventureLog
+    glance/parent: adventurelog
+    glance/url: https://adventurelog.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  name: adventurelog-ip-root
+  namespace: adventurelog
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: adventurelog.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: adventurelog
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - adventurelog.noosphere.uk
+      secretName: adventurelog-tls

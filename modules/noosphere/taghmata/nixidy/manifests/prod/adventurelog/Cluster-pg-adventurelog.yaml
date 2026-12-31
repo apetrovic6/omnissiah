@@ -1,0 +1,49 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    release: kube-prometheus-stack
+  name: pg-adventurelog
+  namespace: adventurelog
+spec:
+  backup:
+    target: prefer-standby
+  bootstrap:
+    initdb:
+      postInitApplicationSQL:
+        - CREATE EXTENSION postgis;
+  enablePDB: false
+  imageName: ghcr.io/cloudnative-pg/postgis:18-3-standard-trixie@sha256:2c8bf3a66823cc7552897fec8d54a2c8015c4ef91455eabac51920fba685758f
+  instances: 1
+  monitoring:
+    customQueriesConfigMap:
+      - key: queries
+        name: cnpg-default-monitoring
+    enablePodMonitor: false
+  plugins:
+    - isWALArchiver: true
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: adventurelog-object-store
+  postgresql:
+    parameters:
+      log_statement: ddl
+      max_connections: "50"
+      shared_buffers: 128MB
+  primaryUpdateMethod: restart
+  primaryUpdateStrategy: unsupervised
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 20m
+      memory: 192Mi
+  smartShutdownTimeout: 10
+  storage:
+    size: 2Gi
+    storageClass: local-path-cnpg
+  walStorage:
+    size: 2Gi
+    storageClass: local-path-cnpg

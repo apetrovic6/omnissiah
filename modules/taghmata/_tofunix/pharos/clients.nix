@@ -181,6 +181,17 @@ in
       };
     };
 
+    # AdventureLog keeps its own accounts too. Its callback contains the client
+    # ID, so that is fixed (apps/cogitator/adventurelog, `oidcClientId`).
+    adventurelog = {
+      name = "AdventureLog";
+      url = "https://adventurelog.${domain}";
+      callbacks = [ "/accounts/oidc/adventurelog/login/callback/" ];
+      groups = [ "users" ];
+      clientId = "adventurelog";
+      secret.namespace = "adventurelog";
+    };
+
     # KitchenOwl keeps its own accounts too. The second callback is the phone
     # apps' (one slash: RFC 8252's form, KitchenOwl's default).
     kitchenowl = {
