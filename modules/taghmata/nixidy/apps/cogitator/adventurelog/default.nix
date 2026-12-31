@@ -51,8 +51,8 @@
       garage.keys.${backupBucket} = {
         cluster = "backup";
         importKey = false;
-        # After the first sync, record the ID here as `accessKeyId`: that adds the
-        # deletion fence (docs/manual.md "Garage keys").
+        # Recorded after the first sync: renders the permanent deletion fence.
+        accessKeyId = "GK4f3bb501f02f0c2e0cfcd3db";
         secret.namespace = namespace;
       };
 
