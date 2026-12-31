@@ -121,6 +121,12 @@ verified (or let them verify it), and put them in the right group.
   - Edge case: if the copy refreshed first, the rotated token is the copy's,
     and the hint from the real browser no longer matches it. Use the per-user
     kill switch.
+- **The renewed cookie must reach the browser.** Traefik drops cookies set by a
+  forwardAuth answer unless they are named in `addAuthCookiesToResponse`; the
+  helper names the session cookie and its split parts. Without that, the
+  browser keeps sending the old refresh token, and Pocket ID ends the login
+  when one comes back more than a minute after its renewal: a logout about an
+  hour after every login.
 - **Kill switches:**
   - **One user, within ~1 h:** in Pocket ID, disable the user (or remove
     their authorization for the "SSO" client, or their groups). The next

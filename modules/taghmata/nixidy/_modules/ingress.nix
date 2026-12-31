@@ -78,6 +78,13 @@ let
     "X-Auth-Request-Preferred-Username"
   ];
 
+  # oauth2-proxy renews the session every hour and answers with a new cookie.
+  # Traefik drops that cookie unless it is named here. The browser then keeps
+  # sending the old one, and Pocket ID ends the login when an old refresh token
+  # comes back more than a minute after its renewal. Exact names: a session
+  # over 4 kB is split into _0, _1, ...
+  ssoSessionCookies = [ "_noosphere_sso" ] ++ lib.genList (n: "_noosphere_sso_${toString n}") 5;
+
   # The group set in one order, duplicates dropped.
   ssoGroupSet = groups: lib.sort lib.lessThan (lib.unique groups);
 
@@ -110,6 +117,7 @@ let
       # IPs are ever added there.
       trustForwardHeader = false;
       authResponseHeaders = ssoAuthResponseHeaders;
+      addAuthCookiesToResponse = ssoSessionCookies;
     };
   };
 

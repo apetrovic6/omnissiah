@@ -5,6 +5,13 @@ metadata:
   namespace: longhorn-system
 spec:
   forwardAuth:
+    addAuthCookiesToResponse:
+      - _noosphere_sso
+      - _noosphere_sso_0
+      - _noosphere_sso_1
+      - _noosphere_sso_2
+      - _noosphere_sso_3
+      - _noosphere_sso_4
     address: http://oauth2-proxy.sso.svc.cluster.local/?allowed_groups=Admin
     authResponseHeaders:
       - X-Auth-Request-User
