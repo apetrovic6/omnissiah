@@ -1,7 +1,7 @@
 # HOM-121: Zot (project-zot/zot), the cluster's registry: the pull-through cache
 # the nodes use after Spegel (rke2/rke2-registry-cache.nix), the homelab/ images,
-# and the rust-app-template products' images (../../../../_products.nix), which
-# move here from Harbor. One Go binary, no database.
+# and the rust-app-template products' images (../../../../_products.nix).
+# One Go binary, no database.
 #
 # nixhelm has no zot chart, so this follows the raw-resource pattern of
 # apps/lexicanum/searxng: a Deployment and Service plus the `ingresses` helper
@@ -142,9 +142,9 @@
             }
             # The products (../../../../_products.nix): `<name>-ci` may push to
             # `<name>/**` and nowhere else, because `**` lists only ci and
-            # manjo. No delete, as with Harbor's robots: retention prunes. A
+            # manjo. No delete: retention prunes. A
             # `public` product is read anonymously, so the kubelet needs no
-            # pull secret, as on Harbor.
+            # pull secret.
             // lib.mapAttrs' (
               name: product:
               assert lib.assertMsg (

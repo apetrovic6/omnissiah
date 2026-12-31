@@ -56,7 +56,7 @@ let
   unknown = lib.subtractLists (map (c: c.id) categories) (lib.attrNames serviceTiles);
 
   # The cluster apps of one category, minus workloads annotated
-  # `glance/hide` (Harbor's secondary ones).
+  # `glance/hide`.
   clusterWidget = c: {
     type = "extension";
     inherit (c) title;

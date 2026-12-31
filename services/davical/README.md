@@ -44,8 +44,8 @@ podman images | grep davical   # localhost/davical-go:1.0.1
 Push it to a registry if the deploy host is remote:
 
 ```bash
-podman tag localhost/davical-go:1.0.1 harbor.example.org/library/davical-go:1.0.1
-podman push harbor.example.org/library/davical-go:1.0.1
+podman tag localhost/davical-go:1.0.1 registry.example.org/library/davical-go:1.0.1
+podman push registry.example.org/library/davical-go:1.0.1
 ```
 
 ## Run it (this sequence was verified against PostgreSQL 17)

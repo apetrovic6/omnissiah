@@ -241,7 +241,7 @@
               containers = [
                 {
                   name = "put-bucket-cors";
-                  # docker.io, so it comes through the Harbor mirror. The entrypoint is `aws`.
+                  # docker.io, so it comes through the registry mirror. The entrypoint is `aws`.
                   image = "amazon/aws-cli:2.42.7";
                   args = [
                     "--endpoint-url"

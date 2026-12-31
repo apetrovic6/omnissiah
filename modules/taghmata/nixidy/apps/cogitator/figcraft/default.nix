@@ -18,7 +18,7 @@
 # pod is left serving. While luna is down, so is FigCraft.
 #
 # The Zot image is the rollback: remove the lines marked `nixkube` below and
-# set `inherit image;`. Zot, not Harbor (Harbor is being retired): built from
+# set `inherit image;`. It is built from
 # the same package by `nix build .#figcraft-server-image`
 # (services/figcraft) and pushed to zot.noosphere.uk/homelab/figcraft-server.
 # The repository is anonymous-read like homelab/borg-nas (the image holds only

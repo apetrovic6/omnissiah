@@ -5,9 +5,9 @@ put Pocket ID login in front of its app, and **each Ingress decides which
 Pocket ID groups get in**. That covers admin tools (Longhorn, Glance, the
 Garage web admin) and apps shared with regular users alike.
 
-Apps with their own Pocket ID login (Kaneo, Harbor, Forgejo, Argo CD,
+Apps with their own Pocket ID login (Kaneo, Forgejo, Argo CD,
 Karakeep, Hermes, Aurral) keep it. Never put it in front of non-browser
-endpoints: ncps, Garage S3, CouchDB, git over HTTP, the Harbor registry,
+endpoints: ncps, Garage S3, CouchDB, git over HTTP, the zot registry,
 Pocket ID itself.
 
 ## When SSO is down: break-glass first
