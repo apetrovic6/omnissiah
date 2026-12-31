@@ -1,0 +1,7 @@
+apiVersion: v1
+data:
+  test.json: '{"backupMaxAgeHours":36,"cluster":{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"rt-adventurelog","namespace":"restore-tests"},"spec":{"affinity":{"enablePodAntiAffinity":false,"nodeSelector":{"kubernetes.io/hostname":"lucius"},"tolerations":[{"effect":"NoSchedule","key":"taghmata.omnissiah.uk/node-pool","operator":"Equal","value":"pve2"}]},"bootstrap":{"recovery":{"source":"origin"}},"enablePDB":false,"enableSuperuserAccess":true,"externalClusters":[{"name":"origin","plugin":{"name":"barman-cloud.cloudnative-pg.io","parameters":{"barmanObjectName":"adventurelog","serverName":"pg-adventurelog"}}}],"imageName":"ghcr.io/cloudnative-pg/postgis:18-3-standard-trixie@sha256:2c8bf3a66823cc7552897fec8d54a2c8015c4ef91455eabac51920fba685758f","instances":1,"monitoring":{"enablePodMonitor":false},"postgresql":{"parameters":{"log_statement":"ddl","max_connections":"50","shared_buffers":"128MB"}},"priorityClassName":"best-effort-apps","resources":{"limits":{"memory":"768Mi"},"requests":{"cpu":"50m","memory":"256Mi"}},"storage":{"size":"5Gi","storageClass":"local-path-restore-test"},"walStorage":{"size":"5Gi","storageClass":"local-path-restore-test"}}},"database":"app","minFreeGiB":35,"minRows":{"public.users_customuser":2,"public.worldtravel_city":100000,"public.worldtravel_country":200},"newest":[]}'
+kind: ConfigMap
+metadata:
+  name: restore-test-adventurelog
+  namespace: restore-tests

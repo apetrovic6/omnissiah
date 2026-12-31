@@ -79,12 +79,30 @@ in
         }
       ];
     };
+
+    # Two accounts and no trips on 2026-12-31. The world map's tables (250
+    # countries, 152295 cities) show that PostGIS and the data came back; add a
+    # count of the trips once there are some.
+    adventurelog = {
+      application = "adventurelog";
+      cluster = "pg-adventurelog";
+      schedule = "15 5 * * 4";
+      # Until the first run by hand passed.
+      suspend = true;
+      volumeGiB = 5;
+      minFreeGiB = 35;
+      minRows = {
+        "public.worldtravel_country" = 200;
+        "public.worldtravel_city" = 100000;
+        "public.users_customuser" = 2;
+      };
+      newest = [ ];
+    };
   };
 
   # "<namespace>/<cluster>" = why it has no test.
   exempt = {
     "forgejo/pg-forgejo" = waiting;
-    "adventurelog/pg-adventurelog" = "new, nothing in it to check yet (HOM-276)";
     "kitchenowl/pg-kitchenowl" = "new, nothing in it to check yet (HOM-317)";
     "memos/pg-memos" = waiting;
     "ncps/pg-ncps-rev1" = waiting;
