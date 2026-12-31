@@ -570,7 +570,7 @@ in
               / titan_zpool_size_bytes{job="titan-node",zpool="tank"} > 0.80
             '';
             "for" = "15m";
-            labels.severity = "warning";
+            labels = phoneWarn;
             annotations = {
               summary = "Titan ZFS pool tank is over 80% full";
               description = "The physical pool is below its 20% free-space floor. Check `zpool list tank` and review snapshot and dataset growth before writing more data.";
