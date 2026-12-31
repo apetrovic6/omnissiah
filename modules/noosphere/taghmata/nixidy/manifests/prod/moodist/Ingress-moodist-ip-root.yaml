@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Ambient sounds for focus
-    glance/icon: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/moodist.svg
+    glance/icon: di:moodist
     glance/id: moodist
     glance/name: Moodist
     glance/parent: moodist
