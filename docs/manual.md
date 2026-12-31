@@ -2997,7 +2997,7 @@ The descheduler's `DefaultEvictor.priorityThreshold` is `platform-critical`
 **PDB ownership (never duplicate):** overlapping PDBs block eviction when either
 disallows disruption. Operators/charts already own PDBs for CNPG (`<cluster>-primary`
 on multi-instance clusters, `<cluster>` on 3-instance clusters; `enablePDB: false`
-on 1-instance `pg-memos` and `pg-pilot`), Longhorn (`csi-attacher`, `csi-provisioner`,
+on 1-instance `pg-memos`, `pg-pilot`, `pg-kitchenowl` and `pg-kaneo`), Longhorn (`csi-attacher`, `csi-provisioner`,
 per-node `instance-manager-*`, chart `longhorn-global-manager`), Garage
 (`spec.storage.podDisruptionBudget` on `garage-main`/`garage-backup`), Calico
 (`calico-typha`), `pocket-id`, `oauth2-proxy`, `cloudnative-pg`, and `rke2-coredns`
