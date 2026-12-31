@@ -5,7 +5,7 @@ metadata:
     category: productivity
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     glance/description: Travel log and trip planner
-    glance/icon: di:adventurelog
+    glance/icon: di:adventure-log
     glance/id: adventurelog
     glance/name: AdventureLog
     glance/parent: adventurelog

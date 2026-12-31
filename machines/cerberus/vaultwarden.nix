@@ -24,6 +24,7 @@
   imperium.dashboard.vaultwarden = {
     category = "productivity";
     description = "Password manager";
+    family = "Passwords";
     url = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}";
     checkUrl = "https://${config.services.imperium.vaultwarden.subdomain}.${self.lib.lab.domain}/alive";
     icon = "di:vaultwarden-light";

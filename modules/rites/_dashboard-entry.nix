@@ -69,6 +69,16 @@ types.submodule (
         description = "Accept a self-signed certificate. Only for raw-IP targets with no real certificate.";
       };
 
+      family = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "Photos and videos";
+        description = ''
+          Puts the service on the family page too (apps/augur/glances/family.nix), with
+          this line under its name. Say what it is for, not what it is.
+        '';
+      };
+
       altStatusCodes = mkOption {
         type = types.listOf types.int;
         default = [ ];

@@ -350,8 +350,9 @@
           auth.native = "own accounts and Pocket ID; guest links need no login";
           glance = {
             name = "AdventureLog";
-            icon = "di:adventurelog";
+            icon = "di:adventure-log";
             description = "Travel log and trip planner";
+            family = "Plan trips and keep a travel diary";
             id = "adventurelog";
             parent = "adventurelog";
             category = "productivity";
