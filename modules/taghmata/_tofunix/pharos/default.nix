@@ -8,6 +8,22 @@
 {
   imports = [ ./clients.nix ];
 
+  # Pocket ID's own settings. Only what is set here is managed; the provider
+  # leaves every other setting as it is in the UI.
+  resource.pocketid_application_config.this = {
+    # Minutes a sign-in lasts after "Stay signed in": 7 days (the default is
+    # one). Without that choice it ends after 20 idle minutes. It also limits
+    # the single sign-on session of every app (nixidy app sso, README.md).
+    session_duration = toString (7 * 24 * 60);
+  };
+  # Imported, so that the plan shows the value it replaces.
+  importBlocks = [
+    {
+      to = "pocketid_application_config.this";
+      id = "application-configuration";
+    }
+  ];
+
   # A second file of the same generator: one person's details.
   reliquary.pocket_lu_user = {
     generator = "tofunix-pocketid-lu";

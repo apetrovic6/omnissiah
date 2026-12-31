@@ -92,10 +92,15 @@ verified (or let them verify it), and put them in the right group.
 
 - One session cookie, `_noosphere_sso`, on `.noosphere.uk`: logging in once
   covers every SSO app.
-- It expires after **7 days idle**, not 7 days in total. Every hourly refresh
-  against Pocket ID saves a new cookie with a fresh 7 days, and Pocket ID
-  rotates the refresh token behind it. A session in use lasts as long as it
-  is used.
+- It lasts as long as the **sign-in at Pocket ID** it came from. Every hourly
+  refresh saves a new cookie, but Pocket ID (since v3) revokes the refresh
+  token when that sign-in ends, and the next refresh then fails:
+  - "Stay signed in" chosen: 7 days after signing in, used or not
+    (`session_duration` in `_tofunix/pharos/default.nix`).
+  - Not chosen: after 20 minutes without using Pocket ID itself, so the apps
+    ask for a new login within about an hour.
+  - The `offline_access` scope would let sessions outlive the sign-in, but
+    then "Log out of everything" no longer revokes them.
 - Paths under `/api/` and `/signalr/` answer 401 without a session, instead of
   redirecting to the login (`api-route`). Only pages start a login, so an app left open in
   another tab can't disturb one.

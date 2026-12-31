@@ -95,7 +95,8 @@
               oidc-groups-claim = "groups";
               # Pocket ID issues a refresh token without offline_access (the
               # trial's sessions had one), so the hourly refresh below
-              # re-reads the user and their groups.
+              # re-reads the user and their groups. Left out on purpose:
+              # README.md "Sessions and logout".
               scope = "openid email profile groups";
               redirect-url = "https://${authHost}/oauth2/callback";
               # Deliberately strict: a user whose e-mail is not marked
