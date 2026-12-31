@@ -306,7 +306,10 @@
         };
 
         # HOM-138: never two instances on one node (the template has no affinity option).
-        resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";
+        resources.clusters.${db-cluster-name}.spec = {
+          affinity.podAntiAffinityType = "required";
+          priorityClassName = "platform-critical"; # HOM-77: Forgejo is down without it
+        };
         templates.cnpg-database-cluster.forgejo = {
           inherit namespace;
           overrideObjectStore = objectStoreName;

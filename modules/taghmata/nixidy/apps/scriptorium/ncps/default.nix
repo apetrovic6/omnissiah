@@ -441,7 +441,10 @@
         };
 
         # HOM-138: never both instances on one node (the template has no affinity option).
-        resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";
+        resources.clusters.${db-cluster-name}.spec = {
+          affinity.podAntiAffinityType = "required";
+          priorityClassName = "platform-critical"; # HOM-77: the binary cache is down without it
+        };
         templates.cnpg-database-cluster.${db-cluster-instance} = {
           inherit namespace;
           overrideObjectStore = objectStoreName;
