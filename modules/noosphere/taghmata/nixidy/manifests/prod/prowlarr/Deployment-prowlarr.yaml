@@ -11,7 +11,8 @@ spec:
   selector:
     matchLabels:
       app: prowlarr
-  strategy: {}
+  strategy:
+    type: Recreate
   template:
     metadata:
       annotations:
@@ -53,6 +54,10 @@ spec:
           name: prowlarr
           ports:
             - containerPort: 9696
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 9696
           resources:
             requests:
               cpu: 60m

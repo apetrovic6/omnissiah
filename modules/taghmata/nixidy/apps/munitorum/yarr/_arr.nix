@@ -153,8 +153,9 @@ in
       };
 
       spec = {
-        # The previous Bazarr must stop writing config before its replacement patches it.
-        strategy.type = lib.mkIf isBazarr "Recreate";
+        # Stop the old pod before the new one starts: the new one migrates the
+        # database they share, and Bazarr's patches its config.
+        strategy.type = "Recreate";
         selector = {
           matchLabels = {
             app = "${name}";
@@ -278,12 +279,11 @@ in
 
               ports = [ { containerPort = port; } ];
             }
-            # Bazarr only. The others roll over: with a readiness probe the old
-            # pod would keep running while the new one migrates the shared
-            # database. Give them `Recreate` first.
-            // lib.optionalAttrs isBazarr {
+            # Readiness only: a probe that restarts the container could cut off
+            # a long database migration, which runs before the app listens.
+            // {
               readinessProbe.httpGet = {
-                path = "/api/system/ping";
+                path = if isBazarr then "/api/system/ping" else "/ping";
                 inherit port;
               };
             }
