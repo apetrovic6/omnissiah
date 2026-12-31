@@ -425,12 +425,11 @@ in
               # Critical CVEs (one per CVE paged ~50 times on the first full
               # scan, 2026-12-15). Alertmanager groups them into one phone
               # notification, re-sent weekly (route in default.nix). Bridge brief
-              # report gaps during rescan with max_over_time. Harbor is excluded
-              # until it is retired (HOM-121).
+              # report gaps during rescan with max_over_time.
               expr = ''
                 count by (namespace, image_registry, image_repository, image_digest) (
                   max by (namespace, image_registry, image_repository, image_digest, vuln_id) (
-                    max_over_time(trivy_vulnerability_id{severity="Critical",fixed_version!="",image_digest!="",namespace!="harbor"}[15m])
+                    max_over_time(trivy_vulnerability_id{severity="Critical",fixed_version!="",image_digest!=""}[15m])
                   )
                 ) and on (namespace, image_digest) (${runningImages})
               '';

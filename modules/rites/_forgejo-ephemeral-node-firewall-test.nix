@@ -199,6 +199,8 @@ pkgs.testers.runNixOSTest {
       "-netdev hubport,id=storage1,hubid=7"
       "-device virtio-net-pci,netdev=storage1,mac=${lanStorageMac}"
     ];
+    # Python's HTML documentation comes with its package and doesn't build here.
+    documentation.doc.enable = false;
     environment.systemPackages = [
       luna.config.networking.firewall.package
       pkgs.iproute2

@@ -131,7 +131,7 @@
 #   provisions sccache.readOnly. It also skips trusted egress: ncps upload and RO
 #   sccache both reach their endpoints from the untrusted slot source (Caddy
 #   @blockedEphemeral allows ncps, and Garage S3 GET/HEAD with the RO key when
-#   sccacheCiRo is on), so PR runs never open the trusted source (Harbor/ntfy/RW
+#   sccacheCiRo is on), so PR runs never open the trusted source (zot/ntfy/RW
 #   Garage). Master push/schedule/dispatch runs keep RW sccache and trusted egress.
 #   ACCEPTED RISK (owner, 2026-12-11): a trusted PR signs and uploads its outputs
 #   before the owner has reviewed them, and a later master build reuses a path only

@@ -5,7 +5,7 @@
 #
 # The host forwards and NATs each guest with Hermes's egress policy on Stygies
 # (machines/stygies/network.nix): DNS to the LAN resolvers, Cerberus 443/2222
-# (the forges, ncps, Harbor), and the internet. The rest of RFC 1918 (the other
+# (the forges, ncps), and the internet. The rest of RFC 1918 (the other
 # instances included) and IPv6 are dropped, and a guest can open nothing on the
 # host.
 #
@@ -230,7 +230,7 @@
           networking = {
             useNetworkd = true;
             useDHCP = false;
-            # As on the host: the forges, ncps and Harbor through Cerberus's guard.
+            # As on the host: the forges and ncps through Cerberus's guard.
             hosts.${hosts.cerberus.ip} = hostConfig.networking.hosts.${hosts.cerberus.ip} or [ ];
           };
           systemd.network.networks."10-uplink" = {

@@ -29,15 +29,14 @@ let
   roRequested = (fleet.sccacheCiRo or false) && (fleet.sccacheCi or false);
   roEnabled = roRequested && roKeyId != null && trustedSources != [ ];
   # Trusted runs only (docs/manual.md "Trusted slot egress"): the untrusted names
-  # plus Garage S3 (path style), Harbor, zot (product image pushes, HOM-121) and
-  # ntfy.
+  # plus Garage S3 (path style), zot (product image pushes, HOM-121) and ntfy.
   # Empty without trusted sources, so the snippet stays byte-identical.
   trustedMatcher = lib.optionalString (trustedSources != [ ]) (
     lib.concatMapStrings (line: "\n" + line) [
       ""
       "  @blockedEphemeralTrusted {"
       "    remote_ip ${lib.concatStringsSep " " trustedSources}"
-      "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} harbor.${config.noosphere.domain} zot.${config.noosphere.domain} ${mkDomain "ntfy"}"
+      "    not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} ${s3Host} zot.${config.noosphere.domain} ${mkDomain "ntfy"}"
       "  }"
       "  respond @blockedEphemeralTrusted 403"
     ]
@@ -109,7 +108,7 @@ in
     # whose client is gone. Server-wide: Caddy has one server (:443) for every
     # vhost, so a per-listener `servers :443` would cover the same set. The
     # per-route `timeouts` directive could limit it to ncps, but it is marked
-    # experimental, and forge, Harbor and S3 serve the same slow guests.
+    # experimental, and forge and S3 serve the same slow guests.
     # Traefik, ncps and Garage held a 330 s paused reader. Read timeouts are
     # unchanged. checks.cerberus-caddy-write-idle reads the value from this
     # line and asserts it on every server of the adapted config; the pause
@@ -129,7 +128,7 @@ in
       &(stygies-access) {
         @blocked {
           remote_ip ${self.lib.hosts.stygies.ip}
-          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} harbor.${config.noosphere.domain} forge.${config.noosphere.domain}
+          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain}
         }
         respond @blocked 403
 
