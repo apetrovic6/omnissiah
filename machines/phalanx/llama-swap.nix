@@ -34,6 +34,10 @@ let
   llamaCpp = config.services.imperium.cuda.packages.llama-cpp;
   llamaServer = lib.getExe' llamaCpp "llama-server";
 
+  # Must match OPENAI_BASE_URL in
+  # modules/taghmata/nixidy/apps/lexicanum/karakeep/default.nix.
+  lanPort = 8002;
+
   # Models live in the user's home so they can be fetched without sudo,
   # persisted via the "models" entry in users.apetrovic.directories
   # (modules/users/apetrovic/_persistence.nix). The service cannot read that path
@@ -167,6 +171,40 @@ in
       };
     };
   };
+
+  # Karakeep's AI tagging (HOM-122) reaches llama-swap through this proxy.
+  # llama-swap itself stays on loopback: its API has no key here and can also
+  # unload models and show logs with other sessions' prompts. The proxy passes
+  # chat completions only, and the firewall admits only the cluster's nodes
+  # (pod traffic leaves with its node's address), so any pod can ask for a
+  # completion but nothing else on the LAN can.
+  services.caddy = {
+    enable = true;
+    enableReload = false; # Needs the admin API, which is off.
+    globalConfig = ''
+      admin off
+      auto_https off
+    '';
+    virtualHosts."http://:${toString lanPort}".extraConfig = ''
+      @chat {
+        method POST
+        path /v1/chat/completions
+      }
+      handle @chat {
+        reverse_proxy 127.0.0.1:${toString config.services.llama-swap.port} {
+          header_up Host 127.0.0.1
+        }
+      }
+      handle {
+        respond 404
+      }
+    '';
+  };
+
+  # nftables.enable is off on this host (./configuration.nix), so iptables.
+  networking.firewall.extraCommands = lib.concatMapStringsSep "\n" (ip: ''
+    iptables -w -A nixos-fw -p tcp --dport ${toString lanPort} -s ${ip}/32 -m comment --comment karakeep-llm -j nixos-fw-accept
+  '') (lib.attrValues config.services.imperium.nodeExporter.scrapeSources);
 
   # llama-swap shells out to nvidia-smi to report VRAM use in its web UI. NixOS
   # systemd units get a minimal PATH, so without this it logs "GPU monitoring

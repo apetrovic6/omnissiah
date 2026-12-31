@@ -33,6 +33,14 @@ spec:
               value: http://karakeep-chrome:9222
             - name: DATA_DIR
               value: /data
+            - name: INFERENCE_CONTEXT_LENGTH
+              value: "8192"
+            - name: INFERENCE_IMAGE_MODEL
+              value: nemochonk-nano-ultra
+            - name: INFERENCE_JOB_TIMEOUT_SEC
+              value: "600"
+            - name: INFERENCE_TEXT_MODEL
+              value: qwen4-35b-a3b-ud-iq4_xs-512k
             - name: MEILI_ADDR
               value: http://karakeep-meilisearch:7700
             - name: NEXTAUTH_URL
@@ -45,6 +53,16 @@ spec:
               value: openid email profile
             - name: OAUTH_WELLKNOWN_URL
               value: https://id.noosphere.uk/.well-known/openid-configuration
+            - name: OPENAI_API_KEY
+              value: unused
+            - name: OPENAI_BASE_URL
+              value: http://192.168.1.46:8002/v1
+            - name: OPENAI_IMAGE_REASONING_EFFORT
+              value: none
+            - name: OPENAI_REASONING_EFFORT
+              value: none
+            - name: OPENAI_TIMEOUT_SEC
+              value: "600"
           envFrom:
             - secretRef:
                 name: karakeep-secret
