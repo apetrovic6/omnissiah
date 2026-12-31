@@ -37,6 +37,7 @@ spec:
           volumeMounts:
             - mountPath: /etc/config/
               name: config-volume
+      priorityClassName: platform-critical
       serviceAccountName: local-path-provisioner-service-account
       volumes:
         - configMap:

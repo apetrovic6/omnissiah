@@ -2977,6 +2977,11 @@ plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`
 - `platform-critical` (`1000000`, `PreemptLowerPriority`): ingress, auth, secrets,
   network, Garage and CNPG; lets node-pinned pods reclaim headroom after a reboot
   without preempting Longhorn or `system-*`.
+  Pocket ID (and its database), oauth2-proxy, sops-secrets-operator, the CNPG
+  operator and its barman plugin, garage-operator, local-path-provisioner, MetalLB,
+  tigera-operator, whereabouts and the snapshot controller have it. Traefik, the
+  Garage storage pods and the other production databases get it in their own PRs,
+  because each of those restarts something people notice. `pg-pilot` stays unset.
 - `platform` (`100000`, `Never`): GitOps, CI, registries, alerting, cert-manager;
   schedules ahead of user apps and evicts after them without preempting pods.
   Applied in PR 3: 3a covers ArgoCD, cert-manager, redis-operator, Reloader, the

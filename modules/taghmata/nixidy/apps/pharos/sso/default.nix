@@ -52,6 +52,8 @@
             # costs only its memory. The chart adds a PodDisruptionBudget
             # (minAvailable 1) when there is more than one.
             replicaCount = 2;
+            # HOM-77: without it no SSO app opens.
+            priorityClassName = "platform-critical";
             topologySpreadConstraints = [
               {
                 maxSkew = 1;

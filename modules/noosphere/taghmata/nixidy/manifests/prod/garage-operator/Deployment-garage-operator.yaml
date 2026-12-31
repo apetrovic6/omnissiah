@@ -86,6 +86,7 @@ spec:
             - mountPath: /tmp/k8s-webhook-server/serving-certs
               name: webhook-certs
               readOnly: true
+      priorityClassName: platform-critical
       securityContext:
         runAsNonRoot: true
         seccompProfile:

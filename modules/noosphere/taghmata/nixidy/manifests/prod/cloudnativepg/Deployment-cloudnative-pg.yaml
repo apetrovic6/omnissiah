@@ -104,6 +104,7 @@ spec:
               name: scratch-data
             - mountPath: /run/secrets/cnpg.io/webhook
               name: webhook-certificates
+      priorityClassName: platform-critical
       securityContext:
         runAsNonRoot: true
         seccompProfile:

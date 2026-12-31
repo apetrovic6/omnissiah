@@ -73,6 +73,7 @@ spec:
               name: server
             - mountPath: /client
               name: client
+      priorityClassName: platform-critical
       securityContext:
         runAsNonRoot: true
         seccompProfile:

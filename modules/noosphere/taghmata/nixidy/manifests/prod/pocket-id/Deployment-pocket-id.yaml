@@ -97,6 +97,7 @@ spec:
               name: cache
             - mountPath: /tmp
               name: tmp
+      priorityClassName: platform-critical
       securityContext:
         fsGroup: 65532
         runAsGroup: 65532
