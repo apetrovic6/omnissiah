@@ -49,6 +49,9 @@ let
         "ci / ci-deps (pull_request)"
         # The NixOS VM tests, on nix-kvm runners (rust-app-template #188).
         "ci / ci-vm (pull_request)"
+        # Generates a new product and updates an existing one, so a failure here
+        # would reach every product.
+        "ci / ci-round-trips (pull_request)"
       ];
     };
     pilot = {
