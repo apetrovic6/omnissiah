@@ -6685,13 +6685,14 @@ oneshot is normally **inactive**, not failed. For drift, compare
 `incus config show <vm> --expanded` with `machines/titan/instances.nix`.
 Reconcile may resize CPU/memory (see below), apply I/O limits and grow
 disks; it reports but does not fix topology or shrink drift. Investigate before changing a
-disk or device. For `TitanZfsPoolDegraded` or `TitanZfsPoolSpaceHigh`, check
+disk or device. For the `TitanZfsPool*` alerts, check
 `zpool status tank` and `zpool list -o name,size,alloc,free,cap tank`. The
 capacity alert uses physical allocation across the entire pool, not only
 `tank/incus`, and fires above 80% used for 15 minutes. If a sample fails,
-the last good metrics stay in place. Check `journalctl -u zpool-capacity.service`
-and the modification time of `/var/lib/node-exporter-textfile/zpool-tank.prom`
-before relying on the reported free space.
+the last good metrics stay in place, and `TitanZfsPoolSampleStale` fires after
+20 minutes of failures. Check `journalctl -u zpool-capacity.service` and the
+modification time of `/var/lib/node-exporter-textfile/zpool-tank.prom` before
+relying on the reported free space.
 
 #### Incus CPU and memory changes
 
