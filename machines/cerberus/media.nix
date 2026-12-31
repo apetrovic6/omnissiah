@@ -10,6 +10,10 @@
 {
   boot.kernelModules = [ "i915" ];
 
+  # Without the GuC and DMC firmware the i915 driver declares the GPU wedged at
+  # boot, and every transcode runs on the CPU.
+  hardware.enableRedistributableFirmware = true;
+
   hardware.graphics.enable = true;
 
   hardware.graphics.extraPackages = with pkgs; [
