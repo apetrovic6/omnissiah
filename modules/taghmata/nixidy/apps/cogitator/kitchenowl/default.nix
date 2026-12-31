@@ -240,6 +240,8 @@
         # CNPG bootstraps the database `app`, owned by `app`. KitchenOwl's
         # migrations add fuzzystrmatch and unaccent themselves: both are trusted
         # extensions, and in the minimal image.
+        # HOM-77: pinned to one node, so it must get its room back there.
+        resources.clusters.pg-kitchenowl.spec.priorityClassName = "platform-critical";
         templates.cnpg-database-cluster.kitchenowl = {
           inherit namespace;
           overrideObjectStore = objectStore;

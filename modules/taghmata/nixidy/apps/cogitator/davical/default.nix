@@ -244,7 +244,10 @@
           };
         };
 
-        resources.clusters.${dbCluster}.spec.affinity.podAntiAffinityType = "required";
+        resources.clusters.${dbCluster}.spec = {
+          affinity.podAntiAffinityType = "required";
+          priorityClassName = "platform-critical"; # HOM-77: pinned to its nodes, so it must get its room back there
+        };
         templates.cnpg-database-cluster.davical = {
           inherit namespace;
           overrideObjectStore = objectStore;
