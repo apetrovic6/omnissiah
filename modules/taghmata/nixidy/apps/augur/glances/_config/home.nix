@@ -101,6 +101,7 @@ let
 
     # LinuxServer.io suite (Yarr) — image is lscr.io/linuxserver/<app>,
     # the Dockerfile repos are linuxserver/docker-<app>.
+    "Chaptarr/chaptarr" # chaptarr/chaptarr
     "linuxserver/docker-lidarr" # lscr.io/linuxserver/lidarr
     "linuxserver/docker-radarr" # lscr.io/linuxserver/radarr
     "linuxserver/docker-sonarr" # lscr.io/linuxserver/sonarr

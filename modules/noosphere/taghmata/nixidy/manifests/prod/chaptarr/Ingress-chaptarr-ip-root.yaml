@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    category: yarr
+    cert-manager.io/cluster-issuer: letsencrypt-cloudflare
+    glance/description: Ebooks and audiobooks
+    glance/icon: di:chaptarr
+    glance/id: chaptarr
+    glance/name: chaptarr
+    glance/parent: chaptarr
+    glance/url: https://chaptarr.noosphere.uk
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: yarr-sso-admin-users@kubernetescrd
+  name: chaptarr-ip-root
+  namespace: yarr
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: chaptarr.noosphere.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: chaptarr
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+  tls:
+    - hosts:
+        - chaptarr.noosphere.uk
+      secretName: chaptarr-tls
