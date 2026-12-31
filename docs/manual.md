@@ -1564,6 +1564,26 @@ The model data is not the module's to keep: `models` is persisted for
 `dataDir` needs its own entry. To update the
 engine, change the Strata input and its matching llama.cpp pin together.
 
+### Karakeep AI tagging (HOM-122)
+
+Karakeep tags new bookmarks with phalanx's models. It calls
+`http://<phalanx>:8002/v1`, a Caddy proxy in `machines/phalanx/llama-swap.nix`
+that passes only `POST /v1/chat/completions` to llama-swap. The firewall
+admits only the cluster nodes, so any pod can use it, but nothing else on the
+LAN can. There is no key: `OPENAI_API_KEY=unused` only switches tagging on.
+
+- **Models:** Qwen4 for text, NemoChonk-Nano for pictures (Qwen4 runs without
+  the vision encoder). The ids in the Karakeep app must match
+  `machines/phalanx/strata.nix`.
+- **Only one model is loaded at a time.** A new bookmark can unload the model
+  another session is using. llama-swap lets a running request finish first, and
+  the session's next request loads its model again (40-80 s).
+- **Phalanx off or asleep:** the job is tried 4 times within minutes, then
+  given up. Tag those later in the admin page's background jobs, under
+  Inference jobs, with "Regenerate AI tags for failed bookmarks". Existing
+  bookmarks need "Regenerate AI tags for all bookmarks" once.
+- **Check from phalanx:** `curl -i localhost:8002/v1/models` must answer 404.
+
 ### Hermes coder profile (ryza → stygies)
 
 The ryza gateway serves `coder` only after a host key is pinned. Its terminal

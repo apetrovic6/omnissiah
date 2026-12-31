@@ -3,6 +3,7 @@
     {
       config,
       charts,
+      cartographa,
       vars,
       ingressAnnotations,
       ...
@@ -154,6 +155,24 @@
                       OAUTH_SCOPE = "openid email profile";
                       OAUTH_PROVIDER_NAME = "Pocket ID";
                       OAUTH_ALLOW_DANGEROUS_EMAIL_ACCOUNT_LINKING = true;
+
+                      # AI tags from phalanx's models (HOM-122), through the proxy in
+                      # machines/phalanx/llama-swap.nix; docs/manual.md "Karakeep AI
+                      # tagging". The key only switches tagging on; nothing checks it.
+                      OPENAI_BASE_URL = "http://${cartographa.hosts.phalanx.ip}:8002/v1";
+                      OPENAI_API_KEY = "unused";
+                      # llama-swap ids (machines/phalanx/strata.nix). The text model
+                      # runs without a vision encoder, so pictures use another one.
+                      INFERENCE_TEXT_MODEL = "qwen4-35b-a3b-ud-iq4_xs-512k";
+                      INFERENCE_IMAGE_MODEL = "nemochonk-nano-ultra";
+                      # Tags need no reasoning.
+                      OPENAI_REASONING_EFFORT = "none";
+                      OPENAI_IMAGE_REASONING_EFFORT = "none";
+                      INFERENCE_CONTEXT_LENGTH = "8192";
+                      # A model takes 40-80 s to load, longer when it must first
+                      # wait for another one's request to finish.
+                      INFERENCE_JOB_TIMEOUT_SEC = "600";
+                      OPENAI_TIMEOUT_SEC = "600";
                     };
 
                     envFrom = [
