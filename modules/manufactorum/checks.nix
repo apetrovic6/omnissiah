@@ -2285,6 +2285,99 @@
                               summary: "No fresh RKE2 break-glass kubeconfig check on phobos"
                               description: "Check journalctl -u rke2-breakglass-check on the fabricator and verify the node-exporter textfile scrape."
               '';
+              # Titan's pool (HOM-184): healthy for 30 minutes, then the capacity
+              # script fails and the file keeps its age. In the second test both
+              # series are gone while titan still answers.
+              titanPoolUnittest = pkgs.writeText "vm-titan-pool-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-titan.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'up{job="titan-node",instance="titan",host="titan"}'
+                        values: '1+0x60'
+                      - series: 'node_zfs_zpool_state{job="titan-node",instance="titan",host="titan",zpool="tank",state="online"}'
+                        values: '1+0x60'
+                      - series: 'titan_zpool_size_bytes{job="titan-node",instance="titan",host="titan",zpool="tank"}'
+                        values: '100+0x60'
+                      - series: 'titan_zpool_allocated_bytes{job="titan-node",instance="titan",host="titan",zpool="tank"}'
+                        values: '40+0x60'
+                      - series: 'node_textfile_mtime_seconds{job="titan-node",instance="titan",host="titan",file="/var/lib/node-exporter-textfile/zpool-tank.prom"}'
+                        values: '${toString epoch}+60x30 ${toString (epoch + 30 * 60)}+0x30'
+                      # Written once a day: its age must not count.
+                      - series: 'node_textfile_mtime_seconds{job="titan-node",instance="titan",host="titan",file="/var/lib/node-exporter-textfile/borgbackup-nas.prom"}'
+                        values: '${toString (epoch - 40000)}+0x60'
+                    alert_rule_test:
+                      - eval_time: 30m
+                        alertname: TitanZfsPoolSampleStale
+                        exp_alerts: []
+                      - eval_time: 44m
+                        alertname: TitanZfsPoolSampleStale
+                        exp_alerts: []
+                      - eval_time: 55m
+                        alertname: TitanZfsPoolSampleStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: titan-node
+                              instance: titan
+                              host: titan
+                              file: /var/lib/node-exporter-textfile/zpool-tank.prom
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-titan" "TitanZfsPoolSampleStale"}"
+                              summary: "Titan's free pool space has not been read for over 15 minutes"
+                              description: "Until this works, nothing warns when pool tank fills up. Check `journalctl -u zpool-capacity.service` and `zpool list tank` on titan."
+                      - eval_time: 55m
+                        alertname: TitanZfsPoolMissing
+                        exp_alerts: []
+                  - interval: 1m
+                    input_series:
+                      - series: 'up{job="titan-node",instance="titan",host="titan"}'
+                        values: '1+0x20'
+                    alert_rule_test:
+                      - eval_time: 10m
+                        alertname: TitanZfsPoolMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: titan-node
+                              instance: titan
+                              host: titan
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-titan" "TitanZfsPoolMissing"}"
+                              summary: "Titan reports no ZFS pool tank"
+                              description: "Titan is up, but its kernel shows no pool tank: it is not imported, or node_exporter's zfs collector failed. Run `zpool status` and `zpool import` (which only lists) on titan, and check `journalctl -u zfs-import-tank.service`."
+                      - eval_time: 10m
+                        alertname: TitanZfsPoolSampleStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: titan-node
+                              instance: titan
+                              host: titan
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-titan" "TitanZfsPoolSampleStale"}"
+                              summary: "Titan's free pool space has not been read for over 15 minutes"
+                              description: "Until this works, nothing warns when pool tank fills up. Check `journalctl -u zpool-capacity.service` and `zpool list tank` on titan."
+                  # Titan itself down: that has its own alert.
+                  - interval: 1m
+                    input_series:
+                      - series: 'up{job="titan-node",instance="titan",host="titan"}'
+                        values: '0+0x20'
+                    alert_rule_test:
+                      - eval_time: 10m
+                        alertname: TitanZfsPoolMissing
+                        exp_alerts: []
+                      - eval_time: 10m
+                        alertname: TitanZfsPoolSampleStale
+                        exp_alerts: []
+              '';
               backupUnittest = pkgs.writeText "vm-backup-unittest.yaml" ''
                 evaluation_interval: 1m
                 rule_files:
@@ -3922,6 +4015,7 @@
               # vm-cnpg-restore-tests (HOM-174): failed, overdue and missing tests, and
               # the suspended ones that must stay silent. vmalert-tool starts at
               # 2000-01-01 (946684800); one step is an hour.
+              restoreTests = (import ../taghmata/nixidy/apps/datavault/restore-tests/_databases.nix).tests;
               restoreTestUnittest = pkgs.writeText "vm-cnpg-restore-tests-unittest.yaml" ''
                 evaluation_interval: 1h
                 rule_files:
@@ -4265,11 +4359,14 @@
                               runbook_url: "${runbooks.urlFor "vm-cnpg-restore-tests" "CNPGRestoreTestSuspended"}"
                               summary: "off-at-100h-same-pod has been suspended for more than 30 days"
                               description: "Nothing tests this backup and no other alert says so. Set `suspend = false` in apps/datavault/restore-tests/_databases.nix, or move the database to `exempt` with a reason: docs/manual.md \"CNPG restore tests (HOM-174)\"."
-                  # davical's CronJob is gone; pilot's is there, suspended.
+                  # davical's CronJob is gone; every other one is there, pilot's
+                  # suspended.
                   - interval: 1h
                     input_series:
-                      - series: 'kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-pilot"}'
-                        values: '1+0x10'
+                ${lib.concatMapStrings (name: ''
+                  ${"      "}- series: 'kube_cronjob_info{namespace="restore-tests",cronjob="restore-test-${name}"}'
+                  ${"      "}  values: '1+0x10'
+                '') (lib.remove "davical" (builtins.attrNames restoreTests))}
                       - series: 'kube_cronjob_spec_suspend{namespace="restore-tests",cronjob="restore-test-pilot"}'
                         values: '1+0x10'
                     alert_rule_test:
@@ -4395,6 +4492,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=victoria-logs-unittest.yaml
                 cp ${breakglassUnittest} breakglass-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=breakglass-unittest.yaml
+                cp ${titanPoolUnittest} titan-pool-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=titan-pool-unittest.yaml
                 cp ${diskHealthUnittest} disk-health-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=disk-health-unittest.yaml
                 cp ${restoreTestUnittest} restore-tests-unittest.yaml

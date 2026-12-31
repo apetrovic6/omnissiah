@@ -536,6 +536,34 @@ in
             };
           }
           {
+            # A pool that isn't imported has no state at all, so the alert above
+            # stays silent.
+            alert = "TitanZfsPoolMissing";
+            expr = ''up{job="titan-node"} == 1 unless on (instance) node_zfs_zpool_state{job="titan-node",zpool="tank"}'';
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "Titan reports no ZFS pool tank";
+              description = "Titan is up, but its kernel shows no pool tank: it is not imported, or node_exporter's zfs collector failed. Run `zpool status` and `zpool import` (which only lists) on titan, and check `journalctl -u zfs-import-tank.service`.";
+            };
+          }
+          {
+            # zpool-capacity runs every minute and keeps the last good numbers
+            # when it fails, so TitanZfsPoolSpaceHigh would judge old ones.
+            alert = "TitanZfsPoolSampleStale";
+            expr = ''
+              (time() - node_textfile_mtime_seconds{job="titan-node",file=~".*/zpool-tank[.]prom"} > 900)
+              or
+              (up{job="titan-node"} == 1 unless on (instance) titan_zpool_size_bytes{job="titan-node",zpool="tank"})
+            '';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "Titan's free pool space has not been read for over 15 minutes";
+              description = "Until this works, nothing warns when pool tank fills up. Check `journalctl -u zpool-capacity.service` and `zpool list tank` on titan.";
+            };
+          }
+          {
             alert = "TitanZfsPoolSpaceHigh";
             expr = ''
               titan_zpool_allocated_bytes{job="titan-node",zpool="tank"}
