@@ -59,7 +59,9 @@ def wait(base, key):
 
 
 def provider(base, key, kind, implementation, name, settings, fields):
-    """Create or correct one download client or application, by its name."""
+    """Create or correct one download client or application, by its name.
+
+    Returns whether it was there before."""
     found = [p for p in call(base, key, kind) if p["name"] == name]
     if found:
         item = found[0]
@@ -75,6 +77,20 @@ def provider(base, key, kind, implementation, name, settings, fields):
     else:
         call(base, key, kind, item, "POST")
     print(f"{name}: {'updated' if found else 'added'}")
+    return bool(found)
+
+
+def wait_for_indexers():
+    """Wait until Chaptarr's indexers have stayed the same for 30 seconds."""
+    before, same = None, 0
+    for _ in range(30):
+        now = sorted(i["id"] for i in call(CHAPTARR, CHAPTARR_KEY, "indexer"))
+        same = same + 1 if now == before else 0
+        if same == 3:
+            return
+        before = now
+        time.sleep(10)
+    raise SystemExit("Chaptarr's indexers kept changing for 5 minutes")
 
 
 wait(CHAPTARR, CHAPTARR_KEY)
@@ -145,7 +161,7 @@ provider(
         "ebookCategory": "ebooks",
     },
 )
-provider(
+known = provider(
     PROWLARR,
     PROWLARR_KEY,
     "applications",
@@ -159,11 +175,16 @@ provider(
         "syncCategories": [3030, 7000, 7010, 7020, 7030, 7040, 7050, 7060],
     },
 )
-# A changed key reaches the indexers in Chaptarr only through a forced sync.
-call(
-    PROWLARR,
-    PROWLARR_KEY,
-    "command",
-    {"name": "ApplicationIndexerSync", "forceSync": True},
-    "POST",
-)
+# Prowlarr syncs by itself when the application is added or saved. A second sync
+# at the same time adds missing indexers twice, so wait for the first. It is needed
+# only for a changed Prowlarr key, which an ordinary sync doesn't pass on.
+if known:
+    wait_for_indexers()
+    call(
+        PROWLARR,
+        PROWLARR_KEY,
+        "command",
+        {"name": "ApplicationIndexerSync", "forceSync": True},
+        "POST",
+    )
+    print("Indexers: synced")
