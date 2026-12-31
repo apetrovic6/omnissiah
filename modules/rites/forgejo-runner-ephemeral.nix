@@ -311,7 +311,11 @@ in
                       // lib.optionalAttrs largeActive { schedules = true; };
                   }
                   // lib.optionalAttrs takeover {
-                    "30" = repo "manjo" "pilot";
+                    # The owner's own PRs upload too (owner, 2026-12-31): without it a
+                    # merge rebuilt the dependency layers its PR had just built.
+                    "30" = repo "manjo" "pilot" // {
+                      pullRequests = true;
+                    };
                     "8" = repo "manjo" "fishing";
                     "7" = repo "manjo" "nopresh";
                     # The default-branch cron updates the lock and needs uploads.
