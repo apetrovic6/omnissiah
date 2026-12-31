@@ -147,7 +147,7 @@
           auth.public = "a static PWA with no accounts or data; LAN and VPN only by design (HOM-156)";
           glance = {
             name = "Moodist";
-            icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/moodist.svg";
+            icon = "di:moodist";
             description = "Ambient sounds for focus";
             id = "moodist";
             parent = "moodist";
