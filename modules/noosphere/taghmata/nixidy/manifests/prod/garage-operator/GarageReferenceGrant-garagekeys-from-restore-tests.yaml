@@ -11,6 +11,8 @@ spec:
     - kind: GarageCluster
       name: garage-backup
     - kind: GarageBucket
+      name: adventurelog-backup
+    - kind: GarageBucket
       name: davical-backup
     - kind: GarageBucket
       name: kaneo-backup

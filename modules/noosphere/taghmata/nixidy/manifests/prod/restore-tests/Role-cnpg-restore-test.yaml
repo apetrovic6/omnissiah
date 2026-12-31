@@ -13,6 +13,7 @@ rules:
   - apiGroups:
       - postgresql.cnpg.io
     resourceNames:
+      - rt-adventurelog
       - rt-davical
       - rt-kaneo
       - rt-pilot
@@ -24,6 +25,7 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - rt-adventurelog-superuser
       - rt-davical-superuser
       - rt-kaneo-superuser
       - rt-pilot-superuser
