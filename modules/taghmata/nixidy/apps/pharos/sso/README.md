@@ -96,6 +96,9 @@ verified (or let them verify it), and put them in the right group.
   against Pocket ID saves a new cookie with a fresh 7 days, and Pocket ID
   rotates the refresh token behind it. A session in use lasts as long as it
   is used.
+- Paths under `/api/` and `/signalr/` answer 401 without a session, instead of
+  redirecting to the login (`api-route`). Only pages start a login, so an app left open in
+  another tab can't disturb one.
 - The hourly refresh also re-reads the user and their groups. Removing a
   user, or a group membership, takes effect within about an hour.
 - **Log out of everything** (also a Glance link, "Sign out"):
