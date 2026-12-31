@@ -170,7 +170,10 @@
 
         # HOM-138: never both instances on one node (the migration rolls the
         # cluster anyway).
-        resources.clusters.${db-cluster-name}.spec.affinity.podAntiAffinityType = "required";
+        resources.clusters.${db-cluster-name}.spec = {
+          affinity.podAntiAffinityType = "required";
+          priorityClassName = "platform-critical"; # HOM-77: pinned to its nodes, so it must get its room back there
+        };
 
         templates.cnpg-database-cluster.yarr-2 = {
           inherit namespace;

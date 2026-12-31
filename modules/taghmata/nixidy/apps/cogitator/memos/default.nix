@@ -356,6 +356,8 @@
           };
         };
 
+        # HOM-77: pinned to one node, so it must get its room back there.
+        resources.clusters.pg-memos.spec.priorityClassName = "platform-critical";
         templates.cnpg-database-cluster.memos = {
           inherit namespace;
           overrideObjectStore = objectStoreName;

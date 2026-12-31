@@ -269,9 +269,13 @@
 
         # CNPG bootstraps the database `app`, owned by `app`. Only a superuser may
         # add PostGIS, so CNPG does it, before the app's migrations.
-        resources.clusters.${dbCluster}.spec.bootstrap.initdb.postInitApplicationSQL = [
-          "CREATE EXTENSION postgis;"
-        ];
+        resources.clusters.${dbCluster}.spec = {
+          bootstrap.initdb.postInitApplicationSQL = [
+            "CREATE EXTENSION postgis;"
+          ];
+          # HOM-77: pinned to one node, so it must get its room back there.
+          priorityClassName = "platform-critical";
+        };
 
         templates.cnpg-database-cluster.adventurelog = {
           inherit namespace;

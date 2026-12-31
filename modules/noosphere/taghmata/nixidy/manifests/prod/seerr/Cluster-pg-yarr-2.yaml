@@ -91,6 +91,7 @@ spec:
       max_connections: "200"
       shared_buffers: 128MB
   primaryUpdateStrategy: unsupervised
+  priorityClassName: platform-critical
   resources:
     limits:
       memory: 1Gi

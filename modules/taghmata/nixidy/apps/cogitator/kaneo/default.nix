@@ -350,6 +350,8 @@
         # - failoverDelay and switchover do nothing while there is one instance; kept for a
         #   return to two. A rolling update is now a short outage.
         resources.clusters.${db-cluster-name}.spec = {
+          # HOM-77: pinned to one node, so it must get its room back there.
+          priorityClassName = "platform-critical";
           # HOM-138: never two instances on one node.
           affinity.podAntiAffinityType = "required";
           resources = {
