@@ -11,14 +11,12 @@
 #     modules/rites/log-shipping.nix); pod logs by kubernetes.pod_namespace,
 #     _name and container_name (the VLAgent).
 #
-# Both need the plugin, which the init container in default.nix installs, so
-# neither is rendered until its image digest is pinned (_victorialogs-plugin.nix).
+# Both need the plugin, which the init container in default.nix installs.
 { ... }: {
   nixidy.envs.prod.apps.grafana-victorialogs =
-    { lib, ... }:
+    { ... }:
     let
       namespace = "observability";
-      plugin = import ./_victorialogs-plugin.nix;
 
       datasource = {
         type = "victoriametrics-logs-datasource";
@@ -196,7 +194,7 @@
         ];
       };
     in
-    lib.optionalAttrs (plugin.digest != null) {
+    {
       applications.grafana.resources.configMaps = {
         grafana-datasource-victorialogs = {
           metadata = {

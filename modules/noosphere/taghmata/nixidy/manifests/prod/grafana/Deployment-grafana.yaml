@@ -39,6 +39,14 @@ spec:
                     values:
                       - pve2
               weight: 100
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - luna
+                      - lucius
       automountServiceAccountToken: true
       containers:
         - env:
@@ -222,6 +230,32 @@ spec:
             - mountPath: /etc/grafana/provisioning/datasources
               name: sc-datasources-volume
       enableServiceLinks: true
+      initContainers:
+        - command:
+            - /nix/store/lisb8g2cdvw3j420jgzcwryj8jh8ypf1-grafana-victorialogs-plugin-installer-0.36.1/bin/install-victorialogs-plugin
+          image: ghcr.io/nixidae/nixkube/scratch@sha256:f75e07b74e2e1948063c68eff2799d7cc88912c8d667f5bf0b79a732868577bf
+          name: victorialogs-plugin
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /nix
+              name: nix
+              readOnly: true
+              subPath: nix
+            - mountPath: /var/lib/grafana
+              name: storage
       priorityClassName: best-effort-apps
       securityContext:
         fsGroup: 472
@@ -256,3 +290,9 @@ spec:
             defaultMode: 365
             name: grafana-sidecar-reload
           name: sc-reload-script
+        - csi:
+            driver: nixkube
+            readOnly: true
+            volumeAttributes:
+              x86_64-linux: /nix/store/lisb8g2cdvw3j420jgzcwryj8jh8ypf1-grafana-victorialogs-plugin-installer-0.36.1
+          name: nix

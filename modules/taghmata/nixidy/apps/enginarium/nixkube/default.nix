@@ -1,6 +1,6 @@
 # nixkube (HOM-229): a Nix store in pods. A pod names a store path in a CSI
 # volume, and the node mounts that closure, read-only, at /nix. The spike runs
-# it on luna only, CSI only, with its own store, substituting from ncps; the
+# it on luna and lucius only, CSI only, with its own store, substituting from ncps; the
 # reasons are in ./_settings.nix and docs/manual.md "nixkube (HOM-229)".
 #
 # The objects come from nixkube's own easykubenix module, rendered once and
@@ -25,6 +25,7 @@
 { self, ... }:
 let
   vendored = "modules/taghmata/nixidy/apps/enginarium/nixkube/nixkube.yaml";
+  inherit (import ../../../_modules/nixkube.nix) nodes;
 in
 {
   nixidy.envs.prod.apps.nixkube = {
@@ -57,15 +58,25 @@ in
 
         yq = lib.getExe pkgs.yq-go;
 
-        # The spike's two invariants, over a multi-document file: every pod
-        # template is pinned to luna, and nix-node runs with NRI off. The
+        # The spike's three invariants, over a multi-document file: nix-node runs
+        # on `nodes` only, every other pod template is pinned to luna, and nix-node
+        # runs with NRI off. The
         # vendor build runs it on the render, and `checks.nixkube-vendored`
         # on the committed file, which is what the app actually reads.
         assertSpike = pkgs.writeShellScript "nixkube-assert-spike" ''
           set -euo pipefail
           f=$1
+          nodes=$(${yq} ea '[.] | map(select(.kind == "DaemonSet" and .metadata.name == "nix-node")
+            | .spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[]
+            | .matchExpressions[] | select(.key == "kubernetes.io/hostname" and .operator == "In") | .values[])
+            | join(" ")' "$f")
+          if [ "$nodes" != "${lib.concatStringsSep " " nodes}" ]; then
+            echo "nixkube: nix-node runs on '$nodes', not on '${lib.concatStringsSep " " nodes}'" >&2
+            exit 1
+          fi
           unpinned=$(${yq} ea '[.] | map(select(.kind == "DaemonSet" or .kind == "Deployment"
               or .kind == "Job" or .kind == "StatefulSet" or .kind == "CronJob")
+            | select(.metadata.name != "nix-node")
             | select((.spec.jobTemplate.spec.template // .spec.template).spec.nodeSelector."kubernetes.io/hostname" != "luna")
             | .kind + "/" + .metadata.name) | join(" ")' "$f")
           if [ -n "$unpinned" ]; then

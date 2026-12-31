@@ -139,13 +139,6 @@
                 policies = owners;
                 anonymousPolicy = [ "read" ];
               };
-              # Grafana's VictoriaLogs plugin init image (apps/augur/grafana,
-              # services/grafana-victorialogs-plugin): the public signed upstream
-              # plugin and a static busybox, no secrets.
-              "homelab/grafana-victorialogs-plugin" = {
-                policies = owners;
-                anonymousPolicy = [ "read" ];
-              };
             }
             # The products (../../../../_products.nix): `<name>-ci` may push to
             # `<name>/**` and nowhere else, because `**` lists only ci and

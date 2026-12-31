@@ -12,6 +12,12 @@
   ];
 
   nixpkgs.hostPlatform = "x86_64-linux";
+
+  # Nothing on lucius's own system uses this. Grafana's init container runs it
+  # through nixkube, which fetches it from ncps; being part of this toplevel is
+  # what gets it there, as figcraft is on luna. docs/manual.md "nixkube (HOM-229)".
+  system.extraDependencies = [ self.packages.x86_64-linux.grafana-victorialogs-plugin-installer ];
+
   system.stateVersion = "26.05";
   virtualisation.incus.agent.enable = true;
   services.qemuGuest.enable = lib.mkForce false;

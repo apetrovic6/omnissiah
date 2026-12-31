@@ -53,7 +53,7 @@ elif (( drift )); then
 fi
 
 # nixidy reads the committed nixkube.yaml as it is; this is what keeps it on
-# luna with NRI off. docs/manual.md "nixkube (HOM-229)".
+# its nodes with NRI off. docs/manual.md "nixkube (HOM-229)".
 if (( nixkube )); then
   nix build --no-update-lock-file --no-link .#checks.x86_64-linux.nixkube-vendored
 fi

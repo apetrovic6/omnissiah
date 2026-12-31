@@ -1,5 +1,5 @@
-# The Grafana VictoriaLogs datasource plugin (HOM-71) and the init-container
-# image that installs it. The image goes to Zot (homelab/grafana-victorialogs-plugin).
+# The Grafana VictoriaLogs datasource plugin (HOM-71) and the program that
+# installs it, which Grafana's init container runs through nixkube.
 { ... }: {
   perSystem =
     { pkgs, lib, ... }:
@@ -8,6 +8,6 @@
     in
     {
       packages.grafana-victorialogs-plugin = plugin.package;
-      packages.grafana-victorialogs-plugin-image = plugin.image;
+      packages.grafana-victorialogs-plugin-installer = plugin.installer;
     };
 }

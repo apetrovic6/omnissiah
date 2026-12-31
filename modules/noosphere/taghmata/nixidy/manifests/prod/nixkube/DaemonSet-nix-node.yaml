@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    ekn.dev/manifest-hash: sha256:b49b180af3d4f09b6233d5ef3a4a5013b2eaef575203e08be47ca22feb56cdce
+    ekn.dev/manifest-hash: sha256:66b9f5e1de0b25bebdcc9e406a19453aab82ea13cbfcb6fb83b514e8a151f5a1
     nixkube/discard: "true"
   labels:
     app.kubernetes.io/component: node
@@ -33,6 +33,16 @@ spec:
         app.kubernetes.io/part-of: nixkube
         app.kubernetes.io/version: 0.5.0
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - luna
+                      - lucius
       containers:
         - args:
             - --v=5
@@ -238,10 +248,13 @@ spec:
               name: ssh-dynauth
             - mountPath: /etc/ssh-key
               name: ssh-key
-      nodeSelector:
-        kubernetes.io/hostname: luna
       priorityClassName: system-node-critical
       serviceAccountName: nixkube
+      tolerations:
+        - effect: NoSchedule
+          key: taghmata.omnissiah.uk/node-pool
+          operator: Equal
+          value: pve2
       volumes:
         - hostPath:
             path: /var/lib/kubelet/plugins/

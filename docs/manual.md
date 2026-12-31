@@ -760,39 +760,21 @@ by `_HOSTNAME` and `_SYSTEMD_UNIT`; `PRIORITY` is a plain field.
 
 The plugin (`victoriametrics-logs-datasource`, signed by Grafana) is never
 downloaded from grafana.com at pod start. `services/grafana-victorialogs-plugin`
-fetches the signed grafana.com package, pinned by sha256, into an image with a
-static busybox. Grafana's init container `victorialogs-plugin` copies it into
-the plugin directory in the `storage` emptyDir on every pod start (about
-235 MB; an image volume would be mounted noexec, and the plugin's Go backend
-has to run). Nothing is removed from the package: Grafana checks every file
-against the signed `MANIFEST.txt`, and the copy loads as a signed plugin. The
-image is on Zot at `homelab/grafana-victorialogs-plugin` (anonymous read).
-The datasource, dashboard and init container render only while
-`apps/augur/grafana/_victorialogs-plugin.nix` has a `digest`.
+pins the signed grafana.com package by sha256. Grafana's init container
+`victorialogs-plugin` runs an installer from the Nix store through nixkube
+("nixkube (HOM-229)" below), which copies the plugin into the `storage` emptyDir on
+every pod start (about 235 MB). Nothing is removed from the package: Grafana checks
+every file against the signed `MANIFEST.txt`. So Grafana runs only on nixkube's
+nodes: lucius, or luna while lucius is down.
 
 **Bumping the plugin:** set `version` and `hash` in
 `services/grafana-victorialogs-plugin/package.nix` (the `any` package's
 `sha256` from
 `https://grafana.com/api/plugins/victoriametrics-logs-datasource/versions/<version>`),
-then build, push and pin (`ci` is the zot-push-auth push user, its password
-read from the clan var, never written down):
-
-```sh
-nix build .#grafana-victorialogs-plugin-image
-nix shell nixpkgs#skopeo --command bash -c '
-  ZOT_PASSWORD="$(clan vars get terra zot-push-auth/password)"
-  ref=docker://zot.noosphere.uk/homelab/grafana-victorialogs-plugin:<version>
-  skopeo copy docker-archive:result --dest-creds "ci:$ZOT_PASSWORD" "$ref"
-  # The manifest digest the pod pins (with credentials: anonymous read only
-  # works once the zot app with the new repository policy is synced).
-  printf "sha256:%s\n" "$(skopeo inspect --creds "ci:$ZOT_PASSWORD" --raw "$ref" | sha256sum | cut -d" " -f1)"
-'
-```
-
-Put the printed digest in `_victorialogs-plugin.nix`'s `digest`, re-render
-and sync `grafana` (on the first rollout, sync `zot` first, then
-`victoria-metrics`, then `grafana`). In Grafana, Connections, Data sources, VictoriaLogs,
-"Save & test" should pass; the init container's log names the version.
+then re-render. The Machines run after the merge uploads it to ncps with lucius's
+toplevel. Until then the new pod waits in ContainerCreating and the old one keeps
+serving. In Grafana, Connections, Data sources, VictoriaLogs, "Save & test" should
+pass; the init container's log names the version.
 
 After rollout, check that the PVC is bound, the DaemonSet is ready on every
 node, and VMUI shows recent logs from more than one node:
@@ -4678,20 +4660,20 @@ going back needs a restore to the time before.
 
 [nixkube](https://github.com/nixidae/nixkube) gives a pod a Nix store. A pod
 names a store path in a CSI volume, and the node mounts that closure,
-read-only, at `/nix`, under the `scratch` image. A spike for now: **luna
-only**, and nothing that ncps depends on (CNPG, Longhorn, Garage, Traefik)
+read-only, at `/nix`, under the `scratch` image. A spike for now: **luna and
+lucius only** (`nodes` in `_modules/nixkube.nix`), and nothing that ncps depends on (CNPG, Longhorn, Garage, Traefik)
 may ever run from it, because ncps is where its paths come from.
 
 - **App:** `apps/enginarium/nixkube`, namespace `nixkube`. The objects are
   nixkube's own easykubenix render, committed as `nixkube.yaml`. A render
   inside nixidy would be import-from-derivation. The settings are in
   `_settings.nix`; each line says why. `checks.x86_64-linux.nixkube-vendored`
-  asserts on the committed file that every pod template is pinned to luna and
-  that NRI is off. The PR dependency checks build it whenever the app's
+  asserts on the committed file that `nix-node` runs on those two only, that
+  every other pod template is pinned to luna and that NRI is off. The PR dependency checks build it whenever the app's
   directory changes, since nixidy reads the file as it is.
 - **Shape:**
   - CSI only: NRI is forced off.
-  - nixkube's own store at `/var/lib/nixkube` on luna, not luna's `/nix`.
+  - nixkube's own store at `/var/lib/nixkube` on each node, not its `/nix`.
   - No pynixd.
   - Substitutes from ncps (and nixkube.cachix.org, cache.nixos.org).
   - `storeServer = "pynixd-daemonless"`, so the node environment the manifest
@@ -4705,8 +4687,8 @@ may ever run from it, because ncps is where its paths come from.
   *env* over the container's `/nix`. Our dockerTools images (davical, pilot)
   carry `SSL_CERT_FILE=/nix/store/…` in their image env, so their own
   binaries would disappear.
-- **What runs, all pinned to luna:**
-  - DaemonSet `nix-node`: privileged, hostPaths `/` (writable, at `/host`),
+- **What runs, on luna unless noted:**
+  - DaemonSet `nix-node`, on luna and lucius: privileged, hostPaths `/` (writable, at `/host`),
     `/var/lib/kubelet` and `/var/lib/nixkube`. No hostNetwork.
   - Deployment `nixkube-bundles`.
   - The Sync-hook Job `init`. It makes the SSH and cache keys as Secrets in
@@ -4748,8 +4730,8 @@ After a bump the paths change: they are
 
 ```sh
 export KUBECONFIG=/etc/kube/omnissiah.yaml
-kubectl --context taghmata-ro -n nixkube get ds,deploy,pods -o wide   # luna only; nix-node 3/3 Ready
-kubectl --context taghmata-ro get csinode luna -o jsonpath='{.spec.drivers[*].name}'   # lists nixkube
+kubectl --context taghmata-ro -n nixkube get ds,deploy,pods -o wide   # nix-node 3/3 Ready on luna and lucius
+kubectl --context taghmata-ro get csinode luna lucius -o jsonpath='{.items[*].spec.drivers[*].name}'   # nixkube twice
 kubectl --context taghmata-ro -n nixkube logs ds/nix-node -c nix-node | grep -E 'store holds|behind|error'
 ```
 

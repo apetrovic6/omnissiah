@@ -2,7 +2,14 @@
 # templates/rust-service.nix and apps/cogitator/figcraft: the parts that depend on
 # how nixkube is installed, not on the app. docs/manual.md "nixkube (HOM-229)".
 rec {
-  # The node that runs nixkube (apps/enginarium/nixkube). The pod must be pinned to it.
+  # The nodes that run nixkube's node plugin (apps/enginarium/nixkube). A pod with a
+  # nixkube volume must land on one of them.
+  nodes = [
+    "luna"
+    "lucius"
+  ];
+
+  # Where a pod goes when it may run on only one: pilot and figcraft.
   node = "luna";
 
   # scratch 1.0.2, the digest the vendored nixkube render pins (apps/enginarium/nixkube).

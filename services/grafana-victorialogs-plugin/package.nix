@@ -5,7 +5,7 @@
 #
 # Bump: change `version` and `hash` to the `any` package's sha256 from
 # https://grafana.com/api/plugins/victoriametrics-logs-datasource/versions/<version>,
-# then rebuild and push the image (docs/manual.md "VictoriaLogs").
+# then re-render (docs/manual.md "VictoriaLogs").
 {
   lib,
   stdenvNoCC,
