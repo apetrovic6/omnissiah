@@ -4594,8 +4594,8 @@ namespace `adventurelog`, `https://adventurelog.noosphere.uk`.
   claim, and later starts skip the import.
 - **Session cookie:** the app sets it for all of `noosphere.uk`. Another Django app
   there would share the names `sessionid` and `csrftoken`: check for that first.
-- **Backup key:** the operator mints it. After the first sync, record its ID as
-  `accessKeyId` in the app, which adds the deletion fence ("Garage keys").
+- **Backup key:** the operator made it; its ID is recorded in the app, which adds
+  the deletion fence ("Garage keys").
 - **Secrets:** OpenTofu writes `adventurelog-oidc`. `adventurelog-secret` (clan var)
   holds Django's key (regenerating it logs everyone out and stops API keys) and
   the `admin` password, used by the first start only.

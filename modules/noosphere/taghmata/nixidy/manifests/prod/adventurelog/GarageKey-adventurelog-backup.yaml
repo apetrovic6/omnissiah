@@ -1,6 +1,8 @@
 apiVersion: garage.rajsingh.info/v1beta1
 kind: GarageKey
 metadata:
+  annotations:
+    garage.rajsingh.info/resolved-import-access-key-id: FENCED-GK4f3bb501f02f0c2e0cfcd3db
   name: adventurelog-backup
   namespace: adventurelog
 spec:
