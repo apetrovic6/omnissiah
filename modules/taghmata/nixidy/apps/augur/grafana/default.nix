@@ -2,8 +2,8 @@
 #
 # Split out of `prometheus-grafana` (apps/augur/prometheus-stack), which keeps
 # kube-state-metrics and node-exporter. The chart is nixhelm's standalone
-# grafana-community/grafana 14.8.0 — byte-identical to the grafana subchart of the
-# pinned kube-prometheus-stack 94.6.0 it replaces.
+# grafana-community/grafana (14.8.0 at the split, byte-identical to the grafana
+# subchart of the pinned kube-prometheus-stack 94.6.0 it replaced; 15.5.4 now).
 #
 # The Helm release identity stays `kube-prometheus-stack` ON PURPOSE: the instance
 # label is the Deployment/Service selector AND the VictoriaMetrics ScrapeConfig
@@ -14,7 +14,7 @@
 #
 # Grafana is stateless here (storage is an emptyDir, no PVC): everything it knows
 # comes from the dashboard/datasource ConfigMaps and the admin SopsSecret below.
-{ ... }: {
+{ self, ... }: {
   nixidy.envs.prod.apps.grafana =
     {
       config,
@@ -29,6 +29,8 @@
       kps = charts.prometheus-community.kube-prometheus-stack;
       releaseName = "kube-prometheus-stack";
       pve2Pool = import ../../_pve2-pool.nix;
+      nixkube = import ../../../_modules/nixkube.nix;
+      victorialogsPlugin = self.packages.x86_64-linux.grafana-victorialogs-plugin-installer;
     in
     {
       applications.grafana = {
@@ -44,7 +46,22 @@
             includeCRDs = false;
             values = {
               fullnameOverride = "grafana";
-              inherit (pve2Pool) tolerations affinity;
+              inherit (pve2Pool) tolerations;
+              # Lucius while it is up, else luna: the init container below needs a
+              # node that runs nixkube.
+              affinity = lib.recursiveUpdate pve2Pool.affinity {
+                nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
+                  {
+                    matchExpressions = [
+                      {
+                        key = "kubernetes.io/hostname";
+                        operator = "In";
+                        values = nixkube.nodes;
+                      }
+                    ];
+                  }
+                ];
+              };
               priorityClassName = "best-effort-apps";
               admin = {
                 existingSecret = "grafana-admin-secret";
@@ -66,6 +83,37 @@
                 cpu = "5m";
                 memory = "112Mi";
               };
+              # HOM-71: the VictoriaLogs datasource plugin, pinned in Nix and run from
+              # the Nix store through nixkube, never downloaded from grafana.com at
+              # start. The plugin dir lives in the `storage` emptyDir, so the init
+              # container copies it there on every pod start.
+              extraContainerVolumes = [ (nixkube.volume victorialogsPlugin) ];
+              extraInitContainers = [
+                {
+                  name = "victorialogs-plugin";
+                  image = nixkube.scratchImage;
+                  command = [ "${nixkube.storePath victorialogsPlugin}/bin/install-victorialogs-plugin" ];
+                  resources.requests = {
+                    cpu = "5m";
+                    memory = "16Mi";
+                  };
+                  securityContext = {
+                    allowPrivilegeEscalation = false;
+                    capabilities.drop = [ "ALL" ];
+                    privileged = false;
+                    readOnlyRootFilesystem = true;
+                    runAsNonRoot = true;
+                    seccompProfile.type = "RuntimeDefault";
+                  };
+                  volumeMounts = [
+                    nixkube.mount
+                    {
+                      name = "storage";
+                      mountPath = "/var/lib/grafana";
+                    }
+                  ];
+                }
+              ];
               sidecar = {
                 dashboards = {
                   enabled = true;

@@ -22,6 +22,14 @@ spec:
                 values:
                   - pve2
           weight: 100
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - luna
+                  - lucius
   containers:
     - command:
         - /opt/bats/bin/bats

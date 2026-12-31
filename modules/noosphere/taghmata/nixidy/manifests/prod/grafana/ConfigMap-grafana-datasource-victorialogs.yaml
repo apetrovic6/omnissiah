@@ -1,0 +1,9 @@
+apiVersion: v1
+data:
+  victorialogs.yaml: '{"apiVersion":1,"datasources":[{"access":"proxy","editable":false,"isDefault":false,"name":"VictoriaLogs","type":"victoriametrics-logs-datasource","uid":"victorialogs","url":"http://vlsingle-victoria-logs.observability.svc.cluster.local:9428"}]}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_datasource: "1"
+  name: grafana-datasource-victorialogs
+  namespace: observability

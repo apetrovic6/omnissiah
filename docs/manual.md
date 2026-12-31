@@ -736,17 +736,45 @@ history and may replay logs. On ryza, `/var/lib/private/fluent-bit` persists;
 both workstations persist all of `/var/lib`. In VMUI, try
 `_time:15m {_HOSTNAME="ryza"}` after rollout.
 
-VictoriaLogs itself has no ingress or external Service. For ad-hoc LogsQL queries:
+For ad-hoc LogsQL queries, open
+[VictoriaLogs VMUI](https://victoria-logs.noosphere.uk/select/vmui/), which
+sits behind Pocket ID (group `admin`). The ingress routes only `/select/`
+(VMUI and the read-only LogsQL API); ingestion, `/delete/`, `/internal/`,
+`/metrics` and `/flags` are not reachable through it. Try
+`_time:15m {kubernetes.pod_namespace="observability"}`. Add
+`kubernetes.pod_name` or `kubernetes.container_name` to the stream selector
+to narrow it down. Treat the results as sensitive: VictoriaLogs has no
+authentication of its own, so in-cluster access is limited by the
+`vlsingle-victoria-logs` NetworkPolicy (VLAgent, VMAgent, the journal
+vmauth, the prober, Grafana and Traefik). Without Pocket ID, port-forward:
 
 ```sh
 kubectl --context default -n observability port-forward svc/vlsingle-victoria-logs 9428:9428
 ```
 
-Open [VictoriaLogs VMUI](http://localhost:9428/select/vmui/) and try
-`_time:15m {kubernetes.pod_namespace="observability"}`. Add
-`kubernetes.pod_name` or `kubernetes.container_name` to the stream selector
-to narrow it down. Treat the results as sensitive; the API does not have
-application authentication.
+**Grafana** has a VictoriaLogs datasource (uid `victorialogs`,
+`apps/augur/grafana/victorialogs.nix`) and a starter "Logs overview"
+dashboard: journald lines by host, pod log lines by namespace, and journald
+errors (PRIORITY 0-3) by host and as a log list. Journald streams are keyed
+by `_HOSTNAME` and `_SYSTEMD_UNIT`; `PRIORITY` is a plain field.
+
+The plugin (`victoriametrics-logs-datasource`, signed by Grafana) is never
+downloaded from grafana.com at pod start. `services/grafana-victorialogs-plugin`
+pins the signed grafana.com package by sha256. Grafana's init container
+`victorialogs-plugin` runs an installer from the Nix store through nixkube
+("nixkube (HOM-229)" below), which copies the plugin into the `storage` emptyDir on
+every pod start (about 235 MB). Nothing is removed from the package: Grafana checks
+every file against the signed `MANIFEST.txt`. So Grafana runs only on nixkube's
+nodes: lucius, or luna while lucius is down.
+
+**Bumping the plugin:** set `version` and `hash` in
+`services/grafana-victorialogs-plugin/package.nix` (the `any` package's
+`sha256` from
+`https://grafana.com/api/plugins/victoriametrics-logs-datasource/versions/<version>`),
+then re-render. The Machines run after the merge uploads it to ncps with lucius's
+toplevel. Until then the new pod waits in ContainerCreating and the old one keeps
+serving. In Grafana, Connections, Data sources, VictoriaLogs, "Save & test" should
+pass; the init container's log names the version.
 
 After rollout, check that the PVC is bound, the DaemonSet is ready on every
 node, and VMUI shows recent logs from more than one node:
@@ -4652,20 +4680,20 @@ going back needs a restore to the time before.
 
 [nixkube](https://github.com/nixidae/nixkube) gives a pod a Nix store. A pod
 names a store path in a CSI volume, and the node mounts that closure,
-read-only, at `/nix`, under the `scratch` image. A spike for now: **luna
-only**, and nothing that ncps depends on (CNPG, Longhorn, Garage, Traefik)
+read-only, at `/nix`, under the `scratch` image. A spike for now: **luna and
+lucius only** (`nodes` in `_modules/nixkube.nix`), and nothing that ncps depends on (CNPG, Longhorn, Garage, Traefik)
 may ever run from it, because ncps is where its paths come from.
 
 - **App:** `apps/enginarium/nixkube`, namespace `nixkube`. The objects are
   nixkube's own easykubenix render, committed as `nixkube.yaml`. A render
   inside nixidy would be import-from-derivation. The settings are in
   `_settings.nix`; each line says why. `checks.x86_64-linux.nixkube-vendored`
-  asserts on the committed file that every pod template is pinned to luna and
-  that NRI is off. The PR dependency checks build it whenever the app's
+  asserts on the committed file that `nix-node` runs on those two only, that
+  every other pod template is pinned to luna and that NRI is off. The PR dependency checks build it whenever the app's
   directory changes, since nixidy reads the file as it is.
 - **Shape:**
   - CSI only: NRI is forced off.
-  - nixkube's own store at `/var/lib/nixkube` on luna, not luna's `/nix`.
+  - nixkube's own store at `/var/lib/nixkube` on each node, not its `/nix`.
   - No pynixd.
   - Substitutes from ncps (and nixkube.cachix.org, cache.nixos.org).
   - `storeServer = "pynixd-daemonless"`, so the node environment the manifest
@@ -4679,8 +4707,8 @@ may ever run from it, because ncps is where its paths come from.
   *env* over the container's `/nix`. Our dockerTools images (davical, pilot)
   carry `SSL_CERT_FILE=/nix/store/…` in their image env, so their own
   binaries would disappear.
-- **What runs, all pinned to luna:**
-  - DaemonSet `nix-node`: privileged, hostPaths `/` (writable, at `/host`),
+- **What runs, on luna unless noted:**
+  - DaemonSet `nix-node`, on luna and lucius: privileged, hostPaths `/` (writable, at `/host`),
     `/var/lib/kubelet` and `/var/lib/nixkube`. No hostNetwork.
   - Deployment `nixkube-bundles`.
   - The Sync-hook Job `init`. It makes the SSH and cache keys as Secrets in
@@ -4722,8 +4750,8 @@ After a bump the paths change: they are
 
 ```sh
 export KUBECONFIG=/etc/kube/omnissiah.yaml
-kubectl --context taghmata-ro -n nixkube get ds,deploy,pods -o wide   # luna only; nix-node 3/3 Ready
-kubectl --context taghmata-ro get csinode luna -o jsonpath='{.spec.drivers[*].name}'   # lists nixkube
+kubectl --context taghmata-ro -n nixkube get ds,deploy,pods -o wide   # nix-node 3/3 Ready on luna and lucius
+kubectl --context taghmata-ro get csinode luna lucius -o jsonpath='{.items[*].spec.drivers[*].name}'   # nixkube twice
 kubectl --context taghmata-ro -n nixkube logs ds/nix-node -c nix-node | grep -E 'store holds|behind|error'
 ```
 

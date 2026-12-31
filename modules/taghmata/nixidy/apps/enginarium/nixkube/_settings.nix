@@ -7,9 +7,9 @@
 #
 # The spike's shape, and why each line is here:
 #
-#   - luna only. Every pod template is pinned to luna by nodeSelector (the
-#     module sets none; `nixkube.node.tolerations` is its only placement
-#     option). The cluster-scoped objects (CSIDriver, CRD, ClusterRoles) do
+#   - luna and lucius only (`nodes` in ../../../_modules/nixkube.nix): nix-node by
+#     node affinity, plus a toleration for lucius's taint, the rest on luna by
+#     nodeSelector (the module sets neither). The cluster-scoped objects (CSIDriver, CRD, ClusterRoles) do
 #     nothing on a node without the plugin. ./default.nix asserts the pins.
 #   - CSI only. NRI is forced off: with it on, the plugin scans every
 #     container created on luna for store paths in its command, args AND env,
@@ -50,6 +50,7 @@
 { lib, ... }:
 let
   luna."kubernetes.io/hostname" = "luna";
+  inherit (import ../../../_modules/nixkube.nix) nodes;
 in
 {
   nixkube = {
@@ -63,6 +64,8 @@ in
     buildPods.enable = false;
     nixosHost.enable = false;
     nri.registry.enable = false;
+    # lucius's taint (machines/lucius/configuration.nix).
+    node.tolerations = (import ../../_pve2-pool.nix).tolerations;
     # Nothing scrapes them yet; a PodMonitor is the way when something should.
     metrics.annotations = false;
 
@@ -76,7 +79,17 @@ in
 
   kubernetes.resources.nixkube = {
     DaemonSet.nix-node.spec.template.spec = {
-      nodeSelector = luna;
+      affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms = [
+        {
+          matchExpressions = [
+            {
+              key = "kubernetes.io/hostname";
+              operator = "In";
+              values = nodes;
+            }
+          ];
+        }
+      ];
       containers = lib.mkNamedList {
         nix-node = {
           env = lib.mkNamedList {
