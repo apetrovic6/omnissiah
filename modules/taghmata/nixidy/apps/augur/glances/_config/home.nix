@@ -139,6 +139,7 @@ let
     "Zenika/alpine-chrome" # gcr.io/zenika-hub/alpine-chrome
     "jordan-dalby/bytestash" # ghcr.io/jordan-dalby/bytestash
     "TomBursch/kitchenowl" # tombursch/kitchenowl
+    "ZhFahim/anchor" # ghcr.io/zhfahim/anchor
     "seanmorley15/AdventureLog" # ghcr.io/seanmorley15/adventurelog
   ];
 

@@ -1,0 +1,20 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: anchor-backup
+  namespace: anchor
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: anchor-backup
+        namespace: garage-operator
+      owner: true
+      read: true
+      write: true
+  clusterRef:
+    name: garage-backup
+    namespace: garage-operator
+  secretTemplate:
+    accessKeyIdKey: MINIO_ACCESS_KEY_ID
+    name: anchor-backup-s3-secret-key
+    secretAccessKeyKey: MINIO_SECRET_ACCESS_KEY

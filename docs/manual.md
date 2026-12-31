@@ -3045,7 +3045,7 @@ The descheduler's `DefaultEvictor.priorityThreshold` is `platform-critical`
 **PDB ownership (never duplicate):** overlapping PDBs block eviction when either
 disallows disruption. Operators/charts already own PDBs for CNPG (`<cluster>-primary`
 on multi-instance clusters, `<cluster>` on 3-instance clusters; `enablePDB: false`
-on 1-instance `pg-memos`, `pg-pilot`, `pg-kitchenowl` and `pg-kaneo`), Longhorn (`csi-attacher`, `csi-provisioner`,
+on 1-instance `pg-memos`, `pg-pilot`, `pg-kitchenowl`, `pg-anchor` and `pg-kaneo`), Longhorn (`csi-attacher`, `csi-provisioner`,
 per-node `instance-manager-*`, chart `longhorn-global-manager`), Garage
 (`spec.storage.podDisruptionBudget` on `garage-main`/`garage-backup`), Calico
 (`calico-typha`), `pocket-id`, `oauth2-proxy`, `cloudnative-pg`, and `rke2-coredns`
@@ -4672,6 +4672,41 @@ and whoever opens the page first can make it. So do this right after the deploy:
    household.
 6. In the phone app, choose your own server and enter
    `https://kitchenowl.noosphere.uk`.
+
+**Upgrade:** Renovate proposes new versions. The database migrates at start, so
+going back needs a restore to the time before.
+
+### Anchor
+
+Anchor is the family's notes app, offline-first, with Android and iOS apps. It
+runs next to Memos for now. `apps/cogitator/anchor`, namespace `anchor`,
+`https://anchor.noosphere.uk`.
+
+- **Access:** internal only, like KitchenOwl: the LAN, and the Pangolin VPN away
+  from home. A phone without the VPN keeps working on its own copy and syncs
+  later. Never add a public Pangolin resource for it.
+- **Logins:** Pocket ID only (group `users`), through a public client that the
+  phone apps share. **The first person to log in becomes the admin**; everybody
+  after that gets a normal account.
+- **Pocket ID down:** nobody can log in anew; who is logged in goes on.
+- **State:** Postgres (`pg-anchor`, one instance on a node's own disk, WAL
+  archiving and a nightly backup to the Garage bucket `anchor-backup`). If that
+  node is lost, restore from the bucket. Attachments and the key that signs the
+  login tokens are on the `anchor-data` Longhorn claim (daily snapshot and NAS
+  backup). The weekly restore tests don't cover it yet.
+- **supervisord.conf:** ours, so the pod runs unprivileged. Anchor 0.19 drops
+  supervisord: delete the file and its mount with that upgrade.
+- **AI access (MCP):** off.
+
+**First setup.** Do it right after the deploy, because of the admin rule:
+
+1. Merge; Argo CD creates the namespace, the database and the app.
+2. `nix run .#tofunix -- plan`: 1 to add, `pocketid_client.anchor`. Apply. Until
+   then the login fails at Pocket ID.
+3. Log in yourself, before telling anybody else.
+4. In the phone app, enter `https://anchor.noosphere.uk` as the server.
+5. Record the backup key's ID (`accessKeyId`) in the app, for the deletion fence
+   ("Garage keys").
 
 **Upgrade:** Renovate proposes new versions. The database migrates at start, so
 going back needs a restore to the time before.

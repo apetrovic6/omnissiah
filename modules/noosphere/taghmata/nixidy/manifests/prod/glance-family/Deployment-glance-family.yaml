@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 8575ee5ecb19a928f7ca0432964ae3516e6c1bd21625952e944b64b07e861fd8
+        checksum/config: 3037960b1e0302408f82cbefffc9ee7c4b290a063426cdd1f642baa537422e7c
       labels:
         app: glance-family
     spec:
