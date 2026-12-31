@@ -111,6 +111,7 @@ data:
           - Zenika/alpine-chrome
           - jordan-dalby/bytestash
           - TomBursch/kitchenowl
+          - seanmorley15/AdventureLog
           show-source-icon: true
           title: Git
           token: ${GLANCE_GITHUB_TOKEN}
