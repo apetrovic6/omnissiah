@@ -1,5 +1,5 @@
 # figcraft-server (HOM-219): the flake packages for the release binary and its
-# container image. The image goes to Zot, not Harbor (Harbor is being retired).
+# container image. The image goes to Zot.
 { ... }: {
   perSystem =
     {

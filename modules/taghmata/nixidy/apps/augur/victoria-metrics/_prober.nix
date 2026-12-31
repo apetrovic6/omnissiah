@@ -1,7 +1,7 @@
 # Independent alerting watchdog and health prober (HOM-137 N5/N15).
 #
 # Mounts `_prober.py` via ConfigMap onto the repo's pinned stock Python 3.14
-# Alpine image (`IfNotPresent`, no custom image, no Harbor dependency).
+# Alpine image (`IfNotPresent`, no custom image).
 # Runs on the control plane (`luna`) with least-privilege RBAC (`get` only on
 # Node `lucius`) so alerting stays alive when `lucius` or VMSingle is down.
 {

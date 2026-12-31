@@ -7,8 +7,8 @@ Omnissiah is the configuration of one person's homelab, kept in a single
   hypervisor and its guests, Proxmox VMs and a single-board computer;
 - the `taghmata` Kubernetes cluster (RKE2), whose applications are written in
   Nix with [nixidy](https://github.com/arnarg/nixidy) and applied by ArgoCD;
-- the things that live outside both, such as forge repositories, Harbor
-  projects and Pocket ID clients, managed with OpenTofu through
+- the things that live outside both, such as forge repositories and
+  Pocket ID clients, managed with OpenTofu through
   [tofunix](https://gitlab.com/TECHNOFAB/tofunix).
 
 Names come from Warhammer 40,000's Adeptus Mechanicus. The
@@ -118,7 +118,7 @@ update, CI re-renders and opens a "render manifests" pull request
 (`rituals/render-manifests-pr.sh`).
 
 **Everything outside NixOS and the cluster** (repositories and mirrors on
-both forges, Harbor projects and robots, Pocket ID groups and OIDC clients)
+both forges, Pocket ID groups and OIDC clients)
 is OpenTofu configuration under `modules/taghmata/_tofunix`, with its state
 in a Garage bucket. The MikroTik router has its own configuration and state
 (`_tofunix/network`, `nix run .#tofunix.network`), so estate plans never wait

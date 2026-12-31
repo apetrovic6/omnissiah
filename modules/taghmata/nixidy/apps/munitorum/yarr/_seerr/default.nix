@@ -50,8 +50,8 @@ in
         fullnameOverride = "seerr";
         nameOverride = "seerr";
 
-        # docker.io goes through the Harbor mirror; ghcr.io, the chart default,
-        # does not (modules/stc/_taghmata.nix).
+        # docker.io, not the chart's ghcr.io. Both go through zot now
+        # (rke2/rke2-registry-cache.nix).
         image = {
           registry = "docker.io";
           repository = "seerr/seerr";

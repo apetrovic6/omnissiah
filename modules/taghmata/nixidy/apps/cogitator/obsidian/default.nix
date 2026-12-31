@@ -178,7 +178,7 @@
             # exactly when the admin generator is regenerated.
             annotations."checksum/couchdb-admin" = builtins.hashFile "sha256" adminVar;
 
-            # docker.io, through the Harbor mirror. 3.5.3, not the chart's
+            # docker.io, through the registry mirror. 3.5.3, not the chart's
             # appVersion 3.5.1: the 3.5.1 image predates the Erlang/OTP security
             # fixes CouchDB shipped as 3.5.2.1, and 3.5.3 also removes a
             # quadratic scan in the _bulk_docs path LiveSync writes through
@@ -350,7 +350,7 @@
               containers = [
                 {
                   name = "bootstrap";
-                  # docker.io, through the Harbor mirror.
+                  # docker.io, through the registry mirror.
                   image = "curlimages/curl:8.23.0";
                   command = [
                     "sh"

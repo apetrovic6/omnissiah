@@ -3481,8 +3481,8 @@ coordinate through the try-locks.
 
 ### CNPG on local-path (HOM-138)
 
-Done on 2026-12-21 for every cluster except Harbor, which is being retired
-(HOM-121). `local-path-cnpg` is now the database template's default.
+Done on 2026-12-21 for every cluster except Harbor, which was removed instead
+(HOM-349). `local-path-cnpg` is now the database template's default.
 
 CNPG data and WAL volumes move, one cluster at a time, from Longhorn
 `longhorn-cnpg-strict-local` (one replica, strict-local) to `local-path-cnpg`:
@@ -3850,6 +3850,8 @@ reopening traffic. Never run both writers.
 
 ### DAViCal cutover from Cerberus
 
+Done in December 2026; kept as the record of how it went.
+
 DAViCal stays on davical-go 1.0.1 and schema 1.4.0. The canonical URL is
 `https://dav.noosphere.uk`; `https://dav.ugalabugala.org` remains a reverse
 proxy, not a redirect. Both stay LAN/VPN-only and use DAViCal Basic auth.
@@ -3857,46 +3859,13 @@ Leave the phone's existing DAVx5 and Tasks.org accounts on the old URL.
 
 #### Before opening the staging PR
 
-On the migration branch, generate the two shared Clan vars and provision
-Harbor before rendering. Make sure both encrypted var files are tracked
-before invoking the flake. Never use a tag or the image archive checksum
-as the Deployment pin.
-
-```bash
-clan vars generate terra --generator davical-k8s-secret-key
-clan vars generate terra --generator tofunix-harbor-robot-davical
-nix run .#tofunix -- plan
-# Review: the DAViCal project and project-scoped robot; no unrelated changes.
-nix run .#tofunix -- apply
-```
-
-In Harbor's `davical` project, get the full login name of the `davical-ci`
-robot. Push using its generated password. Keep tracing off; the auth file
-is private and temporary. Use the same `x86_64-linux` image the workers run.
-
-```bash
-(
-  set +x
-  set -euo pipefail
-  umask 077
-  tmp=$(mktemp -d)
-  trap 'rm -rf -- "$tmp"' EXIT
-  read -r -p 'Harbor robot full name: ' robot
-  sops decrypt --input-type yaml --extract '["robot_secret"]' \
-    vars/shared/tofunix-harbor-robot-davical/tofunix-harbor-robot-davical/value \
-    | skopeo login --authfile "$tmp/auth.json" --username "$robot" --password-stdin harbor.noosphere.uk
-  image=$(nix build --no-link --print-out-paths .#davical-go-image)
-  ref=docker://harbor.noosphere.uk/davical/davical-go:1.0.1
-  skopeo copy --dest-authfile "$tmp/auth.json" --digestfile "$tmp/digest" "docker-archive:$image" "$ref"
-  digest=$(skopeo inspect --authfile "$tmp/auth.json" --format '{{.Digest}}' "$ref")
-  test "$digest" = "$(cat "$tmp/digest")"
-  printf '%s\n' "$digest"
-)
-```
-
-Replace `REPLACE_WITH_HARBOR_MANIFEST_DIGEST` in
-`modules/taghmata/nixidy/apps/cogitator/davical/default.nix` with that
-`sha256:…`. Run `nix run .#render-prod`, include the encrypted vars and
+On the migration branch, generate the shared Clan var `davical-k8s-secret-key`
+and make sure the encrypted file is tracked before invoking the flake. The
+image was pushed to Harbor then; now it is `zot.noosphere.uk/homelab/davical-go`,
+pushed from `.#davical-go-image`. Pin its manifest digest, never a tag or the
+image archive's checksum, in
+`modules/taghmata/nixidy/apps/cogitator/davical/default.nix`.
+Run `nix run .#render-prod`, include the encrypted vars and
 rendered prod manifests in the staging PR, and require
 `nix build --no-link .#nixidyChecks.x86_64-linux.prod` to pass with those
 files tracked. The app must render with manual sync, zero replicas, and
@@ -7818,7 +7787,7 @@ wrong route source to terra, and reports `rke2-server` active,
 and stable SSH key. Check RKE2 logs if the join stalls: a wrong address or
 extra DHCP client can cause peer TLS SAN/source mismatches; fix the address
 before retrying, not the peers' certificates. Initial Calico/Multus pulls
-may be slow while Harbor's VIP is unreachable before CNI is up (Calico
+may be slow while the registry's VIP is unreachable before CNI is up (Calico
 images took about four minutes each). If Multus started before Calico
 wrote its configuration and is still crash-looping, delete the Multus
 pod on mars after Calico is running. If logs show the known repeating
@@ -10636,7 +10605,7 @@ auto-merges of fork PRs in these repos.
 - A rust-app-template master merge runs `ci-impure` on a slot. With trust
   on it logs `trusted: … delivered` and uploads appear in ncps. Don't expect
   sccache hits unless step 1's optional PR 9/10 flips are done. With `nix`
-  and trust, a pilot master merge publishes to Harbor from a slot (the job
+  and trust, a pilot master merge publishes to zot from a slot (the job
   log shows the push).
 - **Memory.** Run as many concurrent jobs as there are slots (for example
   dispatch rust-app-template's CI a few times). On Ryza, check:

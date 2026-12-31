@@ -6,7 +6,7 @@
 #   nix build .#figcraft-server        # the patched binary
 #   nix build .#figcraft-server-image  # docker/podman image tarball
 #
-# The image is deployed to the taghmata cluster through Zot (not Harbor):
+# The image is deployed to the taghmata cluster through Zot:
 # modules/taghmata/nixidy/apps/cogitator/figcraft and docs/manual.md "FigCraft".
 {
   pkgs,

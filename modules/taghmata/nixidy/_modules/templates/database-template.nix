@@ -429,7 +429,7 @@ in
         description = "Namespace for the DB deployment";
       };
 
-      # HOM-138 moved every cluster except Harbor from longhorn-cnpg-strict-local
+      # HOM-138 moved every cluster from longhorn-cnpg-strict-local
       # to local-path-cnpg. One option for both volumes, so a cluster cannot end up
       # with its data on one class and its WAL on the other.
       storageClass = mkOption {

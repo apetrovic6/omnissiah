@@ -61,7 +61,7 @@ in
             }
             {
               assertion = !state.slotsEnabled || trusted || state.untrustedTakeover;
-              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), untrusted jobs stop after 90 min, and trusted endpoints including Harbor, zot and ntfy are denied.";
+              message = "forgejoEphemeral: ${machine}'s large slot requires dispatcher.trustedJobs and node trustedEgress, or untrustedTakeover = true: Machines builds do not upload to ncps (Confirm fails on a miss), untrusted jobs stop after 90 min, and trusted endpoints including zot and ntfy are denied.";
             }
           ]
         ) nodes
