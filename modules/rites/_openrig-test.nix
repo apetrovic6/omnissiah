@@ -347,6 +347,8 @@ pkgs.testers.runNixOSTest {
     ];
     virtualisation.memorySize = 3072;
     virtualisation.diskSize = 4096;
+    # Python's HTML documentation comes with its package and doesn't build here.
+    documentation.doc.enable = false;
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq

@@ -6971,8 +6971,8 @@ operator machine. This skips kexec, which hung on Ryza. Keep the hardware
 report collected by the installer. The operator can use the VM console or
 enter the `apetrovic` account from the existing Clan admin login.
 
-Cerberus Caddy accepts Stygies requests only for the two Forgejo instances,
-NCPS, and Harbor. Stygies pins the three noosphere names to Cerberus, whose
+Cerberus Caddy accepts Stygies requests only for the two Forgejo instances
+and NCPS. Stygies pins the three noosphere names to Cerberus, whose
 `*.noosphere.uk` vhost proxies to Traefik. Stygies's Hermes and Nix builder
 egress policy still blocks direct access to the Traefik VIP.
 
@@ -9851,8 +9851,8 @@ current CI key.
 
 #### Trusted slot egress (HOM-32 PR 8, opt-in)
 
-Trusted jobs need Garage S3 (sccache, PR 10), Harbor, zot (product image
-pushes, moving off Harbor, HOM-121) and ntfy. Cerberus's Caddy answers 403
+Trusted jobs need Garage S3 (sccache, PR 10), zot (product image
+pushes, HOM-121) and ntfy. Cerberus's Caddy answers 403
 to all of them for a slot's untrusted source (`ryza-eph`,
 `192.168.1.249`). Trust is known only after pickup, so a trusted run
 switches to a second source mid-job. Off by default:
@@ -9894,7 +9894,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `ip monitor address` (re-checking every 5 s). If the address leaves the
   uplink, for example dropped on a conflict mid-run, the unit ends, the
   rule goes, and the run is back on the untrusted source: the forges and
-  ncps keep working, and S3, Harbor, zot and ntfy get 403 again. Otherwise it
+  ncps keep working, and S3, zot and ntfy get 403 again. Otherwise it
   stops with the VM (`BindsTo`). It restarts with the slot's firewall guard
   and follows its reloads, so it stays first.
 - **Fail closed.** `ExecStop` and `ExecStopPost` (which also runs after a
@@ -9924,9 +9924,9 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   `s3.main.garage.noosphere.uk` so the S3 site below can apply its narrow
   read-only rule for untrusted sources. `@blockedEphemeralTrusted` (every
   trusted source) allows those plus `s3.main.garage.noosphere.uk`
-  (path-style S3 only, no bucket subdomains), `harbor.noosphere.uk`,
-  `zot.noosphere.uk` and `ntfy.ugalabugala.org`. Guests pin all seven to
-  the guard. From the untrusted source, Harbor, zot, ntfy, and any
+  (path-style S3 only, no bucket subdomains),
+  `zot.noosphere.uk` and `ntfy.ugalabugala.org`. Guests pin all six to
+  the guard. From the untrusted source, zot, ntfy, and any
   unsigned/root/RW/write S3 request still get 403.
 - **S3 site.** `*.noosphere.uk` covers one label only, so the guard gets
   its own site `s3.main.garage.noosphere.uk`. It relays to the Traefik VIP
@@ -9946,7 +9946,7 @@ With it set (Ryza: `ryza-eph-trusted`, `192.168.1.240` in the
   it exited with that code. A start that never ran it (a failed dependency,
   a start limit, a lost reply) is `egress-failed`. Conflict and missing
   hold for the rest of the run, which keeps its credentials: ncps uploads
-  still work, but S3, Harbor, zot and ntfy don't. The dispatcher logs `trusted
+  still work, but S3, zot and ntfy don't. The dispatcher logs `trusted
   egress refused for this run: …; it stays on the untrusted source` once.
   Other failures (`egress-failed`, `egress-not-delivered`, …) are retried
   at each busy poll and logged once per message as `trusted egress
@@ -9993,10 +9993,9 @@ router's DHCP pool**; do it as soon as someone has router access.
 5. From Ryza's host (not a slot), with trust still off:
 
    ```sh
-   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve harbor.noosphere.uk:443:192.168.1.105 --resolve zot.noosphere.uk:443:192.168.1.105)
+   r=(--resolve s3.main.garage.noosphere.uk:443:192.168.1.105 --resolve zot.noosphere.uk:443:192.168.1.105)
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://s3.main.garage.noosphere.uk/  # 403 (Caddy)
    curl -sS "${r[@]}" --interface 192.168.1.240 https://s3.main.garage.noosphere.uk/  # Garage S3 XML; AccessDenied means reachable
-   curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://harbor.noosphere.uk/api/v2.0/ping  # 200
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.240 https://zot.noosphere.uk/v2/  # 401 (zot asks for a login: reachable)
    curl -sS -o /dev/null -w '%{http_code}\n' "${r[@]}" --interface 192.168.1.249 https://zot.noosphere.uk/v2/  # 403 (Caddy)
    curl -sS -o /dev/null -w '%{http_code}\n' --resolve s3.main.garage.noosphere.uk:443:192.168.1.105 https://s3.main.garage.noosphere.uk/  # 403: Ryza's own .45 is not CI
@@ -10013,8 +10012,7 @@ router's DHCP pool**; do it as soon as someone has router access.
 6. After the trust flip, extend the trusted `workflow_dispatch` probe
    (trusted step 4 above). After delivery, `curl -sS
    https://s3.main.garage.noosphere.uk/` must return S3 XML and `curl -sS -o
-   /dev/null -w '%{http_code}\n' https://harbor.noosphere.uk/api/v2.0/ping`
-   must return 200 (`https://zot.noosphere.uk/v2/`: 401). Cerberus's journal logs `trusted egress: the run now
+   /dev/null -w '%{http_code}\n' https://zot.noosphere.uk/v2/` must return 401. Cerberus's journal logs `trusted egress: the run now
    leaves from the slot host's trusted source`. While the job runs,
    `sudo iptables -t nat -S POSTROUTING` on Ryza lists the trusted rule
    first. The same curls in a reviewed fork PR probe get Caddy's 403.
@@ -10056,7 +10054,7 @@ DNS/HTTPS exceptions and the trusted SNAT rule's destination. Moving
 it also means moving what that machine serves: the Caddy matchers and the
 S3 site (`machines/cerberus/proxy.nix`; evaluation fails if `guard` names
 another machine), the forge, the ncps relay, and the `*.noosphere.uk`
-relay to Harbor and zot, plus ntfy. The slot SNAT addresses stay with their slot
+relay to zot, plus ntfy. The slot SNAT addresses stay with their slot
 hosts. The dispatcher role (`dispatcher.host`, with the PAT vars, slotctl
 SSH key and access to the shared `sccache-ci-garage-key`) moves separately.
 
@@ -10461,7 +10459,7 @@ fork and AGit PRs. "Trusted" here means the run gets:
 - the sccache key, only if the pool enables it (PR 9/10);
 - the trusted egress source.
 
-Every slot reaches the forges and ncps reads. Harbor, ntfy and Garage
+Every slot reaches the forges and ncps reads. Zot, ntfy and Garage
 answer only the trusted source. PR runs are untrusted by design: no upload
 and no sccache.
 
@@ -11318,7 +11316,7 @@ No RKE2 restart is expected.
    Do not use the override for this rollout: without trust there is no
    CI upload, the Machines closure check fails on a cache miss, and
    the dispatcher stops the untrusted job after 90 minutes. Without
-   trusted egress, Harbor, Garage S3 and ntfy are blocked. The flag
+   trusted egress, zot, Garage S3 and ntfy are blocked. The flag
    accepts a service degradation, not a passing canary.
 2. Drain both host runners. In both forges' Actions views, wait for
    their active jobs to finish (or cancel them). Prevent new jobs from
@@ -11541,7 +11539,7 @@ No RKE2 restart is expected.
    The new untrusted source must be in `@blockedEphemeral`, limited to
    both forges and ncps; its trusted source must be in
    `@blockedEphemeralTrusted`, limited to those three plus the exact S3,
-   Harbor and ntfy hosts in PR 8. The S3 site's source allowlist must
+   zot and ntfy hosts in PR 8. The S3 site's source allowlist must
    include the trusted source and exclude the untrusted one. Keep all
    existing restrictions. Verify the new
    `forgejo-ephemeral-dispatcher@$slot.service` is paused, carries
@@ -11563,8 +11561,8 @@ No RKE2 restart is expected.
    canary. With the dispatcher still paused, use the PR 8
    `curl --interface` checks, substituting the node's two sources:
    the forge and ncps endpoints must work, and the guard must return
-   403 to untrusted requests for Harbor, S3 and ntfy. Verify trusted
-   Harbor and S3 reach their intended upstreams. Stop if any check
+   403 to untrusted requests for zot, S3 and ntfy. Verify trusted
+   zot and S3 reach their intended upstreams. Stop if any check
    fails; a rendered matcher alone does not prove the live policy.
    After the node switch, use the pinned SSH `observe` check from the
    remote dispatcher rollout for this slot. Require idle, no staged

@@ -1042,7 +1042,7 @@ func (q *Queue) settleTrust(job JobRow, owner int64, account int64) error {
 	q.log(fmt.Sprintf("trusted: run #%d (%s); delivered CI upload credentials%s", runIndex, triggerEvent, extra))
 	// Owner PR runs need only ncps (upload) and, when provisioned, RO sccache; both are reachable from the
 	// untrusted slot source (Caddy @blockedEphemeral allows ncps, and Garage S3 GET/HEAD with the RO key when
-	// sccacheCiRo is on). They never need the trusted source (Harbor/ntfy/RW Garage), so skip trusted egress.
+	// sccacheCiRo is on). They never need the trusted source (zot/ntfy/RW Garage), so skip trusted egress.
 	if !prRun {
 		q.openEgress(updated.Name)
 	}

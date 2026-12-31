@@ -423,7 +423,7 @@ func run(stdout io.Writer, args []string) error {
 	defer os.RemoveAll(home)
 
 	// A per-user registries.conf takes precedence over system mirror
-	// drop-ins; use upstream registries directly, not the cluster's Harbor.
+	// drop-ins; use upstream registries directly, not the cluster's zot.
 	regFile := filepath.Join(home, ".config", "containers", "registries.conf")
 	if err := os.MkdirAll(filepath.Dir(regFile), 0o755); err != nil {
 		return err

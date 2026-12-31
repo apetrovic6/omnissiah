@@ -440,14 +440,12 @@
                         (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [], {403}),
                         (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [rw_auth], {403}),
                         (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [ro_auth, rw_auth], {403}),
-                        (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", "harbor.noosphere.uk", [ro_auth], {403}),
                         (UNTRUSTED_IP, "GET", "/sccache-ci/.sccache_check", "ntfy.ugalabugala.org", [ro_auth], {403}),
                         (UNTRUSTED_IP, "GET", "/v2/", "zot.noosphere.uk", [], {403}),
-                        # Trusted CI: full S3, Harbor and zot still allowed
+                        # Trusted CI: full S3 and zot still allowed
                         (TRUSTED_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [rw_auth], {200}),
                         (TRUSTED_IP, "PUT", "/sccache-ci/a/b/c/deadbeef", s3_host, [rw_auth], {200}),
                         (TRUSTED_IP, "GET", "/sccache-ci?list-type=2", s3_host, [rw_auth], {200}),
-                        (TRUSTED_IP, "GET", "/v2/", "harbor.noosphere.uk", [], {200}),
                         (TRUSTED_IP, "GET", "/v2/", "zot.noosphere.uk", [], {200}),
                         # Non-CI source (LAN/VPN/Stygies): still 403 on S3 vhost
                         (NON_CI_IP, "GET", "/sccache-ci/.sccache_check", s3_host, [ro_auth], {403}),
@@ -989,7 +987,6 @@
                   ];
                   trustedPins = [
                     "s3.main.garage.noosphere.uk"
-                    "harbor.noosphere.uk"
                     "zot.noosphere.uk"
                     "ntfy.ugalabugala.org"
                   ];
@@ -1003,7 +1000,7 @@
                   trustedMatcher = lib.concatStringsSep "\n" [
                     "  @blockedEphemeralTrusted {"
                     "    remote_ip ${self.lib.lan.ryza-eph-trusted}"
-                    "    not host forge.{$LAB_DOMAIN} ncps.noosphere.uk forge.noosphere.uk s3.main.garage.noosphere.uk harbor.noosphere.uk zot.noosphere.uk ntfy.{$LAB_DOMAIN}"
+                    "    not host forge.{$LAB_DOMAIN} ncps.noosphere.uk forge.noosphere.uk s3.main.garage.noosphere.uk zot.noosphere.uk ntfy.{$LAB_DOMAIN}"
                     "  }"
                     "  respond @blockedEphemeralTrusted 403"
                   ];
@@ -1976,6 +1973,8 @@
                 };
                 systemd.tmpfiles.rules = [ "d /run/ci-trust 0700 root root - -" ];
                 systemd.timers.ci-sccache.wantedBy = lib.mkForce [ ];
+                # Python's HTML documentation comes with its package and doesn't build here.
+                documentation.doc.enable = false;
                 environment.systemPackages = [
                   pkgs.python3
                   pkgs.stdenv.cc

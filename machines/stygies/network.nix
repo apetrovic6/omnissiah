@@ -19,7 +19,6 @@ in
     # Reach these cluster services through Cerberus's Caddy guard, not the VIP.
     hosts.${hosts.cerberus.ip} = [
       "ncps.noosphere.uk"
-      "harbor.noosphere.uk"
       "forge.noosphere.uk"
     ];
 
@@ -45,7 +44,7 @@ in
             ip daddr { ${resolvers} } udp dport 53 accept
             ip daddr { ${resolvers} } tcp dport 53 accept
             # Cerberus allows Forgejo SSH and guards HTTPS by vhost: only the two
-            # forges, ncps, and Harbor are allowed from Stygies.
+            # forges and ncps are allowed from Stygies.
             ip daddr ${hosts.cerberus.ip} tcp dport { 443, 2222 } accept
             # Drop direct access to the Traefik VIP. kube-proxy SNAT hides Stygies's
             # source IP from Traefik, so Traefik cannot enforce the same IP guard.

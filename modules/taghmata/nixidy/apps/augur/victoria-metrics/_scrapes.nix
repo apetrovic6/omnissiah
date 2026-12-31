@@ -3,8 +3,6 @@
 #
 # All resources carry `app.kubernetes.io/part-of: victoria-metrics` so VMAgent
 # selects only this stack's native scrapes (never legacy Prometheus monitors).
-# Harbor app metrics are intentionally excluded; Harbor's CNPG database cluster
-# (`pg-harbor-rev2`) is retained by the cluster-wide `cnpg-clusters` VMPodScrape.
 # Forgejo authenticated scrapes are deferred to PR 9 per the plan.
 {
   cartographa,
@@ -857,8 +855,7 @@ in
       };
     };
 
-    # All CloudNativePG database instances across every namespace (including
-    # harbor/pg-harbor-rev2), mirroring CNPG's auto-generated PodMonitors
+    # All CloudNativePG database instances across every namespace, mirroring CNPG's auto-generated PodMonitors
     # (`job = "<namespace>/<cluster>"`).
     cnpg-clusters = {
       metadata = meta;
