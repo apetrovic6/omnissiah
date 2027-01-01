@@ -108,6 +108,8 @@
                                 requests:
                                   cpu: 15m
                                   memory: 384Mi
+                # HOM-77. Top-level: the tigera-operator pod only.
+                priorityClassName: platform-critical
                 # The tigera-operator pod itself (top-level chart value, not
                 # part of the Installation CR). No memory request before
                 # HOM-141. KRR 2026-12-13: 269Mi / 8m -> 384Mi / 10m. It
@@ -239,6 +241,8 @@
               valuesContent: |-
                 rke2-whereabouts:
                   enabled: true
+                  # HOM-77. The reconciler falls back to the same value.
+                  priorityClassName: platform-critical
                 # BestEffort before HOM-52: the multus meta-plugin answers
                 # every pod's CNI ADD on all five nodes. 7 days of
                 # VictoriaMetrics ending 2026-12-10, per pod: CPU p95
@@ -284,6 +288,7 @@
                 # disabled (webhook.enabled=false), so only the controller
                 # Deployment needs requests.
                 controller:
+                  priorityClassName: platform-critical # HOM-77
                   resources:
                     requests:
                       cpu: 10m

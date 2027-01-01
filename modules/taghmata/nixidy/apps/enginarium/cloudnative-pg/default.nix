@@ -13,6 +13,8 @@
         helm.releases.barman-cloud = {
           chart = charts.cloudnative-pg.plugin-barman-cloud;
           values = {
+            priorityClassName = "platform-critical"; # HOM-77
+
             # No requests before HOM-141: scoring counted the plugin as
             # 100m/200Mi. KRR 2026-12-13 (78 h of VictoriaMetrics, memory =
             # max + 15 %, CPU = p95): 77Mi / 5m -> 96Mi / 5m. No limits: it
@@ -57,6 +59,7 @@
               # stay up throughout. With a worker down the third pod stays
               # Pending until it is back; the other two keep working.
               replicaCount = 3;
+              priorityClassName = "platform-critical"; # HOM-77
               updateStrategy = {
                 type = "RollingUpdate";
                 rollingUpdate = {

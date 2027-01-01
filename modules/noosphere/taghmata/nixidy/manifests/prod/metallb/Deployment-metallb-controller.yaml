@@ -84,6 +84,7 @@ spec:
               readOnly: true
       nodeSelector:
         kubernetes.io/os: linux
+      priorityClassName: platform-critical
       securityContext:
         fsGroup: 65534
         runAsNonRoot: true

@@ -5,6 +5,10 @@
       namespace = "sops";
       createNamespace = true;
 
+      # HOM-77. The chart has no value for it. Every app's secrets come from here.
+      resources.deployments.sops-secrets-operator.spec.template.spec.priorityClassName =
+        "platform-critical";
+
       helm.releases.sops-secrets-operator = {
         chart = charts.isindir.sops-secrets-operator;
         extraOpts = [

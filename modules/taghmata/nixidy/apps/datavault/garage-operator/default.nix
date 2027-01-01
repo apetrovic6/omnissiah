@@ -59,6 +59,7 @@
             # driving it: never reboot the operator's node during a Garage
             # rollout. ArgoCD retries the rejected writes.
             replicaCount = 1;
+            priorityClassName = "platform-critical"; # HOM-77
 
             # One dashboard for both clusters; Grafana discovers the ConfigMap
             # cluster-wide by its grafana_dashboard label.

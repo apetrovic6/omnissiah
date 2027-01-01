@@ -7,6 +7,8 @@ spec:
   valuesContent: |-
     rke2-whereabouts:
       enabled: true
+      # HOM-77. The reconciler falls back to the same value.
+      priorityClassName: platform-critical
     # BestEffort before HOM-52: the multus meta-plugin answers
     # every pod's CNI ADD on all five nodes. 7 days of
     # VictoriaMetrics ending 2026-12-10, per pod: CPU p95

@@ -26,6 +26,9 @@
                 cpu = "10m";
                 memory = "80Mi";
               };
+              # HOM-77: without the speakers the Traefik VIP is not announced.
+              speaker.priorityClassName = "platform-critical";
+              controller.priorityClassName = "platform-critical";
               # L2 only: no BGPPeer, BGPAdvertisement or FRRConfiguration exists
               # (checked live 2026-12-28, HOM-141), so frr-k8s ran idle on five
               # nodes for 1424Mi of requests. Turn it back on before adding BGP.

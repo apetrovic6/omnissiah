@@ -140,6 +140,9 @@ in
           };
         };
 
+        # HOM-77: every login goes through it.
+        resources.deployments.pocket-id.spec.template.spec.priorityClassName = "platform-critical";
+
         # The chart cannot pin a digest. Keep image.tag for Renovate and update
         # this digest alongside it when bumping Pocket ID.
         resources.deployments.pocket-id.spec.template.spec.containers.pocket-id.image =

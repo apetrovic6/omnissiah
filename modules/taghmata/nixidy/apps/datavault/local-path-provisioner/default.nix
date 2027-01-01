@@ -63,6 +63,10 @@
             memory = "64Mi";
           };
 
+        # HOM-77: every local-path volume (Garage, CNPG) waits for it.
+        resources.deployments.local-path-provisioner.spec.template.spec.priorityClassName =
+          "platform-critical";
+
         resources.storageClasses.local-path = lib.mkForce {
           provisioner = "rancher.io/local-path";
           volumeBindingMode = "WaitForFirstConsumer";
