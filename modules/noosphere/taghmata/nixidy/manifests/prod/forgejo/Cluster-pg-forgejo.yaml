@@ -33,6 +33,7 @@ spec:
       shared_buffers: 256MB
   primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
+  priorityClassName: platform-critical
   probes:
     liveness:
       failureThreshold: 6

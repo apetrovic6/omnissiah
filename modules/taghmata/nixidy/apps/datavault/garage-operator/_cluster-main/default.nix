@@ -112,6 +112,8 @@ in
             cpu = "200m";
             memory = "256Mi";
           };
+          # HOM-77. The operator rolls the three storage pods one at a time.
+          priorityClassName = "platform-critical";
           # Protect 2/3 quorum during node drains (HOM-77). Reconciled as a
           # separate PDB by garage-operator without touching StatefulSet templates.
           podDisruptionBudget = {

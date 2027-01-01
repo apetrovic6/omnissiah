@@ -52,6 +52,7 @@ spec:
     podDisruptionBudget:
       enabled: true
       maxUnavailable: 1
+    priorityClassName: platform-critical
     replicas: 3
     resources:
       requests:
