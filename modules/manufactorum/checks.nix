@@ -235,6 +235,8 @@
               ${lib.getExe caddy.package} adapt --adapter caddyfile --config ${caddy.configFile} > adapted.json
               jq -c '.apps.http.servers | map_values({listen, write_idle_timeout})' adapted.json
               jq -e '.apps.http.servers | length > 0 and all(.[]; .write_idle_timeout == ${toString nanoseconds})' adapted.json
+              # The admin API must not listen on TCP, where any local user can change the config.
+              jq -e '.admin.listen == "unix//run/caddy/admin.sock"' adapted.json
               touch "$out"
             '';
           # HOM-65 step 3: Cerberus's Caddy guard with sccacheCiRo enabled. Adapts
