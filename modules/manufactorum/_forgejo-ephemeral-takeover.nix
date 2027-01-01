@@ -513,7 +513,12 @@ let
             "noosphere-user"
           ];
         assert
-          largePools.noosphere-org == stdPools.noosphere-org && stdPools.noosphere-org.labels == [ "nix" ];
+          stdPools.noosphere-org.labels == [ "nix" ]
+          &&
+            largePools.noosphere-org.labels == [
+              "nix"
+              "nix-kvm"
+            ];
         assert
           lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) stdPools
           == lib.mapAttrs (_: pool: removeAttrs pool [ "labels" ]) largePools;

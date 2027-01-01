@@ -257,6 +257,11 @@ in
         "nix-machines"
         "nix-kvm"
       ];
+      # nopresh's ci-vm. No `nix-machines`: that is for this fleet's builds.
+      noosphere-org = [
+        "nix"
+        "nix-kvm"
+      ];
     };
   };
   sccacheCiKey = rec {
