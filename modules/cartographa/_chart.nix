@@ -426,7 +426,6 @@ rec {
             "kitchenowl-backup"
             "memos-backup"
             "pocket-id"
-            "yarr"
           ];
           nonEmptyBuckets = [
             "adventurelog-backup"
@@ -437,13 +436,14 @@ rec {
             "kitchenowl-backup"
             "memos-backup"
             "pocket-id"
-            "yarr"
           ];
           excludes = { };
           skipBuckets = [
             "ncps-backup"
             "pilot"
             "victoria-metrics-backup"
+            # The media apps (*arr): kept on the NAS only, the owner's choice.
+            "yarr"
           ];
         };
       };
