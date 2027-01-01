@@ -1,6 +1,7 @@
 { self, ... }: {
   nixidy.envs.prod.apps.garage-operator =
     {
+      cartographa,
       charts,
       config,
       lib,
@@ -10,6 +11,14 @@
     let
       namespace = "garage-operator";
       domain = config.noosphere.domain;
+      garageBackup = cartographa.backup.garage;
+      allBuckets = config.applications.garage-operator.resources.garageBuckets;
+      knownClusterNames = map (c: c.name) (lib.attrValues garageBackup.clusters);
+      unknownClusterBuckets = lib.sort lib.lessThan (
+        lib.attrNames (
+          lib.filterAttrs (_: b: !(lib.elem b.spec.clusterRef.name knownClusterNames)) allBuckets
+        )
+      );
 
       cluster-main = import ./_cluster-main {
         inherit
@@ -20,8 +29,18 @@
           vars
           ;
         inherit (self.lib) sccacheCiKey;
+        offsiteBackup = garageBackup.clusters.main;
       };
-      cluster-backup = import ./_cluster-backup { inherit config namespace domain; };
+      cluster-backup = import ./_cluster-backup {
+        inherit
+          config
+          lib
+          namespace
+          domain
+          vars
+          ;
+        offsiteBackup = garageBackup.clusters.backup;
+      };
     in
     {
       imports = [
@@ -29,6 +48,46 @@
         cluster-backup
         ./_block-census.nix
       ];
+
+      # Eval-time bucket completeness check (HOM-250, HOM-263): every rendered
+      # GarageBucket on every cluster must be explicitly classified in
+      # cartographa.backup.garage.clusters.<c>.{buckets,skipBuckets}, with no
+      # overlap and no stale entries.
+      nixidy.assertions = [
+        {
+          assertion = unknownClusterBuckets == [ ];
+          message = "garage-operator: GarageBuckets belong to a cluster missing from cartographa.backup.garage.clusters: ${lib.concatStringsSep ", " unknownClusterBuckets}";
+        }
+      ]
+      ++ lib.concatLists (
+        lib.mapAttrsToList (
+          clusterKey: cluster:
+          let
+            renderedForCluster = lib.sort lib.lessThan (
+              lib.attrNames (lib.filterAttrs (_: b: b.spec.clusterRef.name == cluster.name) allBuckets)
+            );
+            overlap = lib.filter (b: lib.elem b cluster.skipBuckets) cluster.buckets;
+            classified = lib.sort lib.lessThan (cluster.buckets ++ cluster.skipBuckets);
+            unclassified = lib.filter (b: !(lib.elem b classified)) renderedForCluster;
+            stale = lib.filter (b: !(lib.elem b renderedForCluster)) classified;
+          in
+          [
+            {
+              assertion = overlap == [ ];
+              message = "garage-operator: cartographa.backup.garage.clusters.${clusterKey} lists buckets in both buckets and skipBuckets: ${lib.concatStringsSep ", " overlap}";
+            }
+            {
+              assertion = unclassified == [ ];
+              message = "garage-operator: GarageBuckets on ${cluster.name} are unclassified in cartographa.backup.garage.clusters.${clusterKey}.{buckets,skipBuckets}: ${lib.concatStringsSep ", " unclassified}";
+            }
+            {
+              assertion = stale == [ ];
+              message = "garage-operator: cartographa.backup.garage.clusters.${clusterKey}.{buckets,skipBuckets} names buckets not rendered on ${cluster.name}: ${lib.concatStringsSep ", " stale}";
+            }
+          ]
+        ) garageBackup.clusters
+      );
+
       applications.garage-operator = {
         inherit namespace;
         createNamespace = true;

@@ -357,5 +357,96 @@ rec {
       subdir = "backup-status";
       file = "koofr-sync.prom";
     };
+
+    # Off-site backups of both Garage clusters (HOM-250, HOM-263): read by
+    # garage-operator (RO GarageKeys and eval-time bucket completeness check),
+    # reliquary/garage-offsite (one RO key generator per cluster), borg-nas
+    # (garage-sync), cerberus (garage-sync status), and vm-backups alerts.
+    #
+    # Every GarageBucket on each cluster must be listed in either `buckets` or
+    # `skipBuckets` (enforced by garage-operator's nixidy assertion).
+    garage = {
+      statusFile = "garage-sync.prom";
+      retentionDays = 30;
+      cryptGenerator = "garage-offsite-crypt";
+      clusters = {
+        main = {
+          name = "garage-main";
+          endpoint = "https://s3.main.garage.noosphere.uk";
+          region = "main";
+          nasCopy = true;
+          keyName = "garage-main-offsite-ro";
+          generatorName = "garage-main-offsite-ro";
+          importSecret = "garage-main-offsite-ro-import";
+          buckets = [
+            "forgejo"
+            "forgejo-lfs"
+            "kaneo"
+            "memos"
+            # Both states are encrypted by OpenTofu itself (HOM-98), so they
+            # may sit beside rclone.conf on the NAS.
+            "opentofu"
+          ];
+          nonEmptyBuckets = [
+            "forgejo"
+            "opentofu"
+          ];
+          excludes = {
+            # Global Forgejo [storage] puts every prefix in one bucket; skip
+            # rebuildable CI logs, artifacts and tarball archives, keep
+            # attachments, avatars, repo-avatars and packages.
+            forgejo = [
+              "/actions_log/**"
+              "/actions_artifacts/**"
+              "/repo-archive/**"
+            ];
+          };
+          skipBuckets = [
+            "ncps"
+            "sccache"
+            "sccache-ci"
+            "zot"
+          ];
+        };
+
+        backup = {
+          name = "garage-backup";
+          endpoint = "https://s3.backup.garage.noosphere.uk";
+          region = "backup";
+          nasCopy = false;
+          keyName = "garage-backup-offsite-ro";
+          generatorName = "garage-backup-offsite-ro";
+          importSecret = "garage-backup-offsite-ro-import";
+          buckets = [
+            "adventurelog-backup"
+            "anchor-backup"
+            "davical-backup"
+            "forgejo-backup"
+            "kaneo-backup"
+            "kitchenowl-backup"
+            "memos-backup"
+            "pocket-id"
+          ];
+          nonEmptyBuckets = [
+            "adventurelog-backup"
+            "anchor-backup"
+            "davical-backup"
+            "forgejo-backup"
+            "kaneo-backup"
+            "kitchenowl-backup"
+            "memos-backup"
+            "pocket-id"
+          ];
+          excludes = { };
+          skipBuckets = [
+            "ncps-backup"
+            "pilot"
+            "victoria-metrics-backup"
+            # The media apps (*arr): kept on the NAS only, the owner's choice.
+            "yarr"
+          ];
+        };
+      };
+    };
   };
 }
