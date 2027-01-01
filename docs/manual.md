@@ -790,6 +790,37 @@ lucius mount; the existing lucius disk alerts cover high usage. Check
 in VictoriaMetrics after rollout. Watch lucius disk growth and mars's etcd
 WAL fsync p99: lucius and mars share `tank` on titan.
 
+## Cluster audit log (HOM-79)
+
+The apiserver on each fabricator logs who did what. Look at it in Grafana,
+dashboard **Cluster changes**: changes by user, changes made by people, shells
+opened in pods, Secrets read, and deletions.
+
+- **How:** `modules/taghmata/rke2/audit-log.nix` makes the apiserver write audit
+  lines to its stdout. The VLAgent ships them like any pod's log, so they are kept
+  as long as the others ("VictoriaLogs" above). While VictoriaLogs is down, they
+  wait on the node, in the apiserver's rotated container logs.
+- **What:** `_audit-policy.nix` next to it. All changes, `exec`, port-forward and
+  the like, and who read a Secret. Not leases, events, kubelet status, or other
+  reads.
+- **Never Secret contents:** only the `Metadata` level is used: user, verb, name,
+  result. `checks.rke2-audit-policy` runs an apiserver with the policy and fails
+  if a Secret's value or a token shows up. But an `exec` line has the whole
+  command, so a password typed into `kubectl exec ... -- cmd` is logged.
+- **By hand**, in VMUI:
+  `_time:1h {kubernetes.container_name="kube-apiserver"} auditID:* objectRef.namespace:=kaneo verb:=delete`
+- **It can't prove much against an attacker:** whoever is root on a fabricator, or
+  can write to VictoriaLogs, can change or remove it.
+
+Changing the policy restarts rke2-server. Roll out one fabricator at a time, as in
+"kubectl login through Pocket ID (HOM-177)", steps 1 and 2. Then check:
+
+```sh
+kubectl --context default -n kube-system logs kube-apiserver-<node> --tail=2000 | grep -c audit.k8s.io/v1
+```
+
+Rollback: revert the module and deploy each fabricator again.
+
 ## trivy-operator (HOM-222)
 
 `trivy-operator` checks workload images for CVEs and exposed secrets in all

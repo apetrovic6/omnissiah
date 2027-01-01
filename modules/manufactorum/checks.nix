@@ -748,6 +748,7 @@
             inherit (self.inputs) nixvirt;
           };
           data-disk = import ../rites/_data-disk-test.nix { inherit pkgs; };
+          rke2-audit-policy = import ../taghmata/rke2/_audit-policy-test.nix { inherit pkgs; };
           garage-meta-stage = import ../rites/_garage-meta-stage-test.nix { inherit pkgs; };
           longhorn-offsite-stage = import ../rites/_longhorn-offsite-stage-test.nix { inherit pkgs; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
