@@ -1,16 +1,18 @@
 # Site probes (HOM-72): does every site answer over HTTPS, and when does its
 # certificate expire. docs/manual.md "Site probe alerts (HOM-72)".
 #
-# One small blackbox exporter and two VMProbes that VMAgent scrapes through it:
+# One small blackbox exporter and three VMProbes that VMAgent scrapes through it:
 #
 #   site-lan     every host of every Ingress in this env, through the LAN's
 #                Traefik. Derived, so a new Ingress is probed without a list.
 #   site-public  the sites that the VPS serves to the internet, at the VPS's
 #                own address: in-cluster DNS answers with LAN addresses.
+#   site-cerberus  the sites that cerberus's Caddy serves, over the LAN. By hand
+#                with a check: evaluating cerberus here would slow every render.
 #
-# Both carry a `site` label (the host name); the alerts are `vm-site-probes` in
+# All carry a `site` label (the host name); the alerts are `vm-site-probes` in
 # _custom-rules.nix. Pure functions, so modules/manufactorum/checks.nix reads
-# `excluded` and `publicSites` too.
+# `excluded` and the site lists too.
 { lib }:
 let
   name = "blackbox-exporter";
@@ -18,6 +20,7 @@ let
 
   lanJob = "site-lan";
   publicJob = "site-public";
+  cerberusJob = "site-cerberus";
 
   # Ingress hosts that are not probed, each with the reason. An entry whose
   # Ingress is gone fails the render.
@@ -43,6 +46,32 @@ let
     # Synapse, on the VPS itself (machines/cypramundi/configuration.nix).
     "matrix.ugalabugala.org" = "/_matrix/client/versions";
   };
+
+  # cerberus's Caddy vhosts under the lab domain, by subdomain, with the path to
+  # ask for: one that the service itself answers without a login, where it has
+  # one. checks.homelab-dashboard-coverage fails for a vhost that is neither
+  # here nor in cerberusUnprobed.
+  cerberusSites = {
+    audiobookshelf = "/healthcheck";
+    forge = "/api/healthz";
+    ha = "/";
+    immich = "/api/server/ping";
+    nopresh = "/";
+    # Its own outage can't reach the phone: the alerts go through it.
+    ntfy = "/v1/health";
+    plex = "/identity";
+    proxmox = "/";
+    syn = "/";
+    vaultwarden = "/alive";
+  };
+  cerberusUnprobed = [
+    # Old names of apps that site-lan probes in the cluster.
+    "dav"
+    "kaneo"
+    "memos"
+    "pilot"
+    "tautulli"
+  ];
 
   # [ { host, paths } ] of Ingress objects, typed or rendered by a chart.
   # A wildcard host can't be probed; the garage ones share their certificate
@@ -107,8 +136,11 @@ in
   inherit
     lanJob
     publicJob
+    cerberusJob
     excluded
     publicSites
+    cerberusSites
+    cerberusUnprobed
     lanSites
     ;
 
@@ -120,6 +152,8 @@ in
       ingresses,
       # Public address of the VPS.
       vpsIP,
+      # Domain of cerberusSites.
+      labDomain,
     }:
     let
       labels = partOfLabels // {
@@ -294,6 +328,11 @@ in
       vmProbes = {
         ${lanJob} = probe lanJob {
           targets = lib.attrValues (lanSites ingresses);
+          relabelingConfigs = [ siteLabel ];
+        };
+
+        ${cerberusJob} = probe cerberusJob {
+          targets = lib.mapAttrsToList (sub: path: "https://${sub}.${labDomain}${path}") cerberusSites;
           relabelingConfigs = [ siteLabel ];
         };
 

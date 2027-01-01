@@ -185,6 +185,7 @@
         inherit namespace partOfLabels;
         ingresses = siteIngresses;
         vpsIP = cartographa.hosts.cypramundi.ip;
+        labDomain = cartographa.lab.domain;
       };
       backup = import ./_backup.nix {
         inherit
