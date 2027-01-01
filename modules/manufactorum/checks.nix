@@ -81,6 +81,7 @@
         "obsidian-vaults"
         "offsite-monitoring-vm"
         "openrig-guest"
+        "orca-guest"
         "renovate-artifact-worker-boundary"
         "systemd-hardening"
       ];
@@ -776,6 +777,7 @@
           # The OpenRig guest on the store package: two daemon starts over
           # read-only sources, `rig doctor`, and the version gate's refusal,
           # override and backups (docs/manual.md "OpenRig").
+          orca-guest = import ../rites/_orca-test.nix { inherit self pkgs; };
           openrig-guest = import ../rites/_openrig-test.nix {
             inherit self pkgs lib;
           };
