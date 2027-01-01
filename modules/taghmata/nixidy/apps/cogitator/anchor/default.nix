@@ -50,8 +50,8 @@
       garage.keys.${backupBucket} = {
         cluster = "backup";
         importKey = false;
-        # TODO after the first apply: record `accessKeyId` here, which renders the
-        # permanent deletion fence.
+        # Recorded after the first apply: renders the permanent deletion fence.
+        accessKeyId = "GKa4603ca0b4146d9c1cc11a5d";
         secret.namespace = namespace;
       };
 
