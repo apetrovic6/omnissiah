@@ -8160,7 +8160,7 @@ host or in a long-lived guest (HOM-32 PR 14). The slots:
 |---|---|---|---|
 | `ryza-eph-1` | Ryza | std: 2 vCPU, 4 GiB, 3 h | `nix` (all three pools) |
 | `ryza-eph-2` | Ryza | std: 2 vCPU, 8 GiB, 3 h | `nix` (all three pools) + `nix-planner` |
-| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`, `nix-kvm`; `nix` for `noosphere-org` |
+| `terra-eph-1`, `luna-eph-1`, `sol-eph-1` | each node | large: 2 vCPU, `nodeMemory` (Luna 3 GiB, else 4), 6 h | `nix`, `nix-machines`, `nix-kvm`; `nix`, `nix-kvm` for `noosphere-org` |
 
 The dispatchers run on Cerberus. For each queued job one of them registers
 an ephemeral runner, boots a slot with that runner's single-use token, and
@@ -8180,8 +8180,8 @@ Move such a workflow to `runs-on: nix`. Only the gate-off pilot
 `nix-planner` is served only by `ryza-eph-2` (the 8 GiB slot): it is for the
 Machines workflow's build-only `plan` job, which `nix eval`s the fleet.
 
-`nix-kvm` is for jobs that boot NixOS VM tests (rust-app-template's
-`ci-pure`). Only the node slots serve it: they run on bare metal, so the
+`nix-kvm` is for jobs that boot NixOS VM tests (`ci-vm` in
+rust-app-template and nopresh). Only the node slots serve it: they run on bare metal, so the
 test VM is one nesting level below the slot, while on Ryza (a VM on titan)
 it is two and the test driver timed out waiting for the guest shell
 (HOM-67). A `nix-kvm` job waits while all three node slots are busy.
