@@ -92,8 +92,6 @@ assertLocations(literalDeps, [
   'munitorum/yarr/default.nix lscr.io/linuxserver/lidarr',
   'munitorum/yarr/default.nix lscr.io/linuxserver/prowlarr',
   'munitorum/yarr/default.nix lscr.io/linuxserver/bazarr',
-  'pharos/kanidm/_whoami.nix docker.io/library/busybox',
-  'pharos/kanidm/default.nix kanidm/server',
   'scriptorium/zot/default.nix ghcr.io/project-zot/zot-linux-amd64',
 ]);
 assertLocations(repositoryDeps, [
