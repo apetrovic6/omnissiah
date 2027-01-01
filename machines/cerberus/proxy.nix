@@ -113,7 +113,12 @@ in
     # unchanged. checks.cerberus-caddy-write-idle reads the value from this
     # line and asserts it on every server of the adapted config; the pause
     # test is rituals/ncps-pause-test.py.
+    #
+    # admin: reloads need it, but it has no password, and on its default
+    # localhost:2019 every local user could load another config. Caddy makes the
+    # socket 0200, so only the caddy user and root can open it.
     globalConfig = ''
+      admin unix//run/caddy/admin.sock
       order invoke first
       servers {
         timeouts {
@@ -289,6 +294,7 @@ in
   };
 
   # Inject the keksic token alongside the existing caddy.env.
+  systemd.services.caddy.serviceConfig.RuntimeDirectory = "caddy"; # The admin socket.
   systemd.services.caddy.serviceConfig.EnvironmentFile = lib.mkForce [
     config.services.caddy.environmentFile
     config.clan.core.vars.generators."caddy-keksic".files."keksic.env".path
