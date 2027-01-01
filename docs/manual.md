@@ -1388,9 +1388,12 @@ Everything is in
 - `site-public`: what the VPS serves to the internet, asked for at the VPS's
   own address. Pangolin's public resources are not in this repo, so
   `publicSites` is kept by hand: add a host there when you publish one.
+- `site-cerberus`: what cerberus's Caddy serves (`*.ugalabugala.org`): Plex,
+  Audiobookshelf, Home Assistant, Immich, Vaultwarden, Forgejo and others. Add a
+  new vhost to `cerberusSites`, or to `cerberusUnprobed` when it only forwards
+  to the cluster; the check `homelab-dashboard-coverage` fails until you do.
 
-Sites that cerberus's Caddy serves (`*.ugalabugala.org`) are not probed. The
-probe runs at home, so it can't see a break between the internet and the VPS.
+The probe runs at home, so it can't see a break between the internet and the VPS.
 
 - `SiteDown`: one site has failed for 5 minutes. Open it, then look at its
   pods, Service and Ingress. To see what the probe sees:
@@ -1402,6 +1405,10 @@ probe runs at home, so it can't see a break between the internet and the VPS.
   Check Traefik (`kubectl --context taghmata-ro -n kube-system get pods -l app.kubernetes.io/name=rke2-traefik`),
   its address 192.168.1.251, cluster DNS, and whether a node is down. While it
   fires, `SiteDown` stays off the phone; Alertmanager lists the sites.
+- `CerberusSiteDown`: one site on cerberus has failed for 5 minutes. Check its
+  service there. If all are listed, check that cerberus is up and then
+  `systemctl status caddy` on it. An outage of ntfy itself can't reach the phone,
+  because alerts go through it.
 - `PublicSiteDown`: the VPS doesn't serve a public site. If all of them are
   listed, check our internet connection first, then the VPS. If only one is,
   check its service: Pangolin for `ugalabugala.org`, Synapse for
@@ -1409,12 +1416,13 @@ probe runs at home, so it can't see a break between the internet and the VPS.
 - `SiteCertificateExpiring` (under 14 days) and `SiteCertificateExpiresSoon`
   (critical, under 3 days): the renewal is failing. For a cluster site, run
   `kubectl --context taghmata-ro get certificate,certificaterequest -A` and
-  read the events of the one that isn't ready. For a site on the VPS, read
+  read the events of the one that isn't ready. For a site on cerberus, read
+  `journalctl -u caddy` there. For a site on the VPS, read
   `journalctl -u traefik` on cypramundi. Once a certificate has expired, the
   probe fails and `SiteDown` takes over.
 - `SiteProbesMissing`: some sites report no result for 10 minutes, so the
   alerts above can't fire for them. Check the exporter's pod, then
-  `VMProbe site-lan` and `VMProbe site-public` in `observability`.
+  `VMProbe site-lan`, `site-cerberus` and `site-public` in `observability`.
 
 ## End-of-life tracking (HOM-191)
 

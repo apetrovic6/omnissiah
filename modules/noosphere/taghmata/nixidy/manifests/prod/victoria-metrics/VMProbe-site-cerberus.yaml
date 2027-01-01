@@ -1,0 +1,33 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMProbe
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: site-cerberus
+  namespace: observability
+spec:
+  interval: 30s
+  jobName: site-cerberus
+  module: site
+  scrapeTimeout: 10s
+  targets:
+    staticConfig:
+      relabelingConfigs:
+        - regex: https://([^/]+)/.*
+          replacement: $1
+          sourceLabels:
+            - __param_target
+          targetLabel: site
+      targets:
+        - https://audiobookshelf.ugalabugala.org/healthcheck
+        - https://forge.ugalabugala.org/api/healthz
+        - https://ha.ugalabugala.org/
+        - https://immich.ugalabugala.org/api/server/ping
+        - https://nopresh.ugalabugala.org/
+        - https://ntfy.ugalabugala.org/v1/health
+        - https://plex.ugalabugala.org/identity
+        - https://proxmox.ugalabugala.org/
+        - https://syn.ugalabugala.org/
+        - https://vaultwarden.ugalabugala.org/alive
+  vmProberSpec:
+    url: blackbox-exporter.observability.svc.cluster.local:9115

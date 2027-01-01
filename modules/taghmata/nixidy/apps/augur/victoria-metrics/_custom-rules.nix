@@ -196,7 +196,7 @@ let
     summary = "{{ $labels.site }} does not answer on the LAN";
     description = "{{ $labels.instance }} has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress.";
   };
-  certExpiry = ''min by (site) (probe_ssl_earliest_cert_expiry{job=~"${probes.lanJob}|${probes.publicJob}"}) - time()'';
+  certExpiry = ''min by (site) (probe_ssl_earliest_cert_expiry{job=~"${probes.lanJob}|${probes.publicJob}|${probes.cerberusJob}"}) - time()'';
   day = 24 * 60 * 60;
 in
 {
@@ -232,6 +232,18 @@ in
             };
           }
           {
+            # One notification even when cerberus itself is down: the phone
+            # route groups by alert name.
+            alert = "CerberusSiteDown";
+            expr = ''max by (site, instance) (probe_success{job="${probes.cerberusJob}"}) == 0'';
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "{{ $labels.site }} does not answer on cerberus";
+              description = "{{ $labels.instance }} has failed its probe for over 5 minutes. If only this site is listed, check its service behind cerberus's Caddy. If all are listed, cerberus (${cartographa.hosts.cerberus.ip}), its Caddy or DNS for ${cartographa.lab.domain} is down.";
+            };
+          }
+          {
             # One notification even when both are down: the phone route groups
             # by alert name.
             alert = "PublicSiteDown";
@@ -249,14 +261,14 @@ in
         name = "site-probes.certificates";
         rules = [
           {
-            # cert-manager and the VPS's Traefik renew weeks earlier than this.
+            # cert-manager, Caddy and the VPS's Traefik renew weeks earlier than this.
             alert = "SiteCertificateExpiring";
             expr = "(${certExpiry}) < ${toString (14 * day)} >= ${toString (3 * day)}";
             "for" = "1h";
             labels = phoneWarn;
             annotations = {
               summary = "The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}";
-              description = "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.";
+              description = "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi.";
             };
           }
           {
@@ -266,7 +278,7 @@ in
             labels.severity = "critical";
             annotations = {
               summary = "The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}";
-              description = "After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.";
+              description = "After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi.";
             };
           }
         ];
@@ -300,6 +312,10 @@ in
               {
                 job = probes.publicJob;
                 count = lib.length (lib.attrNames probes.publicSites);
+              }
+              {
+                job = probes.cerberusJob;
+                count = lib.length (lib.attrNames probes.cerberusSites);
               }
             ];
       }

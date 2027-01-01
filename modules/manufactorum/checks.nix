@@ -594,13 +594,21 @@
 
               # Same parsing as modules/rites/blocky.nix.
               stripScheme = n: lib.removePrefix "https://" (lib.removePrefix "http://" n);
-              labVhosts = lib.unique (
-                map (n: lib.removeSuffix ".${labPlaceholder}" (stripScheme n)) (
-                  lib.filter (n: lib.hasSuffix ".${labPlaceholder}" (stripScheme n)) (
-                    lib.concatMap (m: lib.attrNames (m.config.services.caddy.virtualHosts or { })) machines
+              labVhostsOf =
+                ms:
+                lib.unique (
+                  map (n: lib.removeSuffix ".${labPlaceholder}" (stripScheme n)) (
+                    lib.filter (n: lib.hasSuffix ".${labPlaceholder}" (stripScheme n)) (
+                      lib.concatMap (m: lib.attrNames (m.config.services.caddy.virtualHosts or { })) ms
+                    )
                   )
-                )
-              );
+                );
+              labVhosts = labVhostsOf machines;
+
+              # HOM-72: each of cerberus's is probed, or listed as not probed.
+              siteProbes = import ../taghmata/nixidy/apps/augur/victoria-metrics/_probes.nix { inherit lib; };
+              cerberusVhosts = lib.naturalSort (labVhostsOf [ self.nixosConfigurations.cerberus ]);
+              probed = lib.naturalSort (lib.attrNames siteProbes.cerberusSites ++ siteProbes.cerberusUnprobed);
 
               urlHost = url: lib.head (builtins.match "https?://([^/:]+).*" url);
               entries =
@@ -616,6 +624,8 @@
             in
             assert lib.assertMsg (missing == [ ])
               "homelab-dashboard-coverage: lab vhosts with no Glance Services tile: ${lib.concatStringsSep ", " missing}. Declare `imperium.dashboard.<name>` next to the vhost (modules/rites/dashboard.nix), or add it to ignoredVhosts here.";
+            assert lib.assertMsg (probed == cerberusVhosts)
+              "homelab-dashboard-coverage: the site probes' cerberusSites and cerberusUnprobed (nixidy apps/augur/victoria-metrics/_probes.nix) must name cerberus's lab vhosts exactly once. Probes: ${toString probed}. cerberus: ${toString cerberusVhosts}.";
             pkgs.runCommand "homelab-dashboard-coverage" { } ''
               echo "lab vhosts: ${lib.concatStringsSep " " labVhosts}"
               touch "$out"
@@ -4612,12 +4622,50 @@
                               runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
                               summary: "Probe results are missing for site-lan"
                               description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-lan in observability."
+                          - exp_labels:
+                              job: site-cerberus
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
+                              summary: "Probe results are missing for site-cerberus"
+                              description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-cerberus in observability."
                       - eval_time: 20m
                         alertname: SiteDown
                         exp_alerts: []
                       - eval_time: 20m
                         alertname: SitesMostlyDown
                         exp_alerts: []
+                  # Every site of cerberus reports: one is down, and a LAN outage at
+                  # the same time doesn't hide it.
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_success{job="site-lan",site="a.example",instance="https://a.example/"}'
+                        values: '0+0x22'
+                      - series: 'probe_success{job="site-cerberus",site="plex.example",instance="https://plex.example/identity"}'
+                        values: '0+0x22'
+                ${lib.concatMapStrings (n: ''
+                  ${"      "}- series: 'probe_success{job="site-cerberus",site="s${toString n}.example",instance="https://s${toString n}.example/"}'
+                  ${"      "}  values: '1+0x22'
+                '') (lib.range 2 (lib.length (lib.attrNames siteProbes.cerberusSites)))}
+                    alert_rule_test:
+                      - eval_time: 3m
+                        alertname: CerberusSiteDown
+                        exp_alerts: []
+                      - eval_time: 8m
+                        alertname: CerberusSiteDown
+                        exp_alerts:
+                          - exp_labels:
+                              site: plex.example
+                              instance: https://plex.example/identity
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "CerberusSiteDown"}"
+                              summary: "plex.example does not answer on cerberus"
+                              description: "https://plex.example/identity has failed its probe for over 5 minutes. If only this site is listed, check its service behind cerberus's Caddy. If all are listed, cerberus (${(import ../cartographa/_cartographa.nix).hosts.cerberus.ip}), its Caddy or DNS for ${(import ../cartographa/_cartographa.nix).lab.domain} is down."
                   # The exporter dies after 5 minutes: every series ends.
                   - interval: 1m
                     input_series:
@@ -4640,6 +4688,15 @@
                               runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
                               summary: "Probe results are missing for site-lan"
                               description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-lan in observability."
+                          - exp_labels:
+                              job: site-cerberus
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
+                              summary: "Probe results are missing for site-cerberus"
+                              description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-cerberus in observability."
                           - exp_labels:
                               job: site-public
                               severity: warning
@@ -4679,7 +4736,7 @@
                             exp_annotations:
                               runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteCertificateExpiring"}"
                               summary: "The certificate of b.example expires in 10d 0h 0m 0s"
-                              description: "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi."
+                              description: "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi."
                       - eval_time: 2h
                         alertname: SiteCertificateExpiresSoon
                         exp_alerts:
@@ -4690,7 +4747,7 @@
                             exp_annotations:
                               runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteCertificateExpiresSoon"}"
                               summary: "The certificate of a.example expires in 2d 0h 0m 0s"
-                              description: "After that browsers and apps refuse a.example. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi."
+                              description: "After that browsers and apps refuse a.example. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi."
               '';
               # vm-end-of-life (HOM-191): the generator on fixture dates around the
               # vmalert-tool clock (./_end-of-life-fixture.nix).

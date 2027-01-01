@@ -40,6 +40,17 @@ spec:
           labels:
             alert_source: vmalert
             severity: critical
+        - alert: CerberusSiteDown
+          annotations:
+            description: '{{ $labels.instance }} has failed its probe for over 5 minutes. If only this site is listed, check its service behind cerberus''s Caddy. If all are listed, cerberus (192.168.1.105), its Caddy or DNS for ugalabugala.org is down.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: '{{ $labels.site }} does not answer on cerberus'
+          expr: max by (site, instance) (probe_success{job="site-cerberus"}) == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
         - alert: PublicSiteDown
           annotations:
             description: The VPS cypramundi (152.53.34.16) has not served {{ $labels.site }} for over 5 minutes. When every public site is listed, the VPS, its Traefik or our internet connection is down; the probe runs at home.
@@ -55,10 +66,10 @@ spec:
       rules:
         - alert: SiteCertificateExpiring
           annotations:
-            description: It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.
+            description: It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi.
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
             summary: The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}
-          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public"}) - time()) < 1209600 >= 259200
+          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public|site-cerberus"}) - time()) < 1209600 >= 259200
           for: 1h
           labels:
             alert_source: vmalert
@@ -66,10 +77,10 @@ spec:
             severity: warning
         - alert: SiteCertificateExpiresSoon
           annotations:
-            description: After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.
+            description: After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on cerberus, the caddy.service journal there; for a site on the VPS, the traefik.service journal on cypramundi.
             runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
             summary: The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}
-          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public"}) - time()) < 259200
+          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public|site-cerberus"}) - time()) < 259200
           for: 10m
           labels:
             alert_source: vmalert
@@ -98,5 +109,17 @@ spec:
           labels:
             alert_source: vmalert
             job: site-public
+            notify: phone
+            severity: warning
+        - alert: SiteProbesMissing
+          annotations:
+            description: Only {{ $value }} sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-cerberus in observability.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: Probe results are missing for site-cerberus
+          expr: (count(probe_success{job="site-cerberus"}) or vector(0)) < 10
+          for: 10m
+          labels:
+            alert_source: vmalert
+            job: site-cerberus
             notify: phone
             severity: warning
