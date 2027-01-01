@@ -209,6 +209,8 @@
                 lib.splitString ":" (builtins.readFile (vars.shared "ncps-signing-key" "ncps-signing-key.pub"))
               );
               server.addr = ":8501";
+              # No anonymous usage statistics to the ncps project (on by default).
+              analytics.reporting.enabled = false;
               # Trusted CI slots push their builds here from a post-build-hook
               # (modules/rites/_forgejo-ephemeral-trusted.nix).
               permissions.allowPut = true;

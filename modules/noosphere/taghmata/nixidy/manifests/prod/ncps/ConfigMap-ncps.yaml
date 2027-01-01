@@ -4,7 +4,7 @@ data:
     # ncps configuration
     analytics:
       reporting:
-        enabled: true
+        enabled: false
 
     cache:
       hostname: "ncps.noosphere.uk-1"
