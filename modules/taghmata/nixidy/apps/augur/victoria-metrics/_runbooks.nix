@@ -43,6 +43,9 @@ let
         GarageMetadataSnapshotOffNodeStale = "Garage-backup metadata restore (HOM-251)";
         GarageMetadataSnapshotInvalid = "Garage-backup metadata restore (HOM-251)";
         GarageMetadataBackupMissing = "Garage-backup metadata restore (HOM-251)";
+        LonghornOffsiteBackupStale = "App volumes off-site";
+        LonghornOffsiteBackupMissing = "App volumes off-site";
+        LonghornOffsiteVolumeUnclassified = "App volumes off-site";
       };
     };
     vm-blocky = "Blocky alerts";

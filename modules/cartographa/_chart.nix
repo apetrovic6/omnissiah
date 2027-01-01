@@ -343,6 +343,39 @@ rec {
     # this needs one host per node. Read by the module and by vm-backups' rules.
     garageMetadataHosts = [ "terra" ];
 
+    # Files of the cluster's apps, off-site: `host`'s borg job archives the
+    # nightly Longhorn backups of the `include` volumes from the NAS
+    # (modules/taghmata/rke2/longhorn-offsite-backup.nix, which that host
+    # imports). Names are <namespace>/<pvc>; `skip` also takes <namespace>/*.
+    # Databases are not here: CNPG's go through `garage` below. A volume in
+    # neither list raises LonghornOffsiteVolumeUnclassified.
+    longhornOffsite = {
+      host = "terra";
+      source = "${hosts.manjaca.ip}:/volume1/longhorn_backup";
+      include = [
+        "adventurelog/adventurelog-data"
+        "anchor/anchor-data"
+        # The cluster forge's repositories.
+        "forgejo/gitea-shared-storage"
+        "karakeep/data-karakeep-0"
+        "kitchenowl/kitchenowl-data"
+        "memos/memos-data"
+        "obsidian/database-storage-obsidian-couchdb-0"
+      ];
+      skip = [
+        "bytestash/bytestash-data"
+        "figcraft/figcraft-data"
+        # Being removed: drop this once its last Longhorn backup is over three
+        # days old.
+        "kanidm/kanidm-data-idm-main-0"
+        # A search index, rebuilt from Karakeep's own data.
+        "karakeep/karakeep-meilisearch"
+        "searxng/searxng-pvc"
+        # The media apps (*arr): kept on the NAS only, the owner's choice.
+        "yarr/*"
+      ];
+    };
+
     # The Koofr sync runs in the NAS container, which Prometheus cannot scrape,
     # so it leaves a .prom file on a NAS share that `reader` mounts; the reader
     # copies it into its node_exporter textfile directory

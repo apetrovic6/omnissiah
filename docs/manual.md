@@ -12359,6 +12359,7 @@ client (clan.core.state)  --borg over ssh-->  NAS container borg-nas (append-onl
 | cerberus | `hass`: `/var/lib/hass` through a staging copy (Home Assistant stopped for the seconds of a local copy); `audiobookshelf`: Audiobookshelf's own backup zips; `postgresql-dumps`: `/mnt/nas/postgres_backup/manjo` (`vaultwarden`, `forgejo`, `immich`, `hass`, `nopresh` and `pilot` dumps); `vaultwarden`: `/var/lib/vaultwarden` (attachments and Sends); `forgejo`: `/mnt/nas/git` (repositories, LFS, packages, attachments) plus staged refs | `machines/cerberus/home-assistant.nix`, `machines/cerberus/media.nix`, `machines/cerberus/backup.nix` |
 | terra, mars, phobos | `etcd-snapshots`: `/var/lib/rancher/rke2/server/db/snapshots` (RKE2's rolling etcd snapshots, plus manual ones) | `modules/taghmata/rke2/etcd-snapshot-backup.nix` |
 | terra | `garage-backup-metadata`: `/mnt/storage/garage-metadata-backup-staging` (garage-backup's newest metadata snapshot and node identity, HOM-251) | `modules/taghmata/rke2/garage-metadata-backup.nix` |
+| terra | `longhorn-offsite`: `/mnt/storage/longhorn-offsite-backup-staging` (the chosen apps' Longhorn backups, "App volumes off-site") | `modules/taghmata/rke2/longhorn-offsite-backup.nix` |
 | titan | `incus-host` (01:50): Incus DB dumps, server identity, VM metadata and EFI NVRAM; no VM disks | `machines/titan/backup.nix` |
 
 The settings both sides read are `backup` in `modules/cartographa/_chart.nix`:
@@ -12379,6 +12380,8 @@ machines and their start times; and which machine reads the Koofr status
 | `modules/taghmata/rke2/etcd-snapshot-backup.nix` | The fabricators' etcd snapshot state, pre-check, metrics, I/O caps, retention override and enrolment assertion |
 | `modules/taghmata/rke2/garage-metadata-backup.nix` | terra's garage-backup metadata state, staging preHook, metrics and I/O caps (HOM-251) |
 | `modules/rites/_garage-meta-stage.nix` | `garage-meta-stage ROOT PV_INFIX DEST MAX_AGE`: the newest complete Garage metadata snapshot and node identity into a stable path (flake check `garage-meta-stage`) |
+| `modules/taghmata/rke2/longhorn-offsite-backup.nix` | terra's app-volume state, the read-only mount of the Longhorn backup share, staging step and metrics |
+| `modules/rites/_longhorn-offsite-stage.nix` | `longhorn-offsite-stage SRC DEST CONFIG`: the chosen volumes' backup directories, checked for missing blocks (flake check `longhorn-offsite-stage`) |
 | `machines/cerberus/backup.nix` | Cerberus's PostgreSQL dumps, Vaultwarden files and Forgejo repository state, `pg_restore --list` pre-check and metrics (HOM-249) |
 
 ### How it works
@@ -12507,6 +12510,48 @@ machines and their start times; and which machine reads the Koofr status
   name: a moved file keeps its old modification time). A client job that starts
   during the sync waits up to 15 minutes for the lock. One run at a time
   (`flock`), 20 hours at most. Koofr only ever holds encrypted data.
+
+### App volumes off-site
+
+Longhorn backs up every volume nightly (02:00 UTC) to
+`nfs://192.168.1.61:/volume1/longhorn_backup`, which is on the NAS only. The
+volumes in `backup.longhornOffsite.include` (`modules/cartographa/_chart.nix`)
+also leave the house, through terra's borg job (00:10 and 12:10) and the Koofr
+sync (`koofr:borg/terra`): the cluster forge's repositories, Obsidian's CouchDB,
+Karakeep, and the files of AdventureLog, Anchor, KitchenOwl and Memos. Their
+PostgreSQL databases are not in here.
+
+- **How.** terra mounts the share read-only and, before borg runs,
+  `longhorn-offsite-stage` copies those volumes' directories to
+  `/mnt/storage/longhorn-offsite-backup-staging`, in Longhorn's own layout. It
+  checks that every block of the newest backup arrived. Each borg archive
+  therefore holds Longhorn's last seven daily backups of each volume.
+- **Age.** The copy on Koofr is from the last 02:00 UTC backup archived before
+  06:00, so it can be up to about two days old just before the next sync.
+- **Consistency.** A Longhorn backup is a snapshot of a mounted disk, as after a
+  power cut. Git, CouchDB and SQLite recover from that.
+- **Fail-soft.** A failed copy does not fail the borg job, which would also stop
+  the etcd snapshots. borg archives the previous copy, and the volume's
+  `longhorn_offsite_backup_timestamp_seconds` stops moving.
+- **Alerts.** `LonghornOffsiteBackupStale`: the archived backup is over 48 hours
+  old (34 h is normal just before a run). `LonghornOffsiteBackupMissing`: a
+  listed volume has never been archived.
+  `LonghornOffsiteVolumeUnclassified`: a volume with recent Longhorn backups is
+  in neither list. Add it to `include` or `skip` (`<namespace>/*` skips a whole
+  namespace) and deploy terra.
+
+Look into a failure on terra with `journalctl -u borgbackup-job-nas | grep
+longhorn` and `ls /mnt/longhorn-backup/backupstore`.
+
+**Restore** (not rehearsed yet). If the NAS is alive, its own Longhorn backups
+are newer: use "Longhorn bulk volume restore (HOM-255)" directly. Otherwise:
+1. Get `koofr:borg/terra` and its passphrase as in "Restore drill", B, and
+   extract `mnt/storage/longhorn-offsite-backup-staging/backupstore`.
+2. Copy that `backupstore` directory into an NFS export the cluster nodes can
+   write to, and point Longhorn's `BackupTarget/default` at the export.
+3. Wait until the volumes show up in `kubectl --context default -n
+   longhorn-system get backupvolumes.longhorn.io`, then restore them with
+   `nix run .#longhorn-restore` ("Longhorn bulk volume restore (HOM-255)").
 
 ### Growth and compaction
 
@@ -12712,6 +12757,8 @@ from before the compaction is kept.
   - `GarageMetadataSnapshotInvalid`: the last successful run's staging check
     failed, so the archive holds the previous copy, for 30 minutes
   - `GarageMetadataBackupMissing`: no snapshot timestamp at all, after 26 hours
+  - `LonghornOffsiteBackupStale`, `LonghornOffsiteBackupMissing` and
+    `LonghornOffsiteVolumeUnclassified`: see "App volumes off-site"
   - `PostgresqlBackupDumpInvalid`: a database's newest scheduled dump failed
     the check in the last successful Borg run, for 30 minutes
   - `PostgresqlBackupOffHostStale`: on cerberus, the newest verified `pg_dump`

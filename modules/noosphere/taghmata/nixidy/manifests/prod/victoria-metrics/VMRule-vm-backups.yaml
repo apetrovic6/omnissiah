@@ -335,6 +335,114 @@ spec:
             instance: terra
             notify: phone
             severity: warning
+    - name: backups.longhorn-offsite
+      rules:
+        - alert: LonghornOffsiteBackupStale
+          annotations:
+            description: The Longhorn backup of {{ $labels.volume }} in terra's last successful borg archive is more than 48 hours old. Either Longhorn stopped backing it up, the copy from the NAS fails, or borg has not succeeded since (BorgBackupFailed). `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: The off-site copy of {{ $labels.volume }} is more than 48 hours old
+          expr: time() - longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra"} > 48 * 3600
+          for: 30m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteVolumeUnclassified
+          annotations:
+            description: The volume {{ $labels.volume }} has Longhorn backups on the NAS but is in neither list of backup.longhornOffsite (modules/cartographa/_chart.nix). Add it to include or skip and deploy terra. See docs/manual.md "App volumes off-site".
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: '{{ $labels.volume }} is not copied off-site, and nobody decided that'
+          expr: longhorn_offsite_unclassified{job="node-exporter",node="terra"} == 1
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'adventurelog/adventurelog-data is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: adventurelog/adventurelog-data has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="adventurelog/adventurelog-data"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'anchor/anchor-data is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: anchor/anchor-data has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="anchor/anchor-data"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'forgejo/gitea-shared-storage is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: forgejo/gitea-shared-storage has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="forgejo/gitea-shared-storage"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'karakeep/data-karakeep-0 is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: karakeep/data-karakeep-0 has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="karakeep/data-karakeep-0"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'kitchenowl/kitchenowl-data is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: kitchenowl/kitchenowl-data has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="kitchenowl/kitchenowl-data"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'memos/memos-data is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: memos/memos-data has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="memos/memos-data"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
+        - alert: LonghornOffsiteBackupMissing
+          annotations:
+            description: 'obsidian/database-storage-obsidian-couchdb-0 is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md "App volumes off-site".'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#app-volumes-off-site
+            summary: obsidian/database-storage-obsidian-couchdb-0 has never been copied off-site
+          expr: absent(longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",volume="obsidian/database-storage-obsidian-couchdb-0"})
+          for: 26h
+          labels:
+            alert_source: vmalert
+            instance: terra
+            notify: phone
+            severity: warning
     - name: backups.koofr
       rules:
         - alert: KoofrSyncFailed
