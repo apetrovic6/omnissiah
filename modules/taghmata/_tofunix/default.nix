@@ -29,6 +29,7 @@
     ./patterns/encryption.nix
     ./scriptorium/forge-noosphere.nix
     ./scriptorium/forge-cerberus.nix
+    ./scriptorium/auspex-advisory-bot.nix
     ./pharos
     ./fabricata.nix
     ./nas.nix
