@@ -1,0 +1,33 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMProbe
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: site-public
+  namespace: observability
+spec:
+  interval: 30s
+  jobName: site-public
+  module: site
+  scrapeTimeout: 10s
+  targets:
+    staticConfig:
+      relabelingConfigs:
+        - regex: https://([^/]+)/.*
+          replacement: $1
+          sourceLabels:
+            - __param_target
+          targetLabel: site
+        - sourceLabels:
+            - site
+          targetLabel: __param_hostname
+        - regex: https://[^/]+(/.*)
+          replacement: https://152.53.34.16$1
+          sourceLabels:
+            - __param_target
+          targetLabel: __param_target
+      targets:
+        - https://matrix.ugalabugala.org/_matrix/client/versions
+        - https://ugalabugala.org/
+  vmProberSpec:
+    url: blackbox-exporter.observability.svc.cluster.local:9115

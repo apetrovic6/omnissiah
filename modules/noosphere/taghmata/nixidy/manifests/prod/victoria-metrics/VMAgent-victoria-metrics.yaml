@@ -38,6 +38,10 @@ spec:
     matchLabels:
       app.kubernetes.io/part-of: victoria-metrics
   priorityClassName: best-effort-apps
+  probeNamespaceSelector: {}
+  probeSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: victoria-metrics
   remoteWrite:
     - url: http://vmsingle-victoria-metrics.observability.svc.cluster.local:8428/api/v1/write
   remoteWriteSettings:

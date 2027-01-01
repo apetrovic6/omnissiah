@@ -67,6 +67,7 @@ let
     vm-obsidian = "Obsidian sync (HOM-53)";
     vm-renovate = "Renovate";
     vm-rke2-breakglass = "Etcd restore path and break-glass (HOM-162)";
+    vm-site-probes = "Site probe alerts (HOM-72)";
     vm-titan = {
       default = "Incus hypervisor (titan) & disk limits";
       alerts = {

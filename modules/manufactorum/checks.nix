@@ -4469,9 +4469,233 @@
                               summary: "The restore test of davical doesn't exist in the cluster"
                               description: "CronJob restore-tests/restore-test-davical is not in the metrics, so nothing tests this backup. Check the restore-tests application in Argo CD: docs/manual.md \"CNPG restore tests (HOM-174)\"."
               '';
+              # Site probes (HOM-72). One site of eight down is a SiteDown; three
+              # of eight are one SitesMostlyDown, with the sites at info level.
+              # The exporter's death is SiteProbesMissing and nothing else.
+              siteProbesUnittest = pkgs.writeText "vm-site-probes-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-site-probes.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_success{job="site-lan",site="a.example",instance="https://a.example/"}'
+                        values: '1 1 0+0x20'
+                      - series: 'probe_success{job="site-lan",site="b.example",instance="https://b.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="c.example",instance="https://c.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="d.example",instance="https://d.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="e.example",instance="https://e.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="f.example",instance="https://f.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="g.example",instance="https://g.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="h.example",instance="https://h.example/"}'
+                        values: '1+0x22'
+                    alert_rule_test:
+                      - eval_time: 6m
+                        alertname: SiteDown
+                        exp_alerts: []
+                      - eval_time: 8m
+                        alertname: SiteDown
+                        exp_alerts:
+                          - exp_labels:
+                              site: a.example
+                              instance: https://a.example/
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteDown"}"
+                              summary: "a.example does not answer on the LAN"
+                              description: "https://a.example/ has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress."
+                      - eval_time: 20m
+                        alertname: SitesMostlyDown
+                        exp_alerts: []
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_success{job="site-lan",site="a.example",instance="https://a.example/"}'
+                        values: '0+0x22'
+                      - series: 'probe_success{job="site-lan",site="b.example",instance="https://b.example/"}'
+                        values: '0+0x22'
+                      - series: 'probe_success{job="site-lan",site="c.example",instance="https://c.example/"}'
+                        values: '0+0x22'
+                      - series: 'probe_success{job="site-lan",site="d.example",instance="https://d.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="e.example",instance="https://e.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="f.example",instance="https://f.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="g.example",instance="https://g.example/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-lan",site="h.example",instance="https://h.example/"}'
+                        values: '1+0x22'
+                    alert_rule_test:
+                      - eval_time: 10m
+                        alertname: SiteDown
+                        exp_alerts:
+                          - exp_labels:
+                              site: a.example
+                              instance: https://a.example/
+                              severity: info
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteDown"}"
+                              summary: "a.example does not answer on the LAN"
+                              description: "https://a.example/ has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress."
+                          - exp_labels:
+                              site: b.example
+                              instance: https://b.example/
+                              severity: info
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteDown"}"
+                              summary: "b.example does not answer on the LAN"
+                              description: "https://b.example/ has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress."
+                          - exp_labels:
+                              site: c.example
+                              instance: https://c.example/
+                              severity: info
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteDown"}"
+                              summary: "c.example does not answer on the LAN"
+                              description: "https://c.example/ has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress."
+                      - eval_time: 10m
+                        alertname: SitesMostlyDown
+                        exp_alerts:
+                          - exp_labels:
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SitesMostlyDown"}"
+                              summary: "37.5% of the sites do not answer on the LAN"
+                              description: "More than a quarter of the probed sites have failed for over 5 minutes, so something they share is down: Traefik (rke2-traefik in kube-system), its address ${(import ../cartographa/_cartographa.nix).vips.traefik}, cluster DNS, or a node with many apps. The info-level SiteDown alerts in Alertmanager list the sites."
+                  # Both public sites report, so only the LAN's results are missing.
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_success{job="site-public",site="ugalabugala.org",instance="https://ugalabugala.org/"}'
+                        values: '1+0x22'
+                      - series: 'probe_success{job="site-public",site="matrix.ugalabugala.org",instance="https://matrix.ugalabugala.org/"}'
+                        values: '0+0x22'
+                    alert_rule_test:
+                      - eval_time: 3m
+                        alertname: PublicSiteDown
+                        exp_alerts: []
+                      - eval_time: 8m
+                        alertname: PublicSiteDown
+                        exp_alerts:
+                          - exp_labels:
+                              site: matrix.ugalabugala.org
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "PublicSiteDown"}"
+                              summary: "matrix.ugalabugala.org does not answer from the internet side"
+                              description: "The VPS cypramundi (${(import ../cartographa/_cartographa.nix).hosts.cypramundi.ip}) has not served matrix.ugalabugala.org for over 5 minutes. When every public site is listed, the VPS, its Traefik or our internet connection is down; the probe runs at home."
+                      - eval_time: 9m
+                        alertname: SiteProbesMissing
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: SiteProbesMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: site-lan
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
+                              summary: "Probe results are missing for site-lan"
+                              description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-lan in observability."
+                      - eval_time: 20m
+                        alertname: SiteDown
+                        exp_alerts: []
+                      - eval_time: 20m
+                        alertname: SitesMostlyDown
+                        exp_alerts: []
+                  # The exporter dies after 5 minutes: every series ends.
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_success{job="site-lan",site="a.example",instance="https://a.example/"}'
+                        values: '1+0x5 _x30'
+                      - series: 'probe_success{job="site-lan",site="b.example",instance="https://b.example/"}'
+                        values: '1+0x5 _x30'
+                      - series: 'probe_success{job="site-public",site="ugalabugala.org",instance="https://ugalabugala.org/"}'
+                        values: '1+0x5 _x30'
+                    alert_rule_test:
+                      - eval_time: 30m
+                        alertname: SiteProbesMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: site-lan
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
+                              summary: "Probe results are missing for site-lan"
+                              description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-lan in observability."
+                          - exp_labels:
+                              job: site-public
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteProbesMissing"}"
+                              summary: "Probe results are missing for site-public"
+                              description: "Only 0 sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-public in observability."
+                      - eval_time: 30m
+                        alertname: SiteDown
+                        exp_alerts: []
+                      - eval_time: 30m
+                        alertname: SitesMostlyDown
+                        exp_alerts: []
+                      - eval_time: 30m
+                        alertname: PublicSiteDown
+                        exp_alerts: []
+                  # Two hours in, they have exactly 2, 10 and 20 days left.
+                  - interval: 1m
+                    input_series:
+                      - series: 'probe_ssl_earliest_cert_expiry{job="site-lan",site="a.example",instance="https://a.example/"}'
+                        values: '${toString (epoch + 2 * 3600 + 2 * 86400)}+0x130'
+                      - series: 'probe_ssl_earliest_cert_expiry{job="site-lan",site="b.example",instance="https://b.example/"}'
+                        values: '${toString (epoch + 2 * 3600 + 10 * 86400)}+0x130'
+                      - series: 'probe_ssl_earliest_cert_expiry{job="site-lan",site="c.example",instance="https://c.example/"}'
+                        values: '${toString (epoch + 2 * 3600 + 20 * 86400)}+0x130'
+                    alert_rule_test:
+                      - eval_time: 2h
+                        alertname: SiteCertificateExpiring
+                        exp_alerts:
+                          - exp_labels:
+                              site: b.example
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteCertificateExpiring"}"
+                              summary: "The certificate of b.example expires in 10d 0h 0m 0s"
+                              description: "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi."
+                      - eval_time: 2h
+                        alertname: SiteCertificateExpiresSoon
+                        exp_alerts:
+                          - exp_labels:
+                              site: a.example
+                              severity: critical
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-site-probes" "SiteCertificateExpiresSoon"}"
+                              summary: "The certificate of a.example expires in 2d 0h 0m 0s"
+                              description: "After that browsers and apps refuse a.example. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi."
+              '';
               # vm-end-of-life (HOM-191): the generator on fixture dates around the
               # vmalert-tool clock (./_end-of-life-fixture.nix).
               endOfLifeFixture = import ./_end-of-life-fixture.nix { inherit lib; };
+              siteProbes = import ../taghmata/nixidy/apps/augur/victoria-metrics/_probes.nix { inherit lib; };
               endOfLifeRules = pkgs.writeText "eol-rules.yaml" endOfLifeFixture.rulesFile;
               endOfLifeUnittest = pkgs.writeText "eol-unittest.yaml" endOfLifeFixture.unittest;
             in
@@ -4483,6 +4707,7 @@
                   pkgs.yq-go
                   pkgs.victoriametrics
                   pkgs.prometheus-alertmanager
+                  pkgs.prometheus-blackbox-exporter
                   pkgs.openssl
                 ];
               }
@@ -4582,6 +4807,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=disk-health-unittest.yaml
                 cp ${restoreTestUnittest} restore-tests-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=restore-tests-unittest.yaml
+                cp ${siteProbesUnittest} site-probes-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=site-probes-unittest.yaml
                 cp ${endOfLifeRules} eol-rules.yaml
                 vmalert -dryRun -rule.validateTemplates=true -rule.validateExpressions=true -rule=eol-rules.yaml
                 cp ${endOfLifeUnittest} eol-unittest.yaml
@@ -4658,6 +4885,22 @@
                 test "$(yq '.route.routes[] | select(.matchers[0] == "alertname = \"CNPGRestoreTestSuspended\"") | .repeat_interval' am.yaml)" = 168h
                 eolRoutes=$(yq '.route.routes[] | select(.matchers[0] == "alertname =~ \"EndOfLife.+\"") | .receiver + " " + .repeat_interval + " " + (.group_by | join(","))' am.yaml)
                 test "$eolRoutes" = "$(printf 'ntfy-critical 24h alertname\nntfy-warning 168h alertname')"
+
+                # 4b. HOM-72: every rendered Ingress host is probed or excluded, also
+                # one that a chart renders, and none is probed twice.
+                grep -rlx --include='*.yaml' 'kind: Ingress' ${manifestsDir}/.. \
+                  | xargs yq -N '.spec.rules[].host | select(test("^\*") | not)' | sort -u > ingress-hosts
+                test -s ingress-hosts
+                {
+                  yq '.spec.targets.staticConfig.targets[] | sub("^https://([^/]+)/.*$", "''${1}")' \
+                    ${manifestsDir}/VMProbe-site-lan.yaml
+                  printf '%s\n' ${lib.escapeShellArgs (builtins.attrNames siteProbes.excluded)}
+                } | sort > probed-hosts
+                diff ingress-hosts probed-hosts
+                # The exporter takes its config, and VMAgent selects the probes.
+                yq '.data."blackbox.yml"' ${manifestsDir}/ConfigMap-blackbox-exporter.yaml > blackbox.yml
+                blackbox_exporter --config.check --config.file=blackbox.yml
+                yq -e '.spec.probeSelector.matchLabels."app.kubernetes.io/part-of" == "victoria-metrics"' ${manifestsDir}/VMAgent-victoria-metrics.yaml >/dev/null
 
                 # 5. Manifest safety invariants (no plaintext Secrets, webhook/auth/scrape guards).
                 ! find ${manifestsDir} -name 'Secret-*.yaml' | grep -q .

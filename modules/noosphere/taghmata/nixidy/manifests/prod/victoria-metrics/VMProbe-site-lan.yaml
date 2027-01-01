@@ -1,0 +1,67 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMProbe
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: site-lan
+  namespace: observability
+spec:
+  interval: 30s
+  jobName: site-lan
+  module: site
+  scrapeTimeout: 10s
+  targets:
+    staticConfig:
+      relabelingConfigs:
+        - regex: https://([^/]+)/.*
+          replacement: $1
+          sourceLabels:
+            - __param_target
+          targetLabel: site
+      targets:
+        - https://adventurelog.noosphere.uk/
+        - https://anchor.noosphere.uk/
+        - https://argocd.noosphere.uk/
+        - https://aurral.noosphere.uk/
+        - https://auth.noosphere.uk/
+        - https://bazarr.noosphere.uk/
+        - https://bytestash.noosphere.uk/
+        - https://chaptarr.noosphere.uk/
+        - https://couchdb.noosphere.uk/
+        - https://dav.noosphere.uk/
+        - https://excalidraw.noosphere.uk/
+        - https://figcraft.noosphere.uk/healthz
+        - https://forge.noosphere.uk/
+        - https://glance.noosphere.uk/
+        - https://grafana.noosphere.uk/
+        - https://hermes.noosphere.uk/
+        - https://home.noosphere.uk/
+        - https://id.noosphere.uk/
+        - https://kaneo.noosphere.uk/
+        - https://karakeep.noosphere.uk/
+        - https://kitchenowl.noosphere.uk/
+        - https://lidarr.noosphere.uk/
+        - https://longhorn.noosphere.uk/
+        - https://maintainerr.noosphere.uk/
+        - https://memos.noosphere.uk/
+        - https://moodist.noosphere.uk/
+        - https://ncps.noosphere.uk/
+        - https://pilot.noosphere.uk/
+        - https://prowlarr.noosphere.uk/
+        - https://radarr.noosphere.uk/
+        - https://s3.backup.garage.noosphere.uk/
+        - https://s3.main.garage.noosphere.uk/
+        - https://sab.noosphere.uk/
+        - https://searx.noosphere.uk/
+        - https://seerr.noosphere.uk/
+        - https://sonarr.noosphere.uk/
+        - https://tautulli.noosphere.uk/
+        - https://ui.backup.garage.noosphere.uk/
+        - https://ui.main.garage.noosphere.uk/
+        - https://victoria-logs.noosphere.uk/select/
+        - https://victoria-metrics.noosphere.uk/vmui
+        - https://vmalert.noosphere.uk/vmalert
+        - https://vmalertmanager.noosphere.uk/
+        - https://zot.noosphere.uk/
+  vmProberSpec:
+    url: blackbox-exporter.observability.svc.cluster.local:9115

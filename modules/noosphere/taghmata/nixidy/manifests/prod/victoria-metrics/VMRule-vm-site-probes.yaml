@@ -1,0 +1,102 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: victoria-metrics
+  name: vm-site-probes
+  namespace: observability
+spec:
+  groups:
+    - name: site-probes.availability
+      rules:
+        - alert: SiteDown
+          annotations:
+            description: '{{ $labels.instance }} has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn''t verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: '{{ $labels.site }} does not answer on the LAN'
+          expr: max by (site, instance) (probe_success{job="site-lan"}) == 0 unless on () (count(probe_success{job="site-lan"} == 0) / count(probe_success{job="site-lan"}) > 0.25)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SiteDown
+          annotations:
+            description: '{{ $labels.instance }} has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn''t verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: '{{ $labels.site }} does not answer on the LAN'
+          expr: max by (site, instance) (probe_success{job="site-lan"}) == 0 and on () (count(probe_success{job="site-lan"} == 0) / count(probe_success{job="site-lan"}) > 0.25)
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: info
+        - alert: SitesMostlyDown
+          annotations:
+            description: 'More than a quarter of the probed sites have failed for over 5 minutes, so something they share is down: Traefik (rke2-traefik in kube-system), its address 192.168.1.251, cluster DNS, or a node with many apps. The info-level SiteDown alerts in Alertmanager list the sites.'
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: '{{ $value | humanizePercentage }} of the sites do not answer on the LAN'
+          expr: count(probe_success{job="site-lan"} == 0) / count(probe_success{job="site-lan"}) > 0.25
+          for: 5m
+          labels:
+            alert_source: vmalert
+            severity: critical
+        - alert: PublicSiteDown
+          annotations:
+            description: The VPS cypramundi (152.53.34.16) has not served {{ $labels.site }} for over 5 minutes. When every public site is listed, the VPS, its Traefik or our internet connection is down; the probe runs at home.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: '{{ $labels.site }} does not answer from the internet side'
+          expr: max by (site) (probe_success{job="site-public"}) == 0
+          for: 5m
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+    - name: site-probes.certificates
+      rules:
+        - alert: SiteCertificateExpiring
+          annotations:
+            description: It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}
+          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public"}) - time()) < 1209600 >= 259200
+          for: 1h
+          labels:
+            alert_source: vmalert
+            notify: phone
+            severity: warning
+        - alert: SiteCertificateExpiresSoon
+          annotations:
+            description: After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}
+          expr: (min by (site) (probe_ssl_earliest_cert_expiry{job=~"site-lan|site-public"}) - time()) < 259200
+          for: 10m
+          labels:
+            alert_source: vmalert
+            severity: critical
+    - name: site-probes.coverage
+      rules:
+        - alert: SiteProbesMissing
+          annotations:
+            description: Only {{ $value }} sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-lan in observability.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: Probe results are missing for site-lan
+          expr: (count(probe_success{job="site-lan"}) or vector(0)) < 44
+          for: 10m
+          labels:
+            alert_source: vmalert
+            job: site-lan
+            notify: phone
+            severity: warning
+        - alert: SiteProbesMissing
+          annotations:
+            description: Only {{ $value }} sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe site-public in observability.
+            runbook_url: https://forge.ugalabugala.org/manjo/omnissiah/src/branch/master/docs/manual.md#site-probe-alerts-hom-72
+            summary: Probe results are missing for site-public
+          expr: (count(probe_success{job="site-public"}) or vector(0)) < 2
+          for: 10m
+          labels:
+            alert_source: vmalert
+            job: site-public
+            notify: phone
+            severity: warning
