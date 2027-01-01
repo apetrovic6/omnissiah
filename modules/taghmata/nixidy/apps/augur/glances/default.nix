@@ -252,18 +252,24 @@
       familyLabels.app = "glance-family";
 
       # What the family page shows (./_family.nix): every entry and Ingress with a
-      # `family` line, by name.
+      # `family` line, and `glance.familyTiles` (declared below), by name.
       familyTiles = lib.sortOn (t: lib.toLower t.name) (
-        map (e: {
-          name = e.title;
-          inherit (e) url family;
-          icon = (resolveIcon e.icon).url;
-        }) (lib.filter (e: e.family != null) (fromMachines ++ fromClusterTiles))
+        map
+          (e: {
+            name = e.title;
+            inherit (e) url family category;
+            icon = (resolveIcon e.icon).url;
+          })
+          (
+            lib.filter (e: e.family != null) (
+              fromMachines ++ fromClusterTiles ++ lib.attrValues config.glance.familyTiles
+            )
+          )
         ++ lib.concatMap (
           app:
           map
             (ingress: {
-              inherit (ingress.glance) name family;
+              inherit (ingress.glance) name family category;
               url = if ingress.glance.url != null then ingress.glance.url else "https://${ingress.host}";
               icon = (resolveIcon ingress.glance.icon).url;
             })
@@ -523,6 +529,13 @@
           type = lib.types.attrsOf (import ../../../../../rites/_dashboard-entry.nix { inherit lib; });
           default = { };
           description = "Cluster services drawn as tiles on the Glance Services page.";
+        };
+        # For an app whose chart makes its Ingress, so that `ingresses.<name>.glance.family`
+        # is not there to set (Karakeep).
+        options.glance.familyTiles = lib.mkOption {
+          type = lib.types.attrsOf (import ../../../../../rites/_dashboard-entry.nix { inherit lib; });
+          default = { };
+          description = "Cluster services shown on the family page only; each sets `family`.";
         };
       }
     )

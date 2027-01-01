@@ -16,6 +16,15 @@
       pve2Pool = import ../../_pve2-pool.nix;
     in
     {
+      # The chart makes the Ingress, so the family page gets its tile from here.
+      glance.familyTiles.karakeep = {
+        category = "productivity";
+        description = "Bookmark Management";
+        family = "Save links and read them later";
+        url = "https://karakeep.${domain}";
+        icon = "di:karakeep";
+      };
+
       applications.karakeep = {
         inherit namespace;
         createNamespace = true;

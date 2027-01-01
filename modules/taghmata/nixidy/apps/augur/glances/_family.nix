@@ -4,9 +4,40 @@
 #
 # An app is on it when its dashboard entry (modules/rites/_dashboard-entry.nix) or its
 # Ingress's `glance` sets `family`, the line under its name. No status is shown.
+# The tiles are grouped by the app's own dashboard category, under a title the
+# family would use.
 { lib, tiles }:
 let
   esc = lib.escapeXML;
+
+  # In page order. The ids are those of ./_config/services.nix.
+  categories = [
+    {
+      id = "productivity";
+      title = "Everyday";
+    }
+    {
+      id = "media";
+      title = "Watch, listen and look back";
+    }
+    {
+      id = "yarr";
+      title = "Find something new";
+    }
+    {
+      id = "utils";
+      title = "Tools";
+    }
+  ];
+  byCategory = lib.groupBy (t: t.category) tiles;
+  # A tile of any other category would silently not show.
+  unknown = lib.subtractLists (map (c: c.id) categories) (lib.attrNames byCategory);
+
+  section = c: ''
+    <h2 class="family-heading">${esc c.title}</h2>
+    <div class="family-grid">
+    ${lib.concatMapStrings tile byCategory.${c.id}}</div>
+  '';
 
   tile = t: ''
     <a class="family-tile" href="${esc t.url}">
@@ -16,6 +47,8 @@ let
     </a>
   '';
 in
+assert lib.assertMsg (unknown == [ ])
+  "family page: no title for category ${lib.concatStringsSep ", " unknown} (apps/augur/glances/_family.nix)";
 {
   server.proxied = true;
 
@@ -39,6 +72,8 @@ in
               type = "html";
               source = ''
                 <style>
+                  .family-heading { margin: 3.2rem 0 1.4rem; font-size: 1.8rem; font-weight: 500; color: var(--color-text-highlight); }
+                  .family-heading:first-of-type { margin-top: 0; }
                   .family-grid { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
                   .family-tile { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 2.6rem 1.6rem; text-align: center; border: 1px solid var(--color-widget-content-border); border-radius: var(--border-radius); background: var(--color-widget-background); }
                   .family-tile:hover, .family-tile:focus-visible { border-color: var(--color-primary); }
@@ -51,8 +86,7 @@ in
                     .mobile-navigation { display: none; }
                   }
                 </style>
-                <div class="family-grid">
-                ${lib.concatMapStrings tile tiles}</div>
+                ${lib.concatMapStrings section (lib.filter (c: byCategory ? ${c.id}) categories)}
               '';
             }
           ];
