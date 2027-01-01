@@ -10,6 +10,11 @@
 {
   personal = {
     index = 1;
+    # Trial (HOM-216): phalanx only. The phone comes later, over Pangolin.
+    orca = {
+      enable = true;
+      clients = [ (import ../cartographa/_chart.nix).hosts.phalanx.ip ];
+    };
     # As set in the trial (read live 2026-12-09), so the first boot changes
     # nothing: provider.selected "claude,codex"; manjo, class B, the
     # chosen default.

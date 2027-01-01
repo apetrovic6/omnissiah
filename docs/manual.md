@@ -3033,6 +3033,48 @@ relaunch with the rules in their CLAUDE.md. Then, as `rig`:
    own lines).
 6. The first pull request a seat opens has its title and description.
 
+### Orca (HOM-216)
+
+[Orca](https://github.com/stablyai/orca) runs coding agents and named "bots" (agents
+with their own instructions, memory and schedules). Trial since 2027-01-01, to see if
+it works as a small software factory. Its server runs in the `rig-personal` microVM
+("OpenRig" above) as the user `orca`; the desktop app on phalanx connects to it.
+
+| Part | Where |
+| --- | --- |
+| Server | `modules/rites/_openrig/orca.nix`, on per instance with `orca.enable` in `_openrig-instances.nix` |
+| Network | stygies:6768, forwarded to the guest for `orca.clients` only (phalanx) |
+| Desktop app | `nix run .#orca-app` on phalanx (`modules/rites/orca-client.nix`) |
+| Bot texts | `modules/rites/_openrig/orca-bots/`, in the guest as `/etc/orca-bots/` |
+
+- **Own user:** Orca writes hooks into the Claude, Codex and Gemini settings of the user
+  it runs as. In the guest that is `orca`, not OpenRig's `rig`. On phalanx `orca-app`
+  has its own home, `~/.local/share/orca-app`, so your own agents stay untouched. Don't
+  start Orca there any other way, such as from `nix shell`.
+- **Shared with OpenRig:** the VM's memory, the forge account `rig-personal` (it can't
+  merge or push branches) and the Claude token.
+- **Not declared:** the bots themselves, pairings and Codex's login. They live in
+  `/home/orca` in the guest, which has no backup.
+- **No Orca account.** Don't sign in to one: Slack, GitHub, Linear, webhooks and the
+  phone relay all go through Orca's cloud. Telemetry is off.
+
+**Set up,** after deploying stygies:
+
+1. Restart the VM when no OpenRig agent is working (deploys don't):
+   `ssh root@stygies systemctl restart microvm@rig-personal`.
+2. Codex only: `ssh -t -J root@stygies orca@10.98.1.2 codex login --device-auth`.
+3. Pair: `ssh -J root@stygies orca@10.98.1.2 orca-ide pair --address 192.168.1.248`
+   prints an `orca://pair` link. It is a password. In `orca-app`: Settings, Remote
+   Orca Servers, Add Server.
+4. Clone a repository in the guest as `orca`, over SSH from the forge.
+5. Create the bots on that server and paste their texts from `/etc/orca-bots/`.
+
+**Check:** `journalctl -u orca-server` in the guest. **Remove a paired device:**
+`orca-ide pair devices`, then `orca-ide pair revoke <id>`, as `orca`. **Upgrade:** it
+moves with the flake's llm-agents; the app and server should stay on one version.
+**Remove it all:** set `orca.enable = false`, delete `orca-client.nix`, deploy, restart
+the VM, then delete `/home/orca` there and `~/.local/share/orca-app` on phalanx.
+
 ## Cluster applications
 
 The applications on taghmata are under `modules/taghmata/nixidy/apps`. Each is

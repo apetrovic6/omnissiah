@@ -60,6 +60,13 @@
       taps = lib.concatMapStringsSep ", " (i: ''"${tap i}"'') (lib.attrValues cfg.instances);
       subnets = lib.concatMapStringsSep ", " (i: "${subnet i}.0/24") (lib.attrValues cfg.instances);
       resolvers = lib.concatStringsSep ", " lan.resolvers;
+      orcaInstances = lib.filter (i: i.orca.enable) (lib.attrValues cfg.instances);
+      # One rule per instance that runs Orca; `rule` gets its clients, guest and port.
+      orcaRules =
+        rule:
+        lib.concatMapStrings (
+          i: rule (lib.concatStringsSep ", " i.orca.clients) "${subnet i}.2" (toString i.orca.port) + "\n"
+        ) orcaInstances;
 
       guest =
         name: instance:
@@ -72,6 +79,10 @@
           # Every instance `openrig.*` option as it is, and who the agents
           # are on the forge (the rules text and the `fj` login).
           services.imperium.openrigGuest = instance.openrig // {
+            orca = {
+              inherit (instance.orca) enable port;
+              pairingAddress = hosts.${hostConfig.networking.hostName}.ip;
+            };
             identity = {
               account = account name;
               forgeHost = forge.host;
@@ -265,6 +276,9 @@
           users.mutableUsers = false;
           users.users.root.openssh.authorizedKeys.keys = instance.authorizedKeys;
           users.users.rig.openssh.authorizedKeys.keys = instance.authorizedKeys;
+          users.users.orca = lib.mkIf instance.orca.enable {
+            openssh.authorizedKeys.keys = instance.authorizedKeys;
+          };
 
           nix.settings = {
             experimental-features = [
@@ -343,6 +357,19 @@
               # culture, mcpServers, allowances, seatTools, devenv: handed to
               # the guest as they are.
               // import ./_openrig/options.nix { inherit lib pkgs; };
+              orca = {
+                enable = lib.mkEnableOption "Orca's server in this guest (docs/manual.md \"Orca (HOM-216)\")";
+                port = mkOption {
+                  type = types.port;
+                  default = 6768;
+                  description = "Its port, in the guest and on this host. Unique per host.";
+                };
+                clients = mkOption {
+                  type = types.nonEmptyListOf types.str;
+                  example = [ "192.168.1.46" ];
+                  description = "The LAN addresses that may reach it; nobody else can.";
+                };
+              };
               authorizedKeys = mkOption {
                 type = types.listOf types.str;
                 default = config.users.users.root.openssh.authorizedKeys.keys;
@@ -370,6 +397,14 @@
                 in
                 lib.length indexes == lib.length (lib.unique indexes);
               message = "services.imperium.openrig: instance indexes must be unique.";
+            }
+            {
+              assertion =
+                let
+                  ports = map (i: i.orca.port) orcaInstances;
+                in
+                lib.length ports == lib.length (lib.unique ports);
+              message = "services.imperium.openrig: Orca ports must be unique.";
             }
             {
               assertion = forgeHostKey != null;
@@ -502,7 +537,11 @@
                 iifname { ${taps} } ct state { established, related } accept
                 oifname { ${taps} } ct state { established, related } accept
                 iifname { ${taps} } jump guest_egress
-                # Nothing opens a connection into a guest.
+                ${orcaRules (
+                  c: g: p:
+                  "ip saddr { ${c} } ip daddr ${g} tcp dport ${p} accept"
+                )}
+                # Nothing else opens a connection into a guest.
                 oifname { ${taps} } counter drop
               }
 
@@ -514,6 +553,17 @@
                 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } counter drop
                 meta nfproto ipv6 counter drop
                 accept
+              }
+
+              # Orca's server, for its clients only.
+              chain prerouting {
+                type nat hook prerouting priority dstnat; policy accept;
+                ${orcaRules (
+                  c: g: p:
+                  "ip saddr { ${c} } ip daddr ${
+                    hosts.${config.networking.hostName}.ip
+                  } tcp dport ${p} dnat ip to ${g}:${p}"
+                )}
               }
 
               chain postrouting {

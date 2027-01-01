@@ -289,8 +289,10 @@ let
       pkgs.coreutils
     ];
     text = ''
-      if [ ! -s ${forgejoToken} ]; then
-        echo "rig-fj-login: no Forgejo token in ${forgejoToken}; fj left as it is"
+      # orca.nix runs it as another user, with its own copy.
+      tokenFile=''${RIG_FORGEJO_TOKEN_FILE:-${forgejoToken}}
+      if [ ! -s "$tokenFile" ]; then
+        echo "rig-fj-login: no Forgejo token in $tokenFile; fj left as it is"
         exit 0
       fi
       umask 077
@@ -301,7 +303,7 @@ let
       if [ -s "$keys" ] && jq -e 'type == "object"' "$keys" > /dev/null 2>&1; then
         old=$(cat "$keys")
       fi
-      jq --rawfile token ${forgejoToken} \
+      jq --rawfile token "$tokenFile" \
         --arg host ${lib.escapeShellArg forgeHost} --arg ssh ${lib.escapeShellArg sshAlias} '
         .hosts = ((.hosts // {}) + {($host): {type: "Application", token: ($token | rtrimstr("\n"))}})
         | .aliases = ((.aliases // {}) + (if $ssh == "" then {} else {($ssh): $host} end))
@@ -920,7 +922,58 @@ let
   };
 in
 {
+  imports = [
+    (import ./orca.nix {
+      inherit (llm) orca;
+      inherit claudeEnv forgejoToken fjLogin;
+      # Without the part about OpenRig's seats.
+      rules = lib.head (
+        lib.splitString "\n## Seats" (
+          import ./rules.nix { inherit lib; } {
+            host = cfg.identity.forgeHost;
+            inherit (cfg.identity) account;
+            inherit (cfg.forgejo) integrationRef;
+            fjLogin = cfg.forgejo.cli;
+          }
+        )
+      );
+      tools = [
+        llm.claude-code
+        llm.codex
+        pkgs.git
+        pkgs.openssh
+        pkgs.nodejs_22
+        pkgs.ripgrep
+        pkgs.fd
+        pkgs.curl
+        prOpen
+        prUpdate
+        prEdit
+      ]
+      ++ cfg.seatTools
+      ++ lib.optional cfg.devenv pkgs.devenv;
+    })
+  ];
+
   options.services.imperium.openrigGuest = {
+    # Set by openrig.nix from the instance's `orca`.
+    orca = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Orca's server next to OpenRig, as the user `orca` (orca.nix).";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 6768;
+        description = "The port it listens on.";
+      };
+      pairingAddress = mkOption {
+        type = types.str;
+        default = "127.0.0.1";
+        description = "The address pairing links name.";
+      };
+    };
     package = mkOption {
       type = types.package;
       default = self.packages.${system}.openrig;
