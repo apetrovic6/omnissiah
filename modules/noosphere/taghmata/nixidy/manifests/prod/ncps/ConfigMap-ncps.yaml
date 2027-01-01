@@ -7,7 +7,7 @@ data:
         enabled: true
 
     cache:
-      hostname: "ncps.noosphere.uk"
+      hostname: "ncps.noosphere.uk-1"
       max-size: "500G"
       download:
         poll-timeout: "30s"

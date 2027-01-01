@@ -200,7 +200,14 @@
                 }
               ];
 
-              hostname = "ncps.${domain}";
+              # The signing key's name, `ncps.${domain}-1`, not the host name. ncps drops
+              # its own old signature from an upload by comparing that name with this
+              # one; when they differ it adds the same signature twice, and Postgres
+              # refuses the narinfo ("cannot affect row a second time", HTTP 500).
+              # Nothing else uses this value: clients use the Ingress host.
+              hostname = lib.head (
+                lib.splitString ":" (builtins.readFile (vars.shared "ncps-signing-key" "ncps-signing-key.pub"))
+              );
               server.addr = ":8501";
               # Trusted CI slots push their builds here from a post-build-hook
               # (modules/rites/_forgejo-ephemeral-trusted.nix).
