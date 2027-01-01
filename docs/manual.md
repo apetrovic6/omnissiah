@@ -8464,6 +8464,31 @@ first:
 6. Dispatch rust-app-template's `advisories` workflow and check that its
    pull request step authenticates (it fails naming the token if not).
 
+##### Advisory bot for auspex
+
+`manjo/auspex` on forge.noosphere.uk has an **advisory-bot** of its own there
+(`_tofunix/scriptorium/auspex-advisory-bot.nix`, auspex ADR 0023): the account,
+read on auspex, a fork, and a token (`write:repository`, `read:user`) written to
+auspex's `ADVISORY_PR_TOKEN` secret. Nothing exists until the var does. Setup:
+
+1. See whether auspex already has a secret `ADVISORY_PR_TOKEN` (**Settings →
+   Actions → Secrets**). Applying replaces its value. Find out whose token it was
+   and revoke that one afterwards.
+2. `clan vars generate terra --generator tofunix-advisory-bot-noosphere-password`,
+   then push.
+3. `nix run .#tofunix -- apply -target=gitea_user.advisory_bot_noosphere`: the
+   provider logs in as the bot, so the account must exist before a full plan.
+4. `nix run .#tofunix -- plan`, then apply: a collaborator, a fork, a token and a
+   secret are created.
+5. Check that `https://forge.noosphere.uk/advisory-bot/auspex` has no Actions tab.
+   If it has, turn Actions off in the fork's settings, signed in as the bot.
+6. Dispatch auspex's `advisories` workflow. The token is used only when there is a
+   fix to propose, so a green run without one doesn't prove it works.
+
+The bot's pull requests wait for **Approve** before CI runs. The token has no
+expiry (the API offers none); rotate it with `nix run .#tofunix -- apply
+-replace=gitea_token.advisory-bot-auspex`.
+
 #### Renovate
 
 [Renovate](https://docs.renovatebot.com/) runs on ryza

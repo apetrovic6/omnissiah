@@ -62,6 +62,13 @@ in
           random.password = "-hex 16";
           data.password = "$password";
         };
+        # advisory-bot's password on forge.noosphere.uk, as for its namesake above,
+        # for auspex (_tofunix/scriptorium/auspex-advisory-bot.nix).
+        tofunix-advisory-bot-noosphere-password = {
+          recipient = ownerAgePq;
+          random.password = "-hex 16";
+          data.password = "$password";
+        };
         tofunix-hermes-noosphere-forks = {
           recipient = ownerAgePq;
           prompts.forgejo-token.description = "Operator-only noosphere PAT belonging to hermes (all repositories, write:repository, read:organization, read:user)";
