@@ -404,6 +404,10 @@
                     metallb.io/allow-shared-ip: "noosphere"
                     metallb.io/loadBalancerIPs: "${cartographa.vips.traefik}"
 
+                # HOM-77: every web app is reached through it. The DaemonSet
+                # rolls one node at a time.
+                priorityClassName: platform-critical
+
                 # BestEffort before HOM-52. Traefik is on the ncps data path
                 # (Garage -> ncps -> Traefik), so the CPU request is above p95
                 # for weight under contention. 14 days per pod: CPU p95 0.055,
