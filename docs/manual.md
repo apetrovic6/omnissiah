@@ -4694,6 +4694,8 @@ runs next to Memos for now. `apps/cogitator/anchor`, namespace `anchor`,
   node is lost, restore from the bucket. Attachments and the key that signs the
   login tokens are on the `anchor-data` Longhorn claim (daily snapshot and NAS
   backup). The weekly restore tests don't cover it yet.
+- **Backup key:** minted by the operator, and fenced against deletion ("Garage
+  keys").
 - **supervisord.conf:** ours, so the pod runs unprivileged. Anchor 0.19 drops
   supervisord: delete the file and its mount with that upgrade.
 - **AI access (MCP):** off.
@@ -4705,8 +4707,6 @@ runs next to Memos for now. `apps/cogitator/anchor`, namespace `anchor`,
    then the login fails at Pocket ID.
 3. Log in yourself, before telling anybody else.
 4. In the phone app, enter `https://anchor.noosphere.uk` as the server.
-5. Record the backup key's ID (`accessKeyId`) in the app, for the deletion fence
-   ("Garage keys").
 
 **Upgrade:** Renovate proposes new versions. The database migrates at start, so
 going back needs a restore to the time before.
