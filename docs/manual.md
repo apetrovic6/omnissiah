@@ -3038,8 +3038,8 @@ plus `longhorn-critical` from Longhorn and `best-effort-apps` from `descheduler`
 - Default (unset, `0`): stateful user apps.
 - `best-effort-apps` (`-100`, `Never`): Tier A `lucius` apps, the `yarr` media
   stack and its Exportarr exporters, and expendable web apps (glance, searxng,
-  tautulli, excalidraw, moodist, the pilot canary, the Kanidm pilot and its
-  operator, Garage block census); evicted first under node memory pressure.
+  tautulli, excalidraw, moodist, the pilot canary, Garage block
+  census); evicted first under node memory pressure.
 
 The descheduler's `DefaultEvictor.priorityThreshold` is `platform-critical`
 (HOM-77): only pods strictly below `1000000` are evictable, so
@@ -13191,8 +13191,8 @@ at the checkout root (`apps=modules/noosphere/taghmata/nixidy/manifests/prod/app
 3. **Wave 2 — `descheduler`, networking, TLS, storage provisioners, CRDs, and
    `observability` namespace** (needs Wave 1):
    - Apply `descheduler` first (`platform` PriorityClass from Wave 1; it owns
-     `best-effort-apps`, which `garage-operator`, `prometheus-grafana`,
-     `kaniop`, and user apps require):
+     `best-effort-apps`, which `garage-operator`, `prometheus-grafana`, and
+     user apps require):
      ```sh
      $K apply -f "$apps/Application-descheduler.yaml"
      $K get priorityclass best-effort-apps
@@ -13214,7 +13214,6 @@ at the checkout root (`apps=modules/noosphere/taghmata/nixidy/manifests/prod/app
        -f "$apps/Application-csi-driver-nfs.yaml" \
        -f "$apps/Application-longhorn.yaml" \
        -f "$apps/Application-victoria-metrics-crds.yaml" \
-       -f "$apps/Application-kaniop-crds.yaml" \
        -f "$apps/Application-prometheus-grafana.yaml"
      ```
      `cert-manager` and `longhorn` ship CRDs, webhooks, and CRs in the same
@@ -13251,7 +13250,6 @@ at the checkout root (`apps=modules/noosphere/taghmata/nixidy/manifests/prod/app
        -f "$apps/Application-redis-operator.yaml" \
        -f "$apps/Application-reloader.yaml" \
        -f "$apps/Application-victoria-metrics-operator.yaml" \
-       -f "$apps/Application-kaniop.yaml" \
        -f "$apps/Application-metrics-server.yaml"
      ```
      Re-sync `garage-operator` once `deploy/garage-operator` is Ready if its

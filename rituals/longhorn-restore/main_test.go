@@ -841,25 +841,6 @@ spec:
             storage: 10Gi
         storageClassName: longhorn
 `,
-		"Kanidm-idm.yaml": `apiVersion: kaniop.rs/v1beta1
-kind: Kanidm
-metadata:
-  name: idm
-  namespace: kanidm
-spec:
-  replicaGroups:
-    - name: main
-      replicas: 1
-  storage:
-    volumeClaimTemplate:
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        resources:
-          requests:
-            storage: 1Gi
-        storageClassName: longhorn
-`,
 		"PersistentVolumeClaim-nfs.yaml": `apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -893,7 +874,6 @@ spec:
 		{"yarr/bazarr-pvc", "ReadWriteMany", "longhorn"},
 		{"karakeep/karakeep-meilisearch", "ReadWriteOnce", "longhorn"},
 		{"obsidian/database-storage-obsidian-couchdb-0", "ReadWriteOnce", "longhorn"},
-		{"kanidm/kanidm-data-idm-main-0", "ReadWriteOnce", "longhorn"},
 	} {
 		p, ok := got[want.key]
 		if !ok {
@@ -932,17 +912,13 @@ spec:
 			"bytestash/bytestash-data",
 			"figcraft/figcraft-data",
 			"forgejo/gitea-shared-storage",
-			"harbor/data-harbor-redis-0",
-			"harbor/data-harbor-trivy-0",
-			"harbor/harbor-jobservice",
-			"kanidm/kanidm-data-idm-main-0",
 			"karakeep/data-karakeep-0",
 			"karakeep/karakeep-meilisearch",
 			"memos/memos-data",
 			"obsidian/database-storage-obsidian-couchdb-0",
-			"tautulli/tautulli-config",
 			"yarr/aurral-config",
 			"yarr/sabnzbd-config",
+			"yarr/tautulli-config",
 		} {
 			p, ok := realPVCs[rwo]
 			if !ok {

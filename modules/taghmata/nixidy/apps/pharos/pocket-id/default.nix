@@ -153,7 +153,7 @@ in
         # and only the replicas reach each other's cluster port. Ingress
         # only: egress stays open for Postgres, the upgrade tool and FIDO
         # metadata downloads. Kubelet probes come from the node, which Calico
-        # lets through, as for kanidm's policy of the same shape.
+        # lets through.
         resources.networkPolicies.pocket-id.spec =
           let
             pocketIdPods.matchLabels = {

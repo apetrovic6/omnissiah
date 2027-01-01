@@ -12,7 +12,7 @@ let
   };
 
   # The pod network: RKE2's default cluster-cidr (rke2/server.nix sets none),
-  # the range Kanidm and figcraft also trust for X-Forwarded-For. SABnzbd
+  # the range figcraft also trusts for X-Forwarded-For. SABnzbd
   # listens on ::, so Traefik arrives as ::ffff:10.42.x.x; it adds that
   # IPv4-mapped form of each entry itself.
   podCidr = "10.42.0.0/16";

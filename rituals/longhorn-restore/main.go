@@ -366,8 +366,8 @@ func fetchClusterState(ctx context.Context, runner kubectlRunner, targetName str
 }
 
 // loadManifestPVCs reads rendered nixidy manifests in dir and returns every
-// Longhorn PersistentVolumeClaim (standalone PVC, StatefulSet
-// volumeClaimTemplates, and Kanidm CR) keyed by "namespace/name".
+// Longhorn PersistentVolumeClaim (standalone PVC and StatefulSet
+// volumeClaimTemplates) keyed by "namespace/name".
 func loadManifestPVCs(dir string) (map[string]manifestPVC, error) {
 	result := make(map[string]manifestPVC)
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
@@ -408,7 +408,7 @@ func isLonghornStorageClass(sc string) bool {
 }
 
 // parseManifestYAML parses single- or multi-document nixidy-rendered YAML for
-// PersistentVolumeClaim, StatefulSet, and Kanidm resources using stdlib only.
+// PersistentVolumeClaim and StatefulSet resources using stdlib only.
 func parseManifestYAML(content string) []manifestPVC {
 	docs := splitYAMLDocs(content)
 	var out []manifestPVC
@@ -422,8 +422,6 @@ func parseManifestYAML(content string) []manifestPVC {
 			}
 		case "StatefulSet":
 			out = append(out, parseStatefulSetPVCs(lines)...)
-		case "Kanidm":
-			out = append(out, parseKanidmPVCs(lines)...)
 		}
 	}
 	return out
@@ -637,56 +635,6 @@ func parseStatefulSetPVCs(lines []yamlLine) []manifestPVC {
 			out = append(out, manifestPVC{
 				Namespace:        ns,
 				Name:             fmt.Sprintf("%s-%s-%d", tplName, stsName, i),
-				AccessModes:      am,
-				StorageClassName: sc,
-				StorageRequest:   req,
-			})
-		}
-	}
-	return out
-}
-
-func parseKanidmPVCs(lines []yamlLine) []manifestPVC {
-	meta := childBlock(lines, 0, "metadata")
-	spec := childBlock(lines, 0, "spec")
-	if len(meta) == 0 || len(spec) == 0 {
-		return nil
-	}
-	ns := scalarAt(meta, meta[0].indent, "namespace")
-	crName := scalarAt(meta, meta[0].indent, "name")
-	specIndent := spec[0].indent
-
-	storageBlock := childBlock(spec, specIndent, "storage")
-	if len(storageBlock) == 0 {
-		return nil
-	}
-	vctBlock := childBlock(storageBlock, storageBlock[0].indent, "volumeClaimTemplate")
-	if len(vctBlock) == 0 {
-		return nil
-	}
-	vctSpec := childBlock(vctBlock, vctBlock[0].indent, "spec")
-	if len(vctSpec) == 0 {
-		return nil
-	}
-	am, sc, req := parsePVCSpecBlock(vctSpec)
-
-	groupsBlock := childBlock(spec, specIndent, "replicaGroups")
-	var out []manifestPVC
-	for _, item := range listItems(groupsBlock) {
-		gName := scalarAt(item, 0, "name")
-		if gName == "" {
-			continue
-		}
-		replicas := 1
-		if rStr := scalarAt(item, 0, "replicas"); rStr != "" {
-			if n, err := strconv.Atoi(rStr); err == nil && n > 0 {
-				replicas = n
-			}
-		}
-		for i := 0; i < replicas; i++ {
-			out = append(out, manifestPVC{
-				Namespace:        ns,
-				Name:             fmt.Sprintf("kanidm-data-%s-%s-%d", crName, gName, i),
 				AccessModes:      am,
 				StorageClassName: sc,
 				StorageRequest:   req,
