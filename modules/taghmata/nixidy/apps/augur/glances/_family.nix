@@ -4,39 +4,55 @@
 #
 # An app is on it when its dashboard entry (modules/rites/_dashboard-entry.nix) or its
 # Ingress's `glance` sets `family`, the line under its name. No status is shown.
-# The tiles are grouped by the app's own dashboard category, under a title the
-# family would use.
+# The tiles are grouped by the app's own dashboard category.
 { lib, tiles }:
 let
   esc = lib.escapeXML;
 
-  # In page order. The ids are those of ./_config/services.nix.
+  # In page order. `ids` are those of ./_config/services.nix; `first` names the
+  # tiles that lead their category, the rest follow by name.
   categories = [
     {
-      id = "productivity";
-      title = "Everyday";
+      title = "Media";
+      ids = [
+        "media"
+        "yarr"
+      ];
+      # What people come here for most.
+      first = [
+        "Plex"
+        "Seerr"
+        "Audiobookshelf"
+      ];
     }
     {
-      id = "media";
-      title = "Watch, listen and look back";
+      title = "Productivity";
+      ids = [ "productivity" ];
+      first = [ ];
     }
     {
-      id = "yarr";
-      title = "Find something new";
-    }
-    {
-      id = "utils";
-      title = "Tools";
+      title = "Misc";
+      ids = [ "utils" ];
+      first = [ ];
     }
   ];
-  byCategory = lib.groupBy (t: t.category) tiles;
-  # A tile of any other category would silently not show.
-  unknown = lib.subtractLists (map (c: c.id) categories) (lib.attrNames byCategory);
+  # A tile of any other category would silently not show, and a renamed app would
+  # silently lose its place.
+  unknown = lib.subtractLists (lib.concatMap (c: c.ids) categories) (map (t: t.category) tiles);
+  misplaced = lib.subtractLists (map (t: t.name) tiles) (lib.concatMap (c: c.first) categories);
+
+  tilesOf =
+    c:
+    let
+      mine = lib.filter (t: lib.elem t.category c.ids) tiles;
+    in
+    lib.concatMap (n: lib.filter (t: t.name == n) mine) c.first
+    ++ lib.filter (t: !lib.elem t.name c.first) mine;
 
   section = c: ''
     <h2 class="family-heading">${esc c.title}</h2>
     <div class="family-grid">
-    ${lib.concatMapStrings tile byCategory.${c.id}}</div>
+    ${lib.concatMapStrings tile (tilesOf c)}</div>
   '';
 
   tile = t: ''
@@ -47,6 +63,8 @@ let
     </a>
   '';
 in
+assert lib.assertMsg (misplaced == [ ])
+  "family page: no tile named ${lib.concatStringsSep ", " misplaced} (apps/augur/glances/_family.nix)";
 assert lib.assertMsg (unknown == [ ])
   "family page: no title for category ${lib.concatStringsSep ", " unknown} (apps/augur/glances/_family.nix)";
 {
@@ -86,7 +104,7 @@ assert lib.assertMsg (unknown == [ ])
                     .mobile-navigation { display: none; }
                   }
                 </style>
-                ${lib.concatMapStrings section (lib.filter (c: byCategory ? ${c.id}) categories)}
+                ${lib.concatMapStrings section (lib.filter (c: tilesOf c != [ ]) categories)}
               '';
             }
           ];
