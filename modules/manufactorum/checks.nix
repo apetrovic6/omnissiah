@@ -739,6 +739,7 @@
           };
           data-disk = import ../rites/_data-disk-test.nix { inherit pkgs; };
           garage-meta-stage = import ../rites/_garage-meta-stage-test.nix { inherit pkgs; };
+          longhorn-offsite-stage = import ../rites/_longhorn-offsite-stage-test.nix { inherit pkgs; };
           # Also: the slot traffic limits (tc on the tap, both ways) and
           # forgejo.slice's CPU weight on every slot host (2026-11-30 incident).
           forgejo-ephemeral-node-firewall = import ../rites/_forgejo-ephemeral-node-firewall-test.nix {
@@ -2639,6 +2640,87 @@
                               summary: "terra has never reported an archived garage-backup metadata snapshot"
                               description: "terra is in cartographa backup.garageMetadataHosts, but the cluster node exporter has no garage_metadata_backup_snapshot_timestamp_seconds for it: the module is not deployed there, no borg run has succeeded since, staging has never succeeded (see GarageMetadataSnapshotInvalid), or the textfile directory is not read. `journalctl -u borgbackup-job-nas` and `ls -l /mnt/storage/garage-metadata-backup-staging/current` on terra. See docs/manual.md \"Garage-backup metadata restore (HOM-251)\"."
               '';
+              # vm-backups' off-site app volumes, on the same clock (946684800).
+              longhornOffsiteUnittest = pkgs.writeText "vm-longhorn-offsite-unittest.yaml" ''
+                evaluation_interval: 1m
+                rule_files:
+                  - rules/VMRule-vm-backups.yaml
+                tests:
+                  - interval: 1m
+                    input_series:
+                      # 1 h old at t=0, so 28 h at the end: quiet.
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="adventurelog/adventurelog-data"}'
+                        values: '946681200+0x1650'
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="anchor/anchor-data"}'
+                        values: '946681200+0x1650'
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="karakeep/data-karakeep-0"}'
+                        values: '946681200+0x1650'
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="kitchenowl/kitchenowl-data"}'
+                        values: '946681200+0x1650'
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="memos/memos-data"}'
+                        values: '946681200+0x1650'
+                      # 49 h old at t=0.
+                      - series: 'longhorn_offsite_backup_timestamp_seconds{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="forgejo/gitea-shared-storage"}'
+                        values: '946508400+0x1650'
+                      # obsidian has never been archived; newapp is in neither list.
+                      - series: 'longhorn_offsite_unclassified{job="node-exporter",node="terra",instance="192.168.1.138:9100",volume="newapp/files"}'
+                        values: '1+0x1650'
+                    alert_rule_test:
+                      - eval_time: 20m
+                        alertname: LonghornOffsiteBackupStale
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: LonghornOffsiteBackupStale
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              volume: forgejo/gitea-shared-storage
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "LonghornOffsiteBackupStale"}"
+                              summary: "The off-site copy of forgejo/gitea-shared-storage is more than 48 hours old"
+                              description: "The Longhorn backup of forgejo/gitea-shared-storage in terra's last successful borg archive is more than 48 hours old. Either Longhorn stopped backing it up, the copy from the NAS fails, or borg has not succeeded since (BorgBackupFailed). `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md \"App volumes off-site\"."
+                      - eval_time: 30m
+                        alertname: LonghornOffsiteVolumeUnclassified
+                        exp_alerts: []
+                      - eval_time: 2h
+                        alertname: LonghornOffsiteVolumeUnclassified
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: 192.168.1.138:9100
+                              volume: newapp/files
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "LonghornOffsiteVolumeUnclassified"}"
+                              summary: "newapp/files is not copied off-site, and nobody decided that"
+                              description: "The volume newapp/files has Longhorn backups on the NAS but is in neither list of backup.longhornOffsite (modules/cartographa/_chart.nix). Add it to include or skip and deploy terra. See docs/manual.md \"App volumes off-site\"."
+                      - eval_time: 25h
+                        alertname: LonghornOffsiteBackupMissing
+                        exp_alerts: []
+                      - eval_time: 27h
+                        alertname: LonghornOffsiteBackupMissing
+                        exp_alerts:
+                          - exp_labels:
+                              job: node-exporter
+                              node: terra
+                              instance: terra
+                              volume: obsidian/database-storage-obsidian-couchdb-0
+                              severity: warning
+                              notify: phone
+                              alert_source: vmalert
+                            exp_annotations:
+                              runbook_url: "${runbooks.urlFor "vm-backups" "LonghornOffsiteBackupMissing"}"
+                              summary: "obsidian/database-storage-obsidian-couchdb-0 has never been copied off-site"
+                              description: "obsidian/database-storage-obsidian-couchdb-0 is in backup.longhornOffsite.include, but terra reports no archived Longhorn backup of it: terra is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on terra names it. See docs/manual.md \"App volumes off-site\"."
+              '';
               # vm-backups' cerberus PostgreSQL dump rules (HOM-249), evaluated on
               # vmalert-tool's fixed 2000-01-01T00:00:00Z clock (946684800).
               pgBackupUnittest = pkgs.writeText "vm-pg-backup-unittest.yaml" ''
@@ -4480,6 +4562,8 @@
                 vmalert-tool unittest --disableAlertgroupLabel --files=borg-repo-unittest.yaml
                 cp ${garageMetaUnittest} garage-meta-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=garage-meta-unittest.yaml
+                cp ${longhornOffsiteUnittest} longhorn-offsite-unittest.yaml
+                vmalert-tool unittest --disableAlertgroupLabel --files=longhorn-offsite-unittest.yaml
                 cp ${etcdAlertUnittest} etcd-alerts-unittest.yaml
                 vmalert-tool unittest --disableAlertgroupLabel --files=etcd-alerts-unittest.yaml
                 cp ${capacityUnittest} capacity-unittest.yaml

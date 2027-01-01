@@ -3,6 +3,8 @@
     self.nixosModules.taghmata-node
     # garage-backup's metadata snapshot into the borg job (HOM-251).
     self.nixosModules.garage-metadata-backup
+    # The chosen apps' Longhorn backups into the same job.
+    self.nixosModules.longhorn-offsite-backup
   ];
 
   # No kube-reserved yet: terra's pods' working set was 9.2-9.3 GiB with its

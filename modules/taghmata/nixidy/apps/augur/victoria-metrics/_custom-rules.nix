@@ -1304,6 +1304,56 @@ in
               }) garageHosts;
           }
         )
+        (
+          # The chosen apps' Longhorn backups, archived by one node's borg job
+          # (modules/taghmata/rke2/longhorn-offsite-backup.nix). The timestamp is
+          # the backup's own, and only moves when it was copied in full and the
+          # archive succeeded, so Stale covers every kind of failure.
+          let
+            inherit (cartographa.backup.longhornOffsite) host include;
+            section = "docs/manual.md \"App volumes off-site\"";
+          in
+          {
+            name = "backups.longhorn-offsite";
+            rules = [
+              {
+                alert = "LonghornOffsiteBackupStale";
+                # 48 h: the 02:00 UTC backup is archived around noon and replaced
+                # a day later, at up to 34 h. One missed run (46 h) does not page.
+                expr = "time() - longhorn_offsite_backup_timestamp_seconds{${rke2Job host}} > 48 * 3600";
+                "for" = "30m";
+                labels = phoneWarn;
+                annotations = {
+                  summary = "The off-site copy of {{ $labels.volume }} is more than 48 hours old";
+                  description = "The Longhorn backup of {{ $labels.volume }} in ${host}'s last successful borg archive is more than 48 hours old. Either Longhorn stopped backing it up, the copy from the NAS fails, or borg has not succeeded since (BorgBackupFailed). `journalctl -u borgbackup-job-nas | grep longhorn` on ${host} names it. See ${section}.";
+                };
+              }
+              {
+                alert = "LonghornOffsiteVolumeUnclassified";
+                expr = "longhorn_offsite_unclassified{${rke2Job host}} == 1";
+                "for" = "1h";
+                labels = phoneWarn;
+                annotations = {
+                  summary = "{{ $labels.volume }} is not copied off-site, and nobody decided that";
+                  description = "The volume {{ $labels.volume }} has Longhorn backups on the NAS but is in neither list of backup.longhornOffsite (modules/cartographa/_chart.nix). Add it to include or skip and deploy ${host}. See ${section}.";
+                };
+              }
+            ]
+            ++ map (volume: {
+              alert = "LonghornOffsiteBackupMissing";
+              expr = "absent(longhorn_offsite_backup_timestamp_seconds{${rke2Job host},volume=\"${volume}\"})";
+              # As BorgBackupMissing: the first run is up to 12 h after a deploy.
+              "for" = "26h";
+              labels = phoneWarn // {
+                instance = host;
+              };
+              annotations = {
+                summary = "${volume} has never been copied off-site";
+                description = "${volume} is in backup.longhornOffsite.include, but ${host} reports no archived Longhorn backup of it: ${host} is not deployed, the PVC has another name, Longhorn does not back it up, or the copy has never succeeded. `journalctl -u borgbackup-job-nas | grep longhorn` on ${host} names it. See ${section}.";
+              };
+            }) include;
+          }
+        )
         {
           name = "backups.koofr";
           rules = [
