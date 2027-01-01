@@ -50,6 +50,13 @@
         }
       ];
 
+      oidcSecretRef = name: key: {
+        inherit name;
+        valueFrom.secretKeyRef = {
+          name = "kaneo-oidc";
+          inherit key;
+        };
+      };
       s3SecretRef = key: {
         valueFrom.secretKeyRef = {
           name = s3Secret;
@@ -162,6 +169,26 @@
                 ({ name = "S3_ACCESS_KEY_ID"; } // s3SecretRef "MINIO_ACCESS_KEY_ID")
                 ({ name = "S3_SECRET_ACCESS_KEY"; } // s3SecretRef "MINIO_SECRET_ACCESS_KEY")
 
+                # Pocket ID, next to Kaneo's own accounts. tofu writes the Secret
+                # (_tofunix/pharos/clients.nix); until its first apply the new pod waits
+                # in CreateContainerConfigError and the old one keeps serving.
+                # An existing account is linked only if Kaneo has its email as verified
+                # (docs/manual.md "Kaneo on the cluster").
+                {
+                  name = "CUSTOM_OAUTH_NAME";
+                  value = "Pocket ID";
+                }
+                {
+                  name = "CUSTOM_OAUTH_DISCOVERY_URL";
+                  value = "https://id.${domain}/.well-known/openid-configuration";
+                }
+                {
+                  name = "CUSTOM_OAUTH_SCOPES";
+                  value = "openid,profile,email";
+                }
+                (oidcSecretRef "CUSTOM_OAUTH_CLIENT_ID" "client-id")
+                (oidcSecretRef "CUSTOM_OAUTH_CLIENT_SECRET" "client-secret")
+
                 # Anonymous sign-in is on by default upstream.
                 {
                   name = "DISABLE_GUEST_ACCESS";
@@ -207,7 +234,7 @@
             port
             ;
           tlsSecret = "kaneo-tls";
-          auth.native = "Kaneo's own accounts (Better Auth)";
+          auth.native = "Pocket ID, or Kaneo's own accounts (Better Auth)";
           glance = {
             name = "Kaneo";
             # dashboard-icons (di:) has no Kaneo; selfh.st does. glance-k8s

@@ -205,6 +205,15 @@ in
       secret.namespace = "kitchenowl";
     };
 
+    # Kaneo keeps its own accounts too.
+    kaneo = {
+      name = "Kaneo";
+      url = "https://kaneo.${domain}";
+      callbacks = [ "/api/auth/oauth2/callback/custom" ];
+      groups = [ "users" ];
+      secret.namespace = "kaneo";
+    };
+
     # Anchor's phone apps log in with the web app's client, so it is public (PKCE,
     # no secret). The second callback is theirs.
     anchor = {

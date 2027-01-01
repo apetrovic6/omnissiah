@@ -3335,6 +3335,15 @@ garage-main. The cluster's PostSync Job manages the serving origin's CORS
 policy. The old `https://kaneo.ugalabugala.org` still sends an uncached 307
 that preserves the path and query.
 
+**Login:** Pocket ID (group `users`) or a Kaneo password. Pocket ID signs in
+to an existing Kaneo account only if the emails match and that account's email
+is verified in Kaneo; Kaneo sends no mail here, so an older account may not be.
+
+**MCP clients** (Claude Code, Hermes) register themselves, and Kaneo 2.48 forgets
+a registration and its token after 30 days. Claude Code then fails with
+`invalid_client`: in `/mcp`, choose "Clear authentication" for kaneo, then
+"Authenticate".
+
 The user confirmed the migration on 2026-12-08. Before deploying Cerberus
 without the old container and nightly backup, take a final custom-format
 `pg_dump -Fc kaneo` as the local Postgres administrator onto
