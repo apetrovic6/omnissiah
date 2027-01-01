@@ -73,6 +73,22 @@ spec:
                 secretKeyRef:
                   key: MINIO_SECRET_ACCESS_KEY
                   name: kaneo-s3-secret-key
+            - name: CUSTOM_OAUTH_NAME
+              value: Pocket ID
+            - name: CUSTOM_OAUTH_DISCOVERY_URL
+              value: https://id.noosphere.uk/.well-known/openid-configuration
+            - name: CUSTOM_OAUTH_SCOPES
+              value: openid,profile,email
+            - name: CUSTOM_OAUTH_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: client-id
+                  name: kaneo-oidc
+            - name: CUSTOM_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client-secret
+                  name: kaneo-oidc
             - name: DISABLE_GUEST_ACCESS
               value: "true"
             - name: KANEO_ALLOW_PRIVATE_WEBHOOK_DESTINATIONS
