@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: site-probes
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/part-of: victoria-metrics
+  name: blackbox-exporter
+  namespace: observability
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: blackbox-exporter
+  template:
+    metadata:
+      annotations:
+        checksum/config: 41f8cdd075b8224e4e94d75ed7f6da8a0909684bb4aafb3824d7f70bd5aef5bd
+      labels:
+        app.kubernetes.io/component: site-probes
+        app.kubernetes.io/name: blackbox-exporter
+        app.kubernetes.io/part-of: victoria-metrics
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --config.file=/config/blackbox.yml
+          image: quay.io/prometheus/blackbox-exporter:v0.30.0@sha256:d3ba6493692667093eba46635d7ab4ea31bc462825572990faac0bb824bdbd95
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 2
+          name: blackbox-exporter
+          ports:
+            - containerPort: 9115
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            limits:
+              cpu: 200m
+              memory: 96Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /config
+              name: config
+              readOnly: true
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      priorityClassName: platform
+      securityContext:
+        runAsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: blackbox-exporter
+          name: config

@@ -1373,6 +1373,49 @@ so `up == 0` means the exporter pod is down **or** the app is unreachable.
   node-exporter or PVC alert covers; every app shares its free space. Clean up
   or grow the share before downloads fail.
 
+### Site probe alerts (HOM-72)
+
+A blackbox exporter (Deployment `blackbox-exporter` in `observability`) asks
+every site for a page every 30 seconds. A site is up when its certificate
+verifies and it answers 2xx, 3xx, 401 or 403. Redirects are not followed.
+Everything is in
+`modules/taghmata/nixidy/apps/augur/victoria-metrics/_probes.nix`:
+
+- `site-lan`: the host of every Ingress in the cluster, through the LAN's
+  Traefik. The list is derived, so a new Ingress is probed by itself. A host
+  that can't pass goes in `excluded`, with the reason; one that only answers on
+  another path goes in `paths`.
+- `site-public`: what the VPS serves to the internet, asked for at the VPS's
+  own address. Pangolin's public resources are not in this repo, so
+  `publicSites` is kept by hand: add a host there when you publish one.
+
+Sites that cerberus's Caddy serves (`*.ugalabugala.org`) are not probed. The
+probe runs at home, so it can't see a break between the internet and the VPS.
+
+- `SiteDown`: one site has failed for 5 minutes. Open it, then look at its
+  pods, Service and Ingress. To see what the probe sees:
+
+  ```sh
+  curl -sS -o /dev/null -w '%{http_code}\n' https://<site>/
+  ```
+- `SitesMostlyDown` (critical): over a quarter of the sites fail together.
+  Check Traefik (`kubectl --context taghmata-ro -n kube-system get pods -l app.kubernetes.io/name=rke2-traefik`),
+  its address 192.168.1.251, cluster DNS, and whether a node is down. While it
+  fires, `SiteDown` stays off the phone; Alertmanager lists the sites.
+- `PublicSiteDown`: the VPS doesn't serve a public site. If all of them are
+  listed, check our internet connection first, then the VPS. If only one is,
+  check its service: Pangolin for `ugalabugala.org`, Synapse for
+  `matrix.ugalabugala.org`.
+- `SiteCertificateExpiring` (under 14 days) and `SiteCertificateExpiresSoon`
+  (critical, under 3 days): the renewal is failing. For a cluster site, run
+  `kubectl --context taghmata-ro get certificate,certificaterequest -A` and
+  read the events of the one that isn't ready. For a site on the VPS, read
+  `journalctl -u traefik` on cypramundi. Once a certificate has expired, the
+  probe fails and `SiteDown` takes over.
+- `SiteProbesMissing`: some sites report no result for 10 minutes, so the
+  alerts above can't fire for them. Check the exporter's pod, then
+  `VMProbe site-lan` and `VMProbe site-public` in `observability`.
+
 ## End-of-life tracking (HOM-191)
 
 When a version we run reaches its end of life, it stops getting security fixes. The `vm-end-of-life` VMRule warns 90 days before that date and turns critical 30 days before. The dates come from [endoflife.date](https://endoflife.date). They are fetched by hand into a committed file, and the rules are rendered with fixed dates. Nothing in the cluster fetches anything.

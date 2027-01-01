@@ -8,8 +8,8 @@
 # Plus rule sets written natively here after the switch, with no
 # PrometheusRule twin (so not in _rule-overrides.json `custom_crs`): Backups,
 # Etcd (RKE2 etcd alerts), Capacity (HOM-189 OOM/eviction/memory-pressure,
-# HOM-182 disk-full predictions), VictoriaLogs ingestion (HOM-71), and Disk
-# health (HOM-70 SMART).
+# HOM-182 disk-full predictions), VictoriaLogs ingestion (HOM-71), Disk
+# health (HOM-70 SMART), and Site probes (HOM-72).
 {
   cartographa,
   lib,
@@ -17,6 +17,9 @@
   namespace,
   partOfLabels,
   vlService,
+  # ./_probes.nix, and how many sites its LAN probe has.
+  probes,
+  lanSiteCount,
 }:
 let
   meta = {
@@ -181,8 +184,128 @@ let
     )
   '';
   censusBlocks = garageBound "garage_census_blocks";
+
+  # ---- Site probes (HOM-72) -------------------------------------------------
+  lanProbe = ''probe_success{job="${probes.lanJob}"}'';
+  publicProbe = ''probe_success{job="${probes.publicJob}"}'';
+  # More than a quarter of the sites fail together only when something they
+  # share is down: then SitesMostlyDown is the one phone alert.
+  sitesMostlyDown = "count(${lanProbe} == 0) / count(${lanProbe}) > 0.25";
+  siteDown = "max by (site, instance) (${lanProbe}) == 0";
+  siteDownAnnotations = {
+    summary = "{{ $labels.site }} does not answer on the LAN";
+    description = "{{ $labels.instance }} has failed its probe for over 5 minutes: no connection, a TLS certificate that doesn't verify, or a status other than 2xx, 3xx, 401 and 403. Open it, then check its pods, Service and Ingress.";
+  };
+  certExpiry = ''min by (site) (probe_ssl_earliest_cert_expiry{job=~"${probes.lanJob}|${probes.publicJob}"}) - time()'';
+  day = 24 * 60 * 60;
 in
 {
+  vm-site-probes = {
+    metadata = meta;
+    spec.groups = [
+      {
+        name = "site-probes.availability";
+        rules = [
+          {
+            alert = "SiteDown";
+            expr = "${siteDown} unless on () (${sitesMostlyDown})";
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = siteDownAnnotations;
+          }
+          {
+            # The same detail during a SitesMostlyDown, without the phone.
+            alert = "SiteDown";
+            expr = "${siteDown} and on () (${sitesMostlyDown})";
+            "for" = "5m";
+            labels.severity = "info";
+            annotations = siteDownAnnotations;
+          }
+          {
+            alert = "SitesMostlyDown";
+            expr = sitesMostlyDown;
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "{{ $value | humanizePercentage }} of the sites do not answer on the LAN";
+              description = "More than a quarter of the probed sites have failed for over 5 minutes, so something they share is down: Traefik (rke2-traefik in kube-system), its address ${cartographa.vips.traefik}, cluster DNS, or a node with many apps. The info-level SiteDown alerts in Alertmanager list the sites.";
+            };
+          }
+          {
+            # One notification even when both are down: the phone route groups
+            # by alert name.
+            alert = "PublicSiteDown";
+            expr = "max by (site) (${publicProbe}) == 0";
+            "for" = "5m";
+            labels = phoneWarn;
+            annotations = {
+              summary = "{{ $labels.site }} does not answer from the internet side";
+              description = "The VPS cypramundi (${cartographa.hosts.cypramundi.ip}) has not served {{ $labels.site }} for over 5 minutes. When every public site is listed, the VPS, its Traefik or our internet connection is down; the probe runs at home.";
+            };
+          }
+        ];
+      }
+      {
+        name = "site-probes.certificates";
+        rules = [
+          {
+            # cert-manager and the VPS's Traefik renew weeks earlier than this.
+            alert = "SiteCertificateExpiring";
+            expr = "(${certExpiry}) < ${toString (14 * day)} >= ${toString (3 * day)}";
+            "for" = "1h";
+            labels = phoneWarn;
+            annotations = {
+              summary = "The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}";
+              description = "It should have been renewed by now. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.";
+            };
+          }
+          {
+            alert = "SiteCertificateExpiresSoon";
+            expr = "(${certExpiry}) < ${toString (3 * day)}";
+            "for" = "10m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "The certificate of {{ $labels.site }} expires in {{ $value | humanizeDuration }}";
+              description = "After that browsers and apps refuse {{ $labels.site }}. For a cluster site, read the events of its Certificate and CertificateRequest; for a site on the VPS, the traefik.service journal on cypramundi.";
+            };
+          }
+        ];
+      }
+      {
+        name = "site-probes.coverage";
+        # Fewer results than probed sites: the exporter is down (no series at
+        # all, hence vector(0)) or VMAgent lost the VMProbe.
+        rules =
+          map
+            (
+              { job, count }:
+              {
+                alert = "SiteProbesMissing";
+                expr = ''(count(probe_success{job="${job}"}) or vector(0)) < ${toString count}'';
+                "for" = "10m";
+                labels = phoneWarn // {
+                  inherit job;
+                };
+                annotations = {
+                  summary = "Probe results are missing for ${job}";
+                  description = "Only {{ $value }} sites report a result, so the site and certificate alerts can't fire for the others. Check Deployment blackbox-exporter and VMProbe ${job} in observability.";
+                };
+              }
+            )
+            [
+              {
+                job = probes.lanJob;
+                count = lanSiteCount;
+              }
+              {
+                job = probes.publicJob;
+                count = lib.length (lib.attrNames probes.publicSites);
+              }
+            ];
+      }
+    ];
+  };
+
   vm-blocky = {
     metadata = meta;
     spec.groups = [

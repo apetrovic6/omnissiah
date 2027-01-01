@@ -64,6 +64,7 @@ function assertLocations(deps, expected) {
 }
 assertLocations(literalDeps, [
   'augur/glances/default.nix glanceapp/glance',
+  'augur/victoria-metrics/_probes.nix quay.io/prometheus/blackbox-exporter',
   'cogitator/adventurelog/default.nix ghcr.io/seanmorley15/adventurelog',
   'cogitator/anchor/default.nix ghcr.io/zhfahim/anchor',
   'cogitator/kaneo/default.nix amazon/aws-cli',

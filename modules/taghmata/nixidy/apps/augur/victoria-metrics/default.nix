@@ -171,6 +171,21 @@
           vlURL
           ;
       };
+      # Site probes (HOM-72): every Ingress of the env, plus the public sites.
+      probes = import ./_probes.nix { inherit lib; };
+      siteIngresses =
+        # `objects` has the Ingresses that charts render too. This app's own
+        # are read from the typed resources: its `objects` hold the VMProbe
+        # built from this list, so that would recurse.
+        lib.attrValues config.applications.victoria-metrics.resources.ingresses
+        ++ lib.concatMap (app: lib.filter (o: (o.kind or null) == "Ingress") app.objects) (
+          lib.attrValues (removeAttrs config.applications [ "victoria-metrics" ])
+        );
+      siteProbes = probes.resources {
+        inherit namespace partOfLabels;
+        ingresses = siteIngresses;
+        vpsIP = cartographa.hosts.cypramundi.ip;
+      };
       backup = import ./_backup.nix {
         inherit
           namespace
@@ -191,7 +206,9 @@
           namespace
           partOfLabels
           vlService
+          probes
           ;
+        lanSiteCount = lib.length (lib.attrNames (probes.lanSites siteIngresses));
       };
       vmHealthRules = import ./_vm-health-rules.nix {
         inherit namespace partOfLabels;
@@ -832,6 +849,8 @@
               nodeScrapeSelector.matchLabels = partOfLabels;
               staticScrapeNamespaceSelector = { };
               staticScrapeSelector.matchLabels = partOfLabels;
+              probeNamespaceSelector = { };
+              probeSelector.matchLabels = partOfLabels;
               remoteWrite = [
                 {
                   url = "http://vmsingle-victoria-metrics.${namespace}.svc.cluster.local:8428/api/v1/write";
@@ -963,7 +982,7 @@
           };
 
           # ---- NetworkPolicies (HOM-137 N11: direct clients under Calico) ---
-          networkPolicies = {
+          networkPolicies = siteProbes.networkPolicies // {
             vmsingle-victoria-metrics = {
               metadata = {
                 inherit namespace;
@@ -1190,10 +1209,11 @@
           inherit (prober)
             serviceAccounts
             clusterRoles
-            services
-            deployments
             ;
-          configMaps = prober.configMaps // backup.configMaps;
+          services = prober.services // siteProbes.services;
+          deployments = prober.deployments // siteProbes.deployments;
+          configMaps = prober.configMaps // backup.configMaps // siteProbes.configMaps;
+          inherit (siteProbes) vmProbes;
           inherit (backup) cronJobs;
           inherit (scrapes)
             vmNodeScrapes
