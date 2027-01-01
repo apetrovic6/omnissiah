@@ -1,0 +1,54 @@
+apiVersion: garage.rajsingh.info/v1beta1
+kind: GarageKey
+metadata:
+  name: garage-backup-offsite-ro
+  namespace: garage-operator
+spec:
+  bucketPermissions:
+    - bucketRef:
+        name: adventurelog-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: anchor-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: davical-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: forgejo-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: kaneo-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: kitchenowl-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: memos-backup
+      owner: false
+      read: true
+      write: false
+    - bucketRef:
+        name: pocket-id
+      owner: false
+      read: true
+      write: false
+  clusterRef:
+    name: garage-backup
+  importKey:
+    secretRef:
+      name: garage-backup-offsite-ro-import
+      namespace: garage-operator
+  neverExpires: true
