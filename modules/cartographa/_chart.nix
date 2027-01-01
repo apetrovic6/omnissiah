@@ -419,6 +419,7 @@ rec {
           importSecret = "garage-backup-offsite-ro-import";
           buckets = [
             "adventurelog-backup"
+            "anchor-backup"
             "davical-backup"
             "forgejo-backup"
             "kaneo-backup"
@@ -429,6 +430,7 @@ rec {
           ];
           nonEmptyBuckets = [
             "adventurelog-backup"
+            "anchor-backup"
             "davical-backup"
             "forgejo-backup"
             "kaneo-backup"
