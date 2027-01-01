@@ -294,9 +294,10 @@ in
         "users"
       ];
       glance = {
-        inherit name;
+        name = "Chaptarr";
         icon = "di:chaptarr";
         description = "Ebooks and audiobooks";
+        family = "Find ebooks and audiobooks";
         id = name;
         parent = name;
         category = "yarr";

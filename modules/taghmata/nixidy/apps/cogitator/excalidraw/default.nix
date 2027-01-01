@@ -75,6 +75,7 @@
             name = "Excalidraw";
             icon = "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/excalidraw.svg";
             description = "Draw diagrams";
+            family = "Draw and sketch";
             id = "excalidraw";
             parent = "excalidraw";
             category = "utils";

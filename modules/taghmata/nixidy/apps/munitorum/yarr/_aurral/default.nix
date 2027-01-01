@@ -197,6 +197,7 @@ in
         name = "Aurral";
         icon = "di:aurral";
         description = "Music discovery and player";
+        family = "Discover and play music";
         id = "aurral";
         parent = "aurral";
         category = "yarr";

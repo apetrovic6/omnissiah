@@ -121,9 +121,10 @@
           auth.public = "no login yet; HOM-76 decides whether it stays open on the LAN";
           protect = true;
           glance = {
-            name = "Searxng";
+            name = "SearXNG";
             icon = "di:searxng";
             description = "Private Meta Search Engine";
+            family = "Search the web privately";
             id = "searxng";
             parent = "searxng";
             category = "utils";

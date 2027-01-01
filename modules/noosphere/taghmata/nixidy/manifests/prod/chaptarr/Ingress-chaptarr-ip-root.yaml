@@ -8,7 +8,7 @@ metadata:
     glance/description: Ebooks and audiobooks
     glance/icon: di:chaptarr
     glance/id: chaptarr
-    glance/name: chaptarr
+    glance/name: Chaptarr
     glance/parent: chaptarr
     glance/url: https://chaptarr.noosphere.uk
     traefik.ingress.kubernetes.io/router.entrypoints: websecure

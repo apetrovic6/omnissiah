@@ -149,6 +149,7 @@
             name = "Moodist";
             icon = "di:moodist";
             description = "Ambient sounds for focus";
+            family = "Calming background sounds";
             id = "moodist";
             parent = "moodist";
             category = "productivity";
