@@ -3043,7 +3043,7 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
 | Part | Where |
 | --- | --- |
 | Server | `modules/rites/_openrig/orca.nix`, on per instance with `orca.enable` in `_openrig-instances.nix` |
-| Network | stygies:6768, forwarded to the guest for `orca.clients` only (phalanx) |
+| Network | stygies:6768, forwarded to the guest for `orca.clients` only: phalanx, and cerberus for the phone's VPN (newt resource `orca`) |
 | Desktop app | `nix run .#orca-app` on phalanx (`modules/rites/orca-client.nix`) |
 | Projects and bots | `orca.repos` and `orca.bots` in `_openrig-instances.nix`; the bots' instructions and permissions in `modules/rites/_openrig/orca-bots/` |
 
@@ -3083,10 +3083,13 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
    Orca Servers, Add Server.
 4. In the app, create each declared bot on that server, with the same name and an empty
    description. `orca-apply` fills in the rest within a few minutes.
-5. Planner: `ssh -J root@stygies orca@10.98.1.2 orca-ide bot tools connect kaneo --bot
-   Planner` prints a page to open. The browser ends on a page that can't load: run the
-   command again with `--finish '<that address>'`.
+5. Planner, on phalanx: `nix run .#orca-app -- bot tools connect kaneo --bot Planner
+   --environment stygies` prints a page to open. The browser ends on a page that can't
+   load: paste its address into the same terminal. In the guest the command can't show the page.
 6. Gemini workers: `ssh -t -J root@stygies orca@10.98.1.2 agy`, and sign in.
+7. Phone: with the Pangolin VPN on, scan the code of `ssh -t -J root@stygies
+   orca@10.98.1.2 orca-ide pair --mobile --address 192.168.1.248` in Orca Mobile. It is
+   a password too.
 
 **Check:** `journalctl -u orca-server -u orca-apply` in the guest; `MISSING` names a bot
 to create. **Apply again:** `systemctl restart orca-apply` there, as root. **Remove a paired device:**

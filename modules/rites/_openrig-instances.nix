@@ -12,10 +12,14 @@
     index = 1;
     # pilot's own checks run in devenv.
     openrig.devenv = true;
-    # Trial (HOM-216): phalanx only. The phone comes later, over Pangolin.
+    # Trial (HOM-216): phalanx, and the phone over the VPN, which newt on cerberus
+    # brings in with cerberus's address (machines/cerberus/newt.nix).
     orca = {
       enable = true;
-      clients = [ (import ../cartographa/_chart.nix).hosts.phalanx.ip ];
+      clients = with (import ../cartographa/_chart.nix).hosts; [
+        phalanx.ip
+        cerberus.ip
+      ];
       repos.pilot = "ssh://forgejo@forge.ugalabugala.org:2222/manjo/pilot.git";
       workers = ./_openrig/orca-bots/workers.md;
       bots = {

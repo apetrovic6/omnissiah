@@ -100,6 +100,17 @@
             roles = [ "plex" ];
           };
 
+          # The Orca app on the phone (HOM-216), by address: it has no name.
+          orca = {
+            name = "Orca";
+            mode = "host";
+            destination = self.lib.hosts.stygies.ip;
+            site = siteCerberus;
+            disable-icmp = true;
+            tcp-ports = "6768";
+            udp-ports = "";
+          };
+
           noosphere = {
             name = "Noosphere";
             mode = "host";
