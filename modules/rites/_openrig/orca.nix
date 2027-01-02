@@ -58,6 +58,22 @@ let
     modelRoles.default = "alibaba-token-plan/qwen4-max";
   };
 
+  # Orca saves a bot's tool logins only in a keyring. This one unlocks itself with a key
+  # next to it, so it protects no more than the file modes do.
+  withKeyring = pkgs.writeShellApplication {
+    name = "orca-with-keyring";
+    runtimeInputs = [ pkgs.gnome-keyring ];
+    text = ''
+      key="$HOME/.local/share/orca-keyring.key"
+      if [ ! -s "$key" ]; then
+        mkdir -p "$(dirname "$key")"
+        (umask 077; head -c 32 /dev/urandom | base64 -w0 > "$key")
+      fi
+      gnome-keyring-daemon --unlock --components=secrets < "$key" > /dev/null
+      exec "$@"
+    '';
+  };
+
   # Sets up what the instance declares. Safe to run again at any time. Only the app can
   # create a bot, so a missing one is reported; orca-apply.path runs this again when its
   # folder appears.
@@ -65,6 +81,7 @@ let
     name = "orca-apply";
     runtimeInputs = [
       orca
+      pkgs.diffutils
       pkgs.git
       pkgs.jq
       pkgs.openssh
@@ -267,7 +284,11 @@ in
         EnvironmentFile = "-${run}/claude.env";
         ExecStartPre = "-${lib.getExe fjLogin}";
         # Pairing links are secrets: never print one to the journal.
-        ExecStart = lib.escapeShellArgs [
+        ExecStart = lib.escapeShellArgs ([
+          (lib.getExe' pkgs.dbus "dbus-run-session")
+          "--config-file=${pkgs.dbus}/share/dbus-1/session.conf"
+          "--"
+          (lib.getExe withKeyring)
           (lib.getExe' orca "orca-ide")
           "serve"
           "--bind"
@@ -278,7 +299,7 @@ in
           cfg.pairingAddress
           "--refuse-public"
           "--no-pairing"
-        ];
+        ]);
         Restart = "on-failure";
         RestartSec = 10;
         # An agent out of memory must not take the server with it.

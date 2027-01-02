@@ -79,6 +79,9 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(orca.format("status") + " | grep -q 'runtimeReachable: true'", timeout=60)
     machine.succeed(orca.format("pair --address 192.168.1.2") + " | grep -q 'orca://pair'")
     machine.fail("journalctl -u orca-server | grep -q 'orca://pair'")
+    sealed = "journalctl -u orca-server | grep -c 'selected --password-store=gnome-libsecret'"
+    machine.fail("journalctl -u orca-server | grep -q 'stored unencrypted'")
+    assert machine.succeed(sealed).strip() == "1"
 
     pid = machine.succeed("systemctl show orca-server -p MainPID --value").strip()
     env = machine.succeed(f"tr '\\0' '\\n' < /proc/{pid}/environ")
@@ -108,6 +111,10 @@ pkgs.testers.runNixOSTest {
     machine.succeed("grep -qx old /home/orca/.orca/bots/codcoder/SOUL.md.before")
     machine.wait_until_succeeds("journalctl -u orca-apply | grep -q \"FAILED: set Coder's agent\"", timeout=120)
     applied("exit-code", "failed")
+    # Nothing changed, so nothing is replaced and the old text stays.
+    machine.fail("systemctl restart orca-apply")
+    machine.succeed("grep -qx old /home/orca/.orca/bots/codcoder/SOUL.md.before")
+    machine.fail("journalctl -u orca-apply | grep -q 'command not found'")
     assert machine.succeed("journalctl -u orca-apply | grep -c 'added project demo'").strip() == "1"
 
     for path in ["/run/rig/claude.env", "/run/rig/forgejo-token", "/home/rig/.ssh/forgejo_ed25519"]:
@@ -119,5 +126,8 @@ pkgs.testers.runNixOSTest {
 
     machine.succeed("systemctl restart orca-server")
     machine.wait_for_open_port(6768, timeout=120)
+    # The keyring opens again with the same key.
+    machine.wait_until_succeeds(sealed + " | grep -qx 2", timeout=60)
+    machine.fail("journalctl -u orca-server | grep -q 'stored unencrypted'")
   '';
 }
