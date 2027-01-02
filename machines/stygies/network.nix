@@ -20,6 +20,7 @@ in
     hosts.${hosts.cerberus.ip} = [
       "ncps.noosphere.uk"
       "forge.noosphere.uk"
+      "kaneo.noosphere.uk" # Orca's planner (HOM-216)
     ];
 
     firewall.extraInputRules = ''

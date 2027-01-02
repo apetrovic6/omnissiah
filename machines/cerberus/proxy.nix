@@ -133,7 +133,7 @@ in
       &(stygies-access) {
         @blocked {
           remote_ip ${self.lib.hosts.stygies.ip}
-          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain}
+          not host ${mkDomain "forge"} ncps.${config.noosphere.domain} forge.${config.noosphere.domain} kaneo.${config.noosphere.domain}
         }
         respond @blocked 403
 

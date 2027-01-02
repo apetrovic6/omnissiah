@@ -10,10 +10,47 @@
 {
   personal = {
     index = 1;
+    # pilot's own checks run in devenv.
+    openrig.devenv = true;
     # Trial (HOM-216): phalanx only. The phone comes later, over Pangolin.
     orca = {
       enable = true;
       clients = [ (import ../cartographa/_chart.nix).hosts.phalanx.ip ];
+      repos.pilot = "ssh://forgejo@forge.ugalabugala.org:2222/manjo/pilot.git";
+      workers = ./_openrig/orca-bots/workers.md;
+      bots = {
+        Planner = {
+          agent = "claude";
+          model = "claude-fable-5-2";
+          soul = ./_openrig/orca-bots/planner.md;
+          tools.kaneo = "https://kaneo.noosphere.uk/api/mcp";
+        };
+        Coder = {
+          agent = "claude";
+          model = "claude-opus-5-6";
+          soul = ./_openrig/orca-bots/coder.md;
+        };
+        # Another company's model than the Coder's: it misses other things.
+        Reviewer = {
+          agent = "codex";
+          model = "gpt-6.2-sol";
+          soul = ./_openrig/orca-bots/reviewer.md;
+        };
+        Tester = {
+          agent = "codex";
+          model = "gpt-6.2-sol";
+          soul = ./_openrig/orca-bots/tester.md;
+        };
+        Maintainer = {
+          agent = "claude";
+          model = "claude-sonnet-5-6";
+          soul = ./_openrig/orca-bots/maintainer.md;
+          schedules.morning = {
+            cron = "0 8 * * 1-5";
+            prompt = "Do your round of all projects and report.";
+          };
+        };
+      };
     };
     # As set in the trial (read live 2026-12-09), so the first boot changes
     # nothing: provider.selected "claude,codex"; manjo, class B, the
