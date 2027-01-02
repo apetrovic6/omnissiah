@@ -80,7 +80,12 @@
           # are on the forge (the rules text and the `fj` login).
           services.imperium.openrigGuest = instance.openrig // {
             orca = {
-              inherit (instance.orca) enable port;
+              inherit (instance.orca)
+                enable
+                port
+                repos
+                bots
+                ;
               pairingAddress = hosts.${hostConfig.networking.hostName}.ip;
             };
             identity = {
@@ -369,7 +374,8 @@
                   example = [ "192.168.1.46" ];
                   description = "The LAN addresses that may reach it; nobody else can.";
                 };
-              };
+              }
+              // import ./_openrig/orca-options.nix { inherit lib; };
               authorizedKeys = mkOption {
                 type = types.listOf types.str;
                 default = config.users.users.root.openssh.authorizedKeys.keys;

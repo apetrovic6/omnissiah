@@ -10,10 +10,21 @@
 {
   personal = {
     index = 1;
+    # pilot's own checks run in devenv.
+    openrig.devenv = true;
     # Trial (HOM-216): phalanx only. The phone comes later, over Pangolin.
     orca = {
       enable = true;
       clients = [ (import ../cartographa/_chart.nix).hosts.phalanx.ip ];
+      repos.pilot = "ssh://forgejo@forge.ugalabugala.org:2222/manjo/pilot.git";
+      bots.Coder = {
+        agent = "claude";
+        soul = ./_openrig/orca-bots/coder.md;
+      };
+      bots.Reviewer = {
+        agent = "codex";
+        soul = ./_openrig/orca-bots/reviewer.md;
+      };
     };
     # As set in the trial (read live 2026-12-09), so the first boot changes
     # nothing: provider.selected "claude,codex"; manjo, class B, the

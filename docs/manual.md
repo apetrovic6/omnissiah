@@ -3045,7 +3045,7 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
 | Server | `modules/rites/_openrig/orca.nix`, on per instance with `orca.enable` in `_openrig-instances.nix` |
 | Network | stygies:6768, forwarded to the guest for `orca.clients` only (phalanx) |
 | Desktop app | `nix run .#orca-app` on phalanx (`modules/rites/orca-client.nix`) |
-| Bot texts | `modules/rites/_openrig/orca-bots/`, in the guest as `/etc/orca-bots/` |
+| Projects and bots | `orca.repos` and `orca.bots` in `_openrig-instances.nix`; the bots' instructions and permissions in `modules/rites/_openrig/orca-bots/` |
 
 - **Own user:** Orca writes hooks into the Claude, Codex and Gemini settings of the user
   it runs as. In the guest that is `orca`, not OpenRig's `rig`. On phalanx `orca-app`
@@ -3053,8 +3053,13 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
   start Orca there any other way, such as from `nix shell`.
 - **Shared with OpenRig:** the VM's memory, the forge account `rig-personal` (it can't
   merge or push branches) and the Claude token.
-- **Not declared:** the bots themselves, pairings and Codex's login. They live in
-  `/home/orca` in the guest, which has no backup.
+- **Declared:** `orca-apply` in the guest clones and adds the projects, and sets each
+  bot's instructions (`SOUL.md`), agent and model. It runs at every start and when a
+  bot is created. What a bot or you change in `SOUL.md` is replaced; the last version
+  is kept as `SOUL.md.before`. To change a bot, change its file here.
+- **Not declared:** creating a bot, pairings, chats, a bot's memory and Codex's login.
+  They live in `/home/orca` in the guest, which has no backup. Orca lets only its app
+  create bots, so that bots can't; don't work around it.
 - **No Orca account.** Don't sign in to one: Slack, GitHub, Linear, webhooks and the
   phone relay all go through Orca's cloud. Telemetry is off.
 
@@ -3066,10 +3071,11 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
 3. Pair: `ssh -J root@stygies orca@10.98.1.2 orca-ide pair --address 192.168.1.248`
    prints an `orca://pair` link. It is a password. In `orca-app`: Settings, Remote
    Orca Servers, Add Server.
-4. Clone a repository in the guest as `orca`, over SSH from the forge.
-5. Create the bots on that server and paste their texts from `/etc/orca-bots/`.
+4. In the app, create each declared bot on that server, with the same name and an empty
+   description. `orca-apply` fills in the rest within a few minutes.
 
-**Check:** `journalctl -u orca-server` in the guest. **Remove a paired device:**
+**Check:** `journalctl -u orca-server -u orca-apply` in the guest; `MISSING` names a bot
+to create. **Apply again:** `systemctl restart orca-apply` there, as root. **Remove a paired device:**
 `orca-ide pair devices`, then `orca-ide pair revoke <id>`, as `orca`. **Upgrade:** it
 moves with the flake's llm-agents; the app and server should stay on one version.
 **Remove it all:** set `orca.enable = false`, delete `orca-client.nix`, deploy, restart

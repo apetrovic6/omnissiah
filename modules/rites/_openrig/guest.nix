@@ -973,7 +973,8 @@ in
         default = "127.0.0.1";
         description = "The address pairing links name.";
       };
-    };
+    }
+    // import ./orca-options.nix { inherit lib; };
     package = mkOption {
       type = types.package;
       default = self.packages.${system}.openrig;

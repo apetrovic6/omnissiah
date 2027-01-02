@@ -24,7 +24,29 @@ pkgs.testers.runNixOSTest {
       orca = {
         enable = true;
         pairingAddress = "192.168.1.2";
+        repos.demo = "file:///srv/demo.git";
+        bots.Coder = {
+          agent = "claude";
+          soul = ./_openrig/orca-bots/coder.md;
+        };
+        bots.Later = {
+          agent = "codex";
+          soul = ./_openrig/orca-bots/reviewer.md;
+        };
       };
+    };
+    # The project to clone.
+    systemd.services.demo-repo = {
+      wantedBy = [ "multi-user.target" ];
+      before = [ "orca-apply.service" ];
+      path = [ pkgs.git ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        git init -q -b master /srv/demo
+        git -C /srv/demo -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+        git clone -q --bare /srv/demo /srv/demo.git
+        chown -R orca:users /srv
+      '';
     };
     # What openrig.nix's units leave behind from the VM's credentials.
     systemd.services.rig-claude-token = {
@@ -63,7 +85,24 @@ pkgs.testers.runNixOSTest {
     machine.succeed("su - orca -c 'grep -q \"never use `gh`\" ~/.claude/CLAUDE.md ~/.codex/AGENTS.md'")
     machine.fail("grep -q '## Seats' /home/orca/.claude/CLAUDE.md")
     machine.succeed("su - orca -c 'command -v claude codex git fj rig-pr-open'")
-    machine.succeed("test -s /etc/orca-bots/coder.md -a -s /etc/orca-bots/reviewer.md")
+
+    # The declared project is cloned and added; a bot nobody created is only reported.
+    applied = "systemctl show orca-apply -p ActiveState,Result | tr '\\n' ' '"
+    machine.wait_until_succeeds("journalctl -u orca-apply | grep -q 'MISSING: create the bot Later'", timeout=300)
+    machine.wait_until_succeeds(applied + " | grep -q 'Result=success ActiveState=inactive'", timeout=60)
+    machine.succeed(orca.format("repo list") + " | grep -q /home/orca/demo")
+
+    # A bot's folder appears, as when the app creates it: its text is replaced and the
+    # old one kept. Orca doesn't know this one, so setting its agent must fail loudly.
+    machine.succeed(
+        "su - orca -c 'cd ~/.orca/bots && mkdir .new && echo {\\\"name\\\":\\\"Coder\\\"} > .new/bot.json"
+        " && echo old > .new/SOUL.md && mv .new codcoder'"
+    )
+    machine.wait_until_succeeds("grep -q 'You turn one ticket' /home/orca/.orca/bots/codcoder/SOUL.md", timeout=120)
+    machine.succeed("grep -qx old /home/orca/.orca/bots/codcoder/SOUL.md.before")
+    machine.wait_until_succeeds("journalctl -u orca-apply | grep -q \"FAILED: set Coder's agent\"", timeout=120)
+    machine.wait_until_succeeds(applied + " | grep -q 'Result=exit-code ActiveState=failed'", timeout=60)
+    assert machine.succeed("journalctl -u orca-apply | grep -c 'added project demo'").strip() == "1"
 
     for path in ["/run/rig/claude.env", "/run/rig/forgejo-token", "/home/rig/.ssh/forgejo_ed25519"]:
         machine.fail(f"su - orca -c 'cat {path}'")
