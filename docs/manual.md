@@ -3067,6 +3067,9 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
 - **Kaneo:** the Planner only, signed in as you, so it can do what you can. The guest
   reaches it through cerberus's Caddy guard, never the Traefik VIP. That opens Kaneo for
   Hermes on stygies too, which shares the address.
+- **Keyring:** Orca saves a bot's tool logins only in one, so the server starts with a
+  gnome-keyring of its own. Its key is `~orca/.local/share/orca-keyring.key`; without
+  that file, delete `~orca/.local/share/keyrings` too and sign in again.
 - **No Orca account.** Don't sign in to one: Slack, GitHub, Linear, webhooks and the
   phone relay all go through Orca's cloud. Telemetry is off.
 
