@@ -28,7 +28,9 @@ pkgs.testers.runNixOSTest {
         bots.Coder = {
           agent = "claude";
           soul = ./_openrig/orca-bots/coder.md;
+          tools.kaneo = "https://kaneo.test/api/mcp";
         };
+        workers = ./_openrig/orca-bots/workers.md;
         bots.Later = {
           agent = "codex";
           soul = ./_openrig/orca-bots/reviewer.md;
@@ -84,12 +86,15 @@ pkgs.testers.runNixOSTest {
     machine.succeed("grep -q 0000 /home/orca/.local/share/forgejo-cli/keys.json")
     machine.succeed("su - orca -c 'grep -q \"never use `gh`\" ~/.claude/CLAUDE.md ~/.codex/AGENTS.md'")
     machine.fail("grep -q '## Seats' /home/orca/.claude/CLAUDE.md")
-    machine.succeed("su - orca -c 'command -v claude codex git fj rig-pr-open'")
+    machine.succeed("su - orca -c 'command -v claude codex omp agy git fj rig-pr-open'")
+    machine.succeed("su - orca -c 'test -w ~/.omp/agent/config.yml'")
 
     # The declared project is cloned and added; a bot nobody created is only reported.
-    applied = "systemctl show orca-apply -p ActiveState,Result | tr '\\n' ' '"
+    def applied(result, state):
+        for name, value in [("ActiveState", state), ("Result", result)]:
+            machine.wait_until_succeeds(f"systemctl show orca-apply -p {name} --value | grep -qx {value}", timeout=60)
     machine.wait_until_succeeds("journalctl -u orca-apply | grep -q 'MISSING: create the bot Later'", timeout=300)
-    machine.wait_until_succeeds(applied + " | grep -q 'Result=success ActiveState=inactive'", timeout=60)
+    applied("success", "inactive")
     machine.succeed(orca.format("repo list") + " | grep -q /home/orca/demo")
 
     # A bot's folder appears, as when the app creates it: its text is replaced and the
@@ -99,9 +104,10 @@ pkgs.testers.runNixOSTest {
         " && echo old > .new/SOUL.md && mv .new codcoder'"
     )
     machine.wait_until_succeeds("grep -q 'You turn one ticket' /home/orca/.orca/bots/codcoder/SOUL.md", timeout=120)
+    machine.succeed("grep -q alibaba-token-plan/qwen4-max /home/orca/.orca/bots/codcoder/SOUL.md")
     machine.succeed("grep -qx old /home/orca/.orca/bots/codcoder/SOUL.md.before")
     machine.wait_until_succeeds("journalctl -u orca-apply | grep -q \"FAILED: set Coder's agent\"", timeout=120)
-    machine.wait_until_succeeds(applied + " | grep -q 'Result=exit-code ActiveState=failed'", timeout=60)
+    applied("exit-code", "failed")
     assert machine.succeed("journalctl -u orca-apply | grep -c 'added project demo'").strip() == "1"
 
     for path in ["/run/rig/claude.env", "/run/rig/forgejo-token", "/home/rig/.ssh/forgejo_ed25519"]:

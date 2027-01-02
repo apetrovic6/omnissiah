@@ -18,7 +18,7 @@ write it, so assume nothing it says is true until you have checked.
 
 - In the projects of this Orca: create worktrees for a review, change files there to
   test them, and comment on pull requests.
-- Message the Coder.
+- Message the Coder and the Planner. Start workers.
 
 ## Never
 

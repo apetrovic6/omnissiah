@@ -4,6 +4,8 @@
 # Claude token. docs/manual.md "Orca (HOM-216)"; checks.orca-guest.
 {
   orca,
+  omp,
+  agy,
   claudeEnv,
   forgejoToken,
   fjLogin,
@@ -21,7 +23,40 @@ let
   home = "/home/orca";
   run = "/run/orca";
   rulesFile = pkgs.writeText "orca-rules.md" rules;
-  declared = pkgs.writeText "orca-declared.json" (builtins.toJSON { inherit (cfg) repos bots; });
+  bots = lib.mapAttrs (
+    name: bot:
+    bot
+    // {
+      soul = pkgs.writeText "orca-${name}.md" (
+        builtins.readFile bot.soul
+        + lib.optionalString (cfg.workers != null) ("\n" + builtins.readFile cfg.workers)
+      );
+    }
+  ) cfg.bots;
+  declared = pkgs.writeText "orca-declared.json" (
+    builtins.toJSON {
+      inherit (cfg) repos;
+      inherit bots;
+    }
+  );
+
+  # omp (its workers' Qwen and DeepSeek), with the keys orca-secrets installs.
+  ompKeys = pkgs.writeShellApplication {
+    name = "omp";
+    text = ''
+      if [ -r ${run}/qwen-key ]; then ALIBABA_TOKEN_PLAN_API_KEY=$(< ${run}/qwen-key); export ALIBABA_TOKEN_PLAN_API_KEY; fi
+      if [ -r ${run}/deepseek-key ]; then DEEPSEEK_API_KEY=$(< ${run}/deepseek-key); export DEEPSEEK_API_KEY; fi
+      exec ${lib.getExe' omp "omp"} "$@"
+    '';
+  };
+  ompConfig = (pkgs.formats.yaml { }).generate "omp-config.yml" {
+    startup = {
+      quiet = true;
+      enableTelemetry = false;
+      setupWizard = false;
+    };
+    modelRoles.default = "alibaba-token-plan/qwen4-max";
+  };
 
   # Sets up what the instance declares. Safe to run again at any time. Only the app can
   # create a bot, so a missing one is reported; orca-apply.path runs this again when its
@@ -55,7 +90,9 @@ let
         fi
       done < <(jq -r '.repos | to_entries[] | [.key, .value] | @tsv' ${declared})
 
-      while IFS=$'\t' read -r name agent model effort soul; do
+      while read -r bot; do
+        get() { jq -r "$1" <<< "$bot"; }
+        name=$(get .key)
         dir=
         for json in "$HOME"/.orca/bots/*/bot.json; do
           if [ -e "$json" ] && [ "$(jq -r .name "$json")" = "$name" ]; then dir=$(dirname "$json"); fi
@@ -64,16 +101,54 @@ let
           echo "MISSING: create the bot $name in the Orca app, on this server"
           continue
         fi
+
+        soul=$(get .value.soul)
         if ! cmp -s "$soul" "$dir/SOUL.md"; then
           if [ -e "$dir/SOUL.md" ]; then cp "$dir/SOUL.md" "$dir/SOUL.md.before"; fi
           install -m 0644 "$soul" "$dir/SOUL.md"
           echo "$name: new SOUL.md, the old one is SOUL.md.before"
         fi
-        args=(--bot "$name" --agent "$agent")
-        if [ "$model" != - ]; then args+=(--model "$model"); fi
-        if [ "$effort" != - ]; then args+=(--effort "$effort"); fi
-        orca-ide bot set "''${args[@]}" || fail "set $name's agent"
-      done < <(jq -r '.bots | to_entries[] | [.key, .value.agent, .value.model // "-", .value.effort // "-", .value.soul] | @tsv' ${declared})
+
+        args=(--bot "$name" --agent "$(get .value.agent)")
+        model=$(get '.value.model // ""')
+        effort=$(get '.value.effort // ""')
+        if [ -n "$model" ]; then args+=(--model "$model"); fi
+        if [ -n "$effort" ]; then args+=(--effort "$effort"); fi
+        if ! orca-ide bot set "''${args[@]}" < /dev/null; then
+          fail "set $name's agent"
+          continue
+        fi
+
+        tools=$(orca-ide bot tools --bot "$name" --json < /dev/null) || fail "list $name's tools"
+        while IFS=$'\t' read -r tool url; do
+          if jq -e --arg u "$url" '.result.own | tostring | contains($u)' <<< "$tools" > /dev/null; then continue; fi
+          if orca-ide bot tools add "$url" --name "$tool" --bot "$name" < /dev/null > /dev/null; then
+            echo "SIGN IN: orca-ide bot tools connect $tool --bot $name"
+          else
+            fail "add $tool to $name"
+          fi
+        done < <(get '.value.tools | to_entries[] | [.key, .value] | @tsv')
+
+        # A changed schedule is replaced, with its run history.
+        while read -r schedule; do
+          title="$name: $(jq -r .key <<< "$schedule")"
+          cron=$(jq -r .value.cron <<< "$schedule")
+          prompt=$(jq -r .value.prompt <<< "$schedule")
+          current=$(orca-ide automations list --json < /dev/null |
+            jq -c --arg t "$title" '[.result.automations[] | select(.name == $t)]') || { fail "list schedules"; continue; }
+          if jq -e --arg c "$cron" --arg p "$prompt" \
+            'length == 1 and .[0].rrule == $c and .[0].prompt == $p' <<< "$current" > /dev/null; then continue; fi
+          for id in $(jq -r '.[].id' <<< "$current"); do orca-ide automations remove "$id" < /dev/null > /dev/null; done
+          if orca-ide automations create --bot "$name" --name "$title" --trigger "$cron" \
+            --timezone ${
+              if config.time.timeZone == null then "UTC" else config.time.timeZone
+            } --prompt "$prompt" < /dev/null > /dev/null; then
+            echo "scheduled $title"
+          else
+            fail "schedule $title"
+          fi
+        done < <(get '.value.schedules | to_entries[] | @json')
+      done < <(jq -c '.bots | to_entries[]' ${declared})
       exit "$failed"
     '';
   };
@@ -84,7 +159,12 @@ in
       isNormalUser = true;
       uid = 1001;
       inherit home;
-      packages = [ orca ] ++ tools;
+      packages = [
+        orca
+        ompKeys
+        agy
+      ]
+      ++ tools;
     };
 
     networking.firewall.allowedTCPPorts = [ cfg.port ];
@@ -95,6 +175,9 @@ in
       "d ${home}/.codex 0700 orca users -"
       "d ${home}/.orca 0700 orca users -"
       "d ${home}/.orca/bots 0700 orca users -"
+      "d ${home}/.omp 0700 orca users -"
+      "d ${home}/.omp/agent 0700 orca users -"
+      "C ${home}/.omp/agent/config.yml 0600 orca users - ${ompConfig}"
       "L+ ${home}/.claude/CLAUDE.md - - - - ${rulesFile}"
       "L+ ${home}/.codex/AGENTS.md - - - - ${rulesFile}"
     ];
@@ -111,6 +194,10 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        ImportCredential = [
+          "orca-qwen-key"
+          "orca-deepseek-key"
+        ];
       };
       script = ''
         install -d -m 0700 -o orca -g users ${run} ${home}/.ssh
@@ -118,6 +205,8 @@ in
           if [ -s "$1" ]; then install -m 0600 -o orca -g users "$1" "$2"; else rm -f "$2"; fi
         }
         put ${claudeEnv} ${run}/claude.env
+        put "''${CREDENTIALS_DIRECTORY:-}/orca-qwen-key" ${run}/qwen-key
+        put "''${CREDENTIALS_DIRECTORY:-}/orca-deepseek-key" ${run}/deepseek-key
         put ${forgejoToken} ${run}/forgejo-token
         put /home/rig/.ssh/forgejo_ed25519 ${home}/.ssh/forgejo_ed25519
       '';

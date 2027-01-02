@@ -45,6 +45,7 @@
       keyGenerator = name: "openrig-${name}-forgejo-ssh";
       claudeGenerator = name: "openrig-${name}-claude-token";
       tokenGenerator = name: "openrig-${name}-forgejo-token";
+      piKeys = hostConfig.clan.core.vars.generators.pi-api-keys.files;
       tokenFile = name: hostConfig.clan.core.vars.generators.${tokenGenerator name}.files.token.path;
       # Where the guest keeps the Claude token: tmpfs, so never on /home's disk.
       claudeEnv = "/run/rig/claude.env";
@@ -84,6 +85,7 @@
                 enable
                 port
                 repos
+                workers
                 bots
                 ;
               pairingAddress = hosts.${hostConfig.networking.hostName}.ip;
@@ -151,6 +153,11 @@
               forgejo-ssh = hostConfig.clan.core.vars.generators.${keyGenerator name}.files."id_ed25519".path;
               # The instance's `claude setup-token` token (docs/manual.md "OpenRig").
               claude-token = hostConfig.clan.core.vars.generators.${claudeGenerator name}.files.token.path;
+            }
+            // lib.optionalAttrs instance.orca.enable {
+              # Qwen and DeepSeek, for omp (_openrig/orca.nix).
+              orca-qwen-key = piKeys."qwen-api-key".path;
+              orca-deepseek-key = piKeys."deepseek-api-key".path;
             }
             // lib.optionalAttrs (tokenFile name != "/no-such-path") {
               # The account's Forgejo token (docs/manual.md "OpenRig", Forgejo token).
@@ -303,7 +310,10 @@
         };
     in
     {
-      imports = [ self.inputs.microvm.nixosModules.host ];
+      imports = [
+        self.inputs.microvm.nixosModules.host
+        self.nixosModules.pi-api-keys
+      ];
 
       options.services.imperium.openrig.instances = mkOption {
         default = { };
@@ -390,6 +400,13 @@
       config = lib.mkMerge [
         # The host module turns itself on when imported.
         { microvm.host.enable = lib.mkDefault (cfg.instances != { }); }
+        # QEMU reads them to pass them in, like the other credentials.
+        (lib.mkIf (orcaInstances != [ ]) {
+          clan.core.vars.generators.pi-api-keys.files = {
+            "qwen-api-key".owner = "microvm";
+            "deepseek-api-key".owner = "microvm";
+          };
+        })
         (lib.mkIf (cfg.instances != { }) {
           assertions = [
             {

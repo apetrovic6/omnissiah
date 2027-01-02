@@ -3054,12 +3054,19 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
 - **Shared with OpenRig:** the VM's memory, the forge account `rig-personal` (it can't
   merge or push branches) and the Claude token.
 - **Declared:** `orca-apply` in the guest clones and adds the projects, and sets each
-  bot's instructions (`SOUL.md`), agent and model. It runs at every start and when a
+  bot's instructions (`SOUL.md`), agent, model, tools and schedules. It runs at every start and when a
   bot is created. What a bot or you change in `SOUL.md` is replaced; the last version
   is kept as `SOUL.md.before`. To change a bot, change its file here.
 - **Not declared:** creating a bot, pairings, chats, a bot's memory and Codex's login.
   They live in `/home/orca` in the guest, which has no backup. Orca lets only its app
   create bots, so that bots can't; don't work around it.
+- **Models:** each bot has one. For other models it starts workers, as
+  `orca-bots/workers.md` tells every bot: Claude first, then Qwen and DeepSeek through
+  `omp`, with the shared `pi-api-keys`, and Gemini through `agy`. All agents in the guest can read
+  those keys.
+- **Kaneo:** the Planner only, signed in as you, so it can do what you can. The guest
+  reaches it through cerberus's Caddy guard, never the Traefik VIP. That opens Kaneo for
+  Hermes on stygies too, which shares the address.
 - **No Orca account.** Don't sign in to one: Slack, GitHub, Linear, webhooks and the
   phone relay all go through Orca's cloud. Telemetry is off.
 
@@ -3073,6 +3080,10 @@ it works as a small software factory. Its server runs in the `rig-personal` micr
    Orca Servers, Add Server.
 4. In the app, create each declared bot on that server, with the same name and an empty
    description. `orca-apply` fills in the rest within a few minutes.
+5. Planner: `ssh -J root@stygies orca@10.98.1.2 orca-ide bot tools connect kaneo --bot
+   Planner` prints a page to open. The browser ends on a page that can't load: run the
+   command again with `--finish '<that address>'`.
+6. Gemini workers: `ssh -t -J root@stygies orca@10.98.1.2 agy`, and sign in.
 
 **Check:** `journalctl -u orca-server -u orca-apply` in the guest; `MISSING` names a bot
 to create. **Apply again:** `systemctl restart orca-apply` there, as root. **Remove a paired device:**

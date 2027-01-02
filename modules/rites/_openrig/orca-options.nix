@@ -18,6 +18,11 @@ in
     example.pilot = "ssh://forgejo@forge.example.org:2222/me/pilot.git";
     description = "Projects: cloned to /home/orca/<name> when missing, and added to Orca.";
   };
+  workers = mkOption {
+    type = types.nullOr types.path;
+    default = null;
+    description = "Text added to every bot's instructions: which models its workers use for what.";
+  };
   bots = mkOption {
     default = { };
     description = ''
@@ -40,6 +45,31 @@ in
           };
           model = setting "Model id (`orca-ide agent models`). null: as set in the app.";
           effort = setting "Reasoning effort. null: as set in the app.";
+          tools = mkOption {
+            type = types.attrsOf types.str;
+            default = { };
+            example.kaneo = "https://kaneo.example.org/api/mcp";
+            description = "MCP servers of its own, by URL. One with a login needs it once, by hand.";
+          };
+          schedules = mkOption {
+            default = { };
+            description = "Runs on a schedule, each in a new chat.";
+            type = types.attrsOf (
+              types.submodule {
+                options = {
+                  cron = mkOption {
+                    type = types.str;
+                    example = "0 8 * * 1-5";
+                    description = "When, as five cron fields in the guest's time zone.";
+                  };
+                  prompt = mkOption {
+                    type = types.str;
+                    description = "What it is told.";
+                  };
+                };
+              }
+            );
+          };
         };
       }
     );
